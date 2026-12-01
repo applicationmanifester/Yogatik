@@ -8,6 +8,8 @@
 
 const CSP_SCRIPT_SRC = [
   "'self'",
+  "'unsafe-inline'",
+  "'wasm-unsafe-eval'",
   "https://apis.google.com",
   "https://*.gstatic.com",
   "https://esm.run",
@@ -16,6 +18,7 @@ const CSP_SCRIPT_SRC = [
 
 const CSP_STYLE_SRC = [
   "'self'",
+  "'unsafe-inline'",
   "https://fonts.googleapis.com",
 ].join(' ');
 
@@ -70,4 +73,4 @@ function registerDisplayMediaHandler() {
   }, { useSystemPicker: true });
 }
 
-module.exports = { applyCSP, CSP, CSP_SCRIPT_SRC, CSP_STYLE_SRC };
+module.exports = { applyCSP, CSP, CSP_SCRIPT_SRC, CSP_STYLE_SRC, registerDisplayMediaHandler };
