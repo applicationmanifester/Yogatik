@@ -50,15 +50,53 @@ const { registerBgProcessIpc, killAllBgProcesses } = require('./bgProcesses.cjs'
 const { registerGitIpc } = require('./git.cjs')
 const { registerFsWatcherIpc, stopAllFsWatchers } = require('./fsWatcher.cjs')
 const { registerMcpStdioClientIpc, stopAllMcpStdioClients } = require('./mcpStdioClient.cjs')
-const { registerOllamaIpc, destroyOllamaDaemon } = require('./ollamaDaemon.cjs')
-const { loadConfig: loadComfyConfig, registerComfyIpc, destroyComfyDaemon } = require('./comfyDaemon.cjs')
-const { loadConfig: loadMusicConfig, registerMusicIpc, destroyMusicDaemon } = require('./musicDaemon.cjs')
-const { loadConfig: loadTtsConfig, registerTtsIpc, destroyTtsDaemon } = require('./ttsDaemon.cjs')
-const { registerCastIpc, destroyCastControl } = require('./castControl.cjs')
-const { registerTorrentIpc, destroyTorrentManager } = require('./torrentManager.cjs')
-const { registerVideoStudioIpc } = require('./videoStudioWindow.cjs')
-const { registerToolWindowsIpc, destroyAllToolWindows } = require('./toolWindows.cjs')
 const windowState = require('./windowState.cjs')
+
+// ── Optional daemon modules (lazy-loaded on first use) ─────────────────────
+// These are NOT required at top level so cold start stays fast and memory
+// stays low until the user actually opens a companion window, starts Ollama,
+// ComfyUI, music, TTS, cast, torrent, video studio, or tool windows.
+let _ollamaMod = null
+let _comfyMod = null
+let _musicMod = null
+let _ttsMod = null
+let _castMod = null
+let _torrentMod = null
+let _videoStudioMod = null
+let _toolWindowsMod = null
+
+async function loadOllama() {
+  if (!_ollamaMod) _ollamaMod = await import('./ollamaDaemon.cjs')
+  return _ollamaMod
+}
+async function loadComfy() {
+  if (!_comfyMod) _comfyMod = await import('./comfyDaemon.cjs')
+  return _comfyMod
+}
+async function loadMusic() {
+  if (!_musicMod) _musicMod = await import('./musicDaemon.cjs')
+  return _musicMod
+}
+async function loadTts() {
+  if (!_ttsMod) _ttsMod = await import('./ttsDaemon.cjs')
+  return _ttsMod
+}
+async function loadCast() {
+  if (!_castMod) _castMod = await import('./castControl.cjs')
+  return _castMod
+}
+async function loadTorrent() {
+  if (!_torrentMod) _torrentMod = await import('./torrentManager.cjs')
+  return _torrentMod
+}
+async function loadVideoStudio() {
+  if (!_videoStudioMod) _videoStudioMod = await import('./videoStudioWindow.cjs')
+  return _videoStudioMod
+}
+async function loadToolWindows() {
+  if (!_toolWindowsMod) _toolWindowsMod = await import('./toolWindows.cjs')
+  return _toolWindowsMod
+}
 
 const isDev = !app.isPackaged
 let mainWindow = null

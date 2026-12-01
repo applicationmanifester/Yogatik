@@ -94,7 +94,7 @@ describe('stall recovery (nudgeIntoAction — bounded retries, not just one shot
       { tokens: ['Here is what I found in electron/.'] },
     ])
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
 
     expect(streamChat).toHaveBeenCalledTimes(4)
     // fullContent accumulates every round's raw text (MessageBubble splits
@@ -107,30 +107,51 @@ describe('stall recovery (nudgeIntoAction — bounded retries, not just one shot
     expect(executeTool).toHaveBeenCalledWith('fs_list', { path: 'electron' }, expect.anything())
   })
 
-  it('still terminates in a small, bounded number of calls when the model never recovers', async () => {
-    // Ten reasoning-only rounds queued — if the fix were unbounded, or if the
-    // retry cap were not honoured, this would run all ten (or hang).
-    scriptRounds(Array.from({ length: 10 }, (_, i) => (
+  it('still terminates in a bounded number of calls (max 10 retries) when the model never recovers', async () => {
+    // 15 reasoning-only rounds queued — if the fix were unbounded, or if the
+    // retry cap (10) were not honoured, this would run all 15 (or hang).
+    scriptRounds(Array.from({ length: 15 }, (_, i) => (
       { tokens: [`<think>Still planning, step ${i}.</think>`] }
     )))
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
 
-    // The bound is: 1 initial round + MAX_NUDGE_RETRIES(2) + at most one
-    // separate "write your final answer now" pass = 4. Loosely asserted
-    // (<=5) so this pins the SAFETY property (never runs anywhere near all
-    // ten) without being brittle to that one adjacent, independently-tested
-    // mechanism's exact call count.
-    expect(streamChat.mock.calls.length).toBeLessThanOrEqual(5)
+    // 1 initial round + MAX_NUDGE_RETRIES(10) + at most 1 final answer pass = 12
+    expect(streamChat.mock.calls.length).toBeLessThanOrEqual(12)
     expect(streamChat.mock.calls.length).toBeGreaterThan(0)
     // It always finishes the turn — no hang, no thrown error.
     expect(onDone).toHaveBeenCalled()
   })
 
+  it('increases retry wait by 5 seconds after each nudge retry', async () => {
+    vi.useFakeTimers()
+    try {
+      scriptRounds([
+        { tokens: ['<think>Step 0</think>'] },
+        { tokens: ['<think>Step 1</think>'] },
+        { tokens: ['<think>Step 2</think>'] },
+        { tokens: ['Done.'] },
+      ])
+      const onStatus = vi.fn()
+      const onDone = vi.fn()
+      const promise = runAgent({ ...base, onStatus, onDone })
+
+      await vi.advanceTimersByTimeAsync(5000 + 10000 + 15000 + 100)
+      await promise
+
+      expect(onStatus).toHaveBeenCalledWith('⚡ Waiting 5s before retry (1/10)…')
+      expect(onStatus).toHaveBeenCalledWith('⚡ Waiting 10s before retry (2/10)…')
+      expect(onStatus).toHaveBeenCalledWith('⚡ Waiting 15s before retry (3/10)…')
+      expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining('Done.') }))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('sends no nudge at all when the model is genuinely finished on the first try', async () => {
     scriptRounds([{ tokens: ['A complete, ordinary answer.'] }])
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
 
     expect(streamChat).toHaveBeenCalledTimes(1)
     expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ content: 'A complete, ordinary answer.' }))
@@ -144,7 +165,7 @@ describe('stall recovery (nudgeIntoAction — bounded retries, not just one shot
       { tokens: ['All foundation files are written and validated.'] },
     ])
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
 
     expect(streamChat).toHaveBeenCalledTimes(4)
     expect(executeTool).toHaveBeenCalledWith('fs_write', { path: '.env.example', content: 'KEY=1' }, expect.anything())
@@ -169,7 +190,7 @@ describe('stall recovery (nudgeIntoAction — bounded retries, not just one shot
     const longAnswer = topics.join(' ')
     scriptRounds([{ tokens: [longAnswer] }])
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
 
     expect(streamChat).toHaveBeenCalledTimes(1)
     expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ content: longAnswer }))
@@ -239,7 +260,7 @@ describe('tool round-trip', () => {
       { tokens: ['It is sunny.'] },
     ])
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
     expect(onDone.mock.calls[0][0].content).toBe('Let me check. It is sunny.')
   })
 
@@ -286,7 +307,7 @@ describe('tool round-trip', () => {
       opts.onDone()
     })
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
     expect(roundCount).toBeGreaterThan(25)
     expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining('Final synthesized answer') }))
   })
@@ -309,7 +330,7 @@ describe('sources', () => {
       { tokens: ['answer'] },
     ])
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
     expect(onDone.mock.calls[0][0].sources.map(s => s.url)).toEqual(['https://a.com', 'https://b.com'])
   })
 
@@ -320,7 +341,7 @@ describe('sources', () => {
       { tokens: ['sunny'] },
     ])
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
     expect(onDone.mock.calls[0][0].sources).toEqual([])
   })
 })
@@ -389,7 +410,7 @@ describe('prompt-injection canary (guardrails.js, wired at the real choke point)
   it('passes a clean reply through untouched and reports no leak', async () => {
     scriptRounds([{ tokens: ['A perfectly normal answer.'] }])
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
     expect(onDone).toHaveBeenCalledWith(expect.objectContaining({
       content: 'A perfectly normal answer.',
       promptLeakDetected: false,
@@ -408,7 +429,7 @@ describe('prompt-injection canary (guardrails.js, wired at the real choke point)
       opts.onDone()
     })
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
     const call = onDone.mock.calls[0][0]
     expect(call.promptLeakDetected).toBe(true)
     expect(call.content).not.toMatch(/canary_/)
@@ -423,7 +444,7 @@ describe('prompt-injection canary (guardrails.js, wired at the real choke point)
       opts.onError(Object.assign(new Error('Aborted'), { name: 'AbortError' }))
     })
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
     const call = onDone.mock.calls[0][0]
     expect(call.aborted).toBe(true)
     expect(call.promptLeakDetected).toBe(true)
@@ -734,7 +755,7 @@ describe('empty final answer', () => {
       { tokens: ['The file lists three routes.'] },
     ])
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
 
     expect(onDone).toHaveBeenCalledWith(
       expect.objectContaining({ content: 'The file lists three routes.' }),
@@ -751,7 +772,7 @@ describe('empty final answer', () => {
       {},
     ])
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
 
     const { content } = onDone.mock.calls[0][0]
     expect(content.trim()).not.toBe('')
@@ -764,7 +785,7 @@ describe('empty final answer', () => {
       { tokens: ['42.'] },
     ])
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
 
     expect(onDone.mock.calls[0][0].content).toContain('42.')
     expect(streamChat).toHaveBeenCalledTimes(2)
@@ -1002,7 +1023,7 @@ describe('repeated tool calls', () => {
       { tokens: ['ok'] },
     ])
     const onDone = vi.fn()
-    await runAgent({ ...base, onDone })
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
     const sent = JSON.stringify(streamChat.mock.calls.at(-1)[0].messages)
     expect(sent).toMatch(/already called|repeated/i)
   })

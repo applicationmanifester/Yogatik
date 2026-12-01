@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '30.1.0'
+export const APP_VERSION = '30.2.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 30.1.0 — Desktop Startup, Firestore Key Sync & Agent Recovery'
+export const APP_CODENAME = 'Yogatik 30.2.0 — Resilient 10x Agent Retry & Backoff'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,31 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "30.2.0",
+    "title": "Yogatik 30.2.0: Resilient 10x Agent Retry & Backoff",
+    "date": "December 1, 2026",
+    "isLatest": true,
+    "highlights": [
+      "10x Agent Stall-Recovery Retries: Increased MAX_NUDGE_RETRIES to 10 with +5s progressive backoff per retry (5s, 10s, 15s, ..., 50s) and instant AbortSignal cancellation",
+      "Multi-Platform 30.2.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "⚡ Agent Reliability",
+        "items": [
+          {
+            "title": "10x Nudge Retries with +5s Progressive Backoff",
+            "description": "Agent stall recovery now retries up to 10 times with a +5s increasing delay after each attempt and live countdown status."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "30.1.0",
     "title": "Yogatik 30.1.0: Desktop Startup, Firestore Key Sync & Agent Recovery",
     "date": "December 1, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Desktop Startup & CSP Fix: Restored registerDisplayMediaHandler export and Vite/WASM-compatible CSP directives in electron/security.cjs",
       "Firestore API Key Sync & Regression Guards: Updated firestore.rules for apiKeys/profile/subcollections with automated regression tests",

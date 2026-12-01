@@ -586,6 +586,7 @@ export async function runAgent({
   resumeCheckpoint = null,
   onCheckpoint = null,
   skipCritique = false,
+  nudgeRetryStepMs = 5000,
 }) {
   const executionCtx = { conversationId: conversationId || null, projectId: projectId || null }
   // Multimodal callers (e.g. Live Cascade with camera/screen frames) pass an
@@ -1396,7 +1397,7 @@ function safelyParseToolArgs(raw) {
   // (or is genuinely finished, once hasIntent/isOnlyReasoning both go false)
   // must still stop, or a model that always "thinks about" one more step
   // never terminates.
-  const MAX_NUDGE_RETRIES = 2
+  const MAX_NUDGE_RETRIES = 10
   const nudgeIntoAction = async (maxRetries = MAX_NUDGE_RETRIES) => {
     let attempts = 0
     while (toolCallsToProcess.length === 0 && attempts < maxRetries) {
@@ -1415,6 +1416,24 @@ function safelyParseToolArgs(raw) {
       }
 
       attempts++
+      const delayMs = attempts * nudgeRetryStepMs
+      if (delayMs > 0) {
+        onStatus?.(`⚡ Waiting ${Math.round(delayMs / 1000)}s before retry (${attempts}/${maxRetries})…`)
+        await new Promise((resolve) => {
+          if (signal?.aborted) return resolve()
+          const onAbort = () => {
+            clearTimeout(timer)
+            resolve()
+          }
+          const timer = setTimeout(() => {
+            signal?.removeEventListener?.('abort', onAbort)
+            resolve()
+          }, delayMs)
+          signal?.addEventListener?.('abort', onAbort, { once: true })
+        })
+        throwIfAborted()
+      }
+
       onStatus?.(attempts > 1
         ? `⚡ Still working — checking again (${attempts}/${maxRetries})…`
         : '⚡ Proceeding to execute planned actions…')
