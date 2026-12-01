@@ -48,19 +48,51 @@ import {
 export default function TorrentManagerModal({ isOpen, onClose, showToast, isStandalone = false }) {
   const [torrents, setTorrents] = useState([])
 
-  const handlePopOut = () => {
+  const initialWindowParams = (() => {
+    try {
+      const wp = (typeof window !== 'undefined' && window.__YOGATIK_WINDOW_PARAMS__) || {}
+      const sp = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
+      return {
+        uri: wp.uri || sp?.get('uri') || '',
+        downloadPath: wp.downloadPath || sp?.get('downloadPath') || '',
+        strategy: wp.strategy || sp?.get('strategy') || 'rarest',
+      }
+    } catch {
+      return { uri: '', downloadPath: '', strategy: 'rarest' }
+    }
+  })()
+
+  const handlePopOut = async () => {
+    const params = {
+      ...(magnetInput.trim() ? { uri: magnetInput.trim() } : {}),
+      ...(targetPath ? { downloadPath: targetPath } : {}),
+      ...(downloadStrategy ? { strategy: downloadStrategy } : {}),
+    }
     if (typeof window !== 'undefined' && window.__YOGATIK_DESKTOP__?.openTorrentDownloader) {
-      window.__YOGATIK_DESKTOP__.openTorrentDownloader()
-      onClose?.()
+      try {
+        const res = await window.__YOGATIK_DESKTOP__.openTorrentDownloader(params)
+        if (res && res.success !== false && res.isOpened !== false) {
+          onClose?.()
+        } else {
+          showToast?.(res?.error || 'Could not open dedicated Torrent window')
+        }
+      } catch (err) {
+        showToast?.(`Could not open Torrent window: ${err?.message || err}`)
+      }
     } else {
-      const popupUrl = `${window.location.origin}${window.location.pathname}?torrent_downloader=1`
-      window.open(popupUrl, 'YogatikTorrentDownloader', 'width=1100,height=780')
-      onClose?.()
+      const qs = new URLSearchParams({ torrent_downloader: '1', ...params })
+      const popupUrl = `${window.location.origin}${window.location.pathname}?${qs.toString()}`
+      const win = window.open(popupUrl, 'YogatikTorrentDownloader', 'width=1100,height=780')
+      if (win) {
+        onClose?.()
+      } else {
+        showToast?.('Popup blocked — allow popups for Yogatik to open in a new window')
+      }
     }
   }
-  const [magnetInput, setMagnetInput] = useState('')
-  const [targetPath, setTargetPath] = useState('')
-  const [downloadStrategy, setDownloadStrategy] = useState('rarest')
+  const [magnetInput, setMagnetInput] = useState(initialWindowParams.uri)
+  const [targetPath, setTargetPath] = useState(initialWindowParams.downloadPath)
+  const [downloadStrategy, setDownloadStrategy] = useState(initialWindowParams.strategy === 'sequential' ? 'sequential' : 'rarest')
   const [boostingMap, setBoostingMap] = useState({})
   const [loading, setLoading] = useState(false)
   const [isAvailable, setIsAvailable] = useState(false)
@@ -111,7 +143,7 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
 
     if (avail) {
       getDefaultDownloadPath().then(p => {
-        if (typeof p === 'string' && p) setTargetPath(p)
+        if (typeof p === 'string' && p) setTargetPath(prev => prev || p)
       })
       fetchTorrents()
     }

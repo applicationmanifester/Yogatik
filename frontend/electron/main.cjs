@@ -309,6 +309,19 @@ function createWindow() {
 
   // External links open in the user's default browser, not inside the Electron window.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    // Route standalone tool popouts (e.g. window.open('...?torrent_downloader=1')) to native Electron tool windows
+    const toolMap = [
+      ['torrent_downloader=1', 'torrent_downloader'],
+      ['media_studio=1', 'media_studio'],
+      ['stock_trading=1', 'stock_trading'],
+      ['domain_hub=1', 'domain_hub'],
+    ]
+    for (const [needle, toolId] of toolMap) {
+      if (url.includes(needle)) {
+        getToolWindowsReg().then(m => m.createToolWindow?.(toolId)).catch(() => {})
+        return { action: 'deny' }
+      }
+    }
     if (/^https?:\/\//.test(url)) {
       shell.openExternal(url)
       return { action: 'deny' }
@@ -545,6 +558,15 @@ if (!gotLock) {
     createWindow()
     applyCSP(mainWindow)
 
+    // Register dedicated tool windows immediately so pop-outs (Torrent Downloader,
+    // Media Studio, Trading Terminal, Domain Hub) are never delayed or blocked by later init.
+    try {
+      const toolWins = require('./toolWindows.cjs')
+      toolWins.registerToolWindowsIpc?.({ dev: isDev, getMainWindow: getWindow })
+    } catch (err) {
+      log(`Tool windows IPC registration error: ${err.message}`)
+    }
+
     // Registered on the next turn of the loop, so the window is already on
     // screen and painting while these run. They land long before the renderer
     // finishes loading its own bundle, which is what makes this safe.
@@ -592,11 +614,9 @@ if (!gotLock) {
       // Cast Yogatik's own generated media to a UPnP/DLNA TV on the LAN.
       ;(async () => { const m = await getCastReg(); m.registerCastIpc?.() })()
       // Native BitTorrent P2P download & swarm manager
-      ;(async () => { const m = await getTorrentReg(); m.registerTorrentIpc?.(getWindow) })()
+      ;(async () => { try { const m = await getTorrentReg(); m.registerTorrentIpc?.(getWindow) } catch (err) { log(`Torrent IPC error: ${err.message}`) } })()
       // Dedicated Video Studio & Precision Trimmer window manager
-      ;(async () => { const m = await getVideoStudioReg(); m.registerVideoStudioIpc?.({ dev: isDev, getMainWindow: getWindow }) })()
-      // Dedicated Tool Windows (Media Studio, Trading Terminal, Torrent Downloader, Domain Hub)
-      ;(async () => { const m = await getToolWindowsReg(); m.registerToolWindowsIpc?.({ dev: isDev, getMainWindow: getWindow }) })()
+      ;(async () => { try { const m = await getVideoStudioReg(); m.registerVideoStudioIpc?.({ dev: isDev, getMainWindow: getWindow }) } catch (err) { log(`Video Studio IPC error: ${err.message}`) } })()
     })
 
     // Start the local search sidecar WITHOUT awaiting it.

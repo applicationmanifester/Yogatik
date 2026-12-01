@@ -96,4 +96,5 @@ const ActivityPanelInner = ({ conversationId, onClose }) => {
   )
 }
 
-export default React.memo(ActivityPanelInner)
+export const ActivityPanel = React.memo(ActivityPanelInner)
+export default ActivityPanel

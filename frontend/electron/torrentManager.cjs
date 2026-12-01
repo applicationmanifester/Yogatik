@@ -99,7 +99,7 @@ function stopTorrentSeeding(record) {
 /**
  * Configure low-level wire socket and event optimizations for maximum throughput
  */
-function setupTorrentOptimizations(torrent, record) {
+function setupTorrentOptimizations(torrent, record, getWindow) {
   if (!torrent || torrent._yogatikOptimized) return
   torrent._yogatikOptimized = true
 
@@ -128,16 +128,23 @@ function setupTorrentOptimizations(torrent, record) {
     })
   })
 
+  // Broadcast as soon as metadata arrives so filenames/sizes appear immediately
+  torrent.on('metadata', () => {
+    broadcastTorrentList(getWindow)
+  })
+
   // Catch any piece read/write or socket errors on this torrent
   torrent.on('error', (err) => {
     console.error('[Yogatik BitTorrent] Torrent error:', err?.message || err)
     record.error = err?.message || String(err)
+    broadcastTorrentList(getWindow)
   })
 
   // Auto-stop downloading and uploading peers once download is complete
   torrent.on('done', () => {
     console.log(`[Yogatik BitTorrent] Torrent ${torrent.name || torrent.infoHash} reached 100%. Auto-stopping seeding & disconnecting peers.`)
     stopTorrentSeeding(record)
+    broadcastTorrentList(getWindow)
   })
 
   if (torrent.done || (torrent.progress != null && torrent.progress >= 1)) {
@@ -267,7 +274,7 @@ function registerTorrentRecord(torrent, targetDir, getWindow) {
       error: null
     }
     activeTorrents.set(torrent.infoHash, record)
-    setupTorrentOptimizations(torrent, record)
+    setupTorrentOptimizations(torrent, record, getWindow)
   }
   startBroadcasting(getWindow)
   return record
@@ -356,11 +363,13 @@ function registerTorrentIpc(getWindow) {
     try {
       const torrentClient = await getWebTorrentClient()
 
-      // Check for duplicate magnet infoHash (case-insensitive) before adding
-      const btihMatch = typeof torrentSource === 'string' ? torrentSource.match(/urn:btih:([a-fA-F0-9]{40})/i) : null
+      // Check for duplicate magnet infoHash (40-char hex or 32-char Base32) before adding
+      const btihMatch = typeof torrentSource === 'string' ? torrentSource.match(/urn:btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})/i) : null
       if (btihMatch) {
-        const existingHash = btihMatch[1].toLowerCase()
-        const existing = activeTorrents.get(existingHash)
+        const rawHash = btihMatch[1].toLowerCase()
+        const existing = activeTorrents.get(rawHash) || [...activeTorrents.values()].find(r =>
+          r?.torrent?.magnetURI && r.torrent.magnetURI.toLowerCase().includes(`urn:btih:${rawHash}`)
+        )
         if (existing?.torrent) {
           return {
             success: true,
@@ -488,6 +497,7 @@ function registerTorrentIpc(getWindow) {
 
     try {
       stopTorrentSeeding(record)
+      broadcastTorrentList(getWindow)
       return { success: true }
     } catch (err) {
       return { success: false, error: err.message }
@@ -503,6 +513,7 @@ function registerTorrentIpc(getWindow) {
       record.userManuallyResumed = true
       record.paused = false
       record.torrent.resume()
+      broadcastTorrentList(getWindow)
       return { success: true }
     } catch (err) {
       return { success: false, error: err.message }
@@ -522,6 +533,7 @@ function registerTorrentIpc(getWindow) {
     if (!record || !record.torrent) return { success: false, error: 'Torrent not found' }
     const validStrategy = strategy === 'sequential' ? 'sequential' : 'rarest'
     record.torrent.strategy = validStrategy
+    broadcastTorrentList(getWindow)
     return { success: true, strategy: validStrategy }
   })
 
@@ -536,6 +548,7 @@ function registerTorrentIpc(getWindow) {
 
       record.torrent.destroy({ destroyStore: Boolean(deleteFiles) }, () => {
         activeTorrents.delete(infoHash)
+        broadcastTorrentList(getWindow)
       })
 
       if (deleteFiles && torrentPath && torrentName) {
@@ -550,6 +563,7 @@ function registerTorrentIpc(getWindow) {
       }
 
       activeTorrents.delete(infoHash)
+      broadcastTorrentList(getWindow)
       return { success: true }
     } catch (err) {
       return { success: false, error: err.message }

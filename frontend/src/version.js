@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '31.3.0'
+export const APP_VERSION = '31.4.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 31.3.0 — Always Show Selected Folder Name in Header'
+export const APP_CODENAME = 'Yogatik 31.4.0 — ActivityPanel Export Fix, Torrent Pop-Out Window & Live Swarm Sync'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,37 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "31.4.0",
+    "title": "Yogatik 31.4.0: ActivityPanel Export Fix, Torrent Pop-Out Window & Live Swarm Sync",
+    "date": "December 2, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Thinking & Actions Panel Fix: Restored named ActivityPanel export in ActivityPanel.jsx so opening the panel never crashes",
+      "Dedicated Torrent Window Fix: Registered tool windows synchronously on startup, routed window popouts properly, and preserved entered magnet/folder params",
+      "BitTorrent Swarm Sync: Added Base32 magnet duplicate detection and immediate list broadcasts on metadata, pause, resume, and remove",
+      "Multi-Platform 31.4.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "🐛 Stability & Desktop Fixes",
+        "items": [
+          {
+            "title": "Fixed Thinking & Actions Render Crash",
+            "description": "Exported ActivityPanel as both named and default export to match App.jsx lazy loading."
+          },
+          {
+            "title": "Fixed Torrent Dedicated Window & Live Sync",
+            "description": "Registered toolWindows IPC early, routed pop-out actions cleanly, and broadcast live torrent state changes immediately."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "31.3.0",
     "title": "Yogatik 31.3.0: Always Show Selected Folder Name in Header",
     "date": "December 1, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Header Folder Indicator: Always displays the active folder name in the header folder button even when it matches the chat title",
       "Multi-Platform 31.3.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"

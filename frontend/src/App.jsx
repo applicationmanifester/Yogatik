@@ -2021,7 +2021,7 @@ export default function App() {
       } else if (modal === 'diagnostics') {
         setShowDiagnosticsModal(true)
       } else if (modal === 'torrent_manager') {
-        setShowTorrentModal(true)
+        handleOpenTorrentDownloader(props)
       } else if (modal === 'mcp') {
         setShowMcpModal(true)
       } else if (modal === 'app_overview') {
