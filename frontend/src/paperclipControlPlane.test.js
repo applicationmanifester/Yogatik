@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import 'fake-indexeddb/auto'
 import {
   _resetControlPlaneCache,
+  allocateTaskWorkspace,
   buildOrgTree,
   checkAgentBudget,
   deleteGoal,
@@ -10,15 +11,22 @@ import {
   listApprovals,
   listAuditLog,
   listBoardTasks,
+  listExternalAdapters,
   listGoals,
   listHeartbeatRuns,
+  listTaskRuns,
   moveBoardTask,
   recordAgentSpend,
+  recordTaskRun,
+  registerExternalAdapter,
+  releaseTaskWorkspace,
   resolveApproval,
   runAgentHeartbeat,
+  unregisterExternalAdapter,
   updateAgentGovernance,
   upsertBoardTask,
   upsertGoal,
+  wakeAgentOnTaskEvent,
 } from './paperclipControlPlane'
 import { paperclipTool } from './tools/paperclipTool'
 
@@ -130,5 +138,51 @@ describe('paperclipControlPlane', () => {
 
     const emptyGoal = await paperclipTool.execute({ action: 'create_goal', title: '' })
     expect(emptyGoal.success).toBe(false)
+  })
+
+  it('records per-task run provenance, wakes on task events, manages BYOA adapters, and isolates task workspaces', async () => {
+    const task = await upsertBoardTask({
+      title: 'Implement Paperclip Provenance',
+      agentId: 'agent_coder',
+      agent: 'Coder',
+    })
+
+    const ws = await allocateTaskWorkspace(task.id, { path: '/tmp/wt-coder-1', branch: 'feat/provenance' })
+    expect(ws.isolated).toBe(true)
+    expect(ws.branch).toBe('feat/provenance')
+
+    const run = await recordTaskRun(task.id, {
+      agentId: 'agent_coder',
+      actorType: 'cli',
+      status: 'succeeded',
+      summary: 'Implemented run history',
+      costUsd: 0.04,
+      tokensUsed: 1200,
+      toolCalls: ['fs_read', 'fs_write'],
+      filesChanged: ['src/paperclipControlPlane.js'],
+    })
+    expect(run.workspacePath).toBe('/tmp/wt-coder-1')
+
+    const runs = await listTaskRuns(task.id)
+    expect(runs).toHaveLength(1)
+    expect(runs[0].filesChanged).toEqual(['src/paperclipControlPlane.js'])
+
+    const wakeRun = await wakeAgentOnTaskEvent('agent_coder', task.id, {
+      executor: async () => ({ summary: 'Woke on assignment', costUsd: 0.01 }),
+    })
+    expect(wakeRun.status).toBe('ok')
+
+    const adapter = await registerExternalAdapter({
+      id: 'claude-code',
+      name: 'Claude Code CLI',
+      kind: 'cli',
+      command: 'claude -p',
+      capabilities: ['code', 'terminal'],
+    })
+    expect(adapter.id).toBe('claude-code')
+    expect((await listExternalAdapters()).some(a => a.id === 'claude-code')).toBe(true)
+    expect(await unregisterExternalAdapter('claude-code')).toBe(true)
+
+    expect(await releaseTaskWorkspace(task.id)).toBe(true)
   })
 })

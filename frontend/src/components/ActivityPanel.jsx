@@ -14,7 +14,7 @@ import { subscribeActivity } from '../activityStream'
  * which is the bug StreamingMessage.jsx exists to avoid. Only this panel
  * re-renders here, and activityStream coalesces to one animation frame.
  */
-export function ActivityPanel({ conversationId, onClose }) {
+const ActivityPanelInner = ({ conversationId, onClose }) => {
   const [act, setAct] = useState(() => ({ reasoning: '', answer: '', steps: [], running: false }))
   const thinkRef = useRef(null)
   const stickRef = useRef(true)

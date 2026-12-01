@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react'
+import React, { memo, useMemo } from 'react'
 import { Activity, Zap } from 'lucide-react'
 import { getModelContextLimits } from '../compaction'
 import {

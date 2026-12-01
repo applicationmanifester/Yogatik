@@ -828,3 +828,171 @@ export function stopHeartbeatScheduler() {
     heartbeatTimer = null
   }
 }
+
+// ── Per-Task Run History & Actor Provenance ────────────────────────────────
+
+const MAX_TASK_RUNS = 25
+
+/**
+ * Record an execution run on a specific board task with full actor provenance
+ * (agentId, adapter/runtime, cost, tokens, tool calls, modified files, workspace).
+ */
+export async function recordTaskRun(taskId, run = {}) {
+  const state = await loadState()
+  const idx = state.tasks.findIndex(t => t.id === taskId)
+  if (idx < 0) throw new Error(`Task not found: ${taskId}`)
+
+  const entry = {
+    id: run.id || `trun_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    agentId: run.agentId || state.tasks[idx].agentId || 'agent_yogatik',
+    actorType: run.actorType || 'builtin',
+    status: run.status || 'succeeded',
+    summary: String(run.summary || '').slice(0, 500),
+    costUsd: Number(run.costUsd || 0),
+    tokensUsed: Number(run.tokensUsed || 0),
+    toolCalls: Array.isArray(run.toolCalls) ? run.toolCalls.slice(0, 30) : [],
+    filesChanged: Array.isArray(run.filesChanged) ? run.filesChanged.slice(0, 50) : [],
+    workspacePath: run.workspacePath || state.tasks[idx].workspace?.path || null,
+    startedAt: run.startedAt || Date.now(),
+    finishedAt: run.finishedAt || Date.now(),
+  }
+
+  const existingRuns = Array.isArray(state.tasks[idx].runs) ? state.tasks[idx].runs : []
+  const updatedTask = {
+    ...state.tasks[idx],
+    runs: [entry, ...existingRuns].slice(0, MAX_TASK_RUNS),
+    costUsd: Number(((state.tasks[idx].costUsd || 0) + entry.costUsd).toFixed(6)),
+  }
+  const tasks = [...state.tasks]
+  tasks[idx] = updatedTask
+
+  const updatedState = { ...state, tasks }
+  await saveState(updatedState)
+  await recordAudit(updatedState, {
+    actor: entry.agentId,
+    action: `task.run.${entry.status}`,
+    targetId: taskId,
+    detail: entry.summary.slice(0, 140),
+    costUsd: entry.costUsd,
+  })
+  return entry
+}
+
+export async function listTaskRuns(taskId) {
+  const state = await loadState()
+  const task = state.tasks.find(t => t.id === taskId)
+  return Array.isArray(task?.runs) ? task.runs : []
+}
+
+// ── Event-Driven Heartbeat Wakeup ──────────────────────────────────────────
+
+/**
+ * Wake an agent immediately in response to a task assignment or comment event.
+ */
+export async function wakeAgentOnTaskEvent(agentId, taskId, opts = {}) {
+  const state = await loadState()
+  const task = state.tasks.find(t => t.id === taskId)
+  if (!task) throw new Error(`Task not found: ${taskId}`)
+  return runAgentHeartbeat(agentId, {
+    trigger: opts.trigger || `event:${taskId}`,
+    executor: opts.executor,
+  })
+}
+
+// ── Bring Your Own Agent (BYOA) External CLI / HTTP Adapters ───────────────
+
+/**
+ * Register an external agent runtime (e.g. claude-code, codex, gemini-cli, custom HTTP)
+ * so Paperclip tasks can be assigned to external CLIs alongside built-in agents.
+ */
+export async function registerExternalAdapter({ id, name, kind = 'cli', command = '', endpoint = '', capabilities = [] }) {
+  if (!id || !name) throw new Error('Adapter id and name are required')
+  const state = await loadState()
+  const adapters = { ...(state.adapters || {}) }
+  const entry = {
+    id: String(id).trim(),
+    name: String(name).trim(),
+    kind,
+    command: String(command || '').trim(),
+    endpoint: String(endpoint || '').trim(),
+    capabilities: Array.isArray(capabilities) ? capabilities : [],
+    registeredAt: adapters[id]?.registeredAt || Date.now(),
+    updatedAt: Date.now(),
+  }
+  adapters[entry.id] = entry
+  const updatedState = { ...state, adapters }
+  await saveState(updatedState)
+  await recordAudit(updatedState, {
+    actor: 'user',
+    action: 'adapter.register',
+    targetId: entry.id,
+    detail: `${entry.name} (${entry.kind})`,
+  })
+  return entry
+}
+
+export async function listExternalAdapters() {
+  const state = await loadState()
+  return Object.values(state.adapters || {})
+}
+
+export async function unregisterExternalAdapter(id) {
+  const state = await loadState()
+  const adapters = { ...(state.adapters || {}) }
+  if (!adapters[id]) return false
+  delete adapters[id]
+  const updatedState = { ...state, adapters }
+  await saveState(updatedState)
+  await recordAudit(updatedState, {
+    actor: 'user',
+    action: 'adapter.unregister',
+    targetId: id,
+    detail: `Removed adapter ${id}`,
+  })
+  return true
+}
+
+// ── Isolated Workspace / Worktree Allocation per Task ──────────────────────
+
+export async function allocateTaskWorkspace(taskId, { path: wsPath, branch = null, isolated = true } = {}) {
+  if (!wsPath) throw new Error('Workspace path is required')
+  const state = await loadState()
+  const idx = state.tasks.findIndex(t => t.id === taskId)
+  if (idx < 0) throw new Error(`Task not found: ${taskId}`)
+
+  const workspace = {
+    path: String(wsPath),
+    branch: branch || `paperclip/${taskId}`,
+    isolated: Boolean(isolated),
+    createdAt: Date.now(),
+  }
+  const tasks = [...state.tasks]
+  tasks[idx] = { ...tasks[idx], workspace }
+  const updatedState = { ...state, tasks }
+  await saveState(updatedState)
+  await recordAudit(updatedState, {
+    actor: tasks[idx].agentId || 'system',
+    action: 'task.workspace.allocate',
+    targetId: taskId,
+    detail: `${workspace.path} (${workspace.branch})`,
+  })
+  return workspace
+}
+
+export async function releaseTaskWorkspace(taskId) {
+  const state = await loadState()
+  const idx = state.tasks.findIndex(t => t.id === taskId)
+  if (idx < 0) return false
+  const tasks = [...state.tasks]
+  const prevPath = tasks[idx].workspace?.path || ''
+  tasks[idx] = { ...tasks[idx], workspace: null }
+  const updatedState = { ...state, tasks }
+  await saveState(updatedState)
+  await recordAudit(updatedState, {
+    actor: 'system',
+    action: 'task.workspace.release',
+    targetId: taskId,
+    detail: prevPath ? `Released ${prevPath}` : 'Released workspace',
+  })
+  return true
+}
