@@ -585,19 +585,6 @@ export default function App() {
     return () => { cancelled = true }
   }, [])
 
-  const handleLoadLocalModel = useCallback(async (modelId) => {
-    const targetMdl = modelId || DEFAULT_LOCAL_MODEL
-    setLocalBoot({ progress: 0, text: 'Loading on-device model…' })
-    try {
-      await loadLocalModel(targetMdl, p => setLocalBoot(p))
-      setLocalBoot({ ready: true })
-      refreshModels()
-      regenerate()
-    } catch (err) {
-      setLocalBoot({ error: err.message })
-    }
-  }, [loadLocalModel, refreshModels, regenerate, DEFAULT_LOCAL_MODEL, setLocalBoot])
-
   const backupInput = useRef(null)
   const [toolPrefs, setToolPrefs] = useState([])
   const [capQuery, setCapQuery] = useState('') // Capabilities page: filters the 200+ tool list
@@ -4745,6 +4732,19 @@ export default function App() {
     if (targetConv?.id) { try { await trimConversationFrom(targetConv.id, lastUser) } catch {} }
     sendRef.current?.(prompt, imageToResend)
   }, [isStreamingHere, conversationsRef, setConversations, trimConversationFrom, sendRef])
+
+  const handleLoadLocalModel = useCallback(async (modelId) => {
+    const targetMdl = modelId || DEFAULT_LOCAL_MODEL
+    setLocalBoot({ progress: 0, text: 'Loading on-device model…' })
+    try {
+      await loadLocalModel(targetMdl, p => setLocalBoot(p))
+      setLocalBoot({ ready: true })
+      refreshModels()
+      regenerate()
+    } catch (err) {
+      setLocalBoot({ error: err.message })
+    }
+  }, [loadLocalModel, refreshModels, regenerate, DEFAULT_LOCAL_MODEL, setLocalBoot])
 
   const resumeTurn = useCallback(async (failedMsg) => {
     if (isStreamingHere) return
