@@ -1328,6 +1328,7 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
     scores['spawn_agents'] = 175
     scores['memory'] = 160
     scores['doc_export'] = 150
+    scores['hireco_jobs'] = Math.max(scores['hireco_jobs'] || 0, 140)
   } else if (/\b(coder|programmer|developer|software engineer)\b/i.test(personaLower)) {
     scores['fs_read'] = Math.max(scores['fs_read'] || 0, 210)
     scores['fs_write'] = Math.max(scores['fs_write'] || 0, 200)
@@ -1424,7 +1425,8 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
       scores['doc_export'] = 60
     }
   }
-  if (/\b(job|career|hire|naukri|indeed|internship|resume|salary|opening)\b/i.test(text)) {
+  if (/hireco|hireco-jobs|\b(jobs?|careers?|hiring|hire|naukri|indeed|internship|resume|salary|openings?)\b/i.test(text)) {
+    scores['hireco_jobs'] = 260
     scores['job_search'] = 200
     scores['social_post_generator'] = 120
     scores['doc_export'] = 100
