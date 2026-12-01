@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '31.0.0'
+export const APP_VERSION = '31.1.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 31.0.0 — Clean Composer, Streamlined Header & Reliable Provider Routing'
+export const APP_CODENAME = 'Yogatik 31.1.0 — Startup TDZ Crash Fix, Clean Composer & Direct Provider Routing'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,37 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "31.1.0",
+    "title": "Yogatik 31.1.0: Startup TDZ Crash Fix, Clean Composer & Direct Provider Routing",
+    "date": "December 1, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Startup Render Fix: Resolved the 'Cannot access Du before initialization' TDZ crash by reordering handleLoadLocalModel after regenerate in App.jsx",
+      "Direct Provider Execution: Removed client-side circuit breaker and token-bucket rate limiter blocking so requests reach providers cleanly",
+      "Streamlined Composer & Header UI: Fixed placeholder clipping, removed duplicate composer/header controls, and compacted vertical spacing",
+      "Multi-Platform 31.1.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "🐛 Stability & UI Fixes",
+        "items": [
+          {
+            "title": "Eliminated Startup TDZ Crash",
+            "description": "Moved handleLoadLocalModel declaration after refreshModels and regenerate so production bundles initialize without ReferenceError."
+          },
+          {
+            "title": "Cleaner Composer & Actionable Error Cards",
+            "description": "Fixed clipped placeholder text, removed duplicate controls, and surfaced concise technical previews with Auto-Pick Model recovery."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "31.0.0",
     "title": "Yogatik 31.0.0: Clean Composer, Streamlined Header & Reliable Provider Routing",
     "date": "December 1, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Direct Provider Execution: Removed client-side circuit breaker and token-bucket rate limiter blocking so requests reach providers cleanly",
       "Streamlined Composer & Header UI: Fixed placeholder clipping, removed duplicate composer/header controls, and compacted vertical spacing",
