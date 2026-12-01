@@ -82,8 +82,16 @@ function dedupeKey(provider, id) {
     const safe = String(id || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 200);
     return `${provider}_${safe || 'unknown'}`;
 }
+/**
+ * Convert Razorpay seconds-since-epoch to milliseconds.
+ * Throws if timestamp is missing - webhooks should always provide it.
+ * The caller provides explicit `now` for failure/cancel events.
+ */
 function parseRazorpayTimestamp(seconds) {
-    return seconds ? seconds * 1000 : Date.now();
+    if (seconds === undefined) {
+        throw new Error('Razorpay timestamp missing in webhook payload');
+    }
+    return seconds * 1000;
 }
 // ─────────────────────────────────────────────────────────────────────────────
 // Razorpay Event Builder

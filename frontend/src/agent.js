@@ -68,6 +68,8 @@ import { queryConceptGraph, synthesizeInsight, processConversation } from './con
 import { runDriveCycle, createGoal, getActiveGoals, generateAwaySummary, logCycle } from './driveCycle'
 import { assessResponse, regenerationPrompt, continuationPrompt as watchdogContinuationPrompt, isToolReceiptStub, isRetryableError, retryDelay } from './responseWatchdog'
 import { buildUiTelemetryBlock } from './uiContext'
+import { assessCognitiveComplexity, selectCognitiveLenses, shiftPerspective, buildDeepReasoningDirective, runAdversarialCritique, recordTurnLearning } from './cognitivePipeline'
+import { getCriticModel } from './smartRouter'
 
 /** Durable memories the user asked to keep, injected so the model recalls them
  *  without needing a memory tool call (like ChatGPT/Claude memory). */
@@ -577,6 +579,7 @@ export async function runAgent({
   relentlessMode = false,
   resumeCheckpoint = null,
   onCheckpoint = null,
+  skipCritique = false,
 }) {
   const executionCtx = { conversationId: conversationId || null, projectId: projectId || null }
   // Multimodal callers (e.g. Live Cascade with camera/screen frames) pass an
@@ -706,6 +709,28 @@ export async function runAgent({
   const skillBlock = activeSkill?.system ? `\n\nACTIVE SKILL — "${activeSkill.name}":\n${activeSkill.system}` : ''
   const agentBlock = activeAgent?.system ? `\n\nACTIVE AGENT — "${activeAgent.name}" (${activeAgent.role || 'agent'}):\n${activeAgent.system}` : ''
   const isLocalProvider = provider === 'local' || provider === 'webllm'
+  const resolvedFeatures = resolveFeatures(chatPrefs)
+  const cognitiveProfile = assessCognitiveComplexity(userText, {
+    toolCount: toolsEnabled ? 1 : 0,
+    isLocalProvider,
+    adaptiveEnabled: resolvedFeatures?.adaptiveReasoning !== false,
+    critiqueEnabled: !skipCritique && resolvedFeatures?.adversarialCritique !== false,
+    planMode: Boolean(planMode),
+    persona,
+  })
+  const activeLenses = selectCognitiveLenses(userText, {
+    taskType: cognitiveProfile.taskType,
+    level: cognitiveProfile.level,
+    persona,
+  })
+  const visitedLensIds = activeLenses.map(l => l.id)
+  let perspectiveShifts = 0
+  const deepReasoningDirective = buildDeepReasoningDirective({
+    level: cognitiveProfile.level,
+    taskType: cognitiveProfile.taskType,
+    hasTools: Boolean(toolsEnabled),
+    lenses: activeLenses,
+  })
 
   let taskBlock = ''
   try { taskBlock = todoBlock(todosList) } catch { taskBlock = '' }
@@ -719,7 +744,7 @@ export async function runAgent({
   const systemBase = (isLocalProvider
     ? buildLocalSystemPrompt({ persona, workspaceRootInfo }) + skillBlock + agentBlock + styleBlock + projectBlock + taskBlock + mentionedSkillsBlock + capabilityMode + memBlock
     : buildSystemPrompt({ webEnabled: webAvailable, persona, planMode, workspaceRootInfo }) + skillBlock + agentBlock + styleBlock + projectBlock + taskBlock + mentionedSkillsBlock + capabilityMode + memBlock
-  ) + mcpBlock + safetyDirective + canaryDirective + constitutionBlock
+  ) + mcpBlock + safetyDirective + canaryDirective + constitutionBlock + deepReasoningDirective
 
   // Use dynamic context limits based on conversation complexity
   const limits = getDynamicContextLimits(provider, model, history)
@@ -1094,14 +1119,14 @@ export async function runAgent({
     || /gpt-4|claude|gemini|o1|o3/i.test(String(model || ''))
   const isLocalOrSmall = ['ollama', 'local', 'chromeai', 'webllm'].includes(String(provider || '').toLowerCase())
     || /(:11434|:1234|1b|2b|3b|7b|8b|mini|nano)/i.test(String(model || ''))
-  const optimalToolLimit = isHighCapModel && !isLocalOrSmall ? 96 : (isLocalOrSmall ? 24 : 48)
+  const providerCaps = typeof getProviderCapabilities === 'function' ? (getProviderCapabilities(provider) || {}) : {}
+  let toolMode = toolsEnabled ? (initialToolMode || (providerCaps.tools === false ? 'prompted' : 'native')) : 'off'
+  const optimalToolLimit = (isLocalOrSmall || toolMode === 'prompted') ? 14 : (isHighCapModel ? 36 : 28)
   const activeWorkspaceMode = chatPrefs?.workspace_mode || chatPrefs?.workspaceMode || 'omni'
   const schemas = rawSchemas ? prioritizeToolSchemas(rawSchemas, userText, { limit: optimalToolLimit, persona, agent: activeAgent?.id, workspaceMode: activeWorkspaceMode }) : rawSchemas
 
   // 'native' → OpenAI-style tools array. 'prompted' → JSON protocol in the
   // system prompt, for models that 400 on a tools array or providers that lack native tool support (e.g. NVIDIA, local).
-  const providerCaps = typeof getProviderCapabilities === 'function' ? (getProviderCapabilities(provider) || {}) : {}
-  let toolMode = toolsEnabled ? (initialToolMode || (providerCaps.tools === false ? 'prompted' : 'native')) : 'off'
   let tools = toolMode === 'native' ? schemas : null
 
   // A model can start ALREADY in prompted mode via initialToolMode (every
@@ -1725,7 +1750,21 @@ function safelyParseToolArgs(raw) {
         const lastOutcome = executionTracker.history[executionTracker.history.length - 1]
         if (lastOutcome && !lastOutcome.isSuccess && !signal?.aborted) {
           const isStagnant = detectStagnation(executionTracker)
-          const reworkMsg = buildReworkFeedbackMessage(executionTracker, { isStagnant })
+          let reworkMsg = buildReworkFeedbackMessage(executionTracker, { isStagnant })
+          let shiftedLens = null
+          if (isStagnant && resolvedFeatures?.adaptiveReasoning !== false) {
+            const shift = shiftPerspective({
+              visitedLensIds,
+              taskType: cognitiveProfile.taskType,
+              failureReason: lastOutcome.error || lastOutcome.action || 'repeated failure',
+            })
+            shiftedLens = shift.nextLens
+            if (shiftedLens && !visitedLensIds.includes(shiftedLens.id)) {
+              visitedLensIds.push(shiftedLens.id)
+            }
+            perspectiveShifts++
+            reworkMsg += `\n\n${shift.directive}`
+          }
           const lastMsg = messages[messages.length - 1]
           if (lastMsg && lastMsg.role === 'user' && typeof lastMsg.content === 'string') {
             lastMsg.content += `\n\n${reworkMsg}`
@@ -1735,9 +1774,11 @@ function safelyParseToolArgs(raw) {
               content: reworkMsg,
             })
           }
-          onStatus?.(isStagnant
-            ? '⚠️ Stagnation detected — pivoting implementation strategy…'
-            : '🔄 Autonomous rework: Diagnosing failure & applying code fixes…')
+          onStatus?.(shiftedLens
+            ? `🔄 Stagnation detected — shifting perspective to ${shiftedLens.label}…`
+            : isStagnant
+              ? '⚠️ Stagnation detected — pivoting implementation strategy…'
+              : '🔄 Autonomous rework: Diagnosing failure & applying code fixes…')
         } else if (lastOutcome && lastOutcome.isSuccess && !signal?.aborted && rounds < maxRounds) {
           const stepSummary = lastOutcome.action ? `Completed ${lastOutcome.action}` : 'Action completed successfully'
           const momentumDirective = buildAutonomousMomentumDirective({
@@ -2016,9 +2057,45 @@ function safelyParseToolArgs(raw) {
       }
     }
 
+    let critiqueResult = null
+    if (cognitiveProfile.shouldCritique && !watchdogEscalate && visibleAnswer(cleanedContent) && !signal?.aborted) {
+      onStatus?.('🧠 Verifying reasoning & checking edge cases…')
+      const critic = getCriticModel({
+        primaryProvider: provider,
+        primaryModel: model,
+        keysByProvider: { [provider]: apiKey },
+      })
+      critiqueResult = await runAdversarialCritique({
+        draft: cleanedContent,
+        userText,
+        toolResults,
+        chatComplete,
+        provider: critic.provider,
+        model: critic.model,
+        apiKey: critic.apiKey || apiKey,
+        signal,
+      })
+      if (!critiqueResult.passed && critiqueResult.revisedAnswer) {
+        cleanedContent = critiqueResult.revisedAnswer
+      }
+    }
+
     const leak = checkCanaryForLeak(canaryToken, cleanedContent, executionCtx.conversationId)
     if (leak.redacted) cleanedContent = leak.text
     const incompleteSynthesis = isToolReceiptStub(cleanedContent)
+
+    recordTurnLearning({
+      userText,
+      taskType: cognitiveProfile.taskType,
+      level: cognitiveProfile.level,
+      rounds,
+      toolResults,
+      stagnationDetected: Boolean(executionTracker && detectStagnation(executionTracker).stagnant),
+      critiqueResult,
+      lensesUsed: visitedLensIds,
+      perspectiveShifts,
+    }).catch(() => {})
+
     const finalCheckpoint = {
       round: rounds,
       messages: [...messages],
@@ -2027,7 +2104,22 @@ function safelyParseToolArgs(raw) {
       actionCount: Object.keys(toolResults).length,
       timestamp: Date.now(),
     }
-    onDone?.({ content: cleanedContent, toolResults, sources, toolMode, promptLeakDetected: leak.leaked, watchdogEscalate, trace: traceRef ? [...traceRef] : undefined, incompleteSynthesis, checkpoint: finalCheckpoint, telemetry: lastTelemetry })
+    onDone?.({
+      content: cleanedContent,
+      toolResults,
+      sources,
+      toolMode,
+      promptLeakDetected: leak.leaked,
+      watchdogEscalate,
+      trace: traceRef ? [...traceRef] : undefined,
+      incompleteSynthesis,
+      checkpoint: finalCheckpoint,
+      telemetry: lastTelemetry,
+      cognitiveLevel: cognitiveProfile.level,
+      lenses: visitedLensIds,
+      perspectiveShifts,
+      critiqueApplied: Boolean(critiqueResult && !critiqueResult.passed && critiqueResult.revisedAnswer),
+    })
   } catch (err) {
     if (reflexTrack) {
       const savedMs = reflexTrack.hit ? Math.max(0, Date.now() - reflexTrack.startTime) : 0

@@ -132,7 +132,7 @@ export class Body {
     if (!this.static) { this.vel = this.vel.sub(impulse.mul(1 / this.mass)); events.push({ type: 'impulse', body: this.id }); }
     if (!other.static) { other.vel = other.vel.add(impulse.mul(1 / other.mass)); events.push({ type: 'impulse', body: other.id }); }
 
-    const overlap = r1 + r2 - this.pos.dist(other.pos);
+    const overlap = this.radius + other.radius - this.pos.dist(other.pos);
     const correction = normal.mul(overlap * 0.5);
     if (!this.static) this.pos = this.pos.sub(correction);
     if (!other.static) other.pos = other.pos.add(correction);

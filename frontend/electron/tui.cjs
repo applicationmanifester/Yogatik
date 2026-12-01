@@ -194,25 +194,38 @@ async function sendMessage(text) {
     `)
 
     // Listen for streaming updates from renderer
-    ipcMain.on('tui:stream-token', (_, token) => {
+    const cleanupListeners = () => {
+      ipcMain.removeListener('tui:stream-token', onToken)
+      ipcMain.removeListener('tui:stream-done', onDone)
+      ipcMain.removeListener('tui:stream-error', onError)
+    }
+
+    const onToken = (_, token) => {
       streamingContent += token
       updateStreamingMessage(streamingContent)
-    })
+    }
 
-    ipcMain.once('tui:stream-done', (_, fullContent) => {
+    const onDone = (_, fullContent) => {
+      cleanupListeners()
       isStreaming = false
       streamingContent = fullContent
       updateStreamingMessage(fullContent)
       win.close()
-    })
+    }
 
-    ipcMain.once('tui:stream-error', (_, error) => {
+    const onError = (_, error) => {
+      cleanupListeners()
       isStreaming = false
       appendMessage('system', `{red-fg}Error: ${error}{/red-fg}`)
       win.close()
-    })
+    }
+
+    ipcMain.on('tui:stream-token', onToken)
+    ipcMain.once('tui:stream-done', onDone)
+    ipcMain.once('tui:stream-error', onError)
 
   } catch (err) {
+    ipcMain.removeAllListeners('tui:stream-token')
     isStreaming = false
     appendMessage('system', `{red-fg}Error: ${err.message}{/red-fg}`)
     win.close()

@@ -37,7 +37,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: frontend
-        run: npm install
+        run: npm ci || npm install
 
       - name: Build web app
         working-directory: frontend
@@ -114,7 +114,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: frontend
-        run: npm install
+        run: npm ci || npm install
 
       - name: Build web app
         working-directory: frontend

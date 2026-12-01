@@ -79,3 +79,4 @@ validate*.js
 .yogatik_explored
 recent.ps1
 *.ps1
+rust/yogatik-accel/target/

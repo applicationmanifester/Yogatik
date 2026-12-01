@@ -90,7 +90,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: frontend
-        run: npm install
+        run: npm ci || npm install
 
       - name: Build desktop app
         working-directory: frontend
@@ -103,7 +103,7 @@ jobs:
 
       - name: Install Yogatik Browser dependencies
         working-directory: yogatik-browser
-        run: npm install
+        run: npm ci || npm install
 
       - name: Build Yogatik Browser
         working-directory: yogatik-browser

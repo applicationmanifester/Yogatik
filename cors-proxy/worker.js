@@ -54,11 +54,20 @@ export function resetRateLimits() {
   rateLimitMap.clear();
 }
 
+function resolveCorsOrigin(requestOrigin, env) {
+  const configured = env?.ALLOWED_ORIGINS;
+  if (!configured) return '*';
+  const allowlist = String(configured).split(',').map(s => s.trim()).filter(Boolean);
+  if (allowlist.length === 0) return '*';
+  return allowlist.includes(requestOrigin) ? requestOrigin : allowlist[0];
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const target = url.searchParams.get('target') || request.headers.get('x-target-url');
     const origin = request.headers.get('origin') || 'unknown';
+    const corsOrigin = resolveCorsOrigin(origin, env);
     
     if (!target) {
       return new Response('Missing target parameter', { status: 400 });
@@ -69,6 +78,10 @@ export default {
       targetUrl = new URL(target);
     } catch {
       return new Response('Invalid target URL', { status: 400 });
+    }
+
+    if (targetUrl.protocol !== 'https:') {
+      return new Response('Only HTTPS targets are allowed', { status: 403 });
     }
     
     const isAllowed = ALLOWED_HOSTS.has(targetUrl.hostname);
@@ -93,7 +106,7 @@ export default {
         return new Response('Rate limit exceeded', { 
           status: 429,
           headers: {
-            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Origin': corsOrigin,
             'Retry-After': String(Math.ceil((rateLimit.windowStart + RATE_LIMIT_WINDOW_MS - now) / 1000))
           }
         });
@@ -101,7 +114,14 @@ export default {
       rateLimit.count++;
       rateLimit.targets.add(targetUrl.hostname);
     } else {
-      if (rateLimitMap.size >= 10_000) rateLimitMap.clear(); // SECURITY FIX #3: cap map growth under spoofed Origins
+      if (rateLimitMap.size >= 10_000) {
+        // Evict oldest 1,000 entries instead of wiping all counters
+        let removed = 0;
+        for (const k of rateLimitMap.keys()) {
+          rateLimitMap.delete(k);
+          if (++removed >= 1_000) break;
+        }
+      }
       rateLimitMap.set(origin, { count: 1, windowStart: now, targets: new Set([targetUrl.hostname]) });
     }
     
@@ -126,7 +146,7 @@ export default {
       return new Response(null, {
         status: 204,
         headers: {
-          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Origin': corsOrigin,
           'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
           'Access-Control-Allow-Headers': '*, Content-Type, Authorization, X-API-Key, X-Target-URL, X-Kite-Version',
           'Access-Control-Max-Age': '86400'
@@ -142,12 +162,12 @@ export default {
         method: request.method,
         headers,
         body,
-        redirect: 'follow'
+        redirect: 'manual'
       });
       
       // Return with CORS headers
       const responseHeaders = new Headers(response.headers);
-      responseHeaders.set('Access-Control-Allow-Origin', '*');
+      responseHeaders.set('Access-Control-Allow-Origin', corsOrigin);
       responseHeaders.set('Access-Control-Expose-Headers', '*');
       
       return new Response(response.body, {

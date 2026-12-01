@@ -122,6 +122,7 @@ export const spawnAgentsTool = {
             use_web_search: !isFreshContext && (!def?.tools?.length || def.tools.includes('web_search')),
             disabledTools: [...disabled],
             agent_override: def || undefined,
+            skip_critique: true,
             channel: `subagent-${Math.random().toString(36).slice(2, 8)}`,
             workspace_id: slot.conversationId,
           },

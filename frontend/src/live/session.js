@@ -62,7 +62,6 @@ import { createMicCapture, createPlayer, base64ToPcm16, setupDeviceChangeRecover
 import { createCamera, createScreenCapture, formatScreenShareError, switchCamera as switchCameraTrack } from './video'
 import { enumerate, nextCamera, loadPreferredDevices, savePreferredDevices } from './devices'
 import { setSharedVisualSource, clearSharedVisualSource } from '../vision/source'
-import { executeTool, getToolSchemas } from '../tools/index'
 import { resolveCameraAction } from './guard'
 import { END_REASON } from './metrics'
 
@@ -119,6 +118,7 @@ You can see them through their camera and hear them through their microphone. Be
 
   async function runToolCalls(calls) {
     emit({ type: 'tools', names: calls.map(c => c.name) })
+    const { executeTool } = await import('../tools/index')
     const responses = await Promise.all(calls.map(async (c) => {
       try {
         return { id: c.id, name: c.name, result: await executeTool(c.name, c.args || {}) }
@@ -175,7 +175,8 @@ You can see them through their camera and hear them through their microphone. Be
       try { resumeHandle = localStorage.getItem('yogatik_live_resume') } catch {}
     }
     ws = new WebSocket(liveEndpoint(apiKey))
-    ws.onopen = () => {
+    ws.onopen = async () => {
+      const { getToolSchemas } = await import('../tools/index')
       ws.send(JSON.stringify(buildSetup({
         model,
         systemInstruction: systemInstruction(),

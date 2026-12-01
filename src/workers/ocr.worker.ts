@@ -13,30 +13,34 @@ const s3 = new S3Client({ region: process.env.AWS_REGION });
 const bucket = process.env.S3_BUCKET;
 
 export const processDocument = async (job: Job) => {
+  if (!bucket) throw new Error('S3_BUCKET environment variable is required');
   const { key } = job.data;
+  if (typeof key !== 'string' || !key) throw new Error('Invalid document key');
   const tmpDir = os.tmpdir();
-  const localPath = path.join(tmpDir, key);
+  const safeName = path.basename(key).replace(/[^a-zA-Z0-9._-]/g, '_');
+  const localPath = path.join(tmpDir, `${Date.now()}_${safeName}`);
 
-  // download
-  const data = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-  const buffer = await streamToBuffer(data.Body as Readable);
-  await fs.writeFile(localPath, buffer);
+  try {
+    // download
+    const data = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    const buffer = await streamToBuffer(data.Body as Readable);
+    await fs.writeFile(localPath, buffer);
 
-  // simple OCR simulation: for PDFs use pdf-parse (v2 class API). The parser
-  // is destroyed after use — it holds a pdf.js document open otherwise.
-  let text = '';
-  if (key.endsWith('.pdf')) {
-    const parser = new PDFParse({ data: new Uint8Array(buffer) });
-    try {
-      const result = await parser.getText();
-      text = result.text;
-    } finally {
-      await parser.destroy();
+    // simple OCR simulation: for PDFs use pdf-parse (v2 class API). The parser
+    // is destroyed after use — it holds a pdf.js document open otherwise.
+    let text = '';
+    if (key.endsWith('.pdf')) {
+      const parser = new PDFParse({ data: new Uint8Array(buffer) });
+      try {
+        const result = await parser.getText();
+        text = result.text;
+      } finally {
+        await parser.destroy();
+      }
+    } else if (['.jpg', '.jpeg', '.png'].some(ext => key.endsWith(ext))) {
+      const metadata = await sharp(buffer).metadata();
+      text = JSON.stringify(metadata);
     }
-  } else if (['.jpg', '.jpeg', '.png'].some(ext => key.endsWith(ext))) {
-    const metadata = await sharp(buffer).metadata();
-    text = JSON.stringify(metadata);
-  }
 
     // Store OCR result in S3
     const ocrKey = `${key}_ocr.txt`
@@ -46,11 +50,9 @@ export const processDocument = async (job: Job) => {
       Body: Buffer.from(text),
       ContentType: 'text/plain',
     }))
-
-
-
-  // cleanup
-  await fs.unlink(localPath);
+  } finally {
+    await fs.unlink(localPath).catch(() => {});
+  }
 };
 
 function streamToBuffer(stream: Readable): Promise<Buffer> {

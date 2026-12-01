@@ -1,6 +1,12 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+const ALLOWED_DEV_PROXY_HOSTS = new Set([
+  'api.openai.com', 'api.groq.com', 'openrouter.ai', 'generativelanguage.googleapis.com',
+  'api.anthropic.com', 'api.elevenlabs.io', 'api.github.com', 'raw.githubusercontent.com',
+  'integrate.api.nvidia.com', 'api.kite.trade', 'kite.zerodha.com', 'localhost', '127.0.0.1',
+])
+
 // Dev-only LLM proxy — forwards requests to non-CORS providers (NVIDIA etc.)
 function llmProxyPlugin() {
   const proxyHandler = (req, res, next) => {
@@ -20,6 +26,21 @@ function llmProxyPlugin() {
     if (!targetUrl) {
       res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
       res.end(JSON.stringify({ error: 'Missing X-Target-URL header' }))
+      return
+    }
+
+    let parsedTarget
+    try {
+      parsedTarget = new URL(String(targetUrl))
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
+      res.end(JSON.stringify({ error: 'Invalid X-Target-URL header' }))
+      return
+    }
+    const isLocalHost = parsedTarget.hostname === 'localhost' || parsedTarget.hostname === '127.0.0.1'
+    if (!ALLOWED_DEV_PROXY_HOSTS.has(parsedTarget.hostname) || (!isLocalHost && parsedTarget.protocol !== 'https:')) {
+      res.writeHead(403, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
+      res.end(JSON.stringify({ error: `Target host not allowed: ${parsedTarget.hostname}` }))
       return
     }
 
@@ -119,7 +140,7 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
   },
   define: {
-    __APP_VERSION__: JSON.stringify(process.env.npm_package_version || '3.21.0'),
+    __APP_VERSION__: JSON.stringify(process.env.npm_package_version || '29.0.0'),
   },
   esbuild: {
     legalComments: 'none',
@@ -171,7 +192,6 @@ export default defineConfig({
           // paint. codeExec runs in /worker-pyodide.js (main thread holds no
           // Pyodide); ocr/vision, video draw/encode/speech and the heavy
           // worker clients load only on first use via dynamic import().
-          if (id.includes('/src/tools/codeExec.js')) return 'code-exec'
           if (id.includes('/src/tools/ocr.js')) return 'ocr-tools'
           if (id.includes('/src/vision/')) return 'vision-pipeline'
           if (id.includes('/src/video/')) return 'video-pipeline'
@@ -187,8 +207,6 @@ export default defineConfig({
             if (id.includes('html2canvas')) return 'vendor-canvas'
             if (id.includes('lucide-react')) return 'vendor-icons'
             if (id.includes('react-markdown') || id.includes('remark') || id.includes('rehype')) return 'vendor-markdown'
-            if (id.includes('@codemirror') || id.includes('@lezer') || id.includes('codemirror')) return 'vendor-codemirror'
-            if (id.includes('prismjs') || id.includes('refractor') || id.includes('react-syntax-highlighter')) return 'vendor-highlight'
             if (id.includes('three') || id.includes('@react-three')) return 'vendor-three'
             if (id.includes('chart.js') || id.includes('chartjs')) return 'vendor-chart'
             if (id.includes('date-fns') || id.includes('dayjs')) return 'vendor-date'

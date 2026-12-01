@@ -181,6 +181,7 @@ import { localInferenceTool } from './localInference'
 import { dspyOptimizerTool } from './dspyOptimizer'
 import { pillLookupTool } from './pillLookup'
 import { barcodeLookupTool } from './barcodeLookup'
+import { hirecoTool } from './hireco'
 import { haystackRagTool } from './haystackRag'
 import { aiderCopilotTool } from './aiderCopilot'
 import { langsmithObservabilityTool } from './langsmithObservability'
@@ -479,6 +480,7 @@ const ALL_TOOLS = {
   qa_report_generate: qaReportTool,
   pill_lookup: pillLookupTool,
   barcode_lookup: barcodeLookupTool,
+  hireco_jobs: hirecoTool,
   // Open Public API Tools (Keyless, Free, Browser-Native)
   drug_info: drugInfoTool,
   crypto_price: cryptoPriceTool,
@@ -564,6 +566,8 @@ const ALL_TOOLS = {
 
 /** Common LLM hallucinated tool names mapped to their canonical Yogatik tool */
 export const TOOL_ALIASES = {
+  hireco: 'hireco_jobs',
+  hireco_search: 'hireco_jobs',
   // Artemis Android aliases
   artemis: 'artemis_android',
   google_artemis: 'artemis_android',
@@ -1305,7 +1309,8 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
   }
 
   // Yogatik AI Flagship Boost: ensure Yogatik AI always holds its full powerhouse execution suite
-  const isYogatik = agent === 'agent_yogatik' || (typeof persona === 'string' && persona.toLowerCase().includes('yogatik')) || text.includes('yogatik')
+  const personaLower = typeof persona === 'string' ? persona.toLowerCase() : ''
+  const isYogatik = agent === 'agent_yogatik' || personaLower.includes('yogatik') || text.includes('yogatik')
   if (isYogatik) {
     scores['fs_read'] = 180
     scores['fs_write'] = 180
@@ -1323,6 +1328,39 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
     scores['spawn_agents'] = 175
     scores['memory'] = 160
     scores['doc_export'] = 150
+  } else if (/\b(coder|programmer|developer|software engineer)\b/i.test(personaLower)) {
+    scores['fs_read'] = Math.max(scores['fs_read'] || 0, 210)
+    scores['fs_write'] = Math.max(scores['fs_write'] || 0, 200)
+    scores['fs_edit'] = Math.max(scores['fs_edit'] || 0, 210)
+    scores['fs_patch'] = Math.max(scores['fs_patch'] || 0, 200)
+    scores['fs_list'] = Math.max(scores['fs_list'] || 0, 190)
+    scores['fs_find_files'] = Math.max(scores['fs_find_files'] || 0, 190)
+    scores['fs_search'] = Math.max(scores['fs_search'] || 0, 185)
+    scores['terminal_run'] = Math.max(scores['terminal_run'] || 0, 210)
+    scores['test_and_heal'] = Math.max(scores['test_and_heal'] || 0, 200)
+    scores['code_execute'] = Math.max(scores['code_execute'] || 0, 185)
+    scores['js_execute'] = Math.max(scores['js_execute'] || 0, 175)
+  } else if (/\b(researcher|research assistant|cite sources)\b/i.test(personaLower)) {
+    scores['web_search'] = Math.max(scores['web_search'] || 0, 220)
+    scores['deep_research'] = Math.max(scores['deep_research'] || 0, 220)
+    scores['web_extract'] = Math.max(scores['web_extract'] || 0, 200)
+    scores['scholar'] = Math.max(scores['scholar'] || 0, 190)
+    scores['wikipedia'] = Math.max(scores['wikipedia'] || 0, 175)
+    scores['pdf_extract'] = Math.max(scores['pdf_extract'] || 0, 175)
+    scores['research_briefing'] = Math.max(scores['research_briefing'] || 0, 180)
+  } else if (/\b(analyst|data and business analyst|metrics)\b/i.test(personaLower)) {
+    scores['data_stats'] = Math.max(scores['data_stats'] || 0, 210)
+    scores['chart'] = Math.max(scores['chart'] || 0, 200)
+    scores['calculator'] = Math.max(scores['calculator'] || 0, 195)
+    scores['code_execute'] = Math.max(scores['code_execute'] || 0, 185)
+    scores['finance'] = Math.max(scores['finance'] || 0, 180)
+    scores['market_data'] = Math.max(scores['market_data'] || 0, 180)
+    scores['web_search'] = Math.max(scores['web_search'] || 0, 175)
+  } else if (/\b(writer|creative writer)\b/i.test(personaLower)) {
+    scores['document_generator'] = Math.max(scores['document_generator'] || 0, 200)
+    scores['doc_export'] = Math.max(scores['doc_export'] || 0, 190)
+    scores['md_to_pdf'] = Math.max(scores['md_to_pdf'] || 0, 180)
+    scores['web_search'] = Math.max(scores['web_search'] || 0, 165)
   }
 
   // Code editing and patch boosts

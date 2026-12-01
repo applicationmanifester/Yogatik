@@ -19,12 +19,14 @@ function toFilters(filters) {
 
 function registerDialogs(getWindow) {
   const parent = () => getWindow?.() || BrowserWindow.getFocusedWindow() || undefined
+  const pickedPaths = new Set()
 
   ipcMain.handle('dialog:open-file', async (_e, { title, filters } = {}) => {
     const r = await dialog.showOpenDialog(parent(), {
       title: title || 'Open file', properties: ['openFile'], filters: toFilters(filters),
     })
     if (r.canceled || !r.filePaths.length) return { success: false, canceled: true }
+    pickedPaths.add(path.resolve(r.filePaths[0]))
     return { success: true, path: r.filePaths[0] }
   })
 
@@ -33,6 +35,7 @@ function registerDialogs(getWindow) {
       title: title || 'Open files', properties: ['openFile', 'multiSelections'], filters: toFilters(filters),
     })
     if (r.canceled || !r.filePaths.length) return { success: false, canceled: true }
+    for (const p of r.filePaths) pickedPaths.add(path.resolve(p))
     return { success: true, paths: r.filePaths }
   })
 
@@ -60,11 +63,15 @@ function registerDialogs(getWindow) {
   // Read a file the user explicitly picked (path came from a dialog above).
   ipcMain.handle('dialog:read-picked', async (_e, filePath) => {
     if (typeof filePath !== 'string' || !filePath) return { success: false, error: 'path required' }
+    const resolved = path.resolve(filePath)
+    if (!pickedPaths.has(resolved)) {
+      return { success: false, error: 'File was not selected via native file dialog' }
+    }
     try {
-      const stat = fs.statSync(filePath)
+      const stat = fs.statSync(resolved)
       if (stat.size > READ_CAP) return { success: false, error: `File too large (${stat.size} bytes, cap ${READ_CAP})` }
-      const content = fs.readFileSync(filePath, 'utf8')
-      return { success: true, path: filePath, name: path.basename(filePath), bytes: stat.size, content }
+      const content = fs.readFileSync(resolved, 'utf8')
+      return { success: true, path: resolved, name: path.basename(resolved), bytes: stat.size, content }
     } catch (err) {
       return { success: false, error: err.message }
     }

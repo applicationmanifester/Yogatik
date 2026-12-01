@@ -388,16 +388,46 @@ export class TelegramPoller {
 // HTTP Server (REST + Webhook)
 // ─────────────────────────────────────────────────────────────────────────────
 
+const MAX_BODY_BYTES = 1024 * 1024 // 1 MB
+
+function readJsonBody(req, res, onParsed) {
+  let bodyStr = ''
+  let bytes = 0
+  let aborted = false
+  req.on('data', chunk => {
+    if (aborted) return
+    bytes += chunk.length
+    if (bytes > MAX_BODY_BYTES) {
+      aborted = true
+      res.writeHead(413, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Request body too large' }))
+      req.destroy()
+      return
+    }
+    bodyStr += chunk
+  })
+  req.on('end', () => {
+    if (aborted) return
+    onParsed(bodyStr)
+  })
+}
+
 export function createBotServer(engine, port = 8787) {
   const server = http.createServer(async (req, res) => {
     // CORS headers
-    res.setHeader('Access-Control-Allow-Origin', '*')
+    res.setHeader('Access-Control-Allow-Origin', process.env.BOT_CORS_ORIGIN || '*')
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204)
       return res.end()
+    }
+
+    const authToken = process.env.BOT_AUTH_TOKEN
+    if (authToken && req.headers.authorization !== `Bearer ${authToken}`) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      return res.end(JSON.stringify({ error: 'Unauthorized' }))
     }
 
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`)
@@ -417,9 +447,7 @@ export function createBotServer(engine, port = 8787) {
 
     // 2. REST Chat API (POST /api/chat)
     if ((url.pathname === '/api/chat' || url.pathname === '/chat') && req.method === 'POST') {
-      let bodyStr = ''
-      req.on('data', chunk => { bodyStr += chunk })
-      req.on('end', async () => {
+      readJsonBody(req, res, async (bodyStr) => {
         try {
           const body = JSON.parse(bodyStr || '{}')
           const prompt = body.message || body.prompt || body.query
@@ -448,9 +476,7 @@ export function createBotServer(engine, port = 8787) {
 
     // 3. Webhook endpoint (POST /api/webhook)
     if (url.pathname.startsWith('/api/webhook') && req.method === 'POST') {
-      let bodyStr = ''
-      req.on('data', chunk => { bodyStr += chunk })
-      req.on('end', async () => {
+      readJsonBody(req, res, async (bodyStr) => {
         try {
           const body = JSON.parse(bodyStr || '{}')
           const parsed = parseWebhookPayload(body)
@@ -530,9 +556,10 @@ Environment Variables:
   console.log(`  ✓ Active Engine: ${detected.model} (${detected.provider.toUpperCase()})`)
 
   // 1. Start HTTP Server
+  const host = process.env.BOT_HOST || '127.0.0.1'
   const server = createBotServer(engine, port)
-  server.listen(port, () => {
-    console.log(`  ✓ REST & Webhook Gateway running at http://localhost:${port}`)
+  server.listen(port, host, () => {
+    console.log(`  ✓ REST & Webhook Gateway running at http://${host}:${port}`)
     console.log(`    - Health check: http://localhost:${port}/health`)
     console.log(`    - REST Chat:   POST http://localhost:${port}/api/chat`)
     console.log(`    - Webhooks:    POST http://localhost:${port}/api/webhook`)

@@ -154,7 +154,12 @@ function listWorkspaceFiles(filter = '') {
 // Preview file
 function readFilePreview(filePath) {
   try {
-    const target = path.resolve(WORKSPACE_DIR, filePath.trim())
+    const root = path.resolve(WORKSPACE_DIR)
+    const target = path.resolve(root, filePath.trim())
+    if (target !== root && !target.startsWith(root + path.sep)) {
+      console.log(`  ${C.red}Access denied: path outside workspace (${filePath})${C.reset}\n`)
+      return
+    }
     if (!fs.existsSync(target)) {
       console.log(`  ${C.red}File not found: ${filePath}${C.reset}\n`)
       return
@@ -279,26 +284,38 @@ async function streamOllama(prompt) {
   }
 }
 
-// Stream query to Cloud (Groq / Gemini fallback if chosen)
+// Stream query to Cloud (Groq / Gemini / OpenRouter fallback if chosen)
 async function streamCloud(prompt) {
-  const apiKey = process.env.GROQ_API_KEY || process.env.GEMINI_API_KEY || process.env.OPENROUTER_API_KEY
+  let endpoint, model, apiKey
+  if (process.env.GROQ_API_KEY) {
+    endpoint = 'https://api.groq.com/openai/v1/chat/completions'
+    model = 'llama-3.3-70b-versatile'
+    apiKey = process.env.GROQ_API_KEY
+  } else if (process.env.OPENROUTER_API_KEY) {
+    endpoint = 'https://openrouter.ai/api/v1/chat/completions'
+    model = 'openai/gpt-4o-mini'
+    apiKey = process.env.OPENROUTER_API_KEY
+  } else if (process.env.GEMINI_API_KEY) {
+    endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
+    model = 'gemini-2.0-flash'
+    apiKey = process.env.GEMINI_API_KEY
+  }
   if (!apiKey) {
     console.log(`\n  ${C.yellow}No API key found in environment for cloud provider.${C.reset}`)
-    console.log(`  Set GROQ_API_KEY, GEMINI_API_KEY, or switch back to local Ollama with /model.\n`)
+    console.log(`  Set GROQ_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY, or switch back to local Ollama with /model.\n`)
     return
   }
 
   process.stdout.write(`\n  ${C.orange}⚡ Yogatik (${activeProvider}):${C.reset} `)
-  // Simple Groq / OpenAI compatible endpoint
   try {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model,
         messages: [
           { role: 'system', content: 'You are Yogatik, a concise AI assistant in Antigravity IDE.' },
           { role: 'user', content: prompt }

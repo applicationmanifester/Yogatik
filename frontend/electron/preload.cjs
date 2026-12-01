@@ -352,6 +352,7 @@ contextBridge.exposeInMainWorld('__YOGATIK_BROWSER__', {
   showDownload: (p) => ipcRenderer.invoke('browser:show-download', p || {}),
   onDownload: (cb) => {
     const handler = (_e, payload) => { try { cb(payload) } catch { /* ignore */ } }
+    ipcRenderer.on('browser:download', handler)
     return () => ipcRenderer.removeListener('browser:download', handler)
   },
   takeWheel: (p) => ipcRenderer.invoke('browser:take-wheel', p || {}),

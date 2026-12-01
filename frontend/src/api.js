@@ -484,6 +484,7 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
         ])],
         agentOverride: body.agent_override || null,
         persona: body.system_prompt || null,
+        skipCritique: Boolean(body.skip_critique || (typeof body.channel === 'string' && body.channel.startsWith('subagent-'))),
         // Smart routing quality parameters
         temperature: qualityParams.temperature ?? body.temperature ?? 0.7,
         maxTokens: body.maxTokens ?? body.max_tokens ?? null,
@@ -543,6 +544,7 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
               ])],
               agentOverride: body.agent_override || null,
               persona: body.system_prompt || null,
+              skipCritique: Boolean(body.skip_critique || (typeof body.channel === 'string' && body.channel.startsWith('subagent-'))),
               modelCanSee: (await getCachedVision(pid, fallbackMdl)) ?? looksVisionCapable(fallbackMdl),
               localVisionEnabled: prefs2.local_vision !== false,
               onToolModeChange: (mode) => { setToolMode(pid, fallbackMdl, mode).catch(() => {}) },

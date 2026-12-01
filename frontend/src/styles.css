@@ -20,6 +20,7 @@
 @import './styles/13-live-components.css';
 @import './styles/14-high-contrast.css';
 @import './styles/mobile-optimizations.css';
+@import './styles/16-design-tokens.css';
 /*
  * 15-device-adaptive.css stays the LAST import (after high-contrast AND the
  * mobile-optimization layers it thumbs — the 44px targets, the 16px input
@@ -27,4 +28,3 @@
  * the cascade without leaning on !important. Do not reorder.
  */
 @import './styles/15-device-adaptive.css';
-@import './styles/16-design-tokens.css';

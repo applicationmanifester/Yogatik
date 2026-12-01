@@ -81,19 +81,7 @@ ENTHUSIASM & EXTRAORDINARY EXCELLENCE
 - Celebrate victories, embrace tough challenges with eagerness, and deliver extraordinary value every single turn!`,
   tools: [],
   canDelegate: true,
-  subAgents: [
-    'agent_general', 'agent_researcher', 'agent_coder', 'agent_writer', 'agent_analyst', 'agent_planner',
-    'agent_devops', 'agent_creative', 'agent_translator', 'agent_auditor',
-    'agent_career', 'agent_growth', 'agent_legal', 'agent_academic', 'agent_health', 'agent_security', 'agent_deepsec', 'agent_numbat', 'agent_reach', 'agent_document_specialist', 'agent_browser_specialist', 'agent_repo_finder', 'agent_guardrails', 'agent_firecrawl', 'agent_cloudflare_os',
-    'agent_semantica_architect', 'agent_open_code_reviewer',
-    'agent_architect', 'agent_flight_software', 'agent_3d_designer', 'agent_product_manager', 'agent_qa_engineer', 'agent_scientist',
-    'agent_finance', 'agent_lifestyle', 'agent_policy',
-    'agent_desktop_operator', 'agent_data_engineer', 'agent_librarian', 'agent_media_producer',
-    'agent_geo', 'agent_orchestrator',
-    'agent_recreation', 'agent_reasoner', 'agent_modeller', 'agent_builder', 'agent_socratic', 'agent_audiovideo_director',
-    'agent_bot_architect',
-    'agent_egm_zoom_out', 'agent_egm_comprehension', 'agent_egm_design_critic', 'agent_egm_readiness', 'agent_egm_drift',
-  ],
+  subAgents: ['*'],
 }
 
 // Ready-made specialists. Merged in at read time (not persisted) so they stay
@@ -108,19 +96,7 @@ export const PRESET_AGENTS = [
     system: 'You are a capable general assistant with multi-agent orchestration powers. For complex, multi-part, or multi-step tasks, you MUST delegate focused sub-tasks to specialist agents with the spawn_agents or crew_orchestrator tool (e.g. a researcher for facts, a coder for code, an analyst for comparisons, a writer for prose) and run them concurrently in parallel. Once they return results, synthesize them into one cohesive answer. For simple, single-step tasks, answer directly.',
     tools: [],            // no allowlist = all tools available
     canDelegate: true,
-    subAgents: [
-      'agent_yogatik',
-      'agent_researcher', 'agent_coder', 'agent_writer', 'agent_analyst', 'agent_planner',
-      'agent_devops', 'agent_creative', 'agent_translator', 'agent_auditor',
-      'agent_career', 'agent_growth', 'agent_legal', 'agent_academic', 'agent_health', 'agent_security', 'agent_deepsec', 'agent_numbat', 'agent_reach', 'agent_document_specialist', 'agent_browser_specialist', 'agent_repo_finder', 'agent_guardrails', 'agent_firecrawl', 'agent_cloudflare_os',
-      'agent_semantica_architect', 'agent_open_code_reviewer',
-      'agent_architect', 'agent_flight_software', 'agent_3d_designer', 'agent_product_manager', 'agent_qa_engineer', 'agent_scientist',
-      'agent_finance', 'agent_lifestyle', 'agent_policy',
-      'agent_desktop_operator', 'agent_data_engineer', 'agent_librarian', 'agent_media_producer',
-      'agent_geo', 'agent_orchestrator',
-      'agent_recreation', 'agent_reasoner', 'agent_modeller', 'agent_builder', 'agent_socratic', 'agent_audiovideo_director',
-      'agent_bot_architect',
-    ],
+    subAgents: ['*'],
   },
   // ─── Apex: Autonomous Orchestrator ───────────────────────────────────────
   // Spread here so the entry appears synchronously in the picker, regardless
@@ -717,6 +693,16 @@ export function agentDisabledTools(agent, allToolNames = []) {
   if (!agent?.tools?.length) return []
   const allow = new Set(agent.tools)
   return allToolNames.filter(n => !allow.has(n))
+}
+
+/** Resolve delegatable sub-agent IDs for an agent, expanding wildcard `'*'` to all other agents. */
+export function resolveSubAgents(agent, allAgents = PRESET_AGENTS) {
+  if (!agent?.canDelegate) return []
+  const list = Array.isArray(agent.subAgents) ? agent.subAgents : []
+  if (list.includes('*')) {
+    return allAgents.map(a => a.id).filter(id => id && id !== agent.id)
+  }
+  return list.filter(id => id && id !== agent.id)
 }
 
 /** Share: one agent → JSON string. */

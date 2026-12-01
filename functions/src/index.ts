@@ -211,7 +211,8 @@ export async function checkRateLimit(
   }
 
   // No cache entry - slow path: Firestore transaction for cross-instance correctness
-  const ref = db.collection('rateLimits').doc(identifier)
+  const safeDocId = identifier.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 128) || 'unknown'
+  const ref = db.collection('rateLimits').doc(safeDocId)
   try {
     const result = await db.runTransaction(async (txn) => {
       const snap = await txn.get(ref)
@@ -264,7 +265,7 @@ export function rateLimitMiddleware(keyFn?: (req: Request) => string) {
 
     if (!result.allowed) {
       logger.warn('Rate limit exceeded', { identifier })
-      return res.status(429).json({ error: 'Too Many Requests' })
+      res.status(429).json({ error: 'Too Many Requests' }); return
     }
     next()
   }
@@ -473,18 +474,18 @@ export const license = onRequest(
       'X-RateLimit-Reset': new Date(rlResult.resetTime).toISOString(),
     })
     if (!rlResult.allowed) {
-      return res.status(429).json({ error: 'Too Many Requests' })
+      res.status(429).json({ error: 'Too Many Requests' }); return
     }
 
     // Validate request
     const validated = validateSchema(LicenseRequestSchema, { method: req.method })
     if (!validated) {
-      return res.status(400).json({ error: 'Invalid request method' })
+      res.status(400).json({ error: 'Invalid request method' }); return
     }
 
     const authHeader = req.headers.authorization
     if (!authHeader?.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'Missing or invalid Authorization header' })
+      res.status(401).json({ error: 'Missing or invalid Authorization header' }); return
     }
     // Verify the Firebase ID token — never trust the bearer value as a uid.
     let uid: string
@@ -494,7 +495,7 @@ export const license = onRequest(
       ctx.uid = uid
     } catch {
       logger.warn('Invalid or expired ID token')
-      return res.status(401).json({ error: 'Invalid or expired token' })
+      res.status(401).json({ error: 'Invalid or expired token' }); return
     }
 
     try {
@@ -532,17 +533,17 @@ export const createSubscription = onRequest(
     // Rate limit
     const rlResult = await checkRateLimit(req.ip || 'unknown', logger)
     if (!rlResult.allowed) {
-      return res.status(429).json({ error: 'Too Many Requests' })
+      res.status(429).json({ error: 'Too Many Requests' }); return
     }
 
     const validated = validateSchema(CreateSubscriptionSchema, { method: req.method, body: req.body })
     if (!validated) {
-      return res.status(400).json({ error: 'Invalid request' })
+      res.status(400).json({ error: 'Invalid request' }); return
     }
 
     const authHeader = req.headers.authorization
     if (!authHeader?.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'Missing or invalid Authorization header' })
+      res.status(401).json({ error: 'Missing or invalid Authorization header' }); return
     }
     let uid: string
     try {
@@ -551,7 +552,7 @@ export const createSubscription = onRequest(
       ctx.uid = uid
     } catch {
       logger.warn('Invalid or expired ID token')
-      return res.status(401).json({ error: 'Invalid or expired token' })
+      res.status(401).json({ error: 'Invalid or expired token' }); return
     }
 
     try {
@@ -580,9 +581,34 @@ export const createSubscription = onRequest(
   }
 )
 
+function timingSafeHexEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8')
+  const bufB = Buffer.from(b, 'utf8')
+  if (bufA.length !== bufB.length) return false
+  return crypto.timingSafeEqual(bufA, bufB)
+}
+
+function verifyPaddleSignature(header: string, rawBody: string, secret: string): boolean {
+  const parts = Object.fromEntries(
+    header.split(';').map(p => {
+      const idx = p.indexOf('=')
+      return idx === -1 ? [p.trim(), ''] : [p.slice(0, idx).trim(), p.slice(idx + 1).trim()]
+    })
+  )
+  const ts = parts.ts
+  const h1 = parts.h1
+  if (!ts || !h1) return false
+  const tsNum = Number(ts)
+  if (!Number.isFinite(tsNum) || Math.abs(Date.now() / 1000 - tsNum) > 300) {
+    return false
+  }
+  const expected = crypto.createHmac('sha256', secret).update(`${ts}:${rawBody}`).digest('hex')
+  return timingSafeHexEqual(expected, h1)
+}
+
 // Verify payment endpoint
 export const verifyPayment = onRequest(
-  { secrets: [RAZORPAY_KEY_SECRET] },
+  { secrets: [RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET] },
   async (req: Request, res: Response) => {
     const requestId = generateRequestId()
     const ctx: RequestContext = { requestId, startTime: Date.now(), ip: req.ip }
@@ -590,17 +616,17 @@ export const verifyPayment = onRequest(
 
     const rlResult = await checkRateLimit(req.ip || 'unknown', logger)
     if (!rlResult.allowed) {
-      return res.status(429).json({ error: 'Too Many Requests' })
+      res.status(429).json({ error: 'Too Many Requests' }); return
     }
 
     const validated = validateSchema(VerifyPaymentSchema, { method: req.method, body: req.body })
     if (!validated) {
-      return res.status(400).json({ error: 'Invalid request body' })
+      res.status(400).json({ error: 'Invalid request body' }); return
     }
 
     const authHeader = req.headers.authorization
     if (!authHeader?.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'Missing or invalid Authorization header' })
+      res.status(401).json({ error: 'Missing or invalid Authorization header' }); return
     }
     let uid: string
     try {
@@ -609,7 +635,7 @@ export const verifyPayment = onRequest(
       ctx.uid = uid
     } catch {
       logger.warn('Invalid or expired ID token')
-      return res.status(401).json({ error: 'Invalid or expired token' })
+      res.status(401).json({ error: 'Invalid or expired token' }); return
     }
 
     try {
@@ -625,9 +651,9 @@ export const verifyPayment = onRequest(
         )
         .digest('hex')
 
-      if (expectedSignature !== razorpay_signature) {
+      if (!timingSafeHexEqual(expectedSignature, razorpay_signature)) {
         logger.warn('Invalid Razorpay signature', { uid })
-        return res.status(400).json({ error: 'Invalid signature' })
+        res.status(400).json({ error: 'Invalid signature' }); return
       }
 
       // Fetch payment details
@@ -637,6 +663,17 @@ export const verifyPayment = onRequest(
         key_secret: RAZORPAY_KEY_SECRET.value(),
       })
       const payment = await instance.payments.fetch(razorpay_payment_id)
+
+      if (!['captured', 'authorized'].includes(String(payment.status))) {
+        logger.warn('Razorpay payment not captured/authorized', { uid, status: payment.status })
+        res.status(400).json({ error: 'Payment not completed' }); return
+      }
+
+      const noteUid = (payment as { notes?: { uid?: string } }).notes?.uid
+      if (noteUid && noteUid !== uid) {
+        logger.warn('Razorpay payment uid mismatch', { uid, noteUid })
+        res.status(403).json({ error: 'Payment does not belong to user' }); return
+      }
 
       // Update account with subscription info
       if (razorpay_subscription_id) {
@@ -668,64 +705,76 @@ export const paddleWebhook = onRequest(
     const ctx: RequestContext = { requestId, startTime: Date.now(), ip: req.ip }
     const logger = createLogger(ctx)
 
-    // Verify webhook signature
-    const signature = req.headers['paddle-signature'] as string
-    if (!signature) {
-      return res.status(401).json({ error: 'Missing Paddle signature' })
-    }
-
-    // Verify IP is from Paddle
-    const paddleIps = await fetchPaddleIps(logger)
-    if (!isIpAllowed(req.ip || '', paddleIps)) {
-      logger.warn('Webhook from non-Paddle IP', { ip: req.ip })
-      return res.status(403).json({ error: 'Forbidden' })
-    }
-
-    // Parse and validate
-    const validated = validateSchema(PaddleWebhookSchema, req.body)
-    if (!validated) {
-      return res.status(400).json({ error: 'Invalid webhook payload' })
-    }
-
-    // Idempotency check
-    const idempotencyKey = `paddle_${validated.data?.id}_${validated.event_type}`
-    if (!(await checkIdempotency(idempotencyKey, logger))) {
-      return res.status(200).send('OK') // Acknowledge duplicate
-    }
-
-    // Translate to billing event
-    const billingEvent = buildPaddleBillingEvent(req.body, Date.now())
-    if (billingEvent) {
-      // Write billing history
-      await db.collection('billingHistory').doc(billingEvent.key).set({
-        ...billingEvent.record,
-        uid: billingEvent.uid,
-        createdAt: Date.now(),
-      })
-
-      // Update account entitlement
-      if (billingEvent.record.type === 'charge') {
-        await db.collection('accounts').doc(billingEvent.uid).set({
-          provider: 'paddle',
-          subscriptionId: billingEvent.record.subscriptionId,
-          status: 'active',
-          plan: 'pro',
-          // Don't clobber an existing valid period with null/0 from a partial payload.
-          ...(Number(billingEvent.record.periodEnd) > 0
-            ? { currentPeriodEnd: billingEvent.record.periodEnd }
-            : {}),
-          updatedAt: Date.now(),
-        }, { merge: true })
-      } else if (billingEvent.record.type === 'failed') {
-        await db.collection('accounts').doc(billingEvent.uid).set({
-          status: 'past_due',
-          updatedAt: Date.now(),
-        }, { merge: true })
+    try {
+      // Verify webhook signature
+      const signature = req.headers['paddle-signature'] as string
+      if (!signature) {
+        res.status(401).json({ error: 'Missing Paddle signature' }); return
       }
-    }
 
-    logger.info('Paddle webhook processed', { event: validated.event_type })
-    res.status(200).send('OK')
+      const rawBody: Buffer =
+        (req as Request & { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(req.body))
+      if (!verifyPaddleSignature(signature, rawBody.toString('utf8'), PADDLE_WEBHOOK_SECRET.value())) {
+        logger.warn('Invalid Paddle webhook signature', { ip: req.ip })
+        res.status(401).json({ error: 'Invalid Paddle signature' }); return
+      }
+
+      // Verify IP is from Paddle
+      const paddleIps = await fetchPaddleIps(logger)
+      if (!isIpAllowed(req.ip || '', paddleIps)) {
+        logger.warn('Webhook from non-Paddle IP', { ip: req.ip })
+        res.status(403).json({ error: 'Forbidden' }); return
+      }
+
+      // Parse and validate
+      const validated = validateSchema(PaddleWebhookSchema, req.body)
+      if (!validated) {
+        res.status(400).json({ error: 'Invalid webhook payload' }); return
+      }
+
+      // Idempotency check
+      const idempotencyKey = `paddle_${validated.data?.id}_${validated.event_type}`
+      if (!(await checkIdempotency(idempotencyKey, logger))) {
+        res.status(200).send('OK'); return // Acknowledge duplicate
+      }
+
+      // Translate to billing event
+      const billingEvent = buildPaddleBillingEvent(req.body, Date.now())
+      if (billingEvent) {
+        // Write billing history
+        await db.collection('billingHistory').doc(billingEvent.key).set({
+          ...billingEvent.record,
+          uid: billingEvent.uid,
+          createdAt: Date.now(),
+        })
+
+        // Update account entitlement
+        if (billingEvent.record.type === 'charge') {
+          await db.collection('accounts').doc(billingEvent.uid).set({
+            provider: 'paddle',
+            subscriptionId: billingEvent.record.subscriptionId,
+            status: 'active',
+            plan: 'pro',
+            // Don't clobber an existing valid period with null/0 from a partial payload.
+            ...(Number(billingEvent.record.periodEnd) > 0
+              ? { currentPeriodEnd: billingEvent.record.periodEnd }
+              : {}),
+            updatedAt: Date.now(),
+          }, { merge: true })
+        } else if (billingEvent.record.type === 'failed') {
+          await db.collection('accounts').doc(billingEvent.uid).set({
+            status: 'past_due',
+            updatedAt: Date.now(),
+          }, { merge: true })
+        }
+      }
+
+      logger.info('Paddle webhook processed', { event: validated.event_type })
+      res.status(200).send('OK')
+    } catch (e) {
+      logger.error('Paddle webhook error', { error: String(e) })
+      res.status(500).json({ error: 'Internal server error' })
+    }
   }
 )
 
@@ -737,72 +786,81 @@ export const razorpayWebhook = onRequest(
     const ctx: RequestContext = { requestId, startTime: Date.now(), ip: req.ip }
     const logger = createLogger(ctx)
 
-    // Verify signature
-    const signature = req.headers['x-razorpay-signature'] as string
-    if (!signature) {
-      return res.status(401).json({ error: 'Missing Razorpay signature' })
-    }
-
-    const webhookSecret = RAZORPAY_WEBHOOK_SECRET.value()
-    // Razorpay signs the RAW request body bytes; re-serializing req.body can
-    // change key order/whitespace and break verification.
-    const rawBody: Buffer =
-      (req as Request & { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(req.body))
-    const expectedSignature = crypto
-      .createHmac('sha256', webhookSecret)
-      .update(rawBody)
-      .digest('hex')
-
-    if (expectedSignature !== signature) {
-      logger.warn('Invalid Razorpay webhook signature')
-      return res.status(401).json({ error: 'Invalid signature' })
-    }
-
-    // Parse and validate
-    const validated = validateSchema(RazorpayWebhookSchema, req.body)
-    if (!validated) {
-      return res.status(400).json({ error: 'Invalid webhook payload' })
-    }
-
-    // Idempotency check
-    const idempotencyKey = `razorpay_${validated.payload?.subscription?.entity?.id}_${validated.event}`
-    if (!(await checkIdempotency(idempotencyKey, logger))) {
-      return res.status(200).send('OK')
-    }
-
-    // Translate to billing event
-    const billingEvent = buildRazorpayBillingEvent(req.body, Date.now())
-    if (billingEvent) {
-      // Write billing history
-      await db.collection('billingHistory').doc(billingEvent.key).set({
-        ...billingEvent.record,
-        uid: billingEvent.uid,
-        createdAt: Date.now(),
-      })
-
-      // Update account entitlement
-      if (billingEvent.record.type === 'charge') {
-        await db.collection('accounts').doc(billingEvent.uid).set({
-          provider: 'razorpay',
-          subscriptionId: billingEvent.record.subscriptionId,
-          status: 'active',
-          plan: 'pro',
-          // Don't clobber an existing valid period with null/0 from a partial payload.
-          ...(Number(billingEvent.record.periodEnd) > 0
-            ? { currentPeriodEnd: billingEvent.record.periodEnd }
-            : {}),
-          updatedAt: Date.now(),
-        }, { merge: true })
-      } else if (billingEvent.record.type === 'failed' || billingEvent.record.type === 'cancelled') {
-        const newStatus = billingEvent.record.type === 'cancelled' ? 'canceled' : 'past_due'
-        await db.collection('accounts').doc(billingEvent.uid).set({
-          status: newStatus,
-          updatedAt: Date.now(),
-        }, { merge: true })
+    try {
+      // Verify signature
+      const signature = req.headers['x-razorpay-signature'] as string
+      if (!signature) {
+        res.status(401).json({ error: 'Missing Razorpay signature' }); return
       }
-    }
 
-    logger.info('Razorpay webhook processed', { event: validated.event })
-    res.status(200).send('OK')
+      const webhookSecret = RAZORPAY_WEBHOOK_SECRET.value()
+      // Razorpay signs the RAW request body bytes; re-serializing req.body can
+      // change key order/whitespace and break verification.
+      const rawBody: Buffer =
+        (req as Request & { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(req.body))
+      const expectedSignature = crypto
+        .createHmac('sha256', webhookSecret)
+        .update(rawBody)
+        .digest('hex')
+
+      if (!timingSafeHexEqual(expectedSignature, signature)) {
+        logger.warn('Invalid Razorpay webhook signature')
+        res.status(401).json({ error: 'Invalid signature' }); return
+      }
+
+      // Parse and validate
+      const validated = validateSchema(RazorpayWebhookSchema, req.body)
+      if (!validated) {
+        res.status(400).json({ error: 'Invalid webhook payload' }); return
+      }
+
+      // Idempotency check
+      const entityId =
+        validated.payload?.payment?.entity?.id ||
+        validated.payload?.subscription?.entity?.id ||
+        crypto.createHash('sha256').update(rawBody).digest('hex').slice(0, 16)
+      const idempotencyKey = `razorpay_${entityId}_${validated.event}`
+      if (!(await checkIdempotency(idempotencyKey, logger))) {
+        res.status(200).send('OK'); return
+      }
+
+      // Translate to billing event
+      const billingEvent = buildRazorpayBillingEvent(req.body, Date.now())
+      if (billingEvent) {
+        // Write billing history
+        await db.collection('billingHistory').doc(billingEvent.key).set({
+          ...billingEvent.record,
+          uid: billingEvent.uid,
+          createdAt: Date.now(),
+        })
+
+        // Update account entitlement
+        if (billingEvent.record.type === 'charge') {
+          await db.collection('accounts').doc(billingEvent.uid).set({
+            provider: 'razorpay',
+            subscriptionId: billingEvent.record.subscriptionId,
+            status: 'active',
+            plan: 'pro',
+            // Don't clobber an existing valid period with null/0 from a partial payload.
+            ...(Number(billingEvent.record.periodEnd) > 0
+              ? { currentPeriodEnd: billingEvent.record.periodEnd }
+              : {}),
+            updatedAt: Date.now(),
+          }, { merge: true })
+        } else if (billingEvent.record.type === 'failed' || billingEvent.record.type === 'cancelled') {
+          const newStatus = billingEvent.record.type === 'cancelled' ? 'canceled' : 'past_due'
+          await db.collection('accounts').doc(billingEvent.uid).set({
+            status: newStatus,
+            updatedAt: Date.now(),
+          }, { merge: true })
+        }
+      }
+
+      logger.info('Razorpay webhook processed', { event: validated.event })
+      res.status(200).send('OK')
+    } catch (e) {
+      logger.error('Razorpay webhook error', { error: String(e) })
+      res.status(500).json({ error: 'Internal server error' })
+    }
   }
 )

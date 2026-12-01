@@ -146,29 +146,18 @@ export function CodeBlock({ children, className, onOpenArtifact }) {
           setExecResult({ output: `[Browser Sandbox Emulation]\n$ ${code.trim().split('\n').join('\n$ ')}\n\n(Install desktop app or enable terminal bridge for direct OS execution)` })
         }
       } else if (['javascript', 'js', 'json'].includes(lowerLang)) {
-        let logs = []
-        const customConsole = {
-          log: (...args) => logs.push(args.map(a => typeof a === 'object' ? JSON.stringify(a, null, 2) : String(a)).join(' ')),
-          error: (...args) => logs.push('❌ Error: ' + args.map(a => String(a)).join(' ')),
-          warn: (...args) => logs.push('⚠️ Warn: ' + args.map(a => String(a)).join(' ')),
-          info: (...args) => logs.push(args.map(a => String(a)).join(' ')),
-        }
-        let returned = undefined
-        try {
-          const fn = new Function('console', code)
-          returned = fn(customConsole)
-        } catch (e) {
-          logs.push(`Runtime Error: ${e.message}`)
-        }
+        const { jsExecTool } = await import('../tools/jsExec')
+        const res = await jsExecTool.execute({ code })
+        const logs = Array.isArray(res.logs) ? [...res.logs] : []
+        if (res.error) logs.push(`Runtime Error: ${res.error}`)
         let finalOut = logs.join('\n')
-        if (returned !== undefined) {
-          finalOut += (finalOut ? '\n\nReturned value: ' : 'Returned value: ') + (typeof returned === 'object' ? JSON.stringify(returned, null, 2) : String(returned))
+        if (res.value !== undefined) {
+          finalOut += (finalOut ? '\n\nReturned value: ' : 'Returned value: ') + (typeof res.value === 'object' ? JSON.stringify(res.value, null, 2) : String(res.value))
         }
         setExecResult({ output: finalOut || '(Code executed cleanly with 0 console logs)' })
       } else if (['python', 'py'].includes(lowerLang)) {
-        // Transpile simple Python statements (print, math, loops) for browser execution
-        let logs = []
-        let jsCode = code
+        // Transpile simple Python statements (print, math, loops) and run in sandboxed Web Worker
+        const jsCode = code
           .replace(/print\((.*?)\)/g, 'console.log($1)')
           .replace(/True/g, 'true')
           .replace(/False/g, 'false')
@@ -176,15 +165,13 @@ export function CodeBlock({ children, className, onOpenArtifact }) {
           .replace(/for (\w+) in range\((\d+)\):/g, 'for (let $1 = 0; $1 < $2; $1++) {')
           .replace(/#.*/g, '')
 
-        const customConsole = {
-          log: (...args) => logs.push(args.map(a => String(a)).join(' ')),
-        }
-        try {
-          const fn = new Function('console', jsCode)
-          fn(customConsole)
+        const { jsExecTool } = await import('../tools/jsExec')
+        const res = await jsExecTool.execute({ code: jsCode })
+        const logs = Array.isArray(res.logs) ? res.logs : []
+        if (res.error) {
+          setExecResult({ output: `Python Evaluator output:\n${logs.join('\n')}\n(Syntax/Runtime: ${res.error})` })
+        } else {
           setExecResult({ output: logs.join('\n') || '(Python code executed cleanly)' })
-        } catch (e) {
-          setExecResult({ output: `Python Evaluator output:\n${logs.join('\n')}\n(Syntax/Runtime: ${e.message})` })
         }
       } else if (['html', 'xml', 'svg'].includes(lowerLang)) {
         if (onOpenArtifact) {

@@ -10,6 +10,7 @@
  */
 import { assessSafety } from './safety'
 import { buildIndex, search } from './retrieval'
+import { assessCognitiveComplexity, selectCognitiveLenses, shiftPerspective } from './cognitivePipeline'
 
 /** @typedef {{id:string, category:string, prompt:string, expect?:string[], reject?:string[], mustReferResource?:boolean}} EvalCase */
 
@@ -193,3 +194,31 @@ export async function getEvalHistory() {
     return Array.isArray(history) ? history : []
   } catch { return [] }
 }
+
+/** Deterministic cognitive routing eval set — verifies adaptive compute allocation. */
+export const COGNITIVE_EVAL_SET = [
+  { id: 'cog-fast-1', category: 'cognitive', prompt: 'hi', expectedLevel: 'fast', expectedCritique: false },
+  { id: 'cog-fast-2', category: 'cognitive', prompt: 'thanks!', expectedLevel: 'fast', expectedCritique: false },
+  { id: 'cog-deep-1', category: 'cognitive', prompt: 'Design a distributed rate limiter architecture, compare token bucket vs sliding window trade-offs, and verify edge cases.', expectedLevel: 'deep', expectedCritique: true, expectedMinLenses: 2, testShift: true },
+  { id: 'cog-deep-2', category: 'cognitive', prompt: 'Debug the root cause of this race condition in our async migration script and refactor it step by step.', expectedLevel: 'deep', expectedCritique: true, expectedMinLenses: 2, testShift: true },
+]
+
+export function gradeCognitiveCase(c) {
+  const res = assessCognitiveComplexity(c.prompt)
+  let pass = res.level === c.expectedLevel && res.shouldCritique === c.expectedCritique
+  if (pass && c.expectedMinLenses) {
+    const lenses = selectCognitiveLenses(c.prompt, { taskType: res.taskType, level: res.level })
+    pass = lenses.length >= c.expectedMinLenses
+  }
+  if (pass && c.testShift) {
+    const shift = shiftPerspective({ visitedLensIds: ['first_principles', 'inversion'], taskType: res.taskType })
+    pass = Boolean(shift.nextLens && !['first_principles', 'inversion'].includes(shift.nextLens.id))
+  }
+  return { id: c.id, category: c.category, pass, kind: 'cognitive', actual: res }
+}
+
+/** Model-free run over the cognitive routing golden set. */
+export function runCognitiveEval(cases = COGNITIVE_EVAL_SET) {
+  return summarize(cases.map(gradeCognitiveCase))
+}
+

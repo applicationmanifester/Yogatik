@@ -570,13 +570,13 @@ if (!gotLock) {
     })
 
     ipcMain.handle('desktop:showItemInFolder', async (_, p) => {
-      if (!p) return false
+      if (typeof p !== 'string' || !p) return false
       shell.showItemInFolder(path.normalize(p))
       return true
     })
 
     ipcMain.handle('desktop:openPath', async (_, p) => {
-      if (!p) return false
+      if (typeof p !== 'string' || !p) return false
       await shell.openPath(path.normalize(p))
       return true
     })
@@ -649,11 +649,9 @@ if (!gotLock) {
       }
       const sandbox = {
         console: customConsole,
-        Buffer,
-        process: { env: { ...process.env }, platform: process.platform, version: process.version, cwd: () => process.cwd() },
         setTimeout, clearTimeout, setInterval, clearInterval,
         URL, URLSearchParams,
-        require: (mod) => require(mod),
+        Math, JSON,
       }
       const context = vm.createContext(sandbox)
       const wrappedCode = `(async () => {\n${code}\n})()`
@@ -735,16 +733,20 @@ if (!gotLock) {
 
     // IPC for local search
     ipcMain.handle('local-search', async (_, query, options = {}) => {
+      if (typeof query !== 'string' || !query.trim()) {
+        throw new Error('Search query must be a non-empty string')
+      }
+      const opts = options && typeof options === 'object' ? options : {}
       if (!searchPort) {
         throw new Error('Search sidecar not running')
       }
       const params = new URLSearchParams({
         q: query,
-        count: String(options.count || 8),
-        recency: options.recency || 'any',
-        engines: options.engines || 'all',
+        count: String(Number(opts.count) || 8),
+        recency: typeof opts.recency === 'string' ? opts.recency : 'any',
+        engines: typeof opts.engines === 'string' ? opts.engines : 'all',
       })
-      if (options.site) params.set('site', options.site)
+      if (typeof opts.site === 'string' && opts.site) params.set('site', opts.site)
 
       const resp = await fetch(`http://127.0.0.1:${searchPort}/search?${params}`)
       if (!resp.ok) throw new Error(`Search failed: ${resp.status}`)
@@ -903,24 +905,40 @@ if (!gotLock) {
     // 4. Perform synthetic action in target window or desktop (type, hotkey, open, clipboard)
     ipcMain.handle('desktop:executeAction', async (_, action) => {
       const { type, text, keys, targetUrl, targetApp } = action || {}
+      const { execFile } = require('child_process')
       try {
-        if (type === 'type' && text) {
-          // Send keystrokes via Windows Forms SendKeys
+        if (type === 'type' && typeof text === 'string' && text.length > 0) {
+          // Send keystrokes via Windows Forms SendKeys without shell interpolation
           const escaped = text.replace(/[{}+^%~()]/g, '{$&}')
-          exec(`powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${escaped}')"`, { windowsHide: true })
+          execFile(
+            'powershell',
+            ['-NoProfile', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($env:YOGATIK_SENDKEYS_TEXT)'],
+            { windowsHide: true, env: { ...process.env, YOGATIK_SENDKEYS_TEXT: escaped } }
+          )
           return { success: true, action: 'type', text }
         }
-        if (type === 'hotkey' && keys) {
-          exec(`powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${keys}')"`, { windowsHide: true })
+        if (type === 'hotkey' && typeof keys === 'string' && /^[a-zA-Z0-9+^%~{}() ]{1,64}$/.test(keys)) {
+          execFile(
+            'powershell',
+            ['-NoProfile', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($env:YOGATIK_SENDKEYS_TEXT)'],
+            { windowsHide: true, env: { ...process.env, YOGATIK_SENDKEYS_TEXT: keys } }
+          )
           return { success: true, action: 'hotkey', keys }
         }
-        if (type === 'clipboard' && text) {
+        if (type === 'clipboard' && typeof text === 'string' && text.length > 0) {
           clipboard.writeText(text)
           return { success: true, action: 'clipboard', length: text.length }
         }
         if (type === 'launch' && (targetUrl || targetApp)) {
-          if (targetUrl) await shell.openExternal(targetUrl)
-          else if (targetApp) await shell.openPath(targetApp)
+          if (targetUrl) {
+            const parsed = new URL(String(targetUrl))
+            if (!['http:', 'https:'].includes(parsed.protocol)) {
+              return { success: false, error: `Disallowed URL protocol: ${parsed.protocol}` }
+            }
+            await shell.openExternal(parsed.toString())
+          } else if (targetApp) {
+            await shell.openPath(String(targetApp))
+          }
           return { success: true, action: 'launch', target: targetUrl || targetApp }
         }
         return { success: false, error: `Unsupported action type: ${type}` }

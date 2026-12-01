@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '28.0.0'
-export const BUILD_DATE = 'November 2026'
-export const APP_CODENAME = 'Yogatik 28.0.0 — Universal Document Reading & Creation Skills'
+export const APP_VERSION = '29.0.0'
+export const BUILD_DATE = 'December 2026'
+export const APP_CODENAME = 'Yogatik 29.0.0 — Hireco Career Integration & Cognitive Pipeline'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,36 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "29.0.0",
+    "title": "Yogatik 29.0.0: Hireco Career Integration & Cognitive Pipeline",
+    "date": "December 1, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Hireco Career Integration (hireco_jobs & MCP Server): Search 30,000+ live Hireco tech jobs, score resume/skill match %, inspect ATS links, and track applications locally or via Hireco API",
+      "yogatik://hireco Deep Links: Launch Yogatik directly from Hireco job cards to tailor resumes, draft cover letters, or apply with browser automation",
+      "Multi-Platform 29.0.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "💼 Hireco Career & Job Search Integration",
+        "items": [
+          {
+            "title": "hireco_jobs Built-in Tool & stdio MCP Server",
+            "description": "Added hireco_jobs (search, match, get, stats, track) plus scripts/hireco-mcp-server.mjs for direct integration with https://hireco-jobs.web.app/."
+          },
+          {
+            "title": "yogatik://hireco Deep-Link Workflow",
+            "description": "Open any Hireco job directly in Yogatik Desktop via yogatik://hireco?jobId=...&intent=tailor|apply."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "28.0.0",
     "title": "Yogatik 28.0.0: Universal Document Reading & Creation Skills",
     "date": "November 27, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Layout-Aware & Hybrid PDF Reading: Reconstructs lines, paragraphs, and tabular columns from PDF coordinates, extracts metadata/outline, supports startPage/endPage pagination, and runs per-page OCR fallback on scanned pages",
       "Expanded Multi-Format Extractors & doc_read: Added support for Excel (.xlsx/.xls/.xlsm/.xlsb/.ods) with Markdown tables & sheet filtering, Word/RTF/ODT (.docx lists/headers/footnotes/comments, .odt, .rtf), PowerPoint (.pptx paragraph grouping, tables, .odp), EPUB, and images (.png/.jpg/.jpeg/.webp/.svg)",

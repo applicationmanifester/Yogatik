@@ -2961,6 +2961,15 @@ export default function App() {
         setSidebarOpen(true); navigateDashboard('providers')
       } else if (link.action === 'live') {
         startLive()
+      } else if (link.action === 'hireco') {
+        newChatRef.current?.()
+        const jobId = String(p.jobId || p.job_id || p.id || '').trim()
+        const intent = String(p.intent || p.mode || 'tailor').trim().toLowerCase()
+        const query = String(p.query || p.q || '').trim()
+        const prompt = jobId
+          ? `Use hireco_jobs (action: "get", job_id: "${jobId}") to inspect this Hireco role and help me ${intent === 'apply' ? 'prepare and submit the application (and update my tracker)' : 'evaluate my fit, tailor my resume, and draft a cover letter'}.`
+          : `Use hireco_jobs to search Hireco for matching roles${query ? ` for "${query}"` : ''}.`
+        setInput(prompt)
       } else {
         // Naming the action beats doing nothing: a mistyped link should say so.
         showToast(`Unknown link action: ${link.action}`)

@@ -407,3 +407,25 @@ export function getHealthyRoute(message, context = {}) {
   // Absolute last resort
   return getRoutingRecommendation(message, context)
 }
+
+/**
+ * Select a critic provider/model for adversarial verification.
+ * Prefers an independent healthy provider when credentials are available in
+ * `keysByProvider`; otherwise falls back to the primary provider/model in a
+ * fresh zero-bias context.
+ */
+export function getCriticModel({ primaryProvider, primaryModel, keysByProvider = {} } = {}) {
+  const providers = getProviders()
+  const candidates = ['groq', 'gemini', 'openai', 'openrouter', 'anthropic']
+  for (const pid of candidates) {
+    if (pid === primaryProvider) continue
+    const key = keysByProvider?.[pid]
+    if (!key || !isProviderHealthy(pid)) continue
+    const prov = providers?.[pid]
+    const model = prov?.preferred?.[0] || prov?.models?.[0]
+    if (model) {
+      return { provider: pid, model, apiKey: key, independent: true }
+    }
+  }
+  return { provider: primaryProvider, model: primaryModel, apiKey: keysByProvider?.[primaryProvider] || null, independent: false }
+}

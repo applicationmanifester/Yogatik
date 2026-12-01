@@ -36,5 +36,11 @@ service cloud.firestore {
         allow write: if false;
       }
     }
+
+    // Top-level billing history written by webhook handlers (Admin SDK only).
+    match /billingHistory/{eventId} {
+      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
   }
 }

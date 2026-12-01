@@ -175,6 +175,16 @@ export const FEATURES = {
     hint: 'Autonomously retries network blips, reconnects dropped streams, and reworks failed builds or tests until task succeeds',
     default: true,
   },
+  adaptiveReasoning: {
+    label: 'Adaptive Test-Time Compute',
+    hint: 'Automatically scales planning depth and tool verification discipline for complex reasoning, code, and research tasks',
+    default: true,
+  },
+  adversarialCritique: {
+    label: 'Adversarial Pre-Output Critique',
+    hint: 'Runs an independent verification pass on deep-reasoning answers to catch unverified claims, edge cases, and logic gaps',
+    default: true,
+  },
 }
 
 export const FEATURE_DEFAULTS = Object.fromEntries(

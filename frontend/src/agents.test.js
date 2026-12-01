@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { agentDisabledTools, exportAgent, parseAgent, PRESET_AGENTS } from './agents'
+import { agentDisabledTools, exportAgent, parseAgent, PRESET_AGENTS, resolveSubAgents } from './agents'
 import { getToolNames } from './tools/index'
 import { parsePlan, runAutonomousAgent } from './autonomousAgent'
 
@@ -18,11 +18,17 @@ describe('agents', () => {
       for (const t of a.tools) expect(real.has(t), `${a.name} → ${t}`).toBe(true)
     }
   })
-  it('a delegating agent only names sub-agents that exist', () => {
+  it('a delegating agent only names sub-agents that exist (or wildcard *)', () => {
     const ids = new Set(PRESET_AGENTS.map(a => a.id))
     for (const a of PRESET_AGENTS) {
-      for (const s of a.subAgents || []) expect(ids.has(s), `${a.name} → ${s}`).toBe(true)
+      for (const s of a.subAgents || []) {
+        expect(s === '*' || ids.has(s), `${a.name} → ${s}`).toBe(true)
+      }
     }
+    const yogatik = PRESET_AGENTS.find(a => a.id === 'agent_yogatik')
+    const resolved = resolveSubAgents(yogatik)
+    expect(resolved.length).toBeGreaterThan(10)
+    expect(resolved).not.toContain('agent_yogatik')
   })
   it('round-trips export/import', () => {
     const a = {
