@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '31.1.0'
+export const APP_VERSION = '31.2.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 31.1.0 — Startup TDZ Crash Fix, Clean Composer & Direct Provider Routing'
+export const APP_CODENAME = 'Yogatik 31.2.0 — Complete React Import & TDZ Startup Fixes'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,33 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "31.2.0",
+    "title": "Yogatik 31.2.0: Complete React Import & TDZ Startup Fixes",
+    "date": "December 1, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Missing React Imports Fixed: Added useDeferredValue, startTransition, and ReactDOM imports in App.jsx after full no-undef ESLint verification",
+      "Startup TDZ Fix: Verified zero initialization-order or undefined symbol errors across App.jsx",
+      "Clean Composer & Direct Provider Routing: Includes v31.0/v31.1 UI polish and direct provider execution without client circuit-breaker blocks",
+      "Multi-Platform 31.2.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "🐛 Stability & Build Verification",
+        "items": [
+          {
+            "title": "Restored Missing Imports in App.jsx",
+            "description": "Imported useDeferredValue, startTransition, and ReactDOM to resolve startup ReferenceError crashes."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "31.1.0",
     "title": "Yogatik 31.1.0: Startup TDZ Crash Fix, Clean Composer & Direct Provider Routing",
     "date": "December 1, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Startup Render Fix: Resolved the 'Cannot access Du before initialization' TDZ crash by reordering handleLoadLocalModel after regenerate in App.jsx",
       "Direct Provider Execution: Removed client-side circuit breaker and token-bucket rate limiter blocking so requests reach providers cleanly",
