@@ -135,6 +135,45 @@ describe('stall recovery (nudgeIntoAction — bounded retries, not just one shot
     expect(streamChat).toHaveBeenCalledTimes(1)
     expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ content: 'A complete, ordinary answer.' }))
   })
+
+  it('recovers when the model emits visible transitional prose announcing the next step without a tool call', async () => {
+    scriptRounds([
+      { toolCalls: [{ id: 't0', name: 'fs_write', parsedArgs: { path: 'database.py', content: '# db' } }] },
+      { tokens: ['The database.py file was written successfully (syntax valid). Now proceeding with the remaining foundation files — .env.example and config.py validation in parallel:'] },
+      { toolCalls: [{ id: 't1', name: 'fs_write', parsedArgs: { path: '.env.example', content: 'KEY=1' } }] },
+      { tokens: ['All foundation files are written and validated.'] },
+    ])
+    const onDone = vi.fn()
+    await runAgent({ ...base, onDone })
+
+    expect(streamChat).toHaveBeenCalledTimes(4)
+    expect(executeTool).toHaveBeenCalledWith('fs_write', { path: '.env.example', content: 'KEY=1' }, expect.anything())
+    expect(onDone.mock.calls[0][0].content).toContain('All foundation files are written and validated.')
+  })
+
+  it('does not nudge a long completed answer that has no trailing tool intent', async () => {
+    const topics = [
+      'Authentication tokens are validated on the gateway before reaching application handlers.',
+      'Database connection pools reuse idle sockets across concurrent read queries.',
+      'Background workers drain queued jobs using exponential backoff on transient failures.',
+      'Client caches store normalized entities keyed by identifier and version timestamp.',
+      'Telemetry pipelines batch span events every five seconds to minimize network overhead.',
+      'Schema migrations run inside advisory locks during rolling deployments.',
+      'Static assets are fingerprinted at build time and served with immutable cache headers.',
+      'Configuration overrides load from environment variables prior to service startup.',
+      'Rate limiters track sliding request windows per API key in memory.',
+      'Error boundaries isolate rendering faults so unaffected panels remain interactive.',
+      'Audit logs record administrative mutations with actor identity and request correlation.',
+      'Everything is complete.',
+    ]
+    const longAnswer = topics.join(' ')
+    scriptRounds([{ tokens: [longAnswer] }])
+    const onDone = vi.fn()
+    await runAgent({ ...base, onDone })
+
+    expect(streamChat).toHaveBeenCalledTimes(1)
+    expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ content: longAnswer }))
+  })
 })
 
 describe('tool round-trip', () => {
@@ -1210,6 +1249,9 @@ describe('hasUnexecutedToolIntent', () => {
     expect(hasUnexecutedToolIntent('', "Now I'll add the missing taskbar configuration.")).toBe(true)
     expect(hasUnexecutedToolIntent('', 'Let me apply these fixes now.')).toBe(true)
     expect(hasUnexecutedToolIntent('', 'We should check the electron folder.')).toBe(true)
+    expect(hasUnexecutedToolIntent('', 'The database.py file was written successfully. Now proceeding with the remaining foundation files — .env.example and config.py validation in parallel:')).toBe(true)
+    expect(hasUnexecutedToolIntent('', 'Continuing with the next step.')).toBe(true)
+    expect(hasUnexecutedToolIntent('', 'Moving on to config.py.')).toBe(true)
   })
 
   it('returns false for plain completed conversational statements', () => {

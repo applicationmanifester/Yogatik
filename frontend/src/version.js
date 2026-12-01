@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '29.0.0'
+export const APP_VERSION = '30.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 29.0.0 — Hireco Career Integration & Cognitive Pipeline'
+export const APP_CODENAME = 'Yogatik 30.0.0 — Agent Stall Recovery & Multi-Platform Suite'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,31 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "30.0.0",
+    "title": "Yogatik 30.0.0: Agent Stall Recovery & Multi-Platform Suite",
+    "date": "December 1, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Autonomous Agent Stall Recovery: Detects transitional prose announcements (e.g. 'Now proceeding with...') and auto-nudges the model to emit the next tool calls instead of stopping mid-workflow",
+      "Multi-Platform 30.0.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "⚡ Agent Reliability & Execution",
+        "items": [
+          {
+            "title": "Transitional Prose Intent Detection & Auto-Nudge",
+            "description": "Updated hasUnexecutedToolIntent and nudgeIntoAction so models that announce next steps in visible prose without emitting tool calls are automatically nudged to continue."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "29.0.0",
     "title": "Yogatik 29.0.0: Hireco Career Integration & Cognitive Pipeline",
     "date": "December 1, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Hireco Career Integration (hireco_jobs & MCP Server): Search 30,000+ live Hireco tech jobs, score resume/skill match %, inspect ATS links, and track applications locally or via Hireco API",
       "yogatik://hireco Deep Links: Launch Yogatik directly from Hireco job cards to tailor resumes, draft cover letters, or apply with browser automation",

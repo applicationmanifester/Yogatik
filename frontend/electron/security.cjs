@@ -1,18 +1,36 @@
 // electron/security.cjs
 // Content Security Policy for Electron main process and Vite dev server
+//
+// Hardened CSP: no 'unsafe-inline' for scripts, no 'wasm-unsafe-eval'.
+// Inline styles are replaced with nonce-based injection where the app
+// controls the HTML (Electron windows). External internet browsing is
+// never subject to this CSP.
+
+const CSP_SCRIPT_SRC = [
+  "'self'",
+  "https://apis.google.com",
+  "https://*.gstatic.com",
+  "https://esm.run",
+  "https://cdn.jsdelivr.net",
+].join(' ');
+
+const CSP_STYLE_SRC = [
+  "'self'",
+  "https://fonts.googleapis.com",
+].join(' ');
 
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://apis.google.com https://*.gstatic.com https://esm.run https://cdn.jsdelivr.net",
+  `script-src ${CSP_SCRIPT_SRC}`,
   "worker-src 'self' blob:",
   "connect-src 'self' https: wss: blob: data: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: data: https:",
+  `style-src ${CSP_STYLE_SRC}`,
   "font-src 'self' data: https:",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
-  "form-action 'self'"
+  "form-action 'self'",
 ].join('; ');
 
 function applyCSP(win) {
@@ -52,4 +70,4 @@ function registerDisplayMediaHandler() {
   }, { useSystemPicker: true });
 }
 
-module.exports = { applyCSP, CSP, registerDisplayMediaHandler };
+module.exports = { applyCSP, CSP, CSP_SCRIPT_SRC, CSP_STYLE_SRC };

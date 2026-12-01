@@ -24,10 +24,14 @@ const CREDENTIAL_ALLOWLIST = new Set([
   'kite.zerodha.com'
 ]);
 
-// Rate limiting: per-origin requests per minute
+// Rate limiting
 const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX_REQUESTS = 60;
-const rateLimitMap = new Map(); // origin -> { count, windowStart, targets: Set }
+const RATE_LIMIT_MAX_REQUESTS = 60;          // per-origin per window
+const RATE_LIMIT_MAX_PER_TARGET = 20;        // per-origin per-target per window
+const RATE_LIMIT_MAP_MAX_ENTRIES = 2_000;    // cap before eviction
+const RATE_LIMIT_EVICT_COUNT = 500;          // how many to evict when over cap
+
+const rateLimitMap = new Map(); // origin -> { count, windowStart, targets: Map<hostname, count> }
 
 const SENSITIVE_HEADERS = ['cookie', 'x-auth-token', 'x-access-token'];
 
@@ -39,6 +43,7 @@ export {
   SENSITIVE_HEADERS,
   RATE_LIMIT_WINDOW_MS,
   RATE_LIMIT_MAX_REQUESTS,
+  RATE_LIMIT_MAX_PER_TARGET,
   rateLimitMap,
 };
 
@@ -60,6 +65,39 @@ function resolveCorsOrigin(requestOrigin, env) {
   const allowlist = String(configured).split(',').map(s => s.trim()).filter(Boolean);
   if (allowlist.length === 0) return '*';
   return allowlist.includes(requestOrigin) ? requestOrigin : allowlist[0];
+}
+
+function checkRateLimit(origin, targetHostname) {
+  const now = Date.now();
+  let entry = rateLimitMap.get(origin);
+
+  if (!entry || now - entry.windowStart > RATE_LIMIT_WINDOW_MS) {
+    // Evict if over cap before inserting a fresh entry
+    if (rateLimitMap.size >= RATE_LIMIT_MAP_MAX_ENTRIES) {
+      let removed = 0;
+      for (const k of rateLimitMap.keys()) {
+        rateLimitMap.delete(k);
+        if (++removed >= RATE_LIMIT_EVICT_COUNT) break;
+      }
+    }
+    entry = { count: 0, windowStart: now, targets: new Map() };
+    rateLimitMap.set(origin, entry);
+  }
+
+  // Per-origin total
+  entry.count++;
+  if (entry.count > RATE_LIMIT_MAX_REQUESTS) {
+    return { allowed: false, reason: 'origin' };
+  }
+
+  // Per-origin per-target sub-limit
+  const targetCount = entry.targets.get(targetHostname) || 0;
+  entry.targets.set(targetHostname, targetCount + 1);
+  if (targetCount + 1 > RATE_LIMIT_MAX_PER_TARGET) {
+    return { allowed: false, reason: 'target' };
+  }
+
+  return { allowed: true };
 }
 
 export default {
@@ -87,42 +125,23 @@ export default {
     const isAllowed = ALLOWED_HOSTS.has(targetUrl.hostname);
     const isPreflight = request.method === 'OPTIONS';
 
-    // SECURITY FIX #1: enforce the host allowlist (previously computed but never checked).
+    // Enforce the host allowlist.
     if (!isAllowed) {
       console.log(`[Proxy] BLOCKED origin=${origin} target=${targetUrl.hostname}`);
       return new Response(`Target host not allowed: ${targetUrl.hostname}`, { status: 403 });
     }
     
-    // Rate limiting check
-    const now = Date.now();
-    const rateLimit = rateLimitMap.get(origin);
-    if (rateLimit) {
-      if (now - rateLimit.windowStart > RATE_LIMIT_WINDOW_MS) {
-        rateLimit.count = 0;
-        rateLimit.windowStart = now;
-        rateLimit.targets.clear();
-      }
-      if (rateLimit.count >= RATE_LIMIT_MAX_REQUESTS) {
-        return new Response('Rate limit exceeded', { 
-          status: 429,
-          headers: {
-            'Access-Control-Allow-Origin': corsOrigin,
-            'Retry-After': String(Math.ceil((rateLimit.windowStart + RATE_LIMIT_WINDOW_MS - now) / 1000))
-          }
-        });
-      }
-      rateLimit.count++;
-      rateLimit.targets.add(targetUrl.hostname);
-    } else {
-      if (rateLimitMap.size >= 10_000) {
-        // Evict oldest 1,000 entries instead of wiping all counters
-        let removed = 0;
-        for (const k of rateLimitMap.keys()) {
-          rateLimitMap.delete(k);
-          if (++removed >= 1_000) break;
+    // Rate limiting: per-origin + per-origin-per-target
+    const rateLimit = checkRateLimit(origin, targetUrl.hostname);
+    if (!rateLimit.allowed) {
+      const retryAfter = Math.ceil((rateLimit.windowStart + RATE_LIMIT_WINDOW_MS - now) / 1000);
+      return new Response('Rate limit exceeded', { 
+        status: 429,
+        headers: {
+          'Access-Control-Allow-Origin': corsOrigin,
+          'Retry-After': String(Math.max(1, retryAfter))
         }
-      }
-      rateLimitMap.set(origin, { count: 1, windowStart: now, targets: new Set([targetUrl.hostname]) });
+      });
     }
     
     // Log target for audit (in production, send to logging service)
@@ -131,7 +150,6 @@ export default {
     const headers = new Headers(request.headers);
     
     // Strip sensitive headers for non-allowlisted hosts OR preflight
-    // CRITICAL: Only forward Authorization to explicitly credential-allowlisted hosts
     const canReceiveCredentials = CREDENTIAL_ALLOWLIST.has(targetUrl.hostname);
     if (!canReceiveCredentials || isPreflight) {
       for (const h of SENSITIVE_HEADERS) {
@@ -175,9 +193,5 @@ export default {
         statusText: response.statusText,
         headers: responseHeaders
       });
-    } catch (err) {
-      console.error('Proxy error:', err);
-      return new Response('Proxy error', { status: 502 });
-    }
-  }
-};
+n    } catch (err) {
+n      return new Response(`Upstream error: ${err.message}`, { status: 502 });nn    }nn  }nn};

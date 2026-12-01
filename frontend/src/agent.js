@@ -124,6 +124,12 @@ export function hasUnexecutedToolIntent(text = '', roundContent = '') {
 
   if (actionIntentPattern.test(combined)) return true
 
+  // 1b. Transitional continuation announcements in visible prose or thinking:
+  // e.g. "Now proceeding with the remaining foundation files — .env.example and config.py..."
+  if (/(?:^|[.!?]\s+|\n)(?:now\s+)?(?:proceeding|continuing|moving\s+on)\s+(?:with|to)\b/i.test(combined)) {
+    return true
+  }
+
   // 2. Trailing action commitment at end of reasoning or text:
   const trailingCommitment = new RegExp(
     '(?:let\\s+me|i\\s+(?:will|should|need\\s+to|must|plan\\s+to)|going\\s+to|we\\s+(?:should|will))\\s+' +
@@ -1394,11 +1400,19 @@ function safelyParseToolArgs(raw) {
   const nudgeIntoAction = async (maxRetries = MAX_NUDGE_RETRIES) => {
     let attempts = 0
     while (toolCallsToProcess.length === 0 && attempts < maxRetries) {
-      if (visibleAnswer(roundContent)) break // The model emitted a visible answer for this round!
-      const isOnlyReasoning = /<(?:think|thought|reasoning)\b/i.test(roundContent)
-        && !visibleAnswer(roundContent.replace(/<(?:think|thought|reasoning)\b[^>]*>[\s\S]*?<\/(?:think|thought|reasoning)>/gi, ''))
+      const visible = visibleAnswer(roundContent)
       const hasIntent = hasUnexecutedToolIntent(roundContent)
-      if (!hasIntent && !isOnlyReasoning) break // genuinely finished, not stalling
+      const isOnlyReasoning = /<(?:think|thought|reasoning)\b/i.test(roundContent) && !visible
+      if (visible) {
+        // Even when the model emitted visible prose, it may have stalled right after
+        // announcing the next step (e.g. "Now proceeding with the remaining files:").
+        // Only treat it as a finished answer when there is no transitional intent.
+        const tail = visible.slice(-260)
+        const isTransitionalStall = (visible.length < 600 && hasIntent) || hasUnexecutedToolIntent('', tail)
+        if (!isTransitionalStall) break
+      } else if (!hasIntent && !isOnlyReasoning) {
+        break // genuinely finished, not stalling
+      }
 
       attempts++
       onStatus?.(attempts > 1

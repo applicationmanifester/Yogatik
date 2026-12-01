@@ -158,7 +158,7 @@ const videoFeatures = process.platform === 'win32'
   ? 'MediaFoundationVideoDecoder,D3D11VideoDecoder,WebGPU'
   : 'VaapiVideoDecoder,WebGPU'
 app.commandLine.appendSwitch('enable-features', videoFeatures)
-app.commandLine.appendSwitch('js-flags', '--max-old-space-size=8192')
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=2048')
 
 function createWindow() {
   const state = windowState.restore({ width: 1200, height: 820 })
