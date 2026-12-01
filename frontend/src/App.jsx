@@ -6104,9 +6104,7 @@ export default function App() {
                 >
                   {(!chatRoots || chatRoots.length === 0 || !chatRoots[0])
                     ? 'No folder'
-                    : (chatRoots.length === 1 && chatRoots[0]?.label === conv?.title
-                      ? 'Folder'
-                      : `${chatRoots[0]?.label || chatRoots[0]?.path || 'Folder'}${chatRoots.length > 1 ? ` +${chatRoots.length - 1}` : ''}`)}
+                    : `${chatRoots[0]?.label || chatRoots[0]?.path || 'Folder'}${chatRoots.length > 1 ? ` +${chatRoots.length - 1}` : ''}`}
                 </button>
                 {rootsOpen && (
                   <div className="roots-popover" role="dialog" aria-label="Working folders for this chat">

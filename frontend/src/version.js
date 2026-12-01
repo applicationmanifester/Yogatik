@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '31.2.0'
+export const APP_VERSION = '31.3.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 31.2.0 — Complete React Import & TDZ Startup Fixes'
+export const APP_CODENAME = 'Yogatik 31.3.0 — Always Show Selected Folder Name in Header'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,31 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "31.3.0",
+    "title": "Yogatik 31.3.0: Always Show Selected Folder Name in Header",
+    "date": "December 1, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Header Folder Indicator: Always displays the active folder name in the header folder button even when it matches the chat title",
+      "Multi-Platform 31.3.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "✨ UI Polish",
+        "items": [
+          {
+            "title": "Explicit Folder Name Display",
+            "description": "Removed the title-matching override so the selected working folder name always remains visible in the header pill."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "31.2.0",
     "title": "Yogatik 31.2.0: Complete React Import & TDZ Startup Fixes",
     "date": "December 1, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Missing React Imports Fixed: Added useDeferredValue, startTransition, and ReactDOM imports in App.jsx after full no-undef ESLint verification",
       "Startup TDZ Fix: Verified zero initialization-order or undefined symbol errors across App.jsx",
