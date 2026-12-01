@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '30.0.0'
+export const APP_VERSION = '30.1.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 30.0.0 — Agent Stall Recovery & Multi-Platform Suite'
+export const APP_CODENAME = 'Yogatik 30.1.0 — Desktop Startup, Firestore Key Sync & Agent Recovery'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,36 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "30.1.0",
+    "title": "Yogatik 30.1.0: Desktop Startup, Firestore Key Sync & Agent Recovery",
+    "date": "December 1, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Desktop Startup & CSP Fix: Restored registerDisplayMediaHandler export and Vite/WASM-compatible CSP directives in electron/security.cjs",
+      "Firestore API Key Sync & Regression Guards: Updated firestore.rules for apiKeys/profile/subcollections with automated regression tests",
+      "Multi-Platform 30.1.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "🛡️ Stability & Security",
+        "items": [
+          {
+            "title": "Electron Startup & Export Integrity Guard",
+            "description": "Fixed missing registerDisplayMediaHandler export in security.cjs and added electronSecurity.test.js to prevent missing main-process exports."
+          },
+          {
+            "title": "Firestore Key Sync & Rules Guard",
+            "description": "Fixed /users/{userId} update rules for apiKeys/profile and subcollections, backed by firestoreRules.test.js."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "30.0.0",
     "title": "Yogatik 30.0.0: Agent Stall Recovery & Multi-Platform Suite",
     "date": "December 1, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Autonomous Agent Stall Recovery: Detects transitional prose announcements (e.g. 'Now proceeding with...') and auto-nudges the model to emit the next tool calls instead of stopping mid-workflow",
       "Multi-Platform 30.0.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"

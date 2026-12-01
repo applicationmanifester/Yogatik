@@ -140,7 +140,7 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
   },
   define: {
-    __APP_VERSION__: JSON.stringify(process.env.npm_package_version || '30.0.0'),
+    __APP_VERSION__: JSON.stringify(process.env.npm_package_version || '30.1.0'),
   },
   esbuild: {
     legalComments: 'none',
