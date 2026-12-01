@@ -60,7 +60,6 @@ import { enqueueOutbox, flushOutbox } from './offlineQueue'
 import { requestPersistence, storageReport, formatBytes } from './storage'
 import { DEFAULT_LOCAL_MODEL, webGpuDetails, loadLocalModel, LOCAL_MODELS, clearLocalModelCache, isLocalReady, isLocalModelCached } from './localLLM'
 import { isDirectTimeQuery } from './timeQuery'
-import { matchReflex } from './live/reflexEngine'
 import { isInstalledApp, shareYogatik, nativeShareAvailable } from './share'
 import { groupConversations } from './convGroups'
 import { shouldNotifyTurn, notificationBody, notificationTitle, cleanReply } from './desktopNotify'
@@ -3678,12 +3677,11 @@ export default function App() {
       return next
     })
 
-    const reflexAnswer = (!attachedFile && !sentImage) ? matchReflex(msgText) : null
-    if (!attachedFile && !sentImage && (reflexAnswer || isDirectTimeQuery(msgText))) {
+    if (!attachedFile && !sentImage && isDirectTimeQuery(msgText)) {
       const assistantMsg = {
         createdAt: Date.now(),
         role: 'assistant',
-        content: reflexAnswer || `It is ${formatDirectTimeAnswer()}.`,
+        content: `It is ${formatDirectTimeAnswer()}.`,
         sources: [],
         provider: useProvider,
         model: useModel,
@@ -4892,14 +4890,18 @@ export default function App() {
   }
 
   /**
-   * Edit a prompt in-place: truncate subsequent generated things until that turn,
-   * populate composer input with the edited text, and allow user to edit and resend.
+   * Edit or undo the last user prompt: truncate that turn and any reply after it,
+   * populate composer input with the text so mistakes can be retyped/retrieved,
+   * and offer an Undo toast action to restore the removed turn.
    */
   const editAndResend = useCallback(async (index, text) => {
     if (isStreamingHere) return
     const curIdx = activeIdxRef.current
     const source = conversationsRef.current[curIdx] || conversations[curIdx]
     const msgs = source?.messages || []
+    const targetClientId = source?.clientId
+    const prevInput = input
+    const removed = msgs.slice(index)
 
     const kept = msgs.slice(0, index)
     setConversations(prev => {
@@ -4915,8 +4917,28 @@ export default function App() {
     setInput(text)
     textareaRef.current?.focus()
     autoResize()
-    showToast('Rewound to this turn — edit and resend')
-  }, [isStreamingHere, autoResize, showToast])
+    showToast('Rewound last message — edit and resend', {
+      duration: 8000,
+      actions: [{
+        label: 'Undo',
+        primary: true,
+        onClick: async () => {
+          setConversations(prev => {
+            const next = prev.map(c => c.clientId === targetClientId ? { ...c, messages: msgs } : c)
+            conversationsRef.current = next
+            return next
+          })
+          if (source?.id && removed.length) {
+            for (const m of removed) {
+              try { await saveMessage(source.id, m) } catch {}
+            }
+          }
+          setInput(prevInput)
+          autoResize()
+        },
+      }],
+    })
+  }, [isStreamingHere, input, autoResize, showToast])
 
   const startRename = (idx) => {
     setRenamingIdx(idx)
@@ -6620,17 +6642,23 @@ export default function App() {
                   <span className="load-earlier-count"> · {hiddenCount} hidden</span>
                 </button>
               )}
-              {shownMessages.map((m, i) => {
-                const absolute = i + (allMessages.length - shownMessages.length)
-                const isLastAssistant = absolute === allMessages.length - 1 && m.role === 'assistant'
-                const msgKey = m.id || m.clientId || (m.createdAt ? `${m.role}-${m.createdAt}-${absolute}` : `msg-${absolute}`)
-                return (
-                  <MessageBubble key={msgKey} msg={m} showToolCards={features.toolCards}
-                    onTTS={handleTTS}
-                    onOpenArtifact={handleOpenArtifact}
-                    onRegenerate={isLastAssistant && !isStreamingHere ? regenerate : undefined}
-                    onContinue={isLastAssistant && !isStreamingHere ? continueTurn : undefined}
-                    onEdit={!isStreamingHere ? (text) => editAndResend(absolute, text) : undefined}
+              {(() => {
+                let lastUserIdx = -1
+                for (let idx = allMessages.length - 1; idx >= 0; idx--) {
+                  if (allMessages[idx]?.role === 'user') { lastUserIdx = idx; break }
+                }
+                return shownMessages.map((m, i) => {
+                  const absolute = i + (allMessages.length - shownMessages.length)
+                  const isLastAssistant = absolute === allMessages.length - 1 && m.role === 'assistant'
+                  const isLastUser = absolute === lastUserIdx && m.role === 'user'
+                  const msgKey = m.id || m.clientId || (m.createdAt ? `${m.role}-${m.createdAt}-${absolute}` : `msg-${absolute}`)
+                  return (
+                    <MessageBubble key={msgKey} msg={m} showToolCards={features.toolCards}
+                      onTTS={handleTTS}
+                      onOpenArtifact={handleOpenArtifact}
+                      onRegenerate={isLastAssistant && !isStreamingHere ? regenerate : undefined}
+                      onContinue={isLastAssistant && !isStreamingHere ? continueTurn : undefined}
+                      onEdit={isLastUser && !isStreamingHere ? (text) => editAndResend(absolute, text) : undefined}
                     onRetry={m.error && !isStreamingHere ? regenerate : undefined}
                     onResume={m.error && m.checkpoint && !isStreamingHere ? () => resumeTurn(m) : undefined}
                     onOpenSettings={handleOpenSettings}
@@ -6647,8 +6675,9 @@ export default function App() {
                         setLocalBoot({ error: err.message })
                       }
                     }} />
-                )
-              })}
+                  )
+                })
+              })()}
               {/* Show pending tool results while streaming */}
               {features.toolCards && isStreamingHere && Object.keys(pendingToolResults).length > 0 && (
                 <div className="message assistant">

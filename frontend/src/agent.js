@@ -1411,8 +1411,8 @@ function safelyParseToolArgs(raw) {
         const tail = visible.slice(-260)
         const isTransitionalStall = (visible.length < 600 && hasIntent) || hasUnexecutedToolIntent('', tail)
         if (!isTransitionalStall) break
-      } else if (!hasIntent && !isOnlyReasoning) {
-        break // genuinely finished, not stalling
+      } else if (!hasIntent && !isOnlyReasoning && attempts === 0) {
+        break // genuinely finished, not stalling (keep retrying if a nudge itself returned empty)
       }
 
       attempts++

@@ -18,7 +18,6 @@ const THANKS = /^(?:thank\s+you(?: so much)?|thanks(?: a lot)?|appreciate\s+it|t
 const FAREWELL = /^(?:bye|goodbye|see\s+you(?: later)?|catch\s+you\s+later|take\s+care|talk\s+to\s+you\s+later)\b[.!?, ]*$/i
 const COMPLIMENTS = /^(?:nice|great|awesome|cool|perfect|wonderful|excellent|sounds\s+good|got\s+it)(?:\s+(?:job|work|one))?[.!?, ]*$/i
 const ACKNOWLEDGMENTS = /^(?:yes|yeah|yep|yup|no|nope|nah|ok|okay|sure|right|correct|exactly|indeed|absolutely|definitely|of\s+course|alright|agreed|understood|roger|copy\s+that|affirmative)(?:\s+(?:sir|ma'am|please|thanks))?[.!?, ]*$/i
-const CONTINUATIONS = /^(?:tell\s+me\s+more|go\s+on|continue|and\s+then|what\s+else|more\s+please|keep\s+going|elaborate|go\s+ahead|anything\s+else)(?:\s+(?:please|about\s+that))?[.!?, ]*$/i
 const CONFUSED = /^(?:what|huh|sorry|excuse\s+me|pardon|i\s+didn'?t\s+(?:get|catch|hear|understand)\s+that|say\s+that\s+again|repeat\s+that|come\s+again|what\s+did\s+you\s+say)(?:\s+(?:again|please))?[.!?, ]*$/i
 const FILLER_GREETINGS = /^(?:(?:hi|hey|hello)\s*){2,}[.!?, ]*$/i
 
@@ -65,12 +64,6 @@ const ACKNOWLEDGMENT_RESPONSES = [
   "Got it! What would you like to do next?",
   "Understood. Just say the word when you're ready.",
   "Alright! I'm here whenever you need me.",
-]
-
-const CONTINUATION_RESPONSES = [
-  "Sure! What specific aspect would you like me to elaborate on?",
-  "Of course. What part would you like me to dive deeper into?",
-  "Happy to continue! What should I expand on?",
 ]
 
 const CONFUSED_RESPONSES = [
@@ -193,7 +186,6 @@ export function matchReflexIntent(text = '') {
   if (FAREWELL.test(t)) return { response: pickRandom(FAREWELL_RESPONSES), confidence: 0.98, intent: 'farewell' }
   if (COMPLIMENTS.test(t)) return { response: pickRandom(COMPLIMENT_RESPONSES), confidence: 0.9, intent: 'compliment' }
   if (ACKNOWLEDGMENTS.test(t)) return { response: pickRandom(ACKNOWLEDGMENT_RESPONSES), confidence: 0.9, intent: 'acknowledgment' }
-  if (CONTINUATIONS.test(t)) return { response: pickRandom(CONTINUATION_RESPONSES), confidence: 0.85, intent: 'continuation' }
   if (CONFUSED.test(t)) return { response: pickRandom(CONFUSED_RESPONSES), confidence: 0.9, intent: 'confused' }
 
   return null

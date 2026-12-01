@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '30.2.0'
+export const APP_VERSION = '30.3.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 30.2.0 — Resilient 10x Agent Retry & Backoff'
+export const APP_CODENAME = 'Yogatik 30.3.0 — Last-Message Edit/Undo, No Canned Replies & Nudge Resilience'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,37 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "30.3.0",
+    "title": "Yogatik 30.3.0: Last-Message Edit/Undo, No Canned Replies & Nudge Resilience",
+    "date": "December 1, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Last-Message Edit & Undo: Edit or undo only your last message to retype mistakes, with a toast Undo action to restore the removed turn",
+      "Removed Canned Auto-Replies: Prompts like 'continue' now route directly to the AI model instead of returning hardcoded reflex text",
+      "Empty-Retry Nudge Resilience: Active agent nudge retries no longer exit early on empty responses",
+      "Multi-Platform 30.3.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "✨ Chat & Agent UX",
+        "items": [
+          {
+            "title": "Last-Message Edit & Undo",
+            "description": "Fixed MessageBubble memoization for onEdit, restricted editing to the last user message, and added an Undo toast action to restore rewound turns."
+          },
+          {
+            "title": "Direct Model Routing for Continuations",
+            "description": "Removed reflexEngine auto-replies from normal chat and continuation prompts so 'continue' always reaches the model."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "30.2.0",
     "title": "Yogatik 30.2.0: Resilient 10x Agent Retry & Backoff",
     "date": "December 1, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "10x Agent Stall-Recovery Retries: Increased MAX_NUDGE_RETRIES to 10 with +5s progressive backoff per retry (5s, 10s, 15s, ..., 50s) and instant AbortSignal cancellation",
       "Multi-Platform 30.2.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"

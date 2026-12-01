@@ -140,7 +140,7 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
   },
   define: {
-    __APP_VERSION__: JSON.stringify(process.env.npm_package_version || '30.2.0'),
+    __APP_VERSION__: JSON.stringify(process.env.npm_package_version || '30.3.0'),
   },
   esbuild: {
     legalComments: 'none',
@@ -160,7 +160,24 @@ export default defineConfig({
     sourcemap: false,
     assetsInlineLimit: 4096,
     chunkSizeWarningLimit: 900,
+    minify: 'terser',
+    terserOptions: {
+      compress: {
+        drop_console: true,
+        drop_debugger: true,
+        pure_funcs: ['console.log', 'console.info', 'console.debug', 'console.warn'],
+      },
+      mangle: {
+        safari10: true,
+      },
+      output: {
+        comments: false,
+        ascii_only: true,
+      },
+    },
+    reportCompressedSize: false,
     rollupOptions: {
+      cache: true,
       output: {
         manualChunks(id) {
           // Heavy internal modules — split into dedicated chunks
@@ -211,6 +228,9 @@ export default defineConfig({
             if (id.includes('chart.js') || id.includes('chartjs')) return 'vendor-chart'
             if (id.includes('date-fns') || id.includes('dayjs')) return 'vendor-date'
             if (id.includes('zustand') || id.includes('jotai') || id.includes('redux')) return 'vendor-state'
+            if (id.includes('react') || id.includes('react-dom')) return 'vendor-react'
+            if (id.includes('dexie')) return 'vendor-dexie'
+            if (id.includes('firebase')) return 'vendor-firebase'
             // Keep heavy code editor and syntax highlighter as async chunks
             if (id.includes('react-syntax-highlighter') || id.includes('prismjs') || id.includes('refractor')) return undefined
             if (id.includes('@codemirror') || id.includes('@lezer')) return undefined

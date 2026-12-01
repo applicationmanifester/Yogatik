@@ -16,6 +16,38 @@ const { spawn, exec } = require('child_process')
 const fs = require('fs')
 
 const { registerFsBridge, initJournal, snapshot: fsSnapshot } = require('./fsBridge.cjs')
+
+// ── IPC batching for high-frequency renderer events ──
+const ipcBatchQueue = new Map()
+let batchTimer = null
+
+function batchIpc(channel, payload) {
+  if (!ipcBatchQueue.has(channel)) ipcBatchQueue.set(channel, [])
+  ipcBatchQueue.get(channel).push(payload)
+  if (!batchTimer) {
+    batchTimer = setImmediate(() => {
+      batchTimer = null
+      const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+      if (!win) {
+        ipcBatchQueue.clear()
+        return
+      }
+      for (const [ch, payloads] of ipcBatchQueue.entries()) {
+        win.webContents.send(ch, payloads)
+      }
+      ipcBatchQueue.clear()
+    })
+  }
+}
+
+function sendBatched(win, channel, payload) {
+  // Bypass batching for large or one-off payloads; batch only rapid ticks
+  if (payload && typeof payload === 'object' && payload._batch !== false) {
+    batchIpc(channel, payload)
+  } else {
+    win.webContents.send(channel, payload)
+  }
+}
 exports.initJournal = initJournal
 const { safeSend, safeWin, alive } = require('./safeWindow.cjs')
 const entitlement = require('./entitlement.cjs')
@@ -56,46 +88,46 @@ const windowState = require('./windowState.cjs')
 // These are NOT required at top level so cold start stays fast and memory
 // stays low until the user actually opens a companion window, starts Ollama,
 // ComfyUI, music, TTS, cast, torrent, video studio, or tool windows.
-let _ollamaMod = null
-let _comfyMod = null
-let _musicMod = null
-let _ttsMod = null
-let _castMod = null
-let _torrentMod = null
-let _videoStudioMod = null
-let _toolWindowsMod = null
+let _ollamaReg = null
+let _comfyReg = null
+let _musicReg = null
+let _ttsReg = null
+let _castReg = null
+let _torrentReg = null
+let _videoStudioReg = null
+let _toolWindowsReg = null
 
-async function loadOllama() {
-  if (!_ollamaMod) _ollamaMod = await import('./ollamaDaemon.cjs')
-  return _ollamaMod
+async function getOllamaReg() {
+  if (!_ollamaReg) _ollamaReg = await import('./ollamaDaemon.cjs')
+  return _ollamaReg
 }
-async function loadComfy() {
-  if (!_comfyMod) _comfyMod = await import('./comfyDaemon.cjs')
-  return _comfyMod
+async function getComfyReg() {
+  if (!_comfyReg) _comfyReg = await import('./comfyDaemon.cjs')
+  return _comfyReg
 }
-async function loadMusic() {
-  if (!_musicMod) _musicMod = await import('./musicDaemon.cjs')
-  return _musicMod
+async function getMusicReg() {
+  if (!_musicReg) _musicReg = await import('./musicDaemon.cjs')
+  return _musicReg
 }
-async function loadTts() {
-  if (!_ttsMod) _ttsMod = await import('./ttsDaemon.cjs')
-  return _ttsMod
+async function getTtsReg() {
+  if (!_ttsReg) _ttsReg = await import('./ttsDaemon.cjs')
+  return _ttsReg
 }
-async function loadCast() {
-  if (!_castMod) _castMod = await import('./castControl.cjs')
-  return _castMod
+async function getCastReg() {
+  if (!_castReg) _castReg = await import('./castControl.cjs')
+  return _castReg
 }
-async function loadTorrent() {
-  if (!_torrentMod) _torrentMod = await import('./torrentManager.cjs')
-  return _torrentMod
+async function getTorrentReg() {
+  if (!_torrentReg) _torrentReg = await import('./torrentManager.cjs')
+  return _torrentReg
 }
-async function loadVideoStudio() {
-  if (!_videoStudioMod) _videoStudioMod = await import('./videoStudioWindow.cjs')
-  return _videoStudioMod
+async function getVideoStudioReg() {
+  if (!_videoStudioReg) _videoStudioReg = await import('./videoStudioWindow.cjs')
+  return _videoStudioReg
 }
-async function loadToolWindows() {
-  if (!_toolWindowsMod) _toolWindowsMod = await import('./toolWindows.cjs')
-  return _toolWindowsMod
+async function getToolWindowsReg() {
+  if (!_toolWindowsReg) _toolWindowsReg = await import('./toolWindows.cjs')
+  return _toolWindowsReg
 }
 
 const isDev = !app.isPackaged
@@ -233,6 +265,9 @@ function createWindow() {
       sandbox: false,
       backgroundThrottling: false,
       spellcheck: false,
+      enableWebGL: true,
+      hardwareAcceleration: true,
+      offscreen: false,
     },
   })
 
@@ -546,27 +581,22 @@ if (!gotLock) {
       createTray(getWindow, { onToggleCompanion: toggleCompanion })
       initAutoUpdate(getWindow)
       // Zero-touch Ollama daemon: probe, auto-start, pull — no terminal needed.
-      registerOllamaIpc(getWindow)
+      ;(async () => { const m = await getOllamaReg(); m.registerOllamaIpc?.(getWindow) })()
       // Zero-touch ComfyUI manager: probe, auto-start a configured install,
       // submit/poll/fetch generation jobs — no terminal needed.
-      loadComfyConfig(app.getPath('userData'))
-      registerComfyIpc(getWindow)
+      ;(async () => { const m = await getComfyReg(); m.loadConfig?.(app.getPath('userData')); m.registerComfyIpc?.(getWindow) })()
       // Zero-touch Music generation manager: probe / auto-start, generate & extend tracks.
-      loadMusicConfig(app.getPath('userData'))
-      registerMusicIpc(getWindow)
+      ;(async () => { const m = await getMusicReg(); m.loadConfig?.(app.getPath('userData')); m.registerMusicIpc?.(getWindow) })()
       // Zero-touch TTS / voice-over manager: probe / auto-start, speak & clone voices.
-      loadTtsConfig(app.getPath('userData'))
-      registerTtsIpc(getWindow)
-      // Cast Yogatik's own generated media to a UPnP/DLNA TV on the LAN —
-      // SSDP discovery + a tiny local file server + SOAP, no external app,
-      // no ffmpeg (see castCore.cjs for why neither is needed here).
-      registerCastIpc()
+      ;(async () => { const m = await getTtsReg(); m.loadConfig?.(app.getPath('userData')); m.registerTtsIpc?.(getWindow) })()
+      // Cast Yogatik's own generated media to a UPnP/DLNA TV on the LAN.
+      ;(async () => { const m = await getCastReg(); m.registerCastIpc?.() })()
       // Native BitTorrent P2P download & swarm manager
-      registerTorrentIpc(getWindow)
+      ;(async () => { const m = await getTorrentReg(); m.registerTorrentIpc?.(getWindow) })()
       // Dedicated Video Studio & Precision Trimmer window manager
-      registerVideoStudioIpc({ dev: isDev, getMainWindow: getWindow })
+      ;(async () => { const m = await getVideoStudioReg(); m.registerVideoStudioIpc?.({ dev: isDev, getMainWindow: getWindow }) })()
       // Dedicated Tool Windows (Media Studio, Trading Terminal, Torrent Downloader, Domain Hub)
-      registerToolWindowsIpc({ dev: isDev, getMainWindow: getWindow })
+      ;(async () => { const m = await getToolWindowsReg(); m.registerToolWindowsIpc?.({ dev: isDev, getMainWindow: getWindow }) })()
     })
 
     // Start the local search sidecar WITHOUT awaiting it.
@@ -1148,7 +1178,7 @@ if (!gotLock) {
     app.isQuitting = true
     try { require('./services/rustAccel.cjs').stopWorker() } catch {}
   })
-  app.on('will-quit', () => {
+  app.on('will-quit', async () => {
     globalShortcut.unregisterAll()
     stopScheduler()  // Stop the cron daemon gracefully
     stopPolling()    // Stop the clipboard poller
@@ -1157,18 +1187,23 @@ if (!gotLock) {
     killAllMcpStdio()
     killAllCliDrivers()
     stopHarnessServer()
-    destroyAllToolWindows()
     killAllBgProcesses()   // never orphan a background process on quit
     stopAllFsWatchers()
     stopAllMcpStdioClients()
     destroyAllSessions()   // close any agent browser windows and their tabs
     destroyCompanion()     // and the floating companion
-    destroyOllamaDaemon()  // kill any managed Ollama daemon + in-progress pulls
-    destroyComfyDaemon()   // kill any managed ComfyUI process
-    destroyMusicDaemon()   // kill any managed music service
-    destroyTtsDaemon()     // kill any managed TTS service
-    destroyCastControl()   // stop the cast file server and clear discovered devices
-    destroyTorrentManager() // cleanly disconnect P2P swarms and destroy WebTorrent client
+
+    // Tear down optional daemon modules (lazy-loaded, only if loaded)
+    ;(async () => {
+      try { const m = await getToolWindowsReg(); m.destroyAllToolWindows?.() } catch {}
+      try { const m = await getOllamaReg(); m.destroyOllamaDaemon?.() } catch {}
+      try { const m = await getComfyReg(); m.destroyComfyDaemon?.() } catch {}
+      try { const m = await getMusicReg(); m.destroyMusicDaemon?.() } catch {}
+      try { const m = await getTtsReg(); m.destroyTtsDaemon?.() } catch {}
+      try { const m = await getCastReg(); m.destroyCastControl?.() } catch {}
+      try { const m = await getTorrentReg(); m.destroyTorrentManager?.() } catch {}
+    })()
+
     if (searchSidecar) {
       searchSidecar.kill()
     }

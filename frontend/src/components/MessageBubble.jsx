@@ -285,6 +285,7 @@ function areMessageBubblePropsEqual(prev, next) {
   }
   if (Boolean(prev.onRegenerate) !== Boolean(next.onRegenerate)) return false
   if (Boolean(prev.onContinue) !== Boolean(next.onContinue)) return false
+  if (Boolean(prev.onEdit) !== Boolean(next.onEdit)) return false
   if (Boolean(prev.onRetry) !== Boolean(next.onRetry)) return false
   if (Boolean(prev.onResume) !== Boolean(next.onResume)) return false
   if (Boolean(prev.onLoadLocalModel) !== Boolean(next.onLoadLocalModel)) return false
@@ -538,7 +539,13 @@ const MessageBubble = React.memo(function MessageBubble({
         )}
         {msg.createdAt && <time className="message-time" dateTime={new Date(msg.createdAt).toISOString()}>{relativeTime(msg.createdAt)}</time>}
 
-        <span className="message-actions" style={{ position: 'relative' }}>
+        <span
+          className="message-actions"
+          style={{
+            position: 'relative',
+            ...(msg.role === 'user' && onEdit ? { opacity: 0.8 } : null),
+          }}
+        >
           <button className="icon-btn" onClick={copy} title="Copy" aria-label="Copy message">
             {copied ? <Check size={12} /> : <Copy size={12} />}
           </button>
@@ -602,8 +609,8 @@ const MessageBubble = React.memo(function MessageBubble({
           )}
           {msg.role === 'user' && onEdit && (
             <button className="icon-btn" onClick={() => onEdit(typeof msg.content === 'string' ? msg.content : '')}
-              title="Edit this message — rewind to this turn to edit and resend"
-              aria-label="Edit this message">
+              title="Edit or undo last message — retype and resend"
+              aria-label="Edit or undo last message">
               <Pencil size={12} />
             </button>
           )}

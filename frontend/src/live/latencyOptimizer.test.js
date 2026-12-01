@@ -50,6 +50,9 @@ describe('reflexEngine', () => {
     expect(matchReflex('what is the capital of France?')).toBeNull()
     expect(matchReflex('write a python script to parse csv')).toBeNull()
     expect(matchReflex('search the web for apple stock price')).toBeNull()
+    expect(matchReflex('continue')).toBeNull()
+    expect(matchReflex('go on')).toBeNull()
+    expect(matchReflex('keep going')).toBeNull()
   })
 
   it('streams reflex tokens with valid onToken and onDone calls', async () => {

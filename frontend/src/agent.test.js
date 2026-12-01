@@ -172,6 +172,21 @@ describe('stall recovery (nudgeIntoAction — bounded retries, not just one shot
     expect(onDone.mock.calls[0][0].content).toContain('All foundation files are written and validated.')
   })
 
+  it('keeps retrying up to maxRetries if a nudge retry returns an empty response', async () => {
+    scriptRounds([
+      { tokens: ['The missing file is app/resume_router.py. Let me create it now.'] },
+      {}, // empty response on retry #1
+      { toolCalls: [{ id: 't1', name: 'fs_write', parsedArgs: { path: 'app/resume_router.py', content: '# router' } }] },
+      { tokens: ['Created app/resume_router.py.'] },
+    ])
+    const onDone = vi.fn()
+    await runAgent({ ...base, nudgeRetryStepMs: 0, onDone })
+
+    expect(streamChat).toHaveBeenCalledTimes(4)
+    expect(executeTool).toHaveBeenCalledWith('fs_write', { path: 'app/resume_router.py', content: '# router' }, expect.anything())
+    expect(onDone.mock.calls[0][0].content).toContain('Created app/resume_router.py.')
+  })
+
   it('does not nudge a long completed answer that has no trailing tool intent', async () => {
     const topics = [
       'Authentication tokens are validated on the gateway before reaching application handlers.',
