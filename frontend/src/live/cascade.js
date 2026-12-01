@@ -773,6 +773,41 @@ export function createCascadeSession({
   }
 
   /**
+   * Dispatch a recognized step command through the state machine.
+   * Emits a status event and speaks the machine's spoken feedback.
+   */
+  function handleStepCommand(cmd) {
+    if (!stepPlanState) return
+    const event = dispatchStep(stepPlanState, cmd)
+    emit({
+      type: 'status',
+      text: `Step ${stepPlanState.index + 1} of ${stepPlanState.total} — ${event.action}`,
+    })
+    if (event.action === 'complete') {
+      emit({ type: 'status', text: 'Plan complete! What would you like to do next?' })
+      stepPlanState = null
+      stepPlanText = ''
+    }
+    speak(event.spoken || '')
+  }
+
+  /**
+   * Capture a plan extracted from a model reply so subsequent turns carry
+   * the current step in their system prompt and user utterances can drive
+   * next/done/back/repeat/remaining locally.
+   */
+  function setStepPlan(steps) {
+    if (!steps || steps.length < 2) return
+    stepPlanState = createPlanState({ steps })
+    stepPlanText = buildStepPrompt({ steps }, stepPlanState.index)
+    emit({
+      type: 'status',
+      text: `Plan loaded — ${steps.length} steps. Say "next" to begin.`,
+    })
+    speak(`I've got a ${steps.length}-step plan for you. Say "next" when you're ready to begin.`)
+  }
+
+  /**
    * Route one recognised utterance: control commands first (always work), then
    * the wake-word gate for content, then the noise gate, then to the agent.
    */
@@ -1617,7 +1652,12 @@ ${modeInstruction}
       // falls back to any camera inside createCamera rather than throwing
       // OverconstrainedError and failing the whole call.
       const pref = loadPreferredDevices()
-      cam = await createCamera({ deviceId: pref.cameraId, facingMode: pref.facing || 'user' })
+      const opened = await createCamera({ deviceId: pref.cameraId, facingMode: pref.facing || 'user' })
+      if (closed || cam) {
+        opened.close()
+        return
+      }
+      cam = opened
       // The `see` tool must borrow this stream: a second getUserMedia fails
       // on most phones, which used to make `see` unusable inside a call.
       if (!screen) setSharedVisualSource(cam)
@@ -1638,7 +1678,12 @@ ${modeInstruction}
   async function enableScreenShare(on) {
     if (on && !screen) {
       try {
-        screen = await createScreenCapture()
+        const opened = await createScreenCapture()
+        if (closed || screen) {
+          opened.close()
+          return
+        }
+        screen = opened
         setSharedVisualSource(screen)
         emit({ type: 'screen', stream: screen.stream, active: true })
         // Use adaptive frame timer for auto-scan / continuous vision
@@ -1698,6 +1743,8 @@ ${modeInstruction}
     cam?.close()
     screen?.close()
     cam = null; screen = null
+    onEvent({ type: 'camera', stream: null })
+    onEvent({ type: 'screen', stream: null, active: false })
 
     onEvent({ type: 'ended', endReason: endReason || END_REASON.USER })
   }

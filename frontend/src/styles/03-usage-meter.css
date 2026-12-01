@@ -9,9 +9,10 @@
 .usage-nums { color: var(--text-muted, #888); flex-shrink: 0; }
 
 /* ── Projects ── */
-.project-bar { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.project-bar { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; padding-left: 2px; }
 .project-bar select {
-  flex: 1; min-width: 0; padding: 6px 8px; font-size: 12px;
+  flex: 1; min-width: 0; padding: 6px 10px; font-size: 12px;
+  box-sizing: border-box;
   background: var(--bg-input, #1e1e1e); color: var(--text-primary, #eee);
   border: 1px solid var(--border, #333); border-radius: 6px;
 }
@@ -391,6 +392,17 @@
 }
 .live-center-arena.has-response .soundwave-bar {
   max-height: 22px;
+}
+
+/* When camera or screen share is active, move the listening/soundwave pill
+   out of the center of the user's face down to just above the command bar. */
+.live-center-arena.has-visual-feed {
+  justify-content: flex-end;
+  padding-bottom: 92px;
+}
+.live-center-arena.has-visual-feed .live-orb-wrap {
+  margin-bottom: 0;
+  gap: 8px;
 }
 
 /* ─── Center Response Card ─── */

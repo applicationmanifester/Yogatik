@@ -24,7 +24,9 @@ import {
   Copy,
   Check,
   GripVertical,
-  Move
+  Move,
+  Link2,
+  Search
 } from 'lucide-react'
 import {
   isTorrentAvailable,
@@ -68,6 +70,9 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
   const [isMinimized, setIsMinimized] = useState(false)
   const [isMaximized, setIsMaximized] = useState(false)
   const [copiedHash, setCopiedHash] = useState(null)
+  const [copiedMagnet, setCopiedMagnet] = useState(null)
+  const [filterStatus, setFilterStatus] = useState('all')
+  const [searchQuery, setSearchQuery] = useState('')
 
   // Persistent & draggable minibar position
   const [minibarPos, setMinibarPos] = useState(() => {
@@ -87,6 +92,8 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
   })
 
   const [isDraggingMinibar, setIsDraggingMinibar] = useState(false)
+  const fileInputRef = useRef(null)
+  const [isDraggingFile, setIsDraggingFile] = useState(false)
   const isDraggingMinibarRef = useRef(false)
   const dragMinibarStartRef = useRef({ mouseX: 0, mouseY: 0, posX: 0, posY: 0 })
   const hasMinibarMovedRef = useRef(false)
@@ -317,6 +324,25 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
     }
   }
 
+  const handleTorrentFile = async (file) => {
+    if (!file) return
+    if (!file.name.toLowerCase().endsWith('.torrent')) {
+      showToast?.('Please select a valid .torrent file')
+      return
+    }
+    if (file.path) {
+      await handleAddTorrent(file.path)
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = async () => {
+      if (typeof reader.result === 'string') {
+        await handleAddTorrent(reader.result)
+      }
+    }
+    reader.readAsDataURL(file)
+  }
+
   const handleBoost = async (infoHash) => {
     setBoostingMap(prev => ({ ...prev, [infoHash]: true }))
     try {
@@ -390,6 +416,31 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
     setTimeout(() => setCopiedHash(null), 2000)
   }
 
+  const handleCopyMagnet = (t) => {
+    const uri = t.magnetURI || (t.infoHash ? `magnet:?xt=urn:btih:${t.infoHash}` : '')
+    if (!uri) return
+    navigator.clipboard?.writeText(uri)
+    setCopiedMagnet(t.infoHash)
+    showToast?.('Copied Magnet URI to clipboard')
+    setTimeout(() => setCopiedMagnet(null), 2000)
+  }
+
+  const handlePauseAll = async () => {
+    const targets = torrents.filter(t => !t.paused)
+    if (!targets.length) return
+    await Promise.all(targets.map(t => pauseTorrent(t.infoHash)))
+    fetchTorrents()
+    showToast?.(`Paused ${targets.length} transfer${targets.length > 1 ? 's' : ''}`)
+  }
+
+  const handleResumeAll = async () => {
+    const targets = torrents.filter(t => t.paused)
+    if (!targets.length) return
+    await Promise.all(targets.map(t => resumeTorrent(t.infoHash)))
+    fetchTorrents()
+    showToast?.(`Resumed ${targets.length} transfer${targets.length > 1 ? 's' : ''}`)
+  }
+
   const toggleFiles = (infoHash) => {
     setExpandedFiles(prev => ({
       ...prev,
@@ -399,10 +450,24 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
 
   if (!isOpen) return null
 
-  // Calculate totals
+  // Calculate totals & filtered list
   const totalDownSpeed = torrents.reduce((acc, t) => acc + (t.paused ? 0 : (t.downloadSpeed || 0)), 0)
   const totalUpSpeed = torrents.reduce((acc, t) => acc + (t.paused ? 0 : (t.uploadSpeed || 0)), 0)
   const activeCount = torrents.filter(t => !t.done && !t.paused).length
+  const seedingCount = torrents.filter(t => (t.done || t.progress >= 1) && !t.paused).length
+  const pausedCount = torrents.filter(t => t.paused).length
+
+  const filteredTorrents = torrents.filter(t => {
+    const isComplete = t.done || t.progress >= 1
+    if (filterStatus === 'downloading' && (isComplete || t.paused)) return false
+    if (filterStatus === 'seeding' && (!isComplete || t.paused)) return false
+    if (filterStatus === 'paused' && !t.paused) return false
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase()
+      return (t.name || '').toLowerCase().includes(q) || (t.infoHash || '').toLowerCase().includes(q)
+    }
+    return true
+  })
 
   // Minimized floating player widget
   if (isMinimized) {
@@ -681,14 +746,14 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
 
   return (
     <div
-      className="modal-overlay"
-      style={{ zIndex: 10000 }}
+      className={isStandalone ? undefined : 'modal-overlay'}
+      style={isStandalone ? { width: '100vw', height: '100vh', display: 'flex' } : { zIndex: 10000 }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) setIsMinimized(true)
+        if (!isStandalone && e.target === e.currentTarget) setIsMinimized(true)
       }}
     >
       <div
-        className="modal-content"
+        className={isStandalone ? undefined : 'modal-content'}
         style={{
           width: isStandalone ? '100vw' : (isMaximized ? '96vw' : '900px'),
           maxWidth: isStandalone ? '100vw' : '96vw',
@@ -698,6 +763,7 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
           flexDirection: 'column',
           borderRadius: isStandalone ? '0px' : '16px',
           background: 'var(--bg-secondary, #18191e)',
+          color: 'var(--text-primary, #f3f4f6)',
           border: isStandalone ? 'none' : '1px solid var(--border-color, rgba(255, 255, 255, 0.1))',
           boxShadow: isStandalone ? 'none' : '0 24px 48px rgba(0, 0, 0, 0.5)',
           overflow: 'hidden',
@@ -831,20 +897,40 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
             <>
               {/* Add Torrent Section */}
               <div
+                onDragOver={(e) => { e.preventDefault(); setIsDraggingFile(true) }}
+                onDragLeave={() => setIsDraggingFile(false)}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  setIsDraggingFile(false)
+                  const file = e.dataTransfer?.files?.[0]
+                  if (file) handleTorrentFile(file)
+                }}
                 style={{
-                  background: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid var(--border-color, rgba(255, 255, 255, 0.06))',
+                  background: isDraggingFile ? 'rgba(99, 102, 241, 0.08)' : 'rgba(255, 255, 255, 0.02)',
+                  border: isDraggingFile ? '1px dashed #6366f1' : '1px solid var(--border-color, rgba(255, 255, 255, 0.06))',
                   borderRadius: '12px',
                   padding: '16px',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '12px'
+                  gap: '12px',
+                  transition: 'border-color 0.15s ease, background 0.15s ease'
                 }}
               >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".torrent"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    if (file) handleTorrentFile(file)
+                    e.target.value = ''
+                  }}
+                />
                 <div style={{ display: 'flex', gap: '10px' }}>
                   <input
                     type="text"
-                    placeholder="Paste Magnet URI (magnet:?xt=urn:btih:...) or torrent link"
+                    placeholder="Paste Magnet URI, .torrent URL, or drop a .torrent file"
                     value={magnetInput}
                     onChange={(e) => setMagnetInput(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') handleAddTorrent() }}
@@ -858,6 +944,29 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                       fontSize: '13px'
                     }}
                   />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={loading}
+                    title="Browse for a local .torrent file"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '10px 14px',
+                      borderRadius: '8px',
+                      background: 'rgba(255, 255, 255, 0.06)',
+                      color: 'var(--text-primary, #fff)',
+                      border: '1px solid var(--border-color, rgba(255, 255, 255, 0.14))',
+                      fontWeight: 500,
+                      fontSize: '13px',
+                      cursor: loading ? 'not-allowed' : 'pointer',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    <FileText size={15} />
+                    .torrent File
+                  </button>
                   <button
                     className="primary-btn"
                     onClick={() => handleAddTorrent()}
@@ -882,16 +991,17 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                 </div>
 
                 {/* Target folder & mode settings */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', fontSize: '12px', color: '#9ca3af' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', fontSize: '12px', color: 'var(--text-secondary, #9ca3af)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <HardDrive size={14} />
                     <span>Download To:</span>
                     <span
                       style={{
                         padding: '3px 8px',
-                        background: 'rgba(255,255,255,0.05)',
+                        background: 'var(--bg-tertiary, rgba(128,128,128,0.1))',
+                        border: '1px solid var(--border-color, rgba(128,128,128,0.2))',
                         borderRadius: '4px',
-                        color: '#e5e7eb',
+                        color: 'var(--text-primary, #e5e7eb)',
                         fontFamily: 'monospace',
                         maxWidth: '340px',
                         overflow: 'hidden',
@@ -905,13 +1015,14 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                     <button
                       onClick={handlePickFolder}
                       style={{
-                        background: 'transparent',
-                        border: '1px solid rgba(255,255,255,0.15)',
-                        color: '#cbd5e1',
+                        background: 'var(--bg-tertiary, rgba(128,128,128,0.08))',
+                        border: '1px solid var(--border-color, rgba(128,128,128,0.25))',
+                        color: 'var(--text-primary, #cbd5e1)',
                         borderRadius: '4px',
-                        padding: '2px 8px',
+                        padding: '3px 8px',
                         cursor: 'pointer',
-                        fontSize: '11px'
+                        fontSize: '11px',
+                        fontWeight: 500
                       }}
                     >
                       Change...
@@ -920,38 +1031,38 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
 
                   {/* Mode selector */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ color: '#9ca3af', fontSize: '11px' }}>Mode:</span>
+                    <span style={{ color: 'var(--text-secondary, #9ca3af)', fontSize: '11px' }}>Mode:</span>
                     <button
                       onClick={() => setDownloadStrategy('rarest')}
                       style={{
-                        background: downloadStrategy === 'rarest' ? 'rgba(99, 102, 241, 0.25)' : 'rgba(255, 255, 255, 0.05)',
-                        color: downloadStrategy === 'rarest' ? '#c7d2fe' : '#9ca3af',
-                        border: `1px solid ${downloadStrategy === 'rarest' ? '#6366f1' : 'rgba(255,255,255,0.1)'}`,
+                        background: downloadStrategy === 'rarest' ? 'rgba(99, 102, 241, 0.16)' : 'var(--bg-tertiary, rgba(128, 128, 128, 0.08))',
+                        color: downloadStrategy === 'rarest' ? '#6366f1' : 'var(--text-secondary, #9ca3af)',
+                        border: `1px solid ${downloadStrategy === 'rarest' ? '#6366f1' : 'var(--border-color, rgba(128,128,128,0.2))'}`,
                         borderRadius: '6px',
                         padding: '3px 9px',
                         cursor: 'pointer',
                         fontSize: '11px',
-                        fontWeight: 500,
+                        fontWeight: 600,
                         display: 'flex',
                         alignItems: 'center',
                         gap: '4px'
                       }}
                       title="Rarest-First piece distribution maximizes concurrent swarm throughput across all peers"
                     >
-                      <Zap size={12} style={{ color: '#fbbf24' }} />
+                      <Zap size={12} style={{ color: '#f59e0b' }} />
                       Turbo P2P (Fastest)
                     </button>
                     <button
                       onClick={() => setDownloadStrategy('sequential')}
                       style={{
-                        background: downloadStrategy === 'sequential' ? 'rgba(99, 102, 241, 0.25)' : 'rgba(255, 255, 255, 0.05)',
-                        color: downloadStrategy === 'sequential' ? '#c7d2fe' : '#9ca3af',
-                        border: `1px solid ${downloadStrategy === 'sequential' ? '#6366f1' : 'rgba(255,255,255,0.1)'}`,
+                        background: downloadStrategy === 'sequential' ? 'rgba(99, 102, 241, 0.16)' : 'var(--bg-tertiary, rgba(128, 128, 128, 0.08))',
+                        color: downloadStrategy === 'sequential' ? '#6366f1' : 'var(--text-secondary, #9ca3af)',
+                        border: `1px solid ${downloadStrategy === 'sequential' ? '#6366f1' : 'var(--border-color, rgba(128,128,128,0.2))'}`,
                         borderRadius: '6px',
                         padding: '3px 9px',
                         cursor: 'pointer',
                         fontSize: '11px',
-                        fontWeight: 500
+                        fontWeight: 600
                       }}
                       title="Sequential downloads pieces in order from start to end (for media streaming)"
                     >
@@ -963,18 +1074,56 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
 
               {/* Active Torrents Section */}
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px', color: '#9ca3af' }}>
+                    <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px', color: 'var(--text-secondary, #9ca3af)' }}>
                       Transfers ({torrents.length})
                     </h3>
                     {activeCount > 0 && (
-                      <span style={{ fontSize: '11px', color: '#4ade80', background: 'rgba(34, 197, 94, 0.1)', padding: '2px 6px', borderRadius: '4px' }}>
+                      <span style={{ fontSize: '11px', color: '#16a34a', background: 'rgba(34, 197, 94, 0.12)', padding: '2px 6px', borderRadius: '4px', fontWeight: 600 }}>
                         {activeCount} active
                       </span>
                     )}
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px', fontSize: '12px', color: '#9ca3af' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '12px', color: 'var(--text-secondary, #9ca3af)' }}>
+                    {torrents.length > 0 && (
+                      <>
+                        {torrents.some(t => !t.paused) && (
+                          <button
+                            type="button"
+                            onClick={handlePauseAll}
+                            style={{
+                              padding: '3px 8px',
+                              borderRadius: '5px',
+                              border: '1px solid var(--border-color, rgba(128,128,128,0.25))',
+                              background: 'transparent',
+                              color: 'var(--text-secondary, #9ca3af)',
+                              fontSize: '11px',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            Pause All
+                          </button>
+                        )}
+                        {pausedCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleResumeAll}
+                            style={{
+                              padding: '3px 8px',
+                              borderRadius: '5px',
+                              border: '1px solid var(--border-color, rgba(128,128,128,0.25))',
+                              background: 'transparent',
+                              color: 'var(--text-secondary, #9ca3af)',
+                              fontSize: '11px',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            Resume All
+                          </button>
+                        )}
+                      </>
+                    )}
                     <span>↓ {formatSpeed(totalDownSpeed)}</span>
                     <span>↑ {formatSpeed(totalUpSpeed)}</span>
                     <button
@@ -988,25 +1137,87 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                   </div>
                 </div>
 
+                {torrents.length > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '12px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      {[
+                        { id: 'all', label: `All (${torrents.length})` },
+                        { id: 'downloading', label: `Downloading (${activeCount})` },
+                        { id: 'seeding', label: `Seeding (${seedingCount})` },
+                        { id: 'paused', label: `Paused (${pausedCount})` },
+                      ].map(tab => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setFilterStatus(tab.id)}
+                          style={{
+                            padding: '4px 10px',
+                            borderRadius: '6px',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            border: `1px solid ${filterStatus === tab.id ? '#6366f1' : 'var(--border-color, rgba(128,128,128,0.2))'}`,
+                            background: filterStatus === tab.id ? 'rgba(99, 102, 241, 0.14)' : 'transparent',
+                            color: filterStatus === tab.id ? '#6366f1' : 'var(--text-secondary, #9ca3af)'
+                          }}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{ position: 'relative', minWidth: '180px' }}>
+                      <Search size={12} style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary, #9ca3af)' }} />
+                      <input
+                        type="text"
+                        placeholder="Filter transfers..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '5px 10px 5px 26px',
+                          borderRadius: '6px',
+                          border: '1px solid var(--border-color, rgba(128,128,128,0.2))',
+                          background: 'var(--input-bg, rgba(0, 0, 0, 0.12))',
+                          color: 'var(--text-primary, #fff)',
+                          fontSize: '11px'
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
                 {torrents.length === 0 ? (
                   <div
                     style={{
                       padding: '40px 20px',
                       textAlign: 'center',
                       borderRadius: '12px',
-                      border: '1px dashed var(--border-color, rgba(255, 255, 255, 0.1))',
+                      border: '1px dashed var(--border-color, rgba(128, 128, 128, 0.25))',
                       color: 'var(--text-secondary, #6b7280)'
                     }}
                   >
                     <Radio size={32} style={{ marginBottom: '10px', opacity: 0.4 }} />
-                    <p style={{ margin: 0, fontSize: '14px', fontWeight: 500, color: '#9ca3af' }}>No Active Torrent Transfers</p>
+                    <p style={{ margin: 0, fontSize: '14px', fontWeight: 500, color: 'var(--text-primary, #9ca3af)' }}>No Active Torrent Transfers</p>
                     <p style={{ margin: '4px 0 0 0', fontSize: '12px' }}>
-                      Paste a magnet link or .torrent URL above to start downloading.
+                      Paste a magnet link, .torrent URL, or drop a .torrent file above to start downloading.
                     </p>
+                  </div>
+                ) : filteredTorrents.length === 0 ? (
+                  <div
+                    style={{
+                      padding: '28px 20px',
+                      textAlign: 'center',
+                      borderRadius: '12px',
+                      border: '1px dashed var(--border-color, rgba(128, 128, 128, 0.25))',
+                      color: 'var(--text-secondary, #6b7280)',
+                      fontSize: '12px'
+                    }}
+                  >
+                    No transfers match the current filter.
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    {torrents.map((t) => {
+                    {filteredTorrents.map((t) => {
                       const isPaused = t.paused
                       const isComplete = t.done || t.progress >= 1
                       const pct = Math.round((t.progress || 0) * 100)
@@ -1042,17 +1253,17 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                                 {expandedFiles[t.infoHash] ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                               </button>
                               <div style={{ minWidth: 0 }}>
-                                <div style={{ fontSize: '14px', fontWeight: 600, color: '#f3f4f6', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={t.name}>
+                                <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary, #f3f4f6)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={t.name}>
                                   {t.name}
                                 </div>
-                                <div style={{ fontSize: '11px', color: '#6b7280', fontFamily: 'monospace', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <div style={{ fontSize: '11px', color: 'var(--text-secondary, #6b7280)', fontFamily: 'monospace', display: 'flex', alignItems: 'center', gap: '6px' }}>
                                   <span>{t.infoHash?.substring(0, 16)}...</span>
                                   <button
                                     onClick={() => handleCopyHash(t.infoHash)}
                                     style={{
                                       background: 'none',
                                       border: 'none',
-                                      color: copiedHash === t.infoHash ? '#4ade80' : '#818cf8',
+                                      color: copiedHash === t.infoHash ? '#22c55e' : '#6366f1',
                                       cursor: 'pointer',
                                       padding: '2px',
                                       display: 'flex',
@@ -1063,14 +1274,30 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                                     {copiedHash === t.infoHash ? <Check size={12} /> : <Copy size={12} />}
                                   </button>
                                   <button
+                                    onClick={() => handleCopyMagnet(t)}
+                                    style={{
+                                      background: 'none',
+                                      border: 'none',
+                                      color: copiedMagnet === t.infoHash ? '#22c55e' : '#6366f1',
+                                      cursor: 'pointer',
+                                      padding: '2px',
+                                      display: 'flex',
+                                      alignItems: 'center'
+                                    }}
+                                    title="Copy Magnet URI"
+                                  >
+                                    {copiedMagnet === t.infoHash ? <Check size={12} /> : <Link2 size={12} />}
+                                  </button>
+                                  <button
                                     onClick={() => handleToggleStrategy(t.infoHash, t.strategy || 'rarest')}
                                     style={{
-                                      background: (t.strategy || 'rarest') === 'rarest' ? 'rgba(99, 102, 241, 0.18)' : 'rgba(255, 255, 255, 0.06)',
-                                      color: (t.strategy || 'rarest') === 'rarest' ? '#c7d2fe' : '#9ca3af',
-                                      border: `1px solid ${(t.strategy || 'rarest') === 'rarest' ? 'rgba(99, 102, 241, 0.35)' : 'rgba(255, 255, 255, 0.1)'}`,
+                                      background: (t.strategy || 'rarest') === 'rarest' ? 'rgba(99, 102, 241, 0.16)' : 'var(--bg-tertiary, rgba(128, 128, 128, 0.08))',
+                                      color: (t.strategy || 'rarest') === 'rarest' ? '#6366f1' : 'var(--text-secondary, #9ca3af)',
+                                      border: `1px solid ${(t.strategy || 'rarest') === 'rarest' ? 'rgba(99, 102, 241, 0.35)' : 'var(--border-color, rgba(128, 128, 128, 0.2))'}`,
                                       borderRadius: '4px',
                                       padding: '1px 6px',
                                       fontSize: '10px',
+                                      fontWeight: 600,
                                       cursor: 'pointer',
                                       display: 'inline-flex',
                                       alignItems: 'center',
@@ -1191,16 +1418,16 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                           </div>
 
                           {/* Stats Bar */}
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', color: '#9ca3af' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-secondary, #9ca3af)' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                              <span style={{ fontWeight: 600, color: '#e5e7eb' }}>{pct}%</span>
+                              <span style={{ fontWeight: 600, color: 'var(--text-primary, #e5e7eb)' }}>{pct}%</span>
                               <span>{formatBytes(t.downloaded)} / {formatBytes(t.length)}</span>
-                              <span style={{ color: t.downloadSpeed > 0 ? '#4ade80' : '#9ca3af', fontWeight: 500 }}>↓ {formatSpeed(t.downloadSpeed)}</span>
+                              <span style={{ color: t.downloadSpeed > 0 ? '#16a34a' : 'var(--text-secondary, #9ca3af)', fontWeight: 500 }}>↓ {formatSpeed(t.downloadSpeed)}</span>
                               <span>↑ {formatSpeed(t.uploadSpeed)}</span>
                               <span>{t.numPeers || 0} peers{t.wiresCount ? ` (${t.wiresCount} active)` : ''}</span>
                               {(t.strategy || 'rarest') === 'rarest' && (
-                                <span style={{ color: '#818cf8', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                                  <Zap size={10} style={{ color: '#fbbf24' }} /> Turbo Active
+                                <span style={{ color: '#6366f1', display: 'inline-flex', alignItems: 'center', gap: '3px', fontWeight: 500 }}>
+                                  <Zap size={10} style={{ color: '#f59e0b' }} /> Turbo Active
                                 </span>
                               )}
                             </div>
@@ -1215,27 +1442,38 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                               style={{
                                 marginTop: '6px',
                                 padding: '10px',
-                                background: 'rgba(0,0,0,0.2)',
+                                background: 'var(--bg-tertiary, rgba(128,128,128,0.08))',
+                                border: '1px solid var(--border-color, rgba(128,128,128,0.15))',
                                 borderRadius: '6px',
                                 display: 'flex',
                                 flexDirection: 'column',
                                 gap: '6px',
-                                maxHeight: '160px',
+                                maxHeight: '180px',
                                 overflowY: 'auto'
                               }}
                             >
-                              <div style={{ fontSize: '11px', color: '#6b7280', fontWeight: 600 }}>
+                              <div style={{ fontSize: '11px', color: 'var(--text-secondary, #6b7280)', fontWeight: 600 }}>
                                 Files ({t.files.length}):
                               </div>
-                              {t.files.map((file, fIdx) => (
-                                <div key={fIdx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', color: '#d1d5db' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    <FileText size={12} style={{ opacity: 0.6 }} />
-                                    <span>{file.name}</span>
+                              {t.files.map((file, fIdx) => {
+                                const fPct = Math.round((file.progress || 0) * 100)
+                                return (
+                                  <div key={fIdx} style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-primary, #d1d5db)', gap: '8px' }}>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        <FileText size={12} style={{ opacity: 0.6, flexShrink: 0 }} />
+                                        <span title={file.name}>{file.name}</span>
+                                      </div>
+                                      <span style={{ color: 'var(--text-secondary, #9ca3af)', flexShrink: 0 }}>
+                                        {fPct}% • {formatBytes(file.length)}
+                                      </span>
+                                    </div>
+                                    <div style={{ width: '100%', height: '3px', borderRadius: '2px', background: 'rgba(128,128,128,0.18)', overflow: 'hidden' }}>
+                                      <div style={{ width: `${fPct}%`, height: '100%', background: fPct >= 100 ? '#10b981' : '#6366f1', transition: 'width 0.3s ease' }} />
+                                    </div>
                                   </div>
-                                  <span style={{ color: '#9ca3af', flexShrink: 0 }}>{formatBytes(file.length)}</span>
-                                </div>
-                              ))}
+                                )
+                              })}
                             </div>
                           )}
                         </div>
@@ -1252,13 +1490,13 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
         <div
           style={{
             padding: '14px 24px',
-            borderTop: '1px solid var(--border-color, rgba(255, 255, 255, 0.08))',
+            borderTop: '1px solid var(--border-color, rgba(128, 128, 128, 0.18))',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: 'rgba(0, 0, 0, 0.15)',
+            background: 'var(--bg-tertiary, rgba(128, 128, 128, 0.06))',
             fontSize: '12px',
-            color: '#6b7280'
+            color: 'var(--text-secondary, #6b7280)'
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -1266,25 +1504,28 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
             <span>P2P Protocol: BitTorrent over TCP/uTP + DHT Kademlia + WebTorrent</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <button
-              className="secondary-btn"
-              onClick={() => setIsMinimized(true)}
-              style={{
-                padding: '6px 14px',
-                borderRadius: '6px',
-                cursor: 'pointer',
-                fontSize: '12px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                background: 'rgba(99, 102, 241, 0.15)',
-                border: '1px solid rgba(99, 102, 241, 0.35)',
-                color: '#a5b4fc'
-              }}
-            >
-              <Minus size={13} />
-              Minimize to Background
-            </button>
+            {!isStandalone && (
+              <button
+                className="secondary-btn"
+                onClick={() => setIsMinimized(true)}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  background: 'rgba(99, 102, 241, 0.14)',
+                  border: '1px solid rgba(99, 102, 241, 0.4)',
+                  color: '#6366f1'
+                }}
+              >
+                <Minus size={13} />
+                Minimize to Background
+              </button>
+            )}
             <button
               className="secondary-btn"
               onClick={onClose}

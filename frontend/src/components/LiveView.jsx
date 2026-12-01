@@ -995,6 +995,8 @@ export function LiveView({
       tool: null,
       thinking: false,
       speaking: false,
+      camOn: false,
+      screenOn: false,
       connectionState: 'connecting',
       userLevel: 0,
       assistantLevel: 0,
@@ -1229,6 +1231,14 @@ export function LiveView({
       if (t.role && t.text.trim()) onTranscript?.(t.role, t.text.trim())
       liveMetrics.endSession(liveMetrics.END_REASON.UNMOUNT)
       session.stop()
+      try {
+        const previewStream = videoRef.current?.srcObject
+        if (previewStream && typeof previewStream.getTracks === 'function') {
+          previewStream.getTracks().forEach(track => { try { track.stop() } catch {} })
+        }
+        if (videoRef.current) videoRef.current.srcObject = null
+        getSharedVisualSource()?.close?.()
+      } catch {}
       try { temporalVideoBuffer.clear() } catch {}
     }
   }, [provider, apiKey, voice, voiceEngine, engine])
@@ -1835,12 +1845,25 @@ export function LiveView({
     return () => document.removeEventListener('keydown', onKey)
   }, [])
 
+  const releaseVisualPreview = useCallback(() => {
+    try {
+      const previewStream = videoRef.current?.srcObject
+      if (previewStream && typeof previewStream.getTracks === 'function') {
+        previewStream.getTracks().forEach(track => { try { track.stop() } catch {} })
+      }
+      if (videoRef.current) videoRef.current.srcObject = null
+      getSharedVisualSource()?.close?.()
+    } catch {}
+    setState({ camOn: false, screenOn: false })
+  }, [])
+
   const handleEnd = useCallback(() => {
     // The reason matters more than the duration. "Hung up after two turns" and
     // "the socket died" are indistinguishable in a length histogram and mean
     // opposite things.
     liveMetrics.endSession(liveMetrics.END_REASON.USER)
     try { sessionRef.current?.stop?.() } catch {}
+    releaseVisualPreview()
     try { temporalVideoBuffer.clear() } catch {}
     const endedAt = Date.now()
     const durationSec = Math.max(1, (endedAt - startTimeRef.current) / 1000)
@@ -1897,7 +1920,7 @@ export function LiveView({
       sources: clip.sources,
       recording,
     })
-  }, [transcript, conversationId, recordingOn, activeProvider, provider, model, refreshRecordings])
+  }, [transcript, conversationId, recordingOn, activeProvider, provider, model, refreshRecordings, releaseVisualPreview])
 
   // [live-recording] Card CTAs. "Save to conversation" rides the SAME
   // message-save path every spoken turn uses — onTranscript → App's
@@ -2019,7 +2042,7 @@ export function LiveView({
           <button type="button" className="live-dock-btn" onClick={toggleCam} title={camOn ? 'Turn camera off' : 'Turn camera on'} aria-label={camOn ? 'Turn camera off' : 'Turn camera on'}>
             {camOn ? <Video size={14} /> : <VideoOff size={14} />}
           </button>
-          <button type="button" className="live-dock-btn live-dock-btn-expand" onClick={() => { onEnd?.(null); }} title="End live session" aria-label="End live session">
+          <button type="button" className="live-dock-btn live-dock-btn-expand" onClick={() => { try { sessionRef.current?.stop?.() } catch {}; releaseVisualPreview(); onEnd?.(null); }} title="End live session" aria-label="End live session">
             <PhoneOff size={14} />
           </button>
           <button type="button" className="live-dock-btn live-dock-btn-expand" onClick={() => setViewMode('cinema')} title="Expand to full Live view" aria-label="Expand to full Live view">
@@ -3402,7 +3425,7 @@ export function LiveView({
       <div className="live-cockpit-bar" role="group" aria-label="Live call controls">
         <button
           type="button"
-          className={`live-cb-btn is-mic${muted ? ' is-off' : ''}`}
+          className={`live-cb-btn is-mic${muted ? ' is-off' : state === 'live' ? ' is-engaged' : ''}`}
           onClick={toggleMute}
           aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
           title={muted ? 'Microphone muted — tap to unmute' : 'Mute microphone'}

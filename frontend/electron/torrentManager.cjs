@@ -2,7 +2,7 @@
 // Uses WebTorrent to manage P2P swarms, DHT, trackers, and disk piece storage.
 // Runs purely inside Electron Node.js main process with Turbo P2P optimizations.
 
-const { ipcMain, app, shell } = require('electron')
+const { ipcMain, app, shell, BrowserWindow } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { safeSend } = require('./safeWindow.cjs')
@@ -253,12 +253,52 @@ function formatTorrentData(t, isPaused = false, error = null) {
   }
 }
 
+function registerTorrentRecord(torrent, targetDir, getWindow) {
+  if (!torrent || !torrent.infoHash) return null
+  let record = activeTorrents.get(torrent.infoHash)
+  if (!record) {
+    record = {
+      torrent,
+      paused: false,
+      autoStoppedOnDone: false,
+      userManuallyResumed: false,
+      customPath: targetDir,
+      addedAt: Date.now(),
+      error: null
+    }
+    activeTorrents.set(torrent.infoHash, record)
+    setupTorrentOptimizations(torrent, record)
+  }
+  startBroadcasting(getWindow)
+  return record
+}
+
+function broadcastTorrentList(getWindow) {
+  const list = []
+  for (const [, record] of activeTorrents.entries()) {
+    if (record.torrent) {
+      const isDone = Boolean(record.torrent.done || (record.torrent.progress != null && record.torrent.progress >= 1))
+      if (isDone && !record.autoStoppedOnDone && !record.userManuallyResumed && !record.paused) {
+        stopTorrentSeeding(record)
+      }
+      list.push(formatTorrentData(record.torrent, record.paused, record.error))
+    }
+  }
+  const targets = new Set()
+  const mainWin = getWindow?.()
+  if (mainWin && !mainWin.isDestroyed()) targets.add(mainWin)
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (w && !w.isDestroyed()) targets.add(w)
+  }
+  for (const win of targets) {
+    safeSend(win, 'torrent:update', list)
+  }
+}
+
 function startBroadcasting(getWindow) {
   if (statusTimer) return
   statusTimer = setInterval(() => {
     if (!activeTorrents.size) return
-    const win = getWindow?.()
-    if (!win || win.isDestroyed()) return
 
     broadcastTick++
 
@@ -275,18 +315,7 @@ function startBroadcasting(getWindow) {
       }
     }
 
-    const list = []
-    for (const [, record] of activeTorrents.entries()) {
-      if (record.torrent) {
-        // Auto-stop completed torrents from uploading to peers
-        const isDone = Boolean(record.torrent.done || (record.torrent.progress != null && record.torrent.progress >= 1))
-        if (isDone && !record.autoStoppedOnDone && !record.userManuallyResumed && !record.paused) {
-          stopTorrentSeeding(record)
-        }
-        list.push(formatTorrentData(record.torrent, record.paused, record.error))
-      }
-    }
-    safeSend(win, 'torrent:update', list)
+    broadcastTorrentList(getWindow)
   }, 1000)
 }
 
@@ -305,6 +334,13 @@ function registerTorrentIpc(getWindow) {
     }
 
     const trimmed = uri.trim()
+    let torrentSource = trimmed
+    if (trimmed.startsWith('data:') && trimmed.includes(';base64,')) {
+      const b64 = trimmed.split(';base64,')[1]
+      if (b64) {
+        torrentSource = Buffer.from(b64, 'base64')
+      }
+    }
     const targetDir = downloadPath && typeof downloadPath === 'string' && downloadPath.trim()
       ? path.resolve(downloadPath.trim())
       : app.getPath('downloads')
@@ -320,6 +356,21 @@ function registerTorrentIpc(getWindow) {
     try {
       const torrentClient = await getWebTorrentClient()
 
+      // Check for duplicate magnet infoHash (case-insensitive) before adding
+      const btihMatch = typeof torrentSource === 'string' ? torrentSource.match(/urn:btih:([a-fA-F0-9]{40})/i) : null
+      if (btihMatch) {
+        const existingHash = btihMatch[1].toLowerCase()
+        const existing = activeTorrents.get(existingHash)
+        if (existing?.torrent) {
+          return {
+            success: true,
+            duplicate: true,
+            infoHash: existing.torrent.infoHash,
+            torrent: formatTorrentData(existing.torrent, existing.paused, existing.error)
+          }
+        }
+      }
+
       return new Promise((resolve) => {
         let settled = false
 
@@ -334,63 +385,76 @@ function registerTorrentIpc(getWindow) {
           alwaysChokeSeeders: true,   // Conserve upload slots for peers that trade data
         }
 
-        torrentClient.add(trimmed, addOpts, (torrent) => {
-          const record = {
-            torrent,
-            paused: false,
-            autoStoppedOnDone: false,
-            userManuallyResumed: false,
-            customPath: targetDir,
-            addedAt: Date.now(),
-            error: null
-          }
-          activeTorrents.set(torrent.infoHash, record)
-          setupTorrentOptimizations(torrent, record)
-
-          startBroadcasting(getWindow)
+        const pending = torrentClient.add(torrentSource, addOpts, (torrent) => {
+          const record = registerTorrentRecord(torrent, targetDir, getWindow)
+          broadcastTorrentList(getWindow)
 
           if (!settled) {
             settled = true
             resolve({
               success: true,
               infoHash: torrent.infoHash,
-              torrent: formatTorrentData(torrent, record.paused, record.error)
+              torrent: formatTorrentData(torrent, record?.paused, record?.error)
             })
           }
         })
 
-        torrentClient.on('error', (err) => {
+        // Register immediately when infoHash is parsed so metadata fetch appears in Transfers right away
+        const onInfoHashReady = () => {
+          if (pending?.infoHash) {
+            const record = registerTorrentRecord(pending, targetDir, getWindow)
+            broadcastTorrentList(getWindow)
+            if (!settled) {
+              settled = true
+              resolve({
+                success: true,
+                infoHash: pending.infoHash,
+                torrent: formatTorrentData(pending, record?.paused, record?.error)
+              })
+            }
+          }
+        }
+
+        if (pending) {
+          if (pending.infoHash) {
+            onInfoHashReady()
+          } else if (typeof pending.once === 'function') {
+            pending.once('infoHash', onInfoHashReady)
+          }
+          if (typeof pending.once === 'function') {
+            pending.once('error', (err) => {
+              if (!settled) {
+                settled = true
+                resolve({ success: false, error: err?.message || 'Failed to load torrent' })
+              }
+            })
+          }
+        }
+
+        const onClientError = (err) => {
           if (!settled) {
             settled = true
             resolve({ success: false, error: err.message || 'BitTorrent client error' })
           }
-        })
+        }
+        torrentClient.once('error', onClientError)
 
         // Timeout fallback if metadata resolution takes a few seconds
         setTimeout(() => {
+          torrentClient.removeListener('error', onClientError)
           if (!settled) {
             settled = true
-            const found = torrentClient.torrents.find(t =>
-              trimmed.includes(t.infoHash) || (t.magnetURI && t.magnetURI === trimmed)
+            const lowerTrimmed = typeof torrentSource === 'string' ? torrentSource.toLowerCase() : ''
+            const found = pending?.infoHash ? pending : torrentClient.torrents.find(t =>
+              (t.infoHash && lowerTrimmed.includes(t.infoHash.toLowerCase())) || (t.magnetURI && t.magnetURI === torrentSource)
             )
             if (found) {
-              const record = {
-                torrent: found,
-                paused: false,
-                autoStoppedOnDone: false,
-                userManuallyResumed: false,
-                customPath: targetDir,
-                addedAt: Date.now(),
-                error: null
-              }
-              activeTorrents.set(found.infoHash, record)
-              setupTorrentOptimizations(found, record)
-
-              startBroadcasting(getWindow)
+              const record = registerTorrentRecord(found, targetDir, getWindow)
+              broadcastTorrentList(getWindow)
               resolve({
                 success: true,
                 infoHash: found.infoHash,
-                torrent: formatTorrentData(found, record.paused, record.error),
+                torrent: formatTorrentData(found, record?.paused, record?.error),
                 note: 'Torrent added; connecting to high-speed swarm in background.'
               })
             } else {

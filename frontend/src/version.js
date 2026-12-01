@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '30.3.0'
+export const APP_VERSION = '31.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 30.3.0 — Last-Message Edit/Undo, No Canned Replies & Nudge Resilience'
+export const APP_CODENAME = 'Yogatik 31.0.0 — Clean Composer, Streamlined Header & Reliable Provider Routing'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,41 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "31.0.0",
+    "title": "Yogatik 31.0.0: Clean Composer, Streamlined Header & Reliable Provider Routing",
+    "date": "December 1, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Direct Provider Execution: Removed client-side circuit breaker and token-bucket rate limiter blocking so requests reach providers cleanly",
+      "Streamlined Composer & Header UI: Fixed placeholder clipping, removed duplicate composer/header controls, and compacted vertical spacing",
+      "Improved Error Diagnostics: Surfaced one-line technical error previews and one-click Auto-Pick Model recovery across all provider errors",
+      "Multi-Platform 31.0.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "✨ UI, Reliability & Provider Routing",
+        "items": [
+          {
+            "title": "Unblocked Provider Execution",
+            "description": "Removed client-side circuit breaker cooldown blocks and bucket throttling in llm.js."
+          },
+          {
+            "title": "Cleaner Composer, Sidebar & Header",
+            "description": "Fixed clipped textarea placeholder and sidebar selector alignment, deduplicated header/composer controls, and tightened composer spacing."
+          },
+          {
+            "title": "Actionable Error Cards",
+            "description": "Added concise error previews in Technical Diagnostics and made Auto-Pick Model available on all execution errors."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "30.3.0",
     "title": "Yogatik 30.3.0: Last-Message Edit/Undo, No Canned Replies & Nudge Resilience",
     "date": "December 1, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Last-Message Edit & Undo: Edit or undo only your last message to retype mistakes, with a toast Undo action to restore the removed turn",
       "Removed Canned Auto-Replies: Prompts like 'continue' now route directly to the AI model instead of returning hardcoded reflex text",

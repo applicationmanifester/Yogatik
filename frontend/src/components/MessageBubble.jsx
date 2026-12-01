@@ -469,7 +469,7 @@ const MessageBubble = React.memo(function MessageBubble({
               </button>
             )}
 
-            {(diagnosis.actionType === 'autopick' || diagnosis.type === 'quota' || diagnosis.type === 'model_not_found' || diagnosis.type === 'stream_stall') && onAutoPick && (
+            {onAutoPick && (
               <button type="button" className="error-btn-secondary" onClick={() => onAutoPick(msg.provider)}>
                 <Zap size={13} /> {diagnosis.actionLabel || 'Auto-Pick Model'}
               </button>
@@ -495,7 +495,7 @@ const MessageBubble = React.memo(function MessageBubble({
 
           <details className="message-error-trace">
             <summary>
-              <span>Technical Diagnostics</span>
+              <span>Technical Diagnostics{msg.error ? ` — ${String(msg.error).split('\n')[0].slice(0, 80)}` : ''}</span>
             </summary>
             <pre className="message-error-raw">{msg.error}</pre>
           </details>

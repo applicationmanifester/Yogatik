@@ -11,22 +11,17 @@ import {
 /**
  * Approximate context token capacity for the active model.
  *
- * This file used to carry its OWN table of context limits, independent of the
- * one in compaction.js that the agent actually budgets against. Two tables for
- * one fact is how this app ended up with two relay lists, two usage meters and
- * two context-limit tables — and here the consequence would be a meter telling
- * the user they had 128k of headroom while the agent was compacting at 60k.
- * One table: compaction.js owns it, because that is the one with teeth.
+ * compaction.js owns the single source of truth for context limits — the one
+ * the agent actually budgets against. This meter reads from it so the UI never
+ * disagrees with the compactor.
  */
 export function getModelContextLimit(provider, model) {
   return getModelContextLimits(provider, model).estimatedMaxTokens
 }
 
-// estimateConversationTokens, formatTokenCount, calculateUsagePercent, getUsageColor
-// are now re-exported from the unified tokenEstimator.js
 export { estimateConversationTokens, formatTokenCount, calculateUsagePercent, getUsageColor } from '../tokenEstimator'
 
-export function ContextMeter({
+export const ContextMeter = memo(function ContextMeter({
   messages = [],
   systemPrompt = '',
   input = '',
@@ -38,11 +33,9 @@ export function ContextMeter({
 }) {
   const handleClick = onOpenContextModal || onClick
 
-  // Memoised on the message list, not recomputed per render: this walks every
-  // message and JSON.stringifies every tool result, and the component sits in
-  // the header, which re-renders for reasons that have nothing to do with the
-  // conversation length. `input` is folded in separately so a keystroke costs a
-  // string length rather than a full pass.
+  // Memoised on the message list — walks every message and JSON.stringifies
+  // every tool result. Sits in the header, which re-renders for reasons
+  // unrelated to conversation length, so this avoids a full pass per render.
   const historyTokens = useMemo(
     () => estimateConversationTokens({ messages, systemPrompt, input: '' }),
     [messages, systemPrompt],
@@ -66,8 +59,7 @@ export function ContextMeter({
     }
   }, [messages, historyTokens, input])
 
-  const getColor = () => getUsageColor(percent)
-
+  const color = getUsageColor(percent)
   const formatTokens = formatTokenCount
 
   return (
@@ -100,7 +92,7 @@ export function ContextMeter({
         transition: 'all 0.15s ease'
       }}
     >
-      <Activity size={12} style={{ color: getColor() }} />
+      <Activity size={12} style={{ color: color }} />
       <span>{formatTokens(estimatedTokens)} / {formatTokens(limit)}</span>
       <div style={{
         width: '28px',
@@ -113,7 +105,7 @@ export function ContextMeter({
         <div style={{
           width: `${Math.max(4, percent)}%`,
           height: '100%',
-          background: getColor(),
+          background: color,
           transition: 'width 0.3s ease'
         }} />
       </div>
@@ -146,4 +138,4 @@ export function ContextMeter({
       )}
     </div>
   )
-}
+})

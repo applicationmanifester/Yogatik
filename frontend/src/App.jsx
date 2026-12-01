@@ -1,5 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback, useMemo, useDeferredValue, startTransition } from 'react'
-import ReactDOM from 'react-dom' // Test edit after rename // Test edit on backup // TODO: test edit
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { Send, Plus, Sun, Moon, Upload, Menu, X, Trash2, Plug, LogIn, LogOut, User, Square, Download, DownloadCloud, Share2, Sparkles, Mic, MicOff, Wrench, Smartphone, AlertTriangle, Globe, FileText, Film, Search, Pencil, RefreshCw, ChevronDown, Key, Cloud, CloudOff, Zap, GitCompare, Radio, Sliders, Cpu, Folder, Star, Tag, Filter, Clock, Bell, Monitor, Activity, Bot, ListPlus, Edit2, PanelLeft, TerminalSquare, Compass, FileCode, Wand2, CheckCircle2, PlayCircle, ShieldCheck, Shield, ShieldAlert, ShieldOff, Brain, Play, DollarSign, LayoutDashboard, ExternalLink, Camera, TrendingUp, Package } from 'lucide-react'
 import { streamMessage, stopGeneration, enhancePromptText, uploadDocument, getModels, removeProvider, testProvider, saveProviderApiKey, logout, getMe, getConversations, getConversation, deleteConversation, getTemplates, requestTTS, stopTTS, listDocuments, removeDocument, createConversation, saveMessage, renameConversation, updateConversationFolder, updateConversationTags, updateConversationModel, trimConversationFrom, getActiveProvider, setActiveProvider, getActiveModel, setActiveModel, getAllProviderStatus, ensureTested, autoPickModel, getTools, setToolEnabled, setToolsEnabledBulk, getPrefs, setPref, getTodayUsage, getProjects, createProject, deleteProject, getActiveProject, setActiveProject, hasAcceptedTerms, acceptTerms, downloadBackup, restoreBackup, getMeasuredModels, isRetiredModelError, pruneRetiredModel, getAllKeyInfo, forgetApiKey, getLiveConfig, checkGoogleRedirect, authRedirectPending, hasAnyProviderKey, getStoredProvider, getVisionStatus, syncCloudKeys, createTemplate, updateTemplate, deleteTemplate, addCustomModelToProvider } from './api'
 import { isDesktop, addRoot, listRoots, removeRoot, setPrimaryRoot, rebindChatRoots, unbindChatRoots, setWorkspaceContext } from './tools/localFs'
@@ -585,6 +584,20 @@ export default function App() {
     run().catch(() => {})
     return () => { cancelled = true }
   }, [])
+
+  const handleLoadLocalModel = useCallback(async (modelId) => {
+    const targetMdl = modelId || DEFAULT_LOCAL_MODEL
+    setLocalBoot({ progress: 0, text: 'Loading on-device model…' })
+    try {
+      await loadLocalModel(targetMdl, p => setLocalBoot(p))
+      setLocalBoot({ ready: true })
+      refreshModels()
+      regenerate()
+    } catch (err) {
+      setLocalBoot({ error: err.message })
+    }
+  }, [loadLocalModel, refreshModels, regenerate, DEFAULT_LOCAL_MODEL, setLocalBoot])
+
   const backupInput = useRef(null)
   const [toolPrefs, setToolPrefs] = useState([])
   const [capQuery, setCapQuery] = useState('') // Capabilities page: filters the 200+ tool list
@@ -4705,12 +4718,12 @@ export default function App() {
 
 
 
-  const continueTurn = async () => {
+  const continueTurn = useCallback(async () => {
     if (isStreamingHere) return
     sendRef.current?.('Continue from where you left off. Proceed immediately to execute the next steps and tool calls to complete the task.')
-  }
+  }, [sendRef, isStreamingHere])
 
-  const regenerate = async () => {
+  const regenerate = useCallback(async () => {
     if (isStreamingHere) return
     const curIdx = activeIdxRef.current
     const targetConv = conversationsRef.current[curIdx]
@@ -4731,9 +4744,9 @@ export default function App() {
     })
     if (targetConv?.id) { try { await trimConversationFrom(targetConv.id, lastUser) } catch {} }
     sendRef.current?.(prompt, imageToResend)
-  }
+  }, [isStreamingHere, conversationsRef, setConversations, trimConversationFrom, sendRef])
 
-  const resumeTurn = async (failedMsg) => {
+  const resumeTurn = useCallback(async (failedMsg) => {
     if (isStreamingHere) return
     const curIdx = activeIdxRef.current
     const targetConv = conversationsRef.current[curIdx]
@@ -4760,7 +4773,7 @@ export default function App() {
     // Clear the in-memory checkpoint so a double-click on Resume doesn't re-use stale state
     if (targetClientId) delete checkpointMapRef.current[targetClientId]
     sendRef.current?.(prompt, imageToResend, null, { resumeCheckpoint: checkpoint })
-  }
+  }, [isStreamingHere, conversationsRef, setConversations, trimConversationFrom, sendRef, checkpointMapRef])
 
   const handleBackup = async () => {
     // A whole-database export used to run silently and then produce a modal.
@@ -5935,16 +5948,24 @@ export default function App() {
             </button>
             <span aria-hidden="true">·</span>
             <a href="https://yogatik.web.app/guide" target="_blank" rel="noreferrer">Guide</a>
-            <span aria-hidden="true">·</span>
-            <a href="https://yogatik.web.app/pricing" target="_blank" rel="noreferrer">Pricing</a>
+            {!(isPro() || ent.state === 'pro') && (
+              <>
+                <span aria-hidden="true">·</span>
+                <a href="https://yogatik.web.app/pricing" target="_blank" rel="noreferrer">Pricing</a>
+              </>
+            )}
             <span aria-hidden="true">·</span>
             <a href="https://yogatik.web.app/platforms" target="_blank" rel="noreferrer">Platforms</a>
             <span aria-hidden="true">·</span>
             <a href="https://yogatik.web.app/terms" target="_blank" rel="noreferrer">Terms</a>
             <span aria-hidden="true">·</span>
             <a href="https://yogatik.web.app/privacy" target="_blank" rel="noreferrer">Privacy</a>
-            <span aria-hidden="true">·</span>
-            <a href="https://yogatik.web.app/refunds" target="_blank" rel="noreferrer">Refunds</a>
+            {!(isPro() || ent.state === 'pro') && (
+              <>
+                <span aria-hidden="true">·</span>
+                <a href="https://yogatik.web.app/refunds" target="_blank" rel="noreferrer">Refunds</a>
+              </>
+            )}
           </div>
         </div>
       </aside>
@@ -6016,17 +6037,6 @@ export default function App() {
 
                 Silent while PRO on either: a paying customer does not need a
                 permanent reminder that they are paying. */}
-            {/* Pro badge when subscribed, with remaining billing period days */}
-            {(isPro() || ent.state === 'pro') && (
-              <button
-                type="button"
-                className="trial-chip pro"
-                onClick={() => navigateDashboard('billing')}
-                title={ent.endsAt ? `Yogatik Pro active · ${ent.daysLeft > 0 ? `${ent.daysLeft} days remaining in current billing period` : 'Subscribed'}` : 'Yogatik Pro Active'}
-              >
-                PRO{ent.daysLeft > 0 ? ` · ${ent.daysLeft}d left` : ''}
-              </button>
-            )}
             {!isPersonalEdition() && ent.state !== 'pro' && (isDesktop()
               ? (ent.state === 'trial' || ent.state === 'locked') && (
                 <button
@@ -6093,7 +6103,9 @@ export default function App() {
                 >
                   {(!chatRoots || chatRoots.length === 0 || !chatRoots[0])
                     ? 'No folder'
-                    : `${chatRoots[0]?.label || chatRoots[0]?.path || 'Folder'}${chatRoots.length > 1 ? ` +${chatRoots.length - 1}` : ''}`}
+                    : (chatRoots.length === 1 && chatRoots[0]?.label === conv?.title
+                      ? 'Folder'
+                      : `${chatRoots[0]?.label || chatRoots[0]?.path || 'Folder'}${chatRoots.length > 1 ? ` +${chatRoots.length - 1}` : ''}`)}
                 </button>
                 {rootsOpen && (
                   <div className="roots-popover" role="dialog" aria-label="Working folders for this chat">
@@ -6663,18 +6675,7 @@ export default function App() {
                     onResume={m.error && m.checkpoint && !isStreamingHere ? () => resumeTurn(m) : undefined}
                     onOpenSettings={handleOpenSettings}
                     onAutoPick={handleAutoPick}
-                    onLoadLocalModel={async (modelId) => {
-                      const targetMdl = modelId || DEFAULT_LOCAL_MODEL
-                      setLocalBoot({ progress: 0, text: 'Loading on-device model…' })
-                      try {
-                        await loadLocalModel(targetMdl, p => setLocalBoot(p))
-                        setLocalBoot({ ready: true })
-                        refreshModels()
-                        regenerate()
-                      } catch (err) {
-                        setLocalBoot({ error: err.message })
-                      }
-                    }} />
+                    onLoadLocalModel={handleLoadLocalModel} />
                   )
                 })
               })()}
@@ -6943,31 +6944,6 @@ export default function App() {
                 <input type="file" hidden accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.tsv,.txt,.md,.json,.xml,.yaml,.yml,.toml,.ini,.env,.sql,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.h,.cs,.go,.rs,.php,.rb,.sh,.html,.css,*/*" onChange={handleUpload} />
               </label>
 
-              {features.enhance && (
-                <button
-                  type="button"
-                  className={`composer-icon-action-btn ${isEnhancing ? 'pulsing' : ''}`}
-                  onClick={handleEnhancePrompt}
-                  disabled={!input.trim() || isEnhancing}
-                  title="Enhance prompt with AI"
-                  aria-label="Enhance prompt with AI"
-                >
-                  <Sparkles size={14} />
-                </button>
-              )}
-
-              {recognitionRef.current && (
-                <button
-                  type="button"
-                  className={`composer-icon-action-btn voice-btn ${listening ? 'listening' : ''}`}
-                  onClick={toggleVoiceInput}
-                  title={listening ? 'Stop listening' : 'Voice input'}
-                  aria-label={listening ? 'Stop voice input' : 'Start voice input'}
-                >
-                  {listening ? <MicOff size={14} /> : <Mic size={14} />}
-                </button>
-              )}
-
               {features.compare && (
                 <button
                   type="button"
@@ -7234,7 +7210,7 @@ export default function App() {
               composer, folding the draft in cheaply — the user sees the
               meter turn amber/red BEFORE the model truncates or compacts.
               Clickable to open the detailed Context Breakdown & Token Usage window. */}
-          <div style={{ width: '100%', maxWidth: 'var(--chat-max-width)', margin: '0 auto 6px', boxSizing: 'border-box' }}>
+          <div style={{ width: '100%', maxWidth: 'var(--chat-max-width)', margin: '0 auto 4px', boxSizing: 'border-box' }}>
             <ContextMeter
               messages={conv?.messages || []}
               systemPrompt={activeSystemPrompt}

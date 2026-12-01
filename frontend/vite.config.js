@@ -53,10 +53,7 @@ function llmProxyPlugin() {
     const chunks = []
     req.on('data', c => chunks.push(c))
     req.on('end', async () => {
-      // Upstream timeout: a hung provider must not hang the dev server forever.
-      // Long LLM generations legitimately run minutes, so this is generous.
       const upstreamTimeout = AbortSignal.timeout(120_000)
-      // Client gone mid-stream: stop piping upstream immediately.
       let clientGone = false
       res.on('close', () => { clientGone = true })
       try {
@@ -80,8 +77,6 @@ function llmProxyPlugin() {
             const { done, value } = await reader.read()
             if (done) { res.end(); return }
             if (clientGone) { resp.body.cancel().catch(() => {}); return }
-            // Backpressure: res.write() returning false means the socket buffer
-            // is full — wait for 'drain' instead of ballooning memory on fast streams.
             if (!res.write(value)) {
               await new Promise(resolve => res.once('drain', resolve))
             }
@@ -90,8 +85,6 @@ function llmProxyPlugin() {
           res.end(await resp.text())
         }
       } catch (e) {
-        // Timeouts and client disconnects surface here too — only report a real
-        // upstream failure when a response can still be written.
         if (!res.headersSent && !clientGone) {
           res.writeHead(502, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
           res.end(JSON.stringify({ error: e.message }))
@@ -121,26 +114,31 @@ function cspPlugin() {
     name: 'csp-headers',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        res.setHeader('Content-Security-Policy', CSP);
-        next();
-      });
+        res.setHeader('Content-Security-Policy', CSP)
+        next()
+      })
     },
     configurePreviewServer(server) {
       server.middlewares.use((req, res, next) => {
-        res.setHeader('Content-Security-Policy', CSP);
-        next();
-      });
+        res.setHeader('Content-Security-Policy', CSP)
+        next()
+      })
     },
   }
 }
 
 export default defineConfig({
-  plugins: [react(), llmProxyPlugin(), cspPlugin()],
+  plugins: [
+    react(),
+    llmProxyPlugin(),
+    cspPlugin(),
+  ],
   resolve: {
     dedupe: ['react', 'react-dom'],
   },
   define: {
-    __APP_VERSION__: JSON.stringify(process.env.npm_package_version || '30.3.0'),
+    __APP_VERSION__: JSON.stringify(process.env.npm_package_version || 'dev'),
+    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },
   esbuild: {
     legalComments: 'none',
@@ -152,6 +150,10 @@ export default defineConfig({
     strictPort: true,
     hmr: {
       clientPort: 5173,
+      overlay: false,
+    },
+    watch: {
+      usePolling: false,
     },
   },
   build: {
@@ -166,6 +168,7 @@ export default defineConfig({
         drop_console: true,
         drop_debugger: true,
         pure_funcs: ['console.log', 'console.info', 'console.debug', 'console.warn'],
+        passes: 3,
       },
       mangle: {
         safari10: true,
@@ -205,10 +208,10 @@ export default defineConfig({
           if (id.includes('/src/tools/localIndexEngine.js')) return 'local-index'
           if (id.includes('/src/tools/videoRender.js')) return 'video-render'
           if (id.includes('/src/tools/docGenerator.js')) return 'doc-generator'
-          // Sprint 2 Performance & Trust: heavy engines stay out of first
-          // paint. codeExec runs in /worker-pyodide.js (main thread holds no
-          // Pyodide); ocr/vision, video draw/encode/speech and the heavy
-          // worker clients load only on first use via dynamic import().
+          // Sprint 2 Performance & Trust: heavy engines stay out of first paint.
+          // codeExec runs in /worker-pyodide.js (main thread holds no Pyodide);
+          // ocr/vision, video draw/encode/speech and the heavy worker clients
+          // load only on first use via dynamic import().
           if (id.includes('/src/tools/ocr.js')) return 'ocr-tools'
           if (id.includes('/src/vision/')) return 'vision-pipeline'
           if (id.includes('/src/video/')) return 'video-pipeline'
@@ -230,10 +233,16 @@ export default defineConfig({
             if (id.includes('zustand') || id.includes('jotai') || id.includes('redux')) return 'vendor-state'
             if (id.includes('react') || id.includes('react-dom')) return 'vendor-react'
             if (id.includes('dexie')) return 'vendor-dexie'
-            if (id.includes('firebase')) return 'vendor-firebase'
             // Keep heavy code editor and syntax highlighter as async chunks
             if (id.includes('react-syntax-highlighter') || id.includes('prismjs') || id.includes('refractor')) return undefined
-            if (id.includes('@codemirror') || id.includes('@lezer')) return undefined
+            if (id.includes('@codemirror') || id.includes('@lezer')) return 'vendor-codemirror'
+            if (id.includes('webtorrent')) return 'vendor-webtorrent'
+            if (id.includes('xlsx')) return 'vendor-xlsx'
+            if (id.includes('epubjs')) return 'vendor-epubjs'
+            if (id.includes('pdf-lib') || id.includes('pdf-parse')) return 'vendor-pdf-lib'
+            if (id.includes('jszip')) return 'vendor-jszip'
+            if (id.includes('zod')) return 'vendor-zod'
+            if (id.includes('node-pty')) return 'vendor-pty'
             return 'vendor-other'
           }
         },

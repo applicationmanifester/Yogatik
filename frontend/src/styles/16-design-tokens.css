@@ -1240,7 +1240,7 @@ label,
 
 /* ── 14.7 Chat Input Composer & Action Toolbar ──────────────────────── */
 .input-area {
-  padding: 14px 20px 20px;
+  padding: 10px 18px 12px;
   background: var(--sidebar-glass-bg);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -1254,10 +1254,10 @@ label,
 }
 
 .composer-top-bar {
-  min-height: 38px;
+  min-height: 32px;
   gap: 8px;
-  padding: 4px 6px;
-  margin: 0 auto 10px;
+  padding: 2px 4px;
+  margin: 0 auto 6px;
   align-items: center;
 }
 
@@ -1266,8 +1266,8 @@ label,
 }
 
 .persona-chip {
-  height: 30px;
-  padding: 0 12px;
+  height: 28px;
+  padding: 0 11px;
   font-size: 12px;
   font-weight: 600;
   border-radius: var(--radius-pill, 999px);
@@ -1278,9 +1278,9 @@ label,
 
 .model-trigger,
 .upload-area .model-trigger {
-  min-height: 34px;
-  height: 34px;
-  padding: 0 12px;
+  min-height: 30px;
+  height: 30px;
+  padding: 0 10px;
   border-radius: var(--radius-md, 8px);
   font-size: 12px;
   font-weight: 600;

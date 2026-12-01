@@ -76,8 +76,9 @@
 }
 .live-ck-pill.provider {
   color: var(--accent, #ff6b35);
-  border-color: color-mix(in srgb, var(--accent, #ff6b35) 30%, transparent);
-  background: color-mix(in srgb, var(--accent, #ff6b35) 10%, transparent);
+  border-color: color-mix(in srgb, var(--accent, #ff6b35) 45%, transparent);
+  background: var(--live-surface);
+  font-weight: 600;
 }
 .live-ck-pill.model { color: var(--live-text); }
 .live-ck-pill.scene { color: var(--live-text-dim); box-shadow: none; }

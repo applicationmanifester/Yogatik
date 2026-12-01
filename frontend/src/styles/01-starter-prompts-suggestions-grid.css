@@ -69,9 +69,10 @@
   border-radius: var(--radius);
   color: var(--text-primary);
   font-size: 14px;
+  line-height: 1.45;
   font-family: inherit;
   resize: none;
-  min-height: 44px;
+  min-height: 54px;
   max-height: 280px;
   outline: none;
   transition: border-color var(--transition), box-shadow var(--transition);

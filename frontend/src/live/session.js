@@ -301,10 +301,15 @@ You can see them through their camera and hear them through their microphone. Be
       // createCamera means a remembered device that is now gone falls back to
       // any camera instead of failing the call with OverconstrainedError.
       const pref = loadPreferredDevices()
-      cam = await createCamera({
+      const opened = await createCamera({
         deviceId: pref.cameraId,
         facingMode: pref.facing || 'user',
       })
+      if (closed || cam) {
+        opened.close()
+        return
+      }
+      cam = opened
       // Let the `see` tool and the vision panel borrow this stream — a second
       // getUserMedia fails on most phones.
       setSharedVisualSource(cam)
@@ -325,7 +330,12 @@ You can see them through their camera and hear them through their microphone. Be
   async function enableScreenShare(on) {
     if (on && !screen) {
       try {
-        screen = await createScreenCapture()
+        const opened = await createScreenCapture()
+        if (closed || screen) {
+          opened.close()
+          return
+        }
+        screen = opened
         setSharedVisualSource(screen)
         emit({ type: 'screen', stream: screen.stream, active: true })
         // Send screen frames using adaptive frame rate
@@ -368,6 +378,8 @@ You can see them through their camera and hear them through their microphone. Be
     player?.close()
     teardownDeviceChangeRecovery()
     ws = null; cam = null; screen = null; mic = null; player = null
+    onEvent({ type: 'camera', stream: null })
+    onEvent({ type: 'screen', stream: null, active: false })
     onEvent({ type: 'ended', endReason: endReason || END_REASON.USER })
   }
 

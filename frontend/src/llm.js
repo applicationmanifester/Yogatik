@@ -6,7 +6,6 @@
 
 import { createReasoningTagger } from './reasoning.js'
 import { calculateBackoffWithJitter, isTransientError } from './resilientTransport.js'
-import { acquireProviderSlot, releaseProviderSlot } from './rateLimiter.js'
 
 export const PROVIDERS = {
   nvidia: {
@@ -593,13 +592,8 @@ export function toAnthropicMessages(messages = []) {
 const RETRY_STATUS = new Set([429, 500, 502, 503, 504, 520, 522, 524])
 
 async function fetchWithRetry(url, options, prov, { retries = 5, onStatus, timeoutMs = REQUEST_TIMEOUT } = {}) {
-  // Per-provider rate limit + circuit breaker: prevents quota exhaustion
-  // from runaway loops or rapid-fire retries.
-  const providerId = prov?.name || prov
-  await acquireProviderSlot(providerId)
-  try {
-    let attempt = 0
-    for (;;) {
+  let attempt = 0
+  for (;;) {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(new DOMException('Timeout', 'TimeoutError')), timeoutMs)
 
@@ -608,7 +602,6 @@ async function fetchWithRetry(url, options, prov, { retries = 5, onStatus, timeo
       if (options?.signal) {
         if (options.signal.aborted) {
           clearTimeout(timer)
-          releaseProviderSlot(providerId, true)
           throw options.signal.reason || new DOMException('Aborted', 'AbortError')
         }
         combinedSignal = AbortSignal.any ? AbortSignal.any([options.signal, controller.signal]) : options.signal
@@ -618,8 +611,6 @@ async function fetchWithRetry(url, options, prov, { retries = 5, onStatus, timeo
         const resp = await smartFetch(url, { ...options, signal: combinedSignal }, prov)
         clearTimeout(timer)
         if (!RETRY_STATUS.has(resp.status) || attempt >= retries || options?.signal?.aborted) {
-          const isUpstreamFailure = RETRY_STATUS.has(resp.status) && !options?.signal?.aborted
-          releaseProviderSlot(providerId, !isUpstreamFailure)
           return resp
         }
 
@@ -644,8 +635,6 @@ async function fetchWithRetry(url, options, prov, { retries = 5, onStatus, timeo
       } catch (err) {
         clearTimeout(timer)
         if (err.name === 'AbortError' || options?.signal?.aborted) {
-          // User/caller cancellations must not penalize the provider's circuit breaker.
-          releaseProviderSlot(providerId, true)
           throw err
         }
         if (attempt < retries && (isTransientError(err) || RETRY_STATUS.has(err.status))) {
@@ -662,14 +651,9 @@ async function fetchWithRetry(url, options, prov, { retries = 5, onStatus, timeo
           })
           continue
         }
-        releaseProviderSlot(providerId, false)
         throw err
       }
     }
-  } finally {
-    // Safety net: release on any unexpected exit path not covered above.
-    // The explicit releases inside the try prevent double-release.
-  }
 }
 
 // In-flight request deduplication: prevents the same prompt being fired twice
