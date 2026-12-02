@@ -4954,10 +4954,6 @@ export default function App() {
     })
   }, [isStreamingHere, input, autoResize, showToast])
 
-  const makeOnEdit = useCallback((index) => useCallback((text) => editAndResend(index, text), [editAndResend, index]), [editAndResend])
-
-  const makeOnResume = useCallback((msg) => useCallback(() => resumeTurn(msg), [resumeTurn, msg]), [resumeTurn])
-
   const startRename = (idx) => {
     setRenamingIdx(idx)
     setRenameText(conversationsRef.current[idx]?.title || conversations[idx]?.title || '')
@@ -6673,9 +6669,9 @@ export default function App() {
                       onOpenArtifact={handleOpenArtifact}
                       onRegenerate={isLastAssistant && !isStreamingHere ? regenerate : undefined}
                       onContinue={isLastAssistant && !isStreamingHere ? continueTurn : undefined}
-                      onEdit={isLastUser && !isStreamingHere ? makeOnEdit(absolute) : undefined}
+                      onEdit={isLastUser && !isStreamingHere ? (text) => editAndResend(absolute, text) : undefined}
                     onRetry={m.error && !isStreamingHere ? regenerate : undefined}
-                    onResume={m.error && m.checkpoint && !isStreamingHere ? makeOnResume(m) : undefined}
+                    onResume={m.error && m.checkpoint && !isStreamingHere ? () => resumeTurn(m) : undefined}
                     onOpenSettings={handleOpenSettings}
                     onAutoPick={handleAutoPick}
                     onLoadLocalModel={handleLoadLocalModel} />

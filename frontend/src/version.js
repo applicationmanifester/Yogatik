@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '32.1.0'
+export const APP_VERSION = '32.2.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 32.1.0 — Fixed Electron IPC Handler Registration for Torrent & Daemons'
+export const APP_CODENAME = 'Yogatik 32.2.0 — Fixed React Error #310 Hooks Crash in App.jsx'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,31 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "32.2.0",
+    "title": "Yogatik 32.2.0: Fixed React Error #310 Hooks Crash in App.jsx",
+    "date": "December 2, 2026",
+    "isLatest": true,
+    "highlights": [
+      "React #310 Crash Fix: Removed nested useCallback calls inside makeOnEdit and makeOnResume in App.jsx and verified zero react-hooks/rules-of-hooks or no-undef errors across frontend/src",
+      "Multi-Platform 32.2.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "🐛 Stability Fix",
+        "items": [
+          {
+            "title": "Eliminated Conditional Hooks Crash (#310)",
+            "description": "Removed makeOnEdit/makeOnResume hook factories called inside message rendering so hook order remains strictly invariant across renders."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "32.1.0",
     "title": "Yogatik 32.1.0: Fixed Electron IPC Handler Registration for Torrent & Daemons",
     "date": "December 2, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Torrent IPC Fix: Replaced dynamic import() with synchronous require() in Electron main.cjs and registered torrent:* handlers immediately so torrent:add and torrent:list never fail with 'No handler registered'",
       "Isolated Startup Registrations: Wrapped every setImmediate IPC registration in safeReg() so one module error never blocks Browser, Ollama, ComfyUI, Music, TTS, Cast, or Video Studio IPC",
