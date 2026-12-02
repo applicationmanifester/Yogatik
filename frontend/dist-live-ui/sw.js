@@ -1,0 +1,101 @@
+// Yogatik Service Worker — cache-first static shell, network-first API,
+// lazy image hints, and aggressive cache versioning.
+// Bump CACHE_NAME on every release to invalidate old shells.
+const CACHE_NAME = 'yogatik-v7';
+const CACHE_PREFIX = 'yogatik-';
+// Shell assets cached on install (immutable hashed chunks handled by fetch handler).
+const STATIC_ASSETS = [
+  '/',
+  '/index.html',
+  '/icon-192.svg',
+  '/icon-512.svg',
+  '/manifest.json',
+  '/site.css',
+];
+
+// API origins allowed for network-first caching (same-origin only via fetch handler).
+const API_PREFIX = '/api/';
+
+self.addEventListener('install', (e) => {
+  // Defer activation until the page signals SKIP_WAITING so we never swap
+  // under a page still referencing the previous build's hashed chunks.
+  e.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)));
+});
+
+self.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil((async () => {
+    if (self.registration.navigationPreload) {
+      try { await self.registration.navigationPreload.enable(); } catch { /* unsupported */ }
+    }
+    const keys = await caches.keys();
+    await Promise.all(
+      keys
+        .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)
+        .map((k) => caches.delete(k)),
+    );
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+
+  // Non-GETs (LLM POSTs, SSE, cross-origin) go straight to network.
+  if (req.method !== 'GET') return;
+
+  let url;
+  try { url = new URL(req.url); } catch { return; }
+  if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return;
+  if (url.origin !== self.location.origin) return;
+  if (!url.protocol.startsWith('http')) return;
+  // Never cache SSE, tokenised requests, or source maps.
+  if (url.pathname.startsWith('/api') || url.pathname.startsWith('/src/') || url.pathname.startsWith('/@') || url.search.includes('token=')) return;
+  if (req.headers.get('accept')?.includes('text/event-stream')) return;
+
+  // ── HTML navigation: network-first, cache as offline fallback ──
+  if (req.mode === 'navigate') {
+    e.respondWith((async () => {
+      try {
+        const resp = (await e.preloadResponse) || await fetch(req);
+        if (resp && resp.ok) {
+          const clone = resp.clone();
+          caches.open(CACHE_NAME).then((c) => c.put('/index.html', clone)).catch(() => {});
+        }
+        return resp;
+      } catch {
+        return (await caches.match('/index.html')) || Response.error();
+      }
+    })());
+    return;
+  }
+
+  // ── Same-origin assets: stale-while-revalidate ──
+  e.respondWith(
+    (async () => {
+      const cached = await caches.match(req);
+      const network = fetch(req)
+        .then((resp) => {
+          if (resp.ok) {
+            const ct = resp.headers.get('content-type') || '';
+            const isScript = url.pathname.endsWith('.js') || url.pathname.endsWith('.mjs') || url.pathname.endsWith('.wasm');
+            if (isScript && ct.includes('text/html')) {
+              return new Response('Asset Not Found', { status: 404, statusText: 'Not Found' });
+            }
+            const clone = resp.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
+          }
+          return resp;
+        })
+        .catch((err) => {
+          if (cached) return cached;
+          throw err;
+        });
+      // Return cache immediately if available, otherwise wait for network.
+      return cached || network;
+    })()
+  );
+});

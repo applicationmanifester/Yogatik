@@ -117,7 +117,7 @@ const TermsModal = safeLazy(() => import('./components/TermsModal').then(m => ({
 // in the provider's own card.
 const CommandPalette = safeLazy(() => import('./components/CommandPalette').then(m => ({ default: m.CommandPalette })))
 const ArenaView = safeLazy(() => import('./components/ArenaView').then(m => ({ default: m.ArenaView })))
-const LiveView = safeLazy(() => import('./components/LiveView').then(m => ({ default: m.LiveView })))
+const LiveEntryPoint = safeLazy(() => import('./components/LiveEntryPoint').then(m => ({ default: m.LiveEntryPoint })))
 const PersonalisePanel = safeLazy(() => import('./components/PersonalisePanel').then(m => ({ default: m.PersonalisePanel })))
 const SkillsPanel = safeLazy(() => import('./components/SkillsPanel').then(m => ({ default: m.SkillsPanel })))
 const AgentsPanel = safeLazy(() => import('./components/AgentsPanel').then(m => ({ default: m.AgentsPanel })))
@@ -1914,6 +1914,8 @@ export default function App() {
     })
     return id
   }, [activeProject?.id, model, provider, temperature, tools, webSearch])
+
+  const [showLive, setShowLive] = useState(false)
 
   /**
    * Start a face-to-face call. Live is a websocket protocol only Gemini speaks,
@@ -7772,7 +7774,7 @@ export default function App() {
         />
       )}
       {liveConfig && (
-        <LiveView
+        <LiveEntryPoint
           engine={liveConfig.engine}
           provider={liveConfig.provider}
           modelCanSee={liveConfig.modelCanSee}

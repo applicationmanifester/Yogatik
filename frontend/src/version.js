@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '33.0.0'
+export const APP_VERSION = '33.1.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 33.0.0 — ACP Drivers, Git Checkpoints, Remote WebSocket & Developer Suite'
+export const APP_CODENAME = 'Yogatik 33.1.0 — TCP Fast-Path Torrent Engine & Multi-Platform Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,36 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "33.1.0",
+    "title": "Yogatik 33.1.0: TCP Fast-Path Torrent Engine & Multi-Platform Release",
+    "date": "December 2, 2026",
+    "isLatest": true,
+    "highlights": [
+      "TCP Fast-Path BitTorrent Engine: Disabled uTP (utp: false) so WebTorrent connects directly over TCP without 5s UDP timeouts or LEDBAT throttling",
+      "Aggressive Stalled-Peer Recycling & Swarm Capacity: Raised connection ceiling to 500, expanded upload reciprocation slots (10–16), and added 15s auto-recycling for choked and <1 KB/s trickling wires",
+      "Multi-Platform 33.1.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "⚡ Torrent Speed & Swarm Optimization",
+        "items": [
+          {
+            "title": "TCP-First Peer Connections",
+            "description": "Removed UDP uTP bottleneck so IPv4 peers connect immediately via TCP with TCP_NODELAY."
+          },
+          {
+            "title": "15s Stalled-Wire Recycling & 500 Conns",
+            "description": "Drops choked and <1 KB/s trickling wires faster while increasing upload slots for better tit-for-tat reciprocation."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "33.0.0",
     "title": "Yogatik 33.0.0: ACP Drivers, Git Checkpoints, Remote WebSocket & Developer Suite",
     "date": "December 2, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Local CLI & ACP v1/v2 Drivers: Persistent bidirectional pipes, permission replies, and isolated profiles across opencode, kiro, pi, cursor, acp, claude, codex, and grok",
       "Portable Handoffs, Queue vs Steer & Prompt Stash: Cross-provider context handoffs, mid-turn queue/steer mode toggle, and per-chat prompt stash",

@@ -1,0 +1,19 @@
+{
+  "_comment": [
+    "Live configuration for /checkout. Everything in this file is public by design:",
+    "a Cloud Function URL, Paddle client token and public price IDs are safe in a page.",
+    "The Razorpay key SECRET is never here and lives in Google Cloud Secret Manager."
+  ],
+  "paddle": {
+    "environment": "production",
+    "token": "live_1ab031822e9c278a7824b00a556",
+    "prices": {
+      "intl_monthly": "pri_01m1e52jxvf85rwr94bh19nbwa",
+      "intl_yearly": "pri_01m1e55bb828sn99vjfjee41pq"
+    }
+  },
+  "razorpay": {
+    "createSubscriptionUrl": "https://asia-south1-yogatik.cloudfunctions.net/createSubscription",
+    "verifyPaymentUrl": "https://asia-south1-yogatik.cloudfunctions.net/verifyPayment"
+  }
+}

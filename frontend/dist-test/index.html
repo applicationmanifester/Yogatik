@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://esm.run https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.adtrafficquality.google https://*.google.com https://*.doubleclick.net https://ep2.adtrafficquality.google https://checkout.razorpay.com https://cdn.paddle.com https://www.gstatic.com https://*.gstatic.com https://apis.google.com https://huggingface.co https://raw.githubusercontent.com https://api.groq.com https://generativelanguage.googleapis.com https://api.openai.com https://openrouter.ai https://api.anthropic.com https://integrate.api.nvidia.com; worker-src 'self' blob:; connect-src 'self' https: wss: blob: data: http://127.0.0.1:11434 http://localhost:11434 http://127.0.0.1:1234 http://localhost:1234 ws://127.0.0.1:11434 ws://localhost:11434 http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; img-src 'self' data: blob: https:; media-src 'self' blob: data: https:; font-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; base-uri 'self'; form-action 'self' https://accounts.google.com https://*.firebaseapp.com; object-src 'none';" >
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('yogatik_theme');
+        var t = (saved === 'dark' || saved === 'light' || saved === 'contrast')
+          ? saved
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    })();
+    if (['localhost', '127.0.0.1'].includes(location.hostname) && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(regs => {
+        for (const reg of regs) reg.unregister();
+      }).catch(() => {});
+    }
+  </script>
+  <title>Yogatik</title>
+  <link rel="icon" type="image/svg+xml" href="/icon-192.svg" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" type="image/svg+xml" href="/icon-light.svg" media="(prefers-color-scheme: light)" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://esm.run" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://huggingface.co" crossorigin />
+  <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin />
+  <link rel="preconnect" href="https://api.groq.com" crossorigin />
+  <link rel="preconnect" href="https://generativelanguage.googleapis.com" crossorigin />
+  <link rel="preconnect" href="https://api.openai.com" crossorigin />
+  <link rel="preconnect" href="https://openrouter.ai" crossorigin />
+  <link rel="dns-prefetch" href="https://openrouter.ai" />
+  <link rel="dns-prefetch" href="https://api.groq.com" />
+  <link rel="dns-prefetch" href="https://generativelanguage.googleapis.com" />
+  <link rel="dns-prefetch" href="https://api.openai.com" />
+  <link rel="dns-prefetch" href="https://api.anthropic.com" />
+  <link rel="dns-prefetch" href="https://integrate.api.nvidia.com" />
+  <meta name="theme-color" content="#ff6b35" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Yogatik" />
+  <link rel="apple-touch-icon" href="/icon-192.svg" />
+  <meta name="description" content="Private AI assistant with live web research, document Q&amp;A, image generation, and code execution — 177 free browser-native tools. Local-first storage, direct AI connections, transparent proxy for CORS-limited providers &amp; optional Firebase sync." />
+  <meta property="og:title" content="Yogatik — Private browser-native AI assistant" />
+  <meta property="og:description" content="Private AI assistant with live web research, document Q&amp;A, image generation, code execution — 177 free browser-native tools running locally in your browser." />
+  <meta property="og:image" content="/icon-192.svg" />
+  <meta property="og:type" content="website" />
+  <link rel="canonical" href="https://yogatik.web.app/" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="keywords" content="Yogatik, Yogatik AI, Yogatik Browser, private AI assistant, standalone AI browser, local Ollama, web research, AdShield, privacy browser" />
+  <meta property="og:url" content="https://yogatik.web.app/" />
+  <!-- Google AdSense Verification -->
+  <meta name="google-adsense-account" content="ca-pub-8240433260986072" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://yogatik.web.app/#website",
+        "url": "https://yogatik.web.app/",
+        "name": "Yogatik",
+        "description": "Private browser-native AI assistant with 177 free tools and standalone privacy browser.",
+        "publisher": {
+          "@type": "Organization",
+          "name": "Yogatik",
+          "url": "https://yogatik.web.app/",
+          "logo": "https://yogatik.web.app/icon-192.svg"
+        }
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://yogatik.web.app/#software",
+        "name": "Yogatik",
+        "applicationCategory": "ProductivityApplication",
+        "operatingSystem": "Web, Windows, macOS, Linux",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "description": "Private AI assistant and standalone desktop browser with local models, live web research, and 177 tools."
+      }
+    ]
+  }
+  </script>
+
+  <!--
+    Content Security Policy.
+
+    connect-src CANNOT be an allowlist here. The user configures their own
+    provider, the tools call several dozen keyless APIs and public CORS relays,
+    and the desktop build talks to localhost daemons — an enumerated list silently
+    kills whichever host was forgotten. The previous list omitted, among others,
+    integrate.api.nvidia.com (it named api.nvidia.com, which is not the host
+    llm.js uses), the Cloudflare proxy worker, huggingface.co, and every open-data
+    API, so tools failed with an opaque browser refusal rather than an error the
+    app could report.
+
+    script-src must include esm.run: WebLLM, Transformers.js, Kokoro, mermaid,
+    qrcode and html2pdf are all loaded from it with dynamic import.
+
+    This mirrors the enforced policy served by firebase.json headers.
+    Keep the two in sync — the meta tag is the offline/desktop fallback
+    for the same policy (frame-ancestors is header-only: <meta> cannot
+    deliver it, so it lives solely in firebase.json).
+
+    connect-src NAMES THE LOCAL DAEMON PORTS EXPLICITLY.
+    Ollama (11434) and LM Studio (1234) serve plain HTTP on the loopback, and
+    `https:` does not cover `http://127.0.0.1`. Without these entries the
+    browser refuses the request before it leaves the machine — no CORS
+    negotiation, no daemon involvement — and a CSP refusal cannot be caught or
+    reported by the page, so it surfaced as a bare "Failed to fetch" that the
+    app reported as "network or CORS proxy issue" on a machine where Ollama was
+    running perfectly. The enableProviderCors shim in the main process could
+    never have helped: a meta CSP blocks the fetch upstream of it.
+
+    Both 127.0.0.1 and localhost are listed because the two are NOT
+    interchangeable — on Windows 11 `localhost` resolves to ::1 first, and a
+    user may also override the host with VITE_OLLAMA_HOST.
+
+    Deliberately NOT blanket `http:`. That would let any plaintext origin
+    through and drop the one protection this directive still provides on the
+    web build, where nothing local is expected to be reachable anyway.
+  -->
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'self';
+    script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://esm.run https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.adtrafficquality.google https://*.google.com https://*.doubleclick.net https://ep2.adtrafficquality.google https://checkout.razorpay.com https://cdn.paddle.com https://www.gstatic.com https://*.gstatic.com https://apis.google.com;
+    script-src-elem 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://esm.run https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.adtrafficquality.google https://*.google.com https://*.doubleclick.net https://ep2.adtrafficquality.google https://checkout.razorpay.com https://cdn.paddle.com https://www.gstatic.com https://*.gstatic.com https://apis.google.com;
+    style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+    font-src 'self' data: https: ;
+    img-src 'self' data: blob: https:;
+    media-src 'self' blob: data: https:;
+    connect-src 'self' https: wss: blob: data: http://127.0.0.1:11434 http://localhost:11434 http://127.0.0.1:1234 http://localhost:1234 ws://127.0.0.1:11434 ws://localhost:11434;
+    worker-src 'self' blob:;
+    frame-src 'self' https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://*.googlesyndication.com https://*.google.com https://*.doubleclick.net https://*.adtrafficquality.google https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://api.razorpay.com https://checkout.razorpay.com https://*.razorpay.com https://*.paddle.com https://*.firebaseapp.com https://accounts.google.com https://www.youtube.com https://www.youtube-nocookie.com;
+    object-src 'none';
+    base-uri 'self';
+    form-action 'self' https://accounts.google.com https://*.firebaseapp.com;
+  ">
+  <script type="module" crossorigin src="/assets/index-BCsNnf9J.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/vendor-other-C9nLMsRf.js">
+  <link rel="modulepreload" crossorigin href="/assets/vendor-react-D8YW0CEi.js">
+  <link rel="modulepreload" crossorigin href="/assets/vendor-dexie-D-dxYmmA.js">
+  <link rel="modulepreload" crossorigin href="/assets/db-core-y5wEeaqt.js">
+  <link rel="modulepreload" crossorigin href="/assets/llm-core-j9So2mnf.js">
+  <link rel="modulepreload" crossorigin href="/assets/fs-tools-CrjHPwap.js">
+  <link rel="modulepreload" crossorigin href="/assets/agents-core-CpDvaIg3.js">
+  <link rel="modulepreload" crossorigin href="/assets/doc-tools-DzeJJG8o.js">
+  <link rel="modulepreload" crossorigin href="/assets/vision-pipeline-WmoUcVUJ.js">
+  <link rel="modulepreload" crossorigin href="/assets/video-pipeline-CM21DY-2.js">
+  <link rel="modulepreload" crossorigin href="/assets/api-core-Cac3iNNl.js">
+  <link rel="modulepreload" crossorigin href="/assets/heavy-workers-CHAYZb6A.js">
+  <link rel="modulepreload" crossorigin href="/assets/ocr-tools-DBC7SHzB.js">
+  <link rel="modulepreload" crossorigin href="/assets/vision-core-7t8WjhDM.js">
+  <link rel="modulepreload" crossorigin href="/assets/mcp-core-Xxgq7swb.js">
+  <link rel="modulepreload" crossorigin href="/assets/agent-core-SS-umnb0.js">
+  <link rel="modulepreload" crossorigin href="/assets/trading-core-CbMIEfbS.js">
+  <link rel="modulepreload" crossorigin href="/assets/code-exec-DsLWuKy3.js">
+  <link rel="modulepreload" crossorigin href="/assets/doc-generator-DtOxYfAD.js">
+  <link rel="modulepreload" crossorigin href="/assets/local-index-Dx5naH6q.js">
+  <link rel="modulepreload" crossorigin href="/assets/search-tools-EUKqwYTX.js">
+  <link rel="modulepreload" crossorigin href="/assets/terminal-tools-Cwm8Q9wK.js">
+  <link rel="modulepreload" crossorigin href="/assets/video-render-BFsWRzkZ.js">
+  <link rel="modulepreload" crossorigin href="/assets/browser-tools-BjlOgL_r.js">
+  <link rel="modulepreload" crossorigin href="/assets/dev-tools-DPz8_RrK.js">
+  <link rel="modulepreload" crossorigin href="/assets/spawn-agents-FKceA2vJ.js">
+  <link rel="modulepreload" crossorigin href="/assets/agent-swarm-CyuMSvMK.js">
+  <link rel="modulepreload" crossorigin href="/assets/sub-agent-runner-a5poB5Ei.js">
+  <link rel="modulepreload" crossorigin href="/assets/manim-engine-tHCCyTfL.js">
+  <link rel="modulepreload" crossorigin href="/assets/tools-registry-CfoM-5lQ.js">
+  <link rel="modulepreload" crossorigin href="/assets/vendor-icons-B3mGHY41.js">
+  <link rel="modulepreload" crossorigin href="/assets/chatExport-XSE6tvnz.js">
+  <link rel="modulepreload" crossorigin href="/assets/vendor-markdown-DusPzs-l.js">
+  <link rel="modulepreload" crossorigin href="/assets/live-cascade-Cx7nPV7a.js">
+  <link rel="modulepreload" crossorigin href="/assets/companion-core-CK0r0IHV.js">
+  <link rel="modulepreload" crossorigin href="/assets/localLLM-DcXDXbnp.js">
+  <link rel="modulepreload" crossorigin href="/assets/ollama-BcNpGwXE.js">
+  <link rel="stylesheet" crossorigin href="/assets/index-Dn822DX9.css">
+</head>
+<body data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false">
+  <div id="root" data-gramm="false" data-gramm_editor="false"></div>
+  <!--
+    This is everything a crawler sees of the app: the interface is client-rendered,
+    and neither the AdSense ads crawler nor a link preview runs JavaScript. So it
+    has to describe the product honestly AND link to the static pages, which are
+    the only pages with real, readable content.
+  -->
+  <noscript>
+    <div style="max-width:680px;margin:8vh auto;padding:0 24px;font-family:system-ui,-apple-system,sans-serif;line-height:1.65;color:#e2e8f0;background:#0f172a">
+      <h1>Yogatik — private browser-native AI assistant</h1>
+      <p>Yogatik is a private AI workspace running locally in your browser. Your conversations, documents, and settings stay in your device's local storage by default. Connect your chosen AI provider directly, route through our transparent developer proxy when provider CORS policies require it, or run offline with local models (Ollama or WebGPU). Optional encrypted cloud backup uses Firebase if you choose to sign in.</p>
+
+      <h2>What it can do</h2>
+      <ul>
+        <li><strong>Live web research</strong> — searches several engines, reads the pages in parallel and cites its sources.</li>
+        <li><strong>Document Q&amp;A</strong> — drop in a PDF and ask about it; text is extracted and indexed locally, never uploaded.</li>
+        <li><strong>Real code execution</strong> — Python via WebAssembly, with a kernel that keeps its state between messages.</li>
+        <li><strong>Images, charts, diagrams and narrated video</strong> — generated on your device or through free, keyless services.</li>
+        <li><strong>Voice and vision</strong> — a face-to-face live mode with speech in and out, plus camera and screen sharing.</li>
+        <li><strong>177 tools in total</strong>, all running in the browser.</li>
+      </ul>
+
+      <h2>Read more</h2>
+      <ul>
+        <li><a href="/guide">Guide</a> — set up a key, pick a model, and use the features that are not obvious.</li>
+        <li><a href="/tools">Tool catalogue</a> — all 177 tools, grouped by what they are for.</li>
+        <li><a href="/how-it-works">How it works</a> — the zero-backend architecture, and what it cannot do.</li>
+        <li><a href="/platforms">Desktop app</a> — local models, file editing and a real shell.</li>
+        <li><a href="/faq">FAQ</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></li>
+      </ul>
+
+      <p><strong>The app itself requires JavaScript.</strong> Enable JavaScript and reload this page to start a conversation.</p>
+    </div>
+  </noscript>
+</body>
+</html>

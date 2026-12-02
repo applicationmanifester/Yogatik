@@ -685,11 +685,32 @@
     (function () {
       var RELEASES = [
   {
+    "version": "33.1.0",
+    "title": "Yogatik 33.1.0: TCP Fast-Path Torrent Engine & Multi-Platform Release",
+    "date": "December 2, 2026",
+    "codename": "TCP Fast-Path Torrent Engine & Multi-Platform Release",
+    "isLatest": true,
+    "highlights": [
+      [
+        "TCP Fast-Path BitTorrent Engine",
+        "Disabled uTP overhead (utp: false) for direct TCP peer connections without 5s UDP timeouts or LEDBAT throttling"
+      ],
+      [
+        "15s Stalled-Wire Recycling & 500 Conns",
+        "Drops choked and <1 KB/s trickling peers after 15s, expands upload reciprocation slots (10–16), and raises maxConns to 500"
+      ],
+      [
+        "Multi-Platform 33.1.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
     "version": "33.0.0",
     "title": "Yogatik 33.0.0: ACP Drivers, Git Checkpoints, Remote WebSocket & Developer Suite",
     "date": "December 2, 2026",
     "codename": "ACP Drivers, Git Checkpoints, Remote WebSocket & Developer Suite",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "ACP v1/v2 & Portable Handoffs",

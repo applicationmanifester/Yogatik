@@ -1,0 +1,3424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0e14" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)" />
+  <title>Yogatik — Download for Desktop</title>
+  <meta name="description" content="Get Yogatik on your desktop: a private AI assistant with local Ollama models, local-file editing, live web research and 177 free tools. Runs on your machine." />
+  <meta property="og:title" content="Yogatik for Desktop" />
+  <meta property="og:description" content="Private AI on your machine — local Ollama models, local-file editing, 177 free tools." />
+  <link rel="icon" type="image/svg+xml" href="/icon-192.svg" />
+  <link rel="canonical" href="https://yogatik.web.app/platforms" />
+  <meta name="google-adsense-account" content="ca-pub-8240433260986072" />
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8240433260986072" crossorigin="anonymous"></script>
+  <script src="/site-theme.js"></script>
+  <style>
+    :root{
+      --bg:#0a0e14; --panel:#121824; --panel2:#0f1520; --line:rgba(255,255,255,.08);
+      --text:#e8edf4; --muted:#93a0b4; --brand:#ff6b35; --brand2:#ff9142;
+    }
+    [data-theme="light"]{
+      --bg:#f5f6f8; --panel:#ffffff; --panel2:#edf0f4; --line:rgba(0,0,0,.1);
+      --text:#111827; --muted:#5a6575; --brand:#e85d25; --brand2:#c44d1a;
+    }
+    [data-theme="light"] .card{background:linear-gradient(180deg,var(--panel),var(--panel2))}
+    [data-theme="light"] .feature{background:var(--panel)}
+    .theme-toggle-btn{background:none;border:1px solid var(--line);border-radius:8px;color:var(--muted);cursor:pointer;font-size:16px;line-height:1;padding:5px 9px;transition:border-color .15s,color .15s}
+    .theme-toggle-btn:hover{border-color:var(--brand);color:var(--brand)}
+    *{box-sizing:border-box;margin:0;padding:0}
+    html{scroll-behavior:smooth}
+    body{
+      font-family:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+      background:var(--bg);color:var(--text);line-height:1.6;
+      -webkit-font-smoothing:antialiased;
+      /* Safe area for notch phones */
+      padding-left:env(safe-area-inset-left);
+      padding-right:env(safe-area-inset-right);
+    }
+    a{color:inherit;text-decoration:none}
+    a:focus-visible,button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+    .wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+    header{display:flex;align-items:center;justify-content:space-between;padding:18px 0;position:relative}
+    .logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;letter-spacing:-.02em}
+    .logo img{width:30px;height:30px;border-radius:7px}
+    .nav-cta{padding:9px 18px;border:1px solid var(--line);border-radius:999px;font-size:14px;font-weight:600;transition:border-color .15s ease,color .15s ease,background .15s ease;min-height:40px;display:inline-flex;align-items:center}
+    .nav-cta:hover{border-color:var(--brand);color:var(--brand2);background:color-mix(in srgb,var(--brand) 6%,transparent)}
+
+    /* ── Hamburger menu (mobile) ── */
+    .nav-hamburger{display:none;flex-direction:column;justify-content:center;gap:5px;width:40px;height:40px;background:none;border:1px solid var(--line);border-radius:9px;cursor:pointer;padding:8px;z-index:200;flex-shrink:0}
+    .nav-hamburger span{display:block;height:2px;background:var(--text);border-radius:2px;transition:transform .2s,opacity .2s}
+    .nav-hamburger.open span:nth-child(1){transform:translateY(7px) rotate(45deg)}
+    .nav-hamburger.open span:nth-child(2){opacity:0}
+    .nav-hamburger.open span:nth-child(3){transform:translateY(-7px) rotate(-45deg)}
+
+    #main-nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+
+    .hero{text-align:center;padding:56px 0 36px}
+    .hero .pill{display:inline-block;font-size:12.5px;font-weight:600;color:var(--brand2);background:rgba(255,107,53,.1);border:1px solid rgba(255,107,53,.28);border-radius:999px;padding:6px 14px;margin-bottom:22px}
+    .hero h1{font-size:clamp(30px,6vw,58px);line-height:1.08;letter-spacing:-.03em;font-weight:800;margin-bottom:18px}
+    .hero h1 .grad{background:linear-gradient(120deg,var(--brand),var(--brand2));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+    .hero p{font-size:clamp(15px,2.4vw,20px);color:var(--muted);max-width:640px;margin:0 auto 30px}
+
+    .platforms{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:18px;margin:16px 0 8px}
+    .card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:18px;padding:28px 24px;text-align:left;transition:border-color .2s ease,transform .2s cubic-bezier(.16,1,.3,1),box-shadow .2s ease;position:relative}
+    .card:hover{border-color:rgba(255,107,53,.4);transform:translateY(-4px);box-shadow:0 12px 32px rgba(0,0,0,.28)}
+    [data-theme="light"] .card:hover{box-shadow:0 12px 32px rgba(17,24,39,.1)}
+    .card .os{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;margin-bottom:6px}
+    .card .os svg{width:22px;height:22px;fill:var(--text)}
+    .card .sub{font-size:13px;color:var(--muted);margin-bottom:18px;min-height:34px}
+    .dl{display:block;text-align:center;background:var(--brand);color:#fff;font-weight:700;font-size:14.5px;padding:13px;border-radius:11px;transition:background .15s ease,transform .1s ease,box-shadow .15s ease;box-shadow:0 3px 12px rgba(255,107,53,.22);min-height:44px}
+    .dl:hover{background:var(--brand2);box-shadow:0 5px 18px rgba(255,107,53,.32)}
+    .dl:active{transform:scale(.98)}
+    .dl.ghost{background:transparent;border:1px solid var(--line);color:var(--text);box-shadow:none}
+    /* A build that is not published yet. Reads as deliberately pending rather
+       than broken — the alternative was a button that 404s. */
+    .dl.dl-unavailable{background:transparent;border:1px dashed var(--line);color:var(--muted);cursor:not-allowed}
+    .dl.dl-unavailable:hover{background:transparent}
+    .release-meta{
+      display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;
+      margin:0 0 22px;padding:6px 12px;border:1px solid var(--line);
+      border-radius:999px;font-size:13px;color:var(--muted)
+    }
+    .release-meta b{color:var(--text);font-weight:600}
+    .release-meta .dot{width:5px;height:5px;border-radius:50%;background:var(--muted);opacity:.6}
+    .dl.ghost:hover{border-color:var(--brand)}
+    .soon{position:absolute;top:16px;right:16px;font-size:10.5px;font-weight:700;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:2px 7px}
+    .note{font-size:12.5px;color:var(--muted);margin-top:10px}
+
+    section.feat{padding:52px 0 16px}
+    .feat h2{text-align:center;font-size:clamp(22px,4vw,38px);font-weight:800;letter-spacing:-.02em;margin-bottom:12px}
+    .feat .lead{text-align:center;color:var(--muted);max-width:620px;margin:0 auto 36px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+    .feature{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;transition:border-color .2s ease,transform .2s ease}
+    .feature:hover{border-color:rgba(255,107,53,.3);transform:translateY(-2px)}
+    .feature .ic{font-size:22px;margin-bottom:10px}
+    .feature h3{font-size:16px;margin-bottom:6px}
+    .feature p{font-size:14px;color:var(--muted)}
+
+    .steps{max-width:760px;margin:48px auto 0}
+    .step{display:flex;gap:16px;padding:16px 0;border-top:1px solid var(--line)}
+    .step .n{flex:0 0 34px;height:34px;border-radius:50%;background:rgba(255,107,53,.14);color:var(--brand2);font-weight:800;display:grid;place-items:center}
+    .step h4{font-size:15.5px}
+    .step p{font-size:14px;color:var(--muted)}
+
+    .cta{text-align:center;margin:60px 0 36px;background:linear-gradient(120deg,rgba(255,107,53,.1),rgba(255,145,66,.05));border:1px solid rgba(255,107,53,.22);border-radius:22px;padding:44px 24px}
+    .cta h2{font-size:clamp(22px,4vw,34px);font-weight:800;margin-bottom:12px}
+    .cta p{color:var(--muted);margin-bottom:26px}
+    .cta .row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+    .btn{padding:13px 26px;border-radius:11px;font-weight:700;font-size:15px;transition:background .15s ease,transform .1s ease,box-shadow .15s ease;min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+    .btn.primary{background:var(--brand);color:#fff;box-shadow:0 4px 16px rgba(255,107,53,.25)}
+    .btn.primary:hover{background:var(--brand2);box-shadow:0 6px 22px rgba(255,107,53,.35)}
+    .btn:active{transform:scale(.98)}
+    .btn.ghost{border:1px solid var(--line)}
+    .btn.ghost:hover{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 6%,transparent)}
+
+    .user-chip{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;background:var(--panel);border:1px solid var(--line);border-radius:999px;font-size:13.5px;font-weight:600}
+    .user-chip img{width:22px;height:22px;border-radius:50%;object-fit:cover}
+    .user-chip .signout-link{color:var(--muted);font-size:12px;margin-left:6px;cursor:pointer;background:none;border:none;padding:0;font-weight:500}
+    .user-chip .signout-link:hover{color:var(--brand)}
+
+    footer{
+      border-top:1px solid var(--line);
+      padding:30px 0 calc(30px + env(safe-area-inset-bottom));
+      color:var(--muted);font-size:13px;text-align:center
+    }
+    footer p{line-height:2;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 0}
+
+    /* ═══════════════════════════════════════════════
+       MOBILE BREAKPOINTS
+       ═══════════════════════════════════════════════ */
+
+    /* ── 560px: force single-column platform cards ── */
+    @media(max-width:560px){
+      .platforms{grid-template-columns:1fr !important}
+    }
+
+    /* ── 768px: main mobile layout ── */
+    @media(max-width:768px){
+      .wrap{padding:0 16px}
+      header{padding:14px 0}
+
+      /* ── Hamburger nav drawer ── */
+      .nav-hamburger{display:flex}
+
+      #main-nav{
+        /* Hidden by default — revealed via .open class */
+        visibility:hidden;
+        opacity:0;
+        pointer-events:none;
+        transform:translateY(-8px);
+        transition:opacity .2s ease,transform .2s ease,visibility 0s linear .2s;
+
+        flex-direction:column;
+        align-items:stretch;
+        position:absolute;
+        /* Offset by header height; clamp keeps it within the viewport */
+        top:calc(100% + 6px);
+        left:0;right:0;
+        background:var(--panel);
+        border:1px solid var(--line);
+        border-radius:14px;
+        padding:10px;
+        gap:6px;
+        z-index:200;
+        box-shadow:0 16px 40px rgba(0,0,0,.3);
+
+        /* Force flex even when display toggled */
+        display:flex;
+      }
+      #main-nav.open{
+        visibility:visible;
+        opacity:1;
+        pointer-events:auto;
+        transform:translateY(0);
+        transition:opacity .2s ease,transform .2s ease,visibility 0s linear 0s;
+      }
+      .nav-cta{
+        padding:12px 16px;
+        border-radius:10px;
+        border-radius:10px;
+        font-size:14.5px;
+        width:100%;
+        text-align:center;
+        justify-content:center;
+        border-radius:10px !important;
+      }
+      /* auth-container — when it wraps a user-chip or sign-in link */
+      #auth-container{
+        display:flex !important;
+        width:100%;
+      }
+      #auth-container .nav-cta,
+      #auth-container .user-chip{
+        width:100%;
+        justify-content:center;
+        text-align:center;
+      }
+
+      /* ── Hero ── */
+      .hero{padding:36px 0 28px}
+      .hero h1{font-size:clamp(28px,8vw,44px);letter-spacing:-.025em}
+      .hero p{font-size:15px;margin-bottom:24px;padding:0 4px}
+      .release-meta{
+        font-size:12px;
+        padding:5px 10px;
+        justify-content:center;
+        text-align:center;
+      }
+
+      /* ── Platform download cards ── */
+      .platforms{grid-template-columns:1fr;gap:12px}
+      .card{padding:20px 16px;border-radius:16px}
+      .card .sub{min-height:unset;margin-bottom:14px}
+
+      /* ── What's New card ── */
+      .whats-new-container{padding:20px 16px !important;border-radius:14px !important}
+      .wn-release-row{
+        flex-direction:column !important;
+        align-items:flex-start !important;
+        gap:12px !important
+      }
+      .wn-version-wrap{
+        margin-left:0 !important;
+        width:100%;
+        flex-direction:row;
+      }
+      .wn-version-wrap select{flex:1;width:100%}
+
+      /* ── Features / grid sections ── */
+      section.feat{padding:36px 0 10px}
+      .feat h2{font-size:clamp(20px,5vw,32px)}
+      .feat .lead{margin-bottom:20px;font-size:14.5px}
+      .grid{grid-template-columns:1fr !important;gap:10px}
+      .feature{padding:16px 14px}
+      .feature .ic{font-size:20px;margin-bottom:8px}
+
+      /* ── Steps ── */
+      .steps{margin-top:28px}
+      .step{gap:12px;padding:14px 0}
+
+      /* ── CTA banner ── */
+      .cta{margin:40px 0 20px;padding:28px 14px;border-radius:14px}
+      .cta h2{font-size:clamp(20px,5vw,28px)}
+      .cta .row{flex-direction:column;gap:10px}
+      .btn{width:100%;justify-content:center}
+
+      /* ── Callout cards (Browser / Mobile) ── */
+      .callout-card{
+        flex-direction:column !important;
+        align-items:flex-start !important;
+        padding:18px 16px !important;
+        gap:14px !important;
+      }
+      .callout-card > a{
+        width:100% !important;
+        text-align:center;
+        justify-content:center;
+        white-space:normal !important;
+      }
+
+      /* ── Pricing grid override (inline style uses minmax(280px)) ── */
+      .grid[style*="280px"]{
+        grid-template-columns:1fr !important;
+      }
+
+      /* ── Footer ── */
+      footer p{font-size:12.5px;gap:2px 0}
+    }
+
+    /* ── 420px: phones (SE, Galaxy A series) ── */
+    @media(max-width:420px){
+      .wrap{padding:0 12px}
+      .logo{font-size:16px;gap:8px}
+      .logo img{width:26px;height:26px}
+      .hero{padding:28px 0 20px}
+      .hero h1{font-size:26px;letter-spacing:-.02em}
+      .hero .pill{font-size:11.5px;padding:4px 10px;margin-bottom:16px}
+      .hero p{font-size:14px}
+      .release-meta{font-size:11.5px}
+      .platforms{gap:8px}
+      .card{padding:16px 13px;border-radius:13px}
+      .card .os{font-size:15px}
+      .dl{font-size:13.5px;padding:11px}
+      .note{font-size:12px}
+      .whats-new-container{padding:16px 13px !important}
+      .feature{padding:14px 12px}
+      .feature h3{font-size:14.5px}
+      .feature p{font-size:13px}
+      .grid{gap:8px}
+      .step{gap:10px;padding:12px 0}
+      .step .n{flex:0 0 28px;height:28px;font-size:13px}
+      .step h4{font-size:14.5px}
+      .step p{font-size:13px}
+      .cta{padding:22px 12px;border-radius:12px}
+      .cta h2{font-size:20px}
+      footer{font-size:11.5px;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="logo" href="/"><img src="/icon-192.svg" alt="" /> Yogatik</a>
+      <button class="nav-hamburger" id="nav-hamburger" aria-label="Toggle navigation" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+      <nav id="main-nav">
+        <a class="nav-cta" href="/mobile">📱 Mobile</a>
+        <a class="nav-cta" href="/browser">Yogatik Browser</a>
+        <a class="nav-cta" href="#pricing">Pricing</a>
+        <div id="auth-container" style="display:flex;align-items:center;gap:8px">
+          <a class="nav-cta" id="signin-btn" href="/?signin=1">Sign in</a>
+        </div>
+        <a class="nav-cta" href="/">Open in browser →</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <!-- No version here. This said v3.8 while the release was 3.9.2, because a
+           hardcoded number only stays right until the next release nobody
+           remembers to edit it for. The version now appears once, below, read
+           from the release actually being served. -->
+      <span class="pill">Yogatik for Desktop</span>
+      <h1>Your private AI, <span class="grad">running on your machine.</span></h1>
+      <p>Download the desktop app to chat with local <strong>Ollama</strong> models, and let the agent read, edit and organise files in a folder you choose — plus every tool from the web app. No account, no cloud lock-in.</p>
+
+      <!-- Filled in from the same release lookup that drives the cards, so it
+           costs no extra request and can never disagree with what is actually
+           downloadable. Hidden until it has a real answer: a version number is
+           the one thing on this page nobody should have to doubt, and a stale
+           or guessed one is worse than none. -->
+      <div class="release-meta" id="release-meta" hidden></div>
+
+      <div class="platforms">
+        <div class="card">
+          <div class="os">
+            <svg viewBox="0 0 448 512"><path d="M0 93.7l183.6-25.3v177.4H0zm0 324.6l183.6 25.3V268.4H0zm203.8 28L448 480V268.4H203.8zM203.8 66v180.1H448V32z"/></svg>
+            Windows
+          </div>
+          <div class="sub">Windows 10 &amp; 11 · 64-bit installer (.exe)</div>
+          <a class="dl" id="win-dl" data-repo="applicationmanifester/Yogatik-releases" href="https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/Yogatik-Setup.exe">Download for Windows</a>
+          <div class="note">Run Yogatik-Setup.exe to install. Auto-updates built in.</div>
+        </div>
+
+        <div class="card">
+          <div class="os">
+            <svg viewBox="0 0 384 512"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zM256.6 93.4c25.9-30.8 23.6-58.8 22.9-68.9-22.9 1.3-49.4 15.6-64.5 33.2-16.6 18.9-26.4 42.2-24.3 67.4 24.8 1.9 47.5-10.8 65.9-31.7z"/></svg>
+            macOS
+          </div>
+          <div class="sub">Universal (Apple Silicon &amp; Intel)</div>
+          <!-- Starts UNAVAILABLE and is enabled only once the release really
+               contains the .dmg. Defaulting to a live link promised a download
+               that 404s, and the failure mode matters: if the API call cannot
+               run (offline, or GitHub's 60/hr anonymous limit on a public page)
+               the page must fall back to the truth, not to a broken promise. -->
+          <a class="dl dl-unavailable" id="mac-dl"
+             aria-disabled="true"
+             data-href="https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/Yogatik.dmg"
+             data-label="Download for macOS"
+             data-note="Apple Silicon &amp; Intel universal build. Unsigned build — right-click the app and choose <b>Open</b> the first time.">Build coming soon</a>
+          <div class="note">Not published yet — see the <a href="https://github.com/applicationmanifester/Yogatik-releases/releases" style="color:inherit">releases page</a>.</div>
+        </div>
+
+        <div class="card">
+          <div class="os">
+            <svg viewBox="0 0 448 512"><path d="M220.8 123.3c1 .5 1.8 1.7 3 1.7 1.1 0 2.8-.4 2.9-1.5.2-1.4-1.9-2.3-3.2-2.9-1.7-.7-3.9-1-5.5-.1-.4.2-.8.7-.6 1.1.3 1.3 2 1.2 3.4 1.6zm-21.9 1.7c1.2 0 2-1.2 3-1.7 1.4-.4 3.1-.3 3.4-1.6.2-.4-.2-.9-.6-1.1-1.6-.9-3.8-.6-5.5.1-1.3.6-3.4 1.5-3.2 2.9.1 1 1.8 1.5 2.9 1.4zM420 403.8c-3.6-4-5.3-11.6-7.2-19.7-1.8-8.1-3.9-16.8-10.5-22.4-1.3-1.1-2.6-2.1-4-2.9 1.3-6.7 2-13.5 2-20.3 0-104.8-58.6-189.9-131-189.9S138 233.6 138 338.4c0 6.5.6 12.9 1.8 19.3-1.6.9-3.1 2-4.5 3.2-6.6 5.6-8.7 14.3-10.5 22.4-1.9 8.1-3.6 15.7-7.2 19.7-8.4 9.3-9.5 20.9-3.3 32.8 6.1 11.9 20.5 20 42.5 25 7.9 1.8 15.4 3 22.6 3.6 5.1 5.6 12.2 10.9 21.5 13.5 6.5 1.8 13.6 2.7 20.8 2.7s14.3-.9 20.8-2.7c9.3-2.6 16.4-7.9 21.5-13.5 7.2-.6 14.7-1.8 22.6-3.6 22-5 36.4-13.1 42.5-25 6.2-11.9 5.1-23.5-3.4-32.7z"/></svg>
+            Linux
+          </div>
+          <div class="sub">AppImage &amp; .deb</div>
+          <a class="dl dl-unavailable" id="linux-dl"
+             aria-disabled="true"
+             data-href="https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/Yogatik.AppImage"
+             data-label="Download for Linux"
+             data-note="Runs anywhere: <code>chmod +x Yogatik.AppImage</code> then run it. Debian/Ubuntu? Get the <a href=&quot;https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/Yogatik.deb&quot; style=&quot;color:inherit&quot;>.deb</a> instead.">Build coming soon</a>
+          <div class="note">Not published yet — see the <a href="https://github.com/applicationmanifester/Yogatik-releases/releases" style="color:inherit">releases page</a>.</div>
+        </div>
+
+      </div>
+      <!-- End of Desktop Platforms -->
+
+      <!-- Yogatik Browser Dedicated Portal Callout -->
+      <div class="callout-card" style="max-width:800px;margin:28px auto 0;background:linear-gradient(135deg, rgba(255,122,24,.12) 0%, rgba(255,153,0,.06) 100%);border:1px solid rgba(255,122,24,.35);border-radius:18px;padding:22px 24px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:18px;text-align:left;">
+        <div style="display:flex;align-items:center;gap:16px;flex:1;min-width:0">
+          <div style="width:48px;height:48px;border-radius:12px;background:rgba(255,122,24,.15);display:flex;align-items:center;justify-content:center;color:#ff7a18;flex-shrink:0;">
+            <svg viewBox="0 0 24 24" style="width:28px;height:28px;fill:#ff7a18;"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+          </div>
+          <div style="min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h4 style="margin:0;font-size:17px;font-weight:800;color:var(--text);">Looking for Yogatik Browser?</h4>
+              <span style="font-size:11px;font-weight:700;color:#ff7a18;background:rgba(255,122,24,.15);border:1px solid rgba(255,122,24,.3);padding:2px 8px;border-radius:6px;">New Edition</span>
+            </div>
+            <p style="margin:4px 0 0;font-size:13.5px;color:var(--muted);">Download Yogatik Browser for Windows, macOS &amp; Linux — standalone privacy browser with hardware AdShield and Reader Mode.</p>
+          </div>
+        </div>
+        <a href="/browser" style="display:inline-flex;align-items:center;gap:8px;padding:11px 22px;border-radius:10px;background:linear-gradient(135deg, #ff7a18, #ff9900);color:#fff;font-size:14px;font-weight:700;text-decoration:none;box-shadow:0 3px 12px rgba(255,122,24,.25);white-space:nowrap;min-height:44px;justify-content:center;">
+          Get Yogatik Browser →
+        </a>
+      </div>
+
+      <!-- Yogatik Mobile (Android & iOS) Callout -->
+      <div class="callout-card" style="max-width:800px;margin:18px auto 0;background:linear-gradient(135deg, rgba(61,220,132,.1) 0%, rgba(110,110,247,.08) 100%);border:1px solid rgba(61,220,132,.3);border-radius:18px;padding:22px 24px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:18px;text-align:left;">
+        <div style="display:flex;align-items:center;gap:16px;flex:1;min-width:0">
+          <div style="width:48px;height:48px;border-radius:12px;background:rgba(61,220,132,.12);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+            <svg viewBox="0 0 24 24" style="width:28px;height:28px;" fill="none"><path d="M6.18 15a.565.565 0 0 1-.565-.565V10.56a.565.565 0 1 1 1.13 0v3.875a.565.565 0 0 1-.565.565zm11.64 0a.565.565 0 0 1-.565-.565V10.56a.565.565 0 1 1 1.13 0v3.875a.565.565 0 0 1-.565.565zM4.725 9.429A.726.726 0 0 1 4 8.703V8.28A4.283 4.283 0 0 1 7.3 4.075L6.664 2.97a.225.225 0 0 1 .39-.225l.649 1.125A5.81 5.81 0 0 1 9.994 3.43a5.81 5.81 0 0 1 2.291.44l.65-1.124a.225.225 0 0 1 .389.225l-.637 1.104A4.283 4.283 0 0 1 16 8.28v.424a.726.726 0 0 1-.726.725H4.725zm5.27-2.929a.451.451 0 1 0 0 .902.451.451 0 0 0 0-.902zm4 0a.451.451 0 1 0 0 .902.451.451 0 0 0 0-.902zM4.725 17.845A1.155 1.155 0 0 1 3.57 16.69V9.87h16.86v6.82a1.155 1.155 0 0 1-1.155 1.155H17.9v2.32a.565.565 0 1 1-1.13 0v-2.32H7.23v2.32a.565.565 0 1 1-1.13 0v-2.32H4.725z" fill="#3ddc84"/></svg>
+          </div>
+          <div style="min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h4 style="margin:0;font-size:17px;font-weight:800;color:var(--text);">Yogatik for Android &amp; iOS</h4>
+              <span style="font-size:11px;font-weight:700;color:#3ddc84;background:rgba(61,220,132,.12);border:1px solid rgba(61,220,132,.28);padding:2px 8px;border-radius:6px;">New Mobile Edition</span>
+            </div>
+            <p style="margin:4px 0 0;font-size:13.5px;color:var(--muted);">Native Android APK (sideload, free) &amp; unsigned iOS IPA for AltStore — same AI, tools and privacy, now in your pocket.</p>
+          </div>
+        </div>
+        <a href="/mobile" style="display:inline-flex;align-items:center;gap:8px;padding:11px 22px;border-radius:10px;background:linear-gradient(135deg, #3ddc84, #2fb872);color:#0a1a10;font-size:14px;font-weight:700;text-decoration:none;box-shadow:0 3px 12px rgba(61,220,132,.22);white-space:nowrap;min-height:44px;justify-content:center;">
+          📱 Get Mobile App →
+        </a>
+      </div>
+
+      <!-- What's New & Updates Card -->
+      <div class="whats-new-container" style="max-width:800px;margin:32px auto 0;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:26px 22px;box-shadow:0 8px 30px rgba(0,0,0,.15);transition:border-color .2s ease">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;flex-wrap:wrap;gap:10px">
+          <div style="display:flex;align-items:center;gap:10px;font-size:18px;font-weight:800">
+            <span style="font-size:22px">🎁</span> What's New &amp; Updates
+          </div>
+        </div>
+
+        <div class="wn-release-row" style="background:linear-gradient(135deg, rgba(255, 107, 53, 0.12) 0%, rgba(168, 85, 247, 0.12) 100%);border:1px solid rgba(255, 107, 53, 0.25);border-radius:14px;padding:16px 18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;margin-bottom:18px">
+          <div style="display:flex;align-items:center;gap:14px;flex:1;min-width:0">
+            <img src="/icon-192.svg" alt="" style="width:42px;height:42px;border-radius:10px;flex-shrink:0" />
+            <div style="min-width:0">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <h3 style="margin:0;font-size:18px;font-weight:800;color:var(--text)">
+                  Yogatik <span id="wn-release-tag">Release</span>
+                </h3>
+                <span id="wn-release-badge" style="background:var(--brand);color:#fff;font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;text-transform:uppercase;letter-spacing:.04em">
+                  Latest Release
+                </span>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;margin-top:4px;font-size:12px;color:var(--muted);flex-wrap:wrap">
+                <span id="wn-release-date">📅 Latest Update</span>
+                <span>•</span>
+                <span id="wn-release-codename">🏷️ Release Codename</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Version Selector Dropdown -->
+          <div class="wn-version-wrap" style="display:flex;align-items:center;gap:8px;margin-left:auto">
+            <label for="wn-version-select" style="font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap">Version:</label>
+            <select id="wn-version-select" aria-label="Select App Version" style="background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12.5px;font-weight:600;cursor:pointer;outline:none;min-height:40px"></select>
+          </div>
+        </div>
+
+        <h4 id="wn-release-title" style="font-size:15.5px;font-weight:700;margin-bottom:14px;color:var(--text);line-height:1.4">
+          Release Overview
+        </h4>
+
+        <div style="background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:18px">
+          <div style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;color:var(--brand2);margin-bottom:12px">
+            <span>🔥</span> Release Highlights
+          </div>
+          <ul id="wn-highlights" style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px"></ul>
+        </div>
+      </div>
+
+      <p class="note" style="text-align:center;max-width:640px;margin:22px auto 0">
+        On a phone or tablet? There is no desktop app for mobile — open
+        <a href="/" style="color:inherit">the web app</a> and use
+        <b>Add to Home Screen</b>. It installs as a PWA and works offline.
+      </p>
+    </section>
+
+    <section class="feat">
+      <h2>Everything the web app does — plus your machine</h2>
+      <p class="lead">The desktop build is the same fast, private assistant, extended with two capabilities the browser can't offer.</p>
+      <div class="grid">
+        <div class="feature"><div class="ic">🖥️</div><h3>Local Ollama models</h3><p>Point at a running Ollama daemon and chat with Llama, Qwen, Mistral, DeepSeek and more — fully offline, no API key, nothing sent to any cloud.</p></div>
+        <div class="feature"><div class="ic">📂</div><h3>Local-file agent</h3><p>Grant one folder and the agent can read, search, create and edit files inside it — refactors, summaries, batch renames — Cowork-style, scoped and safe.</p></div>
+        <div class="feature"><div class="ic">🔎</div><h3>Live web research</h3><p>Metasearch across multiple engines with parallel page reads and cited sources, right inside the conversation.</p></div>
+        <div class="feature"><div class="ic">🧠</div><h3>On-device models &amp; vision</h3><p>Run small LLMs and vision models on your GPU via WebGPU. Private by default, works offline after first load.</p></div>
+        <div class="feature"><div class="ic">🛠️</div><h3>177 built-in tools</h3><p>Code execution, image &amp; video generation, OCR, PDF Q&amp;A, diagrams, charts, translation, TTS and much more.</p></div>
+        <div class="feature"><div class="ic">🔒</div><h3>Private by design</h3><p>Conversations and keys stay on your machine by default. Connect your chosen provider directly, or run 100% offline with local models.</p></div>
+      </div>
+    </section>
+
+    <section class="feat" id="about-app">
+      <h2>Why run Yogatik on your desktop</h2>
+      <p class="lead">A zero-backend AI workspace that lives on your machine. Install once — the app auto-updates itself from there.</p>
+      <div class="grid">
+        <div class="feature"><div class="ic">⚡</div><h3>Native performance</h3><p>A lightweight Electron shell wrapping the full web app. Launches from your Start menu, runs offline, and keeps a window state, tray icon and native notifications.</p></div>
+        <div class="feature"><div class="ic">🔑</div><h3>Your keys, your data</h3><p>Bring your own API key (Groq, OpenRouter, OpenAI) or run fully local with Ollama. Keys and conversations stay on your device — Yogatik never proxies your prompts or holds your data.</p></div>
+        <div class="feature"><div class="ic">🔄</div><h3>Auto-updating</h3><p>New versions install themselves silently in the background via the built-in updater, so you're always on the latest build without redownloading.</p></div>
+        <div class="feature"><div class="ic">📁</div><h3>Scoped file access</h3><p>Grant a single folder and the agent reads, edits and organises files inside it — path-escape guarded, nothing outside the folder is ever touched.</p></div>
+        <div class="feature"><div class="ic">🧩</div><h3>Skills &amp; workflows</h3><p>Save reusable prompt skills, chain multi-step workflows with variables, and connect MCP servers — all the power features from the web app included.</p></div>
+        <div class="feature"><div class="ic">🎙️</div><h3>Live voice &amp; vision</h3><p>Talk face-to-face with on-device speech, share your camera or screen, and generate images, video and narration — right on your GPU.</p></div>
+      </div>
+      <div class="steps">
+        <div class="step"><div class="n">1</div><div><h4>Download &amp; install</h4><p>Click <strong>Download for Windows</strong> above, then run <code>Yogatik-Setup.exe</code> and pick where to install — takes under a minute.</p></div></div>
+        <div class="step"><div class="n">2</div><div><h4>Add a model</h4><p>Enter a free API key in Settings, or install <a href="https://ollama.com/download" style="color:var(--brand2)">Ollama</a> and pick <strong>Ollama (local)</strong> to run entirely offline.</p></div></div>
+        <div class="step"><div class="n">3</div><div><h4>Grant a folder (optional)</h4><p>Point the agent at a working folder to unlock local file reading and editing. Everything else works without it.</p></div></div>
+      </div>
+    </section>
+
+    <!-- Pricing. Deliberately hands off to the app rather than growing its own
+         checkout: one upgrade surface and one sign-in surface means there is
+         only one place for the pricing, the plan ids and the auth flow to be
+         wrong. /?upgrade=1 opens the same modal the app uses. -->
+    <section class="feat" id="pricing">
+      <h2>100% Free. Support development if you'd like.</h2>
+      <p class="lead">
+        Yogatik Pro is completely unlocked for everyone on Web and Desktop with zero paywalls. Filesystem access, native terminal, browser automation, and sub-agents are available without payment. If you'd like to support open AI development, you can make a voluntary charity donation.
+      </p>
+
+      <div class="grid pricing-grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));max-width:820px;margin:0 auto">
+        <div class="feature" style="border-color:#10b981">
+          <div class="ic">✨</div>
+          <h3>Yogatik Pro — Free Forever</h3>
+          <p style="color:#10b981;margin-bottom:12px;font-weight:600">All features unlocked with no restrictions.</p>
+          <ul style="list-style:none;font-size:14.5px;line-height:2;color:var(--muted)">
+            <li>✓ <b style="color:var(--text)">No ads</b> across Web and Desktop</li>
+            <li>✓ Full filesystem read, write, edit, and search</li>
+            <li>✓ Native terminal &amp; shell commands execution</li>
+            <li>✓ Built-in browser control &amp; automated actions</li>
+            <li>✓ Background sub-agents &amp; automated jobs</li>
+            <li>✓ All local Ollama models &amp; BYOK providers</li>
+          </ul>
+          <a class="btn primary" style="display:block;text-align:center;margin-top:18px;background:#10b981" href="/">Launch Yogatik Pro Free</a>
+        </div>
+
+        <div class="feature" style="border-color:var(--brand)">
+          <div class="ic">💝</div>
+          <h3>Support Development (Charity)</h3>
+          <p style="color:var(--muted);margin-bottom:12px">Voluntary donation: ₹99/mo (India) or $9.99/mo (Global).</p>
+          <ul style="list-style:none;font-size:14.5px;line-height:2;color:var(--muted)">
+            <li>✓ Funds ongoing developer research &amp; app features</li>
+            <li>✓ Covers server and model evaluation expenses</li>
+            <li>✓ Supports open-source native AI tools</li>
+            <li>✓ UPI Autopay, Card, or PayPal</li>
+            <li>✓ 100% voluntary · zero restrictions either way</li>
+          </ul>
+          <a class="btn primary" style="display:block;text-align:center;margin-top:18px" href="/?upgrade=1">Contribute / Donate</a>
+        </div>
+      </div>
+
+      <div class="steps" style="max-width:820px;margin-left:auto;margin-right:auto">
+        <div class="step"><div class="n">1</div><div><h4>No paywalls</h4><p>Download or open Yogatik and all Pro features are immediately ready to use without restrictions.</p></div></div>
+        <div class="step"><div class="n">2</div><div><h4>Voluntary donations</h4><p>If Yogatik helps your work and you wish to contribute to its development, you can make a donation via UPI, Card, or PayPal.</p></div></div>
+        <div class="step"><div class="n">3</div><div><h4>Open &amp; Private</h4><p>Your keys and local files always remain private on your machine. Development contributions directly support new open features.</p></div></div>
+      </div>
+
+
+      <p class="note" style="text-align:center;max-width:700px;margin:22px auto 0">
+        <b>What Pro does not change:</b> your API keys and conversations still live on your own
+        device, and the free tier keeps working if a payment lapses — nothing is deleted, no
+        folder grant is revoked, and your chats, keys and documents are untouched.
+        Yogatik never sees your card: payments are handled entirely by Razorpay and Paddle.
+      </p>
+    </section>
+
+    <div class="cta">
+      <h2>Try it now, no download</h2>
+      <p>The full assistant runs in your browser today. Install the desktop app when you want local models and file editing.</p>
+      <div class="row">
+        <a class="btn primary" href="/">Launch web app</a>
+        <a class="btn ghost" href="https://ollama.com/download">Get Ollama</a>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <div class="wrap">
+      <!-- Cross-links so every static page is reachable from every other one;
+           a crawler that lands here can walk the whole set. -->
+      <p style="margin-bottom:10px;flex-wrap:wrap;justify-content:center;display:flex;gap:0">
+        <a href="/" style="color:var(--brand2);padding:2px 6px">App</a>
+        <span style="opacity:.4">·</span>
+        <a href="/guide" style="color:var(--brand2);padding:2px 6px">Guide</a>
+        <span style="opacity:.4">·</span>
+        <a href="/tools" style="color:var(--brand2);padding:2px 6px">Tools</a>
+        <span style="opacity:.4">·</span>
+        <a href="/how-it-works" style="color:var(--brand2);padding:2px 6px">How it works</a>
+        <span style="opacity:.4">·</span>
+        <a href="/faq" style="color:var(--brand2);padding:2px 6px">FAQ</a>
+        <span style="opacity:.4">·</span>
+        <a href="/privacy" style="color:var(--brand2);padding:2px 6px">Privacy</a>
+        <span style="opacity:.4">·</span>
+        <a href="/terms" style="color:var(--brand2);padding:2px 6px">Terms</a>
+      </p>
+      Yogatik · Private browser-native AI · <a href="/" style="color:var(--brand2)">yogatik.web.app</a>
+    </div>
+  </footer>
+
+  <script>
+    // Detect OS and highlight the matching download card.
+    (function () {
+      var b = document.getElementById('win-dl');
+      if (!b) return;
+      var repo = b.getAttribute('data-repo');
+      if (!repo || repo === 'OWNER/REPO') return;
+      // Direct-download the auto-published NSIS installer (stable filename via
+      // nsis.artifactName).
+      var exe = 'https://github.com/' + repo + '/releases/latest/download/Yogatik-Setup.exe';
+      b.setAttribute('href', exe);
+
+      // Ask the release what it ACTUALLY contains before offering anything.
+      // The three cards advertise Windows, macOS and Linux, but macOS and Linux
+      // cannot be cross-compiled and only appear once CI publishes them — so a
+      // static link hands those visitors a 404, which is the whole failure this
+      // page exists to avoid. Driven by the live asset list, the cards light up
+      // by themselves when the builds land; no edit here, nothing to forget.
+      var WANT = {
+        'win-dl': ['Yogatik-Setup.exe'],
+        'mac-dl': ['Yogatik-arm64.dmg', 'Yogatik-x64.dmg', 'Yogatik.dmg', 'Yogatik-arm64.zip', 'Yogatik-x64.zip'],
+        'linux-dl': ['Yogatik.AppImage', 'Yogatik.deb'],
+      };
+
+      fetch('https://api.github.com/repos/' + repo + '/releases/latest', {
+        headers: { Accept: 'application/vnd.github+json' },
+      })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (rel) {
+          var have = {};
+          (rel.assets || []).forEach(function (as) { have[as.name] = true; });
+
+          // Version, straight from the release that these buttons download.
+          var meta = document.getElementById('release-meta');
+          if (meta && rel.tag_name) {
+            var bits = ['Version <b>' + rel.tag_name + '</b>'];
+            if (rel.published_at) {
+              var d = new Date(rel.published_at);
+              if (!isNaN(d)) {
+                bits.push('<span class="dot"></span>Released ' +
+                  d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }));
+              }
+            }
+            var exe = (rel.assets || []).filter(function (as) { return /\.exe$/.test(as.name); })[0];
+            if (exe && exe.size) {
+              bits.push('<span class="dot"></span>' + (exe.size / 1048576).toFixed(0) + ' MB');
+            }
+            meta.innerHTML = bits.join(' ');
+            meta.hidden = false;
+          }
+
+          Object.keys(WANT).forEach(function (id) {
+            var el = document.getElementById(id);
+            if (!el) return;
+            var ready = WANT[id].some(function (n) { return have[n]; });
+            var note = el.parentNode.querySelector('.note');
+
+            if (ready) {
+              // Promote a pending card once its asset actually exists. This is
+              // what makes the page self-maintaining: publish the mac/Linux
+              // builds and they appear here with no edit to this file.
+              if (!el.classList.contains('dl-unavailable')) return;
+              el.classList.remove('dl-unavailable');
+              el.removeAttribute('aria-disabled');
+              if (el.getAttribute('data-href')) el.setAttribute('href', el.getAttribute('data-href'));
+              if (el.getAttribute('data-label')) el.textContent = el.getAttribute('data-label');
+              if (note && el.getAttribute('data-note')) note.innerHTML = el.getAttribute('data-note');
+              return;
+            }
+
+            // Withdraw a card whose asset has gone (a pulled or retagged release).
+            if (el.classList.contains('dl-unavailable')) return;
+            el.classList.add('dl-unavailable');
+            el.setAttribute('aria-disabled', 'true');
+            el.removeAttribute('href');
+            el.textContent = 'Build coming soon';
+            if (note) {
+              note.innerHTML = 'Not published yet — see the ' +
+                '<a href="https://github.com/' + repo + '/releases" style="color:inherit">releases page</a>.';
+            }
+          });
+        })
+        .catch(function () {
+          // Offline, rate-limited, or the API is unreachable. Cards keep their
+          // authored state, which is now the SAFE one: Windows live (that asset
+          // is known to exist), mac and Linux pending. The page degrades to the
+          // truth instead of promising a download it cannot confirm.
+        });
+    })();
+
+    // What's New & Updates registry (all releases) with interactive version selector
+    (function () {
+      var RELEASES = [
+  {
+    "version": "33.0.0",
+    "title": "Yogatik 33.0.0: ACP Drivers, Git Checkpoints, Remote WebSocket & Developer Suite",
+    "date": "December 2, 2026",
+    "codename": "ACP Drivers, Git Checkpoints, Remote WebSocket & Developer Suite",
+    "isLatest": true,
+    "highlights": [
+      [
+        "ACP v1/v2 & Portable Handoffs",
+        "Bidirectional CLI drivers, Queue vs Steer mid-turn toggle, Prompt Stash, and cross-provider context handoffs"
+      ],
+      [
+        "Git Checkpoints, Worktrees & Diff Review",
+        "Hidden ref per-turn checkpoints, Split/Unified diff viewer with inline comment chips, and .yogatik/config.json actions"
+      ],
+      [
+        "Remote WebSocket, Browser Picker & Triage",
+        "RFC-6455 /ws, 24h Guest Links, HTTP /mcp server, Browser DOM element picker, window snapshots, and CLI triage"
+      ],
+      [
+        "Multi-Platform 33.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "32.3.0",
+    "title": "Yogatik 32.3.0: Torrent Anti-Freeze & High-Speed Swarm Tuning",
+    "date": "December 2, 2026",
+    "codename": "Torrent Anti-Freeze & High-Speed Swarm Tuning",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Torrent Anti-Freeze Fix",
+        "Removed 12s swarm tracker storms, async file deletion, throttled per-block events, and fixed standalone scrolling"
+      ],
+      [
+        "Faster Download Speed",
+        "Upgraded to 1024-slot RAM cache, 32 web-seed connections, 15s stalled-peer recycling, and focused upload reciprocation"
+      ],
+      [
+        "Multi-Platform 32.3.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "32.2.0",
+    "title": "Yogatik 32.2.0: Fixed React Error #310 Hooks Crash in App.jsx",
+    "date": "December 2, 2026",
+    "codename": "Fixed React Error #310 Hooks Crash in App.jsx",
+    "isLatest": false,
+    "highlights": [
+      [
+        "React Error #310 Fix",
+        "Removed nested useCallback calls inside message rendering in App.jsx so chats never crash with Minified React error #310"
+      ],
+      [
+        "Multi-Platform 32.2.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "32.1.0",
+    "title": "Yogatik 32.1.0: Fixed Electron IPC Handler Registration for Torrent & Daemons",
+    "date": "December 2, 2026",
+    "codename": "Fixed Electron IPC Handler Registration for Torrent & Daemons",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Torrent & Daemon IPC Fix",
+        "Replaced async import() in Electron main.cjs with synchronous require() and registered torrent:* handlers immediately so torrent:add works reliably"
+      ],
+      [
+        "Multi-Platform 32.1.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "32.0.0",
+    "title": "Yogatik 32.0.0: Major Stability, Torrent Window & Resilient Release Suite",
+    "date": "December 2, 2026",
+    "codename": "Major Stability, Torrent Window & Resilient Release Suite",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Crash-Free Startup & Thinking Panel",
+        "Fixed TDZ initialization, missing React imports, and ActivityPanel named export across Web and Desktop"
+      ],
+      [
+        "Torrent Window & Direct Provider Routing",
+        "Fixed dedicated Torrent pop-out window, live swarm broadcasts, and removed client-side circuit breaker blocking"
+      ],
+      [
+        "Multi-Platform 32.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "31.4.0",
+    "title": "Yogatik 31.4.0: ActivityPanel Export Fix, Torrent Pop-Out Window & Live Swarm Sync",
+    "date": "December 2, 2026",
+    "codename": "ActivityPanel Export Fix, Torrent Pop-Out Window & Live Swarm Sync",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Thinking & Actions Panel Fix",
+        "Restored named ActivityPanel export so opening Thinking & actions works without render crashes"
+      ],
+      [
+        "Torrent Dedicated Window & Engine Fixes",
+        "Fixed dedicated Electron window opening/pop-out, parameter forwarding, Base32 magnet matching, and instant transfer updates"
+      ],
+      [
+        "Multi-Platform 31.4.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "31.3.0",
+    "title": "Yogatik 31.3.0: Always Show Selected Folder Name in Header",
+    "date": "December 1, 2026",
+    "codename": "Always Show Selected Folder Name in Header",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Header Folder Indicator",
+        "Always displays the active folder name in the header button even when it matches the chat title"
+      ],
+      [
+        "Multi-Platform 31.3.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "31.2.0",
+    "title": "Yogatik 31.2.0: Complete React Import & TDZ Startup Fixes",
+    "date": "December 1, 2026",
+    "codename": "Complete React Import & TDZ Startup Fixes",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Missing React Imports Fixed",
+        "Added missing useDeferredValue, startTransition, and ReactDOM imports in App.jsx and verified with ESLint no-undef"
+      ],
+      [
+        "Multi-Platform 31.2.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "31.1.0",
+    "title": "Yogatik 31.1.0: Startup TDZ Crash Fix, Clean Composer & Direct Provider Routing",
+    "date": "December 1, 2026",
+    "codename": "Startup TDZ Crash Fix, Clean Composer & Direct Provider Routing",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Startup Render Fix",
+        "Resolved the production TDZ initialization crash in App.jsx so Web and Desktop launch cleanly"
+      ],
+      [
+        "Streamlined Composer & Direct Routing",
+        "Removed client-side circuit breaker blocks, fixed placeholder clipping, and deduplicated header/composer controls"
+      ],
+      [
+        "Multi-Platform 31.1.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "31.0.0",
+    "title": "Yogatik 31.0.0: Clean Composer, Streamlined Header & Reliable Provider Routing",
+    "date": "December 1, 2026",
+    "codename": "Clean Composer, Streamlined Header & Reliable Provider Routing",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Direct Provider Execution",
+        "Removed client-side circuit breaker and token-bucket rate limiter blocking so requests reach providers cleanly"
+      ],
+      [
+        "Streamlined Composer & Header UI",
+        "Fixed placeholder clipping, removed duplicate composer/header controls, and compacted vertical spacing"
+      ],
+      [
+        "Multi-Platform 31.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "30.3.0",
+    "title": "Yogatik 30.3.0: Last-Message Edit/Undo, No Canned Replies & Nudge Resilience",
+    "date": "December 1, 2026",
+    "codename": "Last-Message Edit/Undo, No Canned Replies & Nudge Resilience",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Last-Message Edit & Undo",
+        "Edit or undo only your last message to retype mistakes, with an Undo toast action to restore the removed turn"
+      ],
+      [
+        "Removed Canned Auto-Replies",
+        "Prompts like 'continue' now route directly to the AI model instead of returning hardcoded reflex text"
+      ],
+      [
+        "Multi-Platform 30.3.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "30.2.0",
+    "title": "Yogatik 30.2.0: Resilient 10x Agent Retry & Backoff",
+    "date": "December 1, 2026",
+    "codename": "Resilient 10x Agent Retry & Backoff",
+    "isLatest": false,
+    "highlights": [
+      [
+        "10x Agent Stall-Recovery Retries",
+        "Increased MAX_NUDGE_RETRIES to 10 with +5s progressive backoff after each retry and instant Stop cancellation"
+      ],
+      [
+        "Multi-Platform 30.2.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "30.1.0",
+    "title": "Yogatik 30.1.0: Desktop Startup, Firestore Key Sync & Agent Recovery",
+    "date": "December 1, 2026",
+    "codename": "Desktop Startup, Firestore Key Sync & Agent Recovery",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Desktop Startup & CSP Fix",
+        "Restored registerDisplayMediaHandler export and Vite/WASM-compatible CSP directives in Electron"
+      ],
+      [
+        "Firestore API Key Sync & Regression Guards",
+        "Updated Firestore rules for apiKeys/profile/subcollections with automated regression tests"
+      ],
+      [
+        "Multi-Platform 30.1.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "30.0.0",
+    "title": "Yogatik 30.0.0: Agent Stall Recovery & Multi-Platform Suite",
+    "date": "December 1, 2026",
+    "codename": "Agent Stall Recovery & Multi-Platform Suite",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Autonomous Agent Stall Recovery",
+        "Detects transitional prose announcements and auto-nudges models to emit the next tool calls instead of stopping mid-workflow"
+      ],
+      [
+        "Multi-Platform 30.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "29.0.0",
+    "title": "Yogatik 29.0.0: Hireco Career Integration & Cognitive Pipeline",
+    "date": "December 1, 2026",
+    "codename": "Hireco Career Integration & Cognitive Pipeline",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Hireco Career & Job Search Integration",
+        "Built-in hireco_jobs tool and stdio MCP server to search 30,000+ live roles, score skill matches, and sync application tracking"
+      ],
+      [
+        "yogatik://hireco Deep-Link Bridge",
+        "One-click launch from Hireco job cards into Yogatik Desktop to tailor resumes, draft cover letters, and apply"
+      ],
+      [
+        "Multi-Platform 29.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "28.0.0",
+    "title": "Yogatik 28.0.0: Universal Document Reading & Creation Skills",
+    "date": "November 27, 2026",
+    "codename": "Universal Document Reading & Creation Skills",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Layout-Aware & Hybrid PDF Reading",
+        "Coordinate-based line/paragraph/column reconstruction, PDF metadata & bookmark outlines, startPage/endPage pagination, and per-page OCR fallback"
+      ],
+      [
+        "Excel, Word, PPTX, Markdown, Image & Ebook Support",
+        "Upgraded doc_read & extractors for .xlsx/.xlsm/.ods, .docx/.odt/.rtf, .pptx/.odp, .epub, .md outlines, and .png/.jpg/.jpeg/.webp/.svg"
+      ],
+      [
+        "Document Reading & Creation Skills Suite",
+        "9 new reading & authoring skills plus Read-to-Create and Multi-Format Document Intelligence workflows"
+      ],
+      [
+        "Multi-Platform 28.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "27.0.0",
+    "title": "Yogatik 27.0.0: Multi-Format 2D Animation Studio",
+    "date": "November 27, 2026",
+    "codename": "Multi-Format 2D Animation Studio",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Aspect-Ratio Format Presets",
+        "Render 16:9 widescreen, 9:16 vertical Shorts/Reels/TikTok, 1:1 square, 4:3, and 21:9 cinema animations"
+      ],
+      [
+        "6 Rendering Styles & 5 New Environments",
+        "Neon, Cartoon, Blueprint, Retro CRT, Sketch, and Flat styles across Underwater, City, Sunset, Forest, and Chalkboard backdrops"
+      ],
+      [
+        "Expanded Themes & Transitions",
+        "Cyberpunk, Pastel, Retro, Forest, Crimson, and Gold themes plus Slide, Wipe, and Zoom scene transitions"
+      ],
+      [
+        "Multi-Platform 27.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "26.0.0",
+    "title": "Yogatik 26.0.0: On-Device Video Generation & Voice-Over Upgrades",
+    "date": "November 27, 2026",
+    "codename": "On-Device Video Generation & Voice-Over Upgrades",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Chunked Voice-Over & Exact Subtitles",
+        "Sentence/clause splitting for Kokoro-82M, natural pauses, exact measured subtitle cues, and per-scene voice/speed overrides"
+      ],
+      [
+        "Speech Normalization & Upbeat Soundtrack",
+        "Active-RMS voice loudness normalization with soft-knee limiting plus a new upbeat procedural soundtrack"
+      ],
+      [
+        "Themes, Cross-Dissolves & New Scenes",
+        "6 visual themes, split (image + bullets) and steps (numbered flow) scenes, and true inter-scene cross-dissolves"
+      ],
+      [
+        "Multi-Platform 26.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "25.0.0",
+    "title": "Yogatik 25.0.0: Native Rust Accelerator, Live Object Detection & Speech/Token Polish",
+    "date": "November 27, 2026",
+    "codename": "Native Rust Accelerator, Live Object Detection & Speech/Token Polish",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Native Rust Accelerator (yogatik-accel)",
+        "Bundled optimized Rust stdio sidecar for Desktop with native AUDIO, DHASH, ROUTE, TOKENS, TOPK, and NMS kernels"
+      ],
+      [
+        "Live Object Detection Polish",
+        "WebGPU-to-WASM fallback for DETR/CLIP, bounding-box normalization, and temporal EMA smoothing + hysteresis"
+      ],
+      [
+        "Speech & Input/Output Token Tracking",
+        "Noise-floor gating, Whisper hallucination filter, continuous dictation buffer, and accurate Ollama/Anthropic token breakdown"
+      ],
+      [
+        "Multi-Platform 25.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "24.0.0",
+    "title": "Yogatik 24.0.0: Paperclip Agent Control Plane, Org Chart, Budgets & Heartbeats",
+    "date": "November 27, 2026",
+    "codename": "Paperclip Agent Control Plane, Org Chart, Budgets & Heartbeats",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Paperclip Control Plane & Org Chart",
+        "Hierarchical reporting lines (reportsTo), department roles, and standing instructions injected into agent runs"
+      ],
+      [
+        "Per-Agent Budgets & Approval Gates",
+        "Enforce USD spend limits across sub-agents, crews, and heartbeats with auto-pause and human-in-the-loop Approvals"
+      ],
+      [
+        "Autonomous Heartbeats & Persistent Goals",
+        "Scheduled or on-demand agent check-ins over goal-linked Kanban tasks with an immutable audit trail"
+      ],
+      [
+        "Multi-Platform 24.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "23.1.0",
+    "title": "Yogatik 23.1.0: Chatbox Local Permissions Mode Selector & Console Hygiene",
+    "date": "November 26, 2026",
+    "codename": "Chatbox Local Permissions Mode Selector & Console Hygiene",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Chatbox Local Permissions Selector",
+        "Switch between Request Review, Default, Auto, and Turbo modes directly from the chat composer bar"
+      ],
+      [
+        "Persistent Broker Enforcement",
+        "Enforces permissionMode in permissions.js across file writes and terminal commands while protecting recursive deletes"
+      ],
+      [
+        "Console & Network Hygiene",
+        "Cleaned up CSP meta directive, removed remote API favicon 404 probes, and added Ollama CORS probe cooldown"
+      ],
+      [
+        "Multi-Platform 23.1.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "23.0.0",
+    "title": "Yogatik 23.0.0: Live Point-and-Ask, WebGPU-to-WASM Speech Fallback & Multimodal HUD Polish",
+    "date": "November 26, 2026",
+    "codename": "Live Point-and-Ask, WebGPU-to-WASM Speech Fallback & Multimodal HUD Polish",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Live Point-and-Ask & Quick Composer",
+        "Tap any Object HUD bounding box to ask or read text about it, and type follow-ups directly in the Transcript drawer"
+      ],
+      [
+        "Multimodal Live Vision & WebGPU Fallback",
+        "Fixed multimodal userMessage handling in agent.js and added automatic WebGPU-to-WASM fallback for on-device Whisper speech"
+      ],
+      [
+        "Object HUD & Cockpit Polish",
+        "Per-class NMS deduplication, unified telestration overlay, interactive status pills, keyboard shortcuts (M/C/V/Esc), and segmented tab aesthetics"
+      ],
+      [
+        "Multi-Platform 23.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "22.1.0",
+    "title": "Yogatik 22.1.0: Per-Tool Live Settlement, Terminal Abort/Stdin Reliability & Prompted-Mode Guardrails",
+    "date": "November 26, 2026",
+    "codename": "Per-Tool Live Settlement, Terminal Abort/Stdin Reliability & Prompted-Mode Guardrails",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Per-Tool Live Settlement",
+        "Fast tools like fs_read settle immediately in ActivityPanel instead of staying stuck behind slower parallel tools"
+      ],
+      [
+        "Terminal Abort & Stdin EOF",
+        "Wired AbortSignal into terminal_run and closed stdin immediately so stalled commands never hang"
+      ],
+      [
+        "Prompted-Mode & Watchdog Cleanup",
+        "Detected and stripped corrupted JSON tool prefixes and removed hardcoded non-LLM automatic fallback replies"
+      ],
+      [
+        "Multi-Platform 22.1.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "22.0.0",
+    "title": "Yogatik 22.0.0: On-Device Object Detection, Chromium Privacy Stack & PDF/Theme Polish",
+    "date": "November 25, 2026",
+    "codename": "On-Device Object Detection, Chromium Privacy Stack & PDF/Theme Polish",
+    "isLatest": false,
+    "highlights": [
+      [
+        "On-Device Object Detection (detect_objects)",
+        "Unified DETR bounding-box detection, optional CLIP zero-shot scene classification, and Tesseract OCR in a single lazy-loaded tool"
+      ],
+      [
+        "Chromium Privacy Stack in Yogatik Browser",
+        "Encrypted DNS (DoH + ECH), opt-in CSP injection, isolated container sessions, and per-origin storage audit & wipe"
+      ],
+      [
+        "PDF & Theme Synchronization Polish",
+        "Eliminated PDF text distortion, sanitized typography/emojis, and synchronized light/dark contrast across Studio, tabs, and Browser"
+      ],
+      [
+        "Multi-Platform 22.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "21.0.0",
+    "title": "Yogatik 21.0.0: Deep Space Minimal & Acrylic Glass Redesign, Turbo Tab Sync & Enhanced Page-Context AI",
+    "date": "November 22, 2026",
+    "codename": "Deep Space Minimal & Acrylic Glass Redesign, Turbo Tab Sync & Enhanced Page-Context AI",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Deep Space Minimal & Acrylic Glass UI",
+        "Ground-up redesign of Yogatik Studio and Yogatik Browser with cosmic dark backgrounds (#080b11), 24px acrylic blur, luminous cyan/amber accents, and sleek bento grids"
+      ],
+      [
+        "Multi-Tab Sync & Tab Group Engine",
+        "Re-engineered tab lifecycle with zero-stall synchronous group management, horizontal + tab controls, and self-healing storage"
+      ],
+      [
+        "Responsive New Tab Dashboard",
+        "Ultra-light tabular clock with live seconds, integrated privacy shield status, and multi-engine universal Omnibox with Tab cycling"
+      ],
+      [
+        "Multi-Platform 21.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "20.0.0",
+    "title": "Yogatik 20.0.0: Blazing-Fast Turbo P2P Swarm Engine & Synchronized Multi-Platform Suite",
+    "date": "November 21, 2026",
+    "codename": "Blazing-Fast Turbo P2P Swarm Engine & Synchronized Multi-Platform Suite",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Blazing-Fast Turbo P2P Torrent Downloader",
+        "Overhauled BitTorrent engine with 300 global connections, rarest-first piece scheduling, and 512-slot chunk RAM cache eliminating disk I/O bottlenecks"
+      ],
+      [
+        "Tier-1 High-Speed Trackers & Zero-Latency Sockets",
+        "25+ curated global UDP, HTTP, and WebSocket trackers with Nagle algorithm disabled (setNoDelay) and TCP keepalive for instant piece pipelining"
+      ],
+      [
+        "On-Demand Swarm Boost & Stalled Peer Recycling",
+        "Automated 12-second maintenance and manual boost to re-announce to all trackers/DHT and purge idle choked connections to connect fresh seeders"
+      ],
+      [
+        "Multi-Platform 20.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "19.0.0",
+    "title": "Yogatik 19.0.0: Unified Crash Resilience, Universal Vision Grounding & Cross-Platform Engine",
+    "date": "November 13, 2026",
+    "codename": "Unified Crash Resilience, Universal Vision Grounding & Cross-Platform Engine",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Crash Resilience & Safe Error Boundaries",
+        "React error boundaries protect message streaming, tool panels, and UI nodes from crashing the application context on malformed runtime data"
+      ],
+      [
+        "Universal Model-Agnostic Vision Pipeline",
+        "Standardized image preparation with normalized 0–1000 coordinate grounding, Set-of-Mark (SoM) visual overlays, and adaptive contrast recovery"
+      ],
+      [
+        "Hardened Token Tracking & Context Telemetry",
+        "Cross-platform token calculation with TextEncoder fallback, multi-turn history budget analysis, and one-click compact history triggers"
+      ],
+      [
+        "Multi-Platform 19.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb with hardened Ubuntu 22.04 LTS compatibility), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "18.0.0",
+    "title": "Yogatik 18.0.0: Universal Model-Agnostic Vision Pipeline, Set-of-Mark Grounding & WebLLM Edge Reasoning",
+    "date": "November 12, 2026",
+    "codename": "Universal Model-Agnostic Vision Pipeline & WebLLM Edge Reasoning",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Universal Model-Agnostic Vision Pipeline",
+        "Standardized image preparation with normalized 0–1000 coordinate grounding, Set-of-Mark (SoM) visual overlays, high-resolution detail crops, and adaptive power-law gamma shadow/contrast recovery across all LLMs"
+      ],
+      [
+        "High-Performance Edge WebLLM Suite",
+        "Direct zero-server browser execution with DeepSeek-R1-Distill-Qwen, Phi-3.5-mini, and Qwen2.5-Coder models for 100% private local reasoning"
+      ],
+      [
+        "Universal Document & Multi-Media Extraction",
+        "Multi-encoding BOM tolerance (UTF-8/UTF-16), structured table and row streaming, SRT/VTT/NDJSON/RST/LaTeX document extraction, and robust OCR fallback"
+      ],
+      [
+        "Multi-Platform 18.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "17.0.0",
+    "title": "Yogatik 17.0.0: High-Precision Image Processing, Advanced OCR & Universal File Retrieval",
+    "date": "November 12, 2026",
+    "codename": "High-Precision Image Processing & Universal Data Retrieval",
+    "isLatest": false,
+    "highlights": [
+      [
+        "High-Precision Image Processing",
+        "Format-aware pipeline with lossless compression for PNG/WebP, zero-dimension boundary guards, willReadFrequently GPU-readback acceleration, and animation preservation"
+      ],
+      [
+        "Universal File & Document Retrieval",
+        "Unified extraction pipeline with auto-routing across PDF (digital + scan OCR), Word (.docx), Excel (.xlsx), CSV, and code files"
+      ],
+      [
+        "Advanced Multi-Pass OCR Engine",
+        "Sauvola-style adaptive local thresholding, unsharp-mask edge sharpening for engraved text, and trustworthy confidence filtering"
+      ],
+      [
+        "Multi-Platform 17.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "15.0.0",
+    "title": "Yogatik 15.0.0: Adaptive Screen-Responsive Chat & Multi-Platform Suite",
+    "date": "October 26, 2026",
+    "codename": "Adaptive Responsive Chat & Synchronized Multi-Platform Suite",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Adaptive Screen-Responsive Chat",
+        "Chat window responses dynamically expand to occupy the full available screen area when side panels are closed, and slim down when docked"
+      ],
+      [
+        "Centered Responsive Composer",
+        "Composer controls, persona bar, context tokens meter, and queued prompts align symmetrically with message width"
+      ],
+      [
+        "100% Free Unrestricted Pro Unlocked",
+        "Zero-cost native filesystem tools, local models, shell execution, sub-agents, and charity donation model"
+      ],
+      [
+        "Multi-Platform 15.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "14.0.0",
+    "title": "Yogatik 14.0.0: Free Unrestricted Pro & Open Community Development",
+    "date": "October 26, 2026",
+    "codename": "Free Unrestricted Pro & Community Charity Development",
+    "isLatest": false,
+    "highlights": [
+      [
+        "100% Free Unrestricted Pro for Everyone",
+        "Filesystem access, native terminal & shell execution, browser automation, sub-agents, and zero ads unlocked for all users without payment"
+      ],
+      [
+        "Voluntary Development Charity",
+        "Replaced mandatory paywalls with voluntary developer support donations via UPI, Card, and PayPal"
+      ],
+      [
+        "Zero Restrictions Architecture",
+        "Removed all trial expiration gates and locks across both web and native desktop environments"
+      ],
+      [
+        "Multi-Platform 14.0.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "13.0.0",
+    "title": "Yogatik 13.0.0: Next-Gen AI Agentic Assistant, Unified Live Studio & Multi-Platform Core",
+    "date": "October 19, 2026",
+    "codename": "Next-Gen AI Agentic Assistant & Unified Studio",
+    "isLatest": false,
+
+    "highlights": [
+      [
+        "Single-Bar Live Cockpit Redesign",
+        "Redesigned the entire Live Studio interface around an ergonomic command bar, top status telemetry strip, accessible sheaf panel, and dedicated artifact rail"
+      ],
+      [
+        "Hardware-True Digital Zoom (1-4x) & Camera Torch",
+        "Implemented true canvas-level digital zoom so vision models and OCR inspect magnified details directly, along with low-light torch detection and controls"
+      ],
+      [
+        "Sharpest-of-3 Laplacian Auto-Focus",
+        "Stride-sampled focus scoring automatically captures the sharpest frame over a 350ms window to eliminate blur and refocus noise"
+      ],
+      [
+        "Chromium Privacy & Security Stack",
+        "Hardened Yogatik Browser with strict DNS over HTTPS (DoH + ECH), conservative CSP injection, cookie container tabs, and origin storage audit"
+      ],
+      [
+        "Post-Call Recap Briefs & Action Items",
+        "Interactive post-call recap card delivering executive summaries, actionable todos, generated artifacts, and full session markdown persistence"
+      ],
+      [
+        "Full Multi-Platform Desktop & Mobile Sync",
+        "Unified releases across Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
+    "version": "12.4.1",
+    "title": "Yogatik 12.4.1: Mobile UI Status Bar Spacing, Dark Launcher Icon & Mobile Google Sign-In",
+    "date": "October 3, 2026",
+    "codename": "Mobile UI & OAuth Polish",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Status Bar & Notch Clearance",
+        "Allocated full clearance for camera punch-holes and status bar icons on Android & iOS mobile devices"
+      ],
+      [
+        "Adaptive Dark App Launcher Icon",
+        "Official Yogatik icon with dark background for Android home screen and iOS app icon"
+      ],
+      [
+        "Google Sign-In Mobile Fix",
+        "Optimized User-Agent and redirect handling in Capacitor WebView to eliminate OAuth disallowed_useragent errors"
+      ],
+      [
+        "iOS IPA for AltStore & Sideloadly",
+        "Native iOS build for iPhone and iPad (iOS 14+) with full offline capabilities and camera/voice integration"
+      ],
+      [
+        "Dedicated Mobile Download Hub (/mobile)",
+        "Comprehensive mobile download portal at yogatik.web.app/mobile featuring direct APK/IPA downloads, install guides, and compatibility tables"
+      ],
+      [
+        "GitHub Actions Mobile CI/CD Release Automation",
+        "Automated multi-platform CI/CD pipeline building signed/unsigned APK and IPA binaries on every version tag push"
+      ]
+    ]
+  },
+  {
+    "version": "12.3.0",
+    "title": "Yogatik 12.3.0: Standalone Privacy Browser Session Healing, Canonical URL Resolution & Electric Orange Branding",
+    "date": "October 2, 2026",
+    "codename": "Standalone Privacy Browser Session Healing, Canonical URL Resolution & Electric Orange Branding",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Standalone Browser Cold-Start Session Healing",
+        "Resolved startup blank/black screen by ensuring default session binding and automatic tab mounting on launch"
+      ],
+      [
+        "Canonical URL Resolution & Shorthand Navigation",
+        "Instant address bar mapping for direct service keywords (e.g. 'youtube' -> 'https://www.youtube.com') with privacy-first search query fallbacks"
+      ],
+      [
+        "Electric Orange Browser Emblem & Cyber Globe",
+        "Refined official browser logo and status emblems with pure vibrant orange halo accents and a luminous 4-tip AI compass star"
+      ],
+      [
+        "IPC Capability & Lifecycle Stability",
+        "Synchronous window-to-tab binding preventing silently dropped tab creation and URL loading events"
+      ]
+    ]
+  },
+  {
+    "version": "12.2.0",
+    "title": "Yogatik 12.2.0: Multi-Tab Browser Companion, Universal Search & Full-Index Link Architecture",
+    "date": "October 2, 2026",
+    "codename": "Multi-Tab Browser Companion, Universal Search & Full-Index Link Architecture",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Universal Web & In-App Search Indexing",
+        "Unified Command Palette search with URL recognition, real-time website destination navigation, and fixed external crawler sitelink discovery"
+      ],
+      [
+        "Multi-Tab Browser Companion",
+        "Full local multi-tab state engine for web and standalone preview modes with instant tab switching, creation, and shortcuts"
+      ],
+      [
+        "Desktop Browser Strip & Keyboard Ergonomics",
+        "Inline new-tab tab strip buttons, global Ctrl+T/Cmd+T and Ctrl+W shortcuts across chrome surfaces"
+      ],
+      [
+        "External Search & Schema.org Optimization",
+        "Comprehensive WebBrowser and SoftwareApplication schema markup, canonical directives, and XML sitemap enhancement for global search visibility"
+      ]
+    ]
+  },
+  {
+    "version": "12.1.1",
+    "title": "Yogatik 12.1.1: Electron Main Process CJS Compatibility & Desktop Launcher Stability",
+    "date": "October 2, 2026",
+    "codename": "Electron Main Process CJS Compatibility & Desktop Launcher Stability",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Electron Main Process CJS Fix",
+        "Migrated browserConfig to explicit .cjs format, resolving the 'module is not defined in ES module scope' startup crash on packaged desktop apps"
+      ],
+      [
+        "On-Device WebLLM Auto-Boot & Healing",
+        "Automatic GPU model preloading when cloud keys are absent, with self-healing reload on model evictions"
+      ],
+      [
+        "In-Composer Loading Controls",
+        "Direct 1-click 'Load Model' button and real-time progress banner above composer for seamless on-device local execution"
+      ],
+      [
+        "Dual ESM / CommonJS Architecture",
+        "Ensures seamless module resolution across both Vite web application and Electron desktop main process"
+      ]
+    ]
+  },
+  {
+    "version": "12.1.0",
+    "title": "Yogatik 12.1.0: Autonomous Relentless Loop, Interactive Staging Diff, Model-Aware Tool Sizing & Resilient Task Plan Recovery",
+    "date": "October 2, 2026",
+    "codename": "Autonomous Relentless Loop, Interactive Staging Diff, Model-Aware Tool Sizing & Resilient Task Plan Recovery",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Autonomous Relentless Loop",
+        "Automatic compiler/runtime diagnostics for missing modules and syntax errors, anti-stagnation loop detection, and momentum directives"
+      ],
+      [
+        "Interactive Staging Diff Card",
+        "Visual syntax-colored diff preview for workspace modifications with 1-click Accept Change and TimeMachine Rollback controls"
+      ],
+      [
+        "Model-Aware Tool Schema Sizing",
+        "Scaled tool limits for Ollama, WebLLM, and ChromeAI to 24 prioritized tools, cutting prompt eval latency by 80%"
+      ],
+      [
+        "Workspace Mode Presets",
+        "Domain-focused tool scoring and ranking for Developer, Researcher, and Creator/Executive workflows"
+      ],
+      [
+        "Durable Mission Checkpoints",
+        "Crash/restart recovery for multi-turn task plans via persistent storage in taskPlanMemory"
+      ]
+    ]
+  },
+  {
+    "version": "12.0.0",
+    "title": "Yogatik 12.0.0: Standalone Dedicated Tool Windows, Resilient Ollama Model Discovery & Multi-Window Production Suite",
+    "date": "October 1, 2026",
+    "codename": "Standalone Dedicated Tool Windows, Resilient Ollama Model Discovery & Multi-Window Production Suite",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Standalone Dedicated Tool Windows",
+        "Media Studio, Trading Terminal, BitTorrent Manager, and Domain Hub now launch into independent Electron windows with multi-screen productivity"
+      ],
+      [
+        "Resilient Ollama Model Discovery",
+        "Fixed local provider model shadowing and auto-discovery, instantly probing models on test connection and auto-broadcasting Ollama readiness"
+      ],
+      [
+        "Multi-Window IPC Entitlement & Hardening",
+        "Comprehensive capability isolation across secondary renderer processes with secure IPC bridge registration"
+      ],
+      [
+        "Electron Main Process Typecheck & Bundle Optimization",
+        "Aligned TypeScript module resolution, fixed Playwright interfaces, and verified 100% clean builds across web, Electron, and browser targets"
+      ],
+      [
+        "Zero-Defect Codebase Pass",
+        "292 test suites with 2,945 tests all passing without failures"
+      ]
+    ]
+  },
+  {
+    "version": "11.6.0",
+    "title": "Yogatik 11.6.0: Adaptive Tool Calling, In-Place Prompt Rewind & Precision Code Editing Suite",
+    "date": "October 1, 2026",
+    "codename": "Adaptive Tool Calling, In-Place Prompt Rewind & Precision Code Editing Suite",
+    "isLatest": false,
+    "highlights": [
+      [
+        "In-Place Prompt Rewind & Edit",
+        "Editing any previous message now rewinds and truncates subsequent turns directly in-place, keeping the conversation, folder, and context intact without branch clutter"
+      ],
+      [
+        "Adaptive Tool Schema Limits",
+        "Dynamically caps tool schemas to an optimal 36 tools for open-weight and local models, eliminating function-calling confusion and token bloat"
+      ],
+      [
+        "Precision Code Editing Architecture",
+        "Strictly enforces fs_edit (search & replace) and fs_patch (unified diffs) over full-file overwrites, preventing code truncation and hallucinations"
+      ],
+      [
+        "Live Workspace Root Injection",
+        "Desktop agent system prompt automatically receives the active workspace directory path, eliminating hallucinated file paths and path-guessing"
+      ],
+      [
+        "Immediate Tool Error Self-Correction",
+        "Instantly feeds actionable reflection hints into the agent turn upon any tool failure, enabling rapid single-step healing"
+      ],
+      [
+        "Multi-Round Context Compaction",
+        "Automatically compacts older tool outputs in multi-turn runs, maintaining low latency and crisp reasoning"
+      ]
+    ]
+  },
+  {
+    "version": "11.5.0",
+    "title": "Yogatik 11.5.0: Flagship Yogatik AI, Zero-Stall Tool Calling & Code Engineering Suite",
+    "date": "September 30, 2026",
+    "codename": "Flagship Yogatik AI, Zero-Stall Tool Execution & Code Engineering Suite",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Native Flagship Yogatik AI",
+        "Dedicated autonomous intelligence with permanent priority access to filesystem, terminal, live web search, and multi-agent delegation"
+      ],
+      [
+        "Zero-Stall Reasoning & Tool Unsticking",
+        "Eliminated reasoning model tool dropouts in desktop app with active action-intent nudges and auto-seeding for fs_list and fs_write"
+      ],
+      [
+        "Full Code Writing & Refactoring Priority",
+        "Guaranteed write, edit, and diff tools remain active during code reviews, audits, and workspace refactoring"
+      ],
+      [
+        "Tool Results Synthesis Findings Card",
+        "Ensured executed actions are always synthesized into rich markdown findings cards, preventing empty message bubbles"
+      ],
+      [
+        "Localhost CORS & Proxy Guard",
+        "Stopped 403 cloud proxy errors for local Ollama instances on web origins and quieted live model warnings"
+      ]
+    ]
+  },
+  {
+    "version": "11.4.0",
+    "title": "Yogatik 11.4.0: AI Modal & Prompted-Mode Response Healing, Shell Stability & Cross-Platform Sync",
+    "date": "September 30, 2026",
+    "codename": "AI Prompted-Mode Response Healing, Shell Stability & Synchronized Platform Release",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Prompted-Mode Response & Token Healing",
+        "Resolved reply duplication in agent.js where responses were duplicated twice and raw tool call JSON leaked to users during unbuffered prompted execution"
+      ],
+      [
+        "AI Modals & App Shell Stability",
+        "Fixed ReferenceError in App.jsx (webDockOccluded modalState alignment) preventing startup crashes"
+      ],
+      [
+        "Streaming Message Engine",
+        "Restored imperative ref methods, multi-agent pipeline stepped progress trees, and typewriter integration for zero-latency 60fps streaming"
+      ],
+      [
+        "Cross-Platform Release Sync",
+        "Coordinated v11.4.0 deployment across Web, Desktop (Windows, macOS, Linux), and Standalone Browser"
+      ]
+    ]
+  },
+  {
+    "version": "11.3.0",
+    "title": "Yogatik 11.3.0: Real-Time Reasoning Streaming & Robust Model Watchdog",
+    "date": "September 29, 2026",
+    "codename": "Real-Time Reasoning Streaming, Anti-Stall Guard & Cross-Platform Sync",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Real-Time Reasoning Streaming",
+        "Direct token rendering for reasoning models (Nemotron, Qwen, DeepSeek) ensuring thoughts and answers appear live in the UI"
+      ],
+      [
+        "Discriminative Tool Matching",
+        "Markdown JSON code blocks stream cleanly without falsely triggering tool-call suppressions"
+      ],
+      [
+        "Watchdog Pre-Synthesis Guard",
+        "Pre-evaluates action plans and summaries so pure reasoning turns never trigger false empty-response drops"
+      ],
+      [
+        "Cross-Platform Release Sync",
+        "Coordinated v11.3.0 deployment across Web, Desktop (Windows, macOS, Linux), and Standalone Browser"
+      ]
+    ]
+  },
+  {
+    "version": "11.2.0",
+    "title": "Yogatik 11.2.0: Auto-Recovery for Model Overload & Autonomous Watchdog Reconnect",
+    "date": "September 29, 2026",
+    "codename": "Overloaded Model Auto-Recovery, Response Quality Watchdog Reconnection",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Overloaded Model Auto-Recovery",
+        "Automatic retry with exponential backoff when upstream provider APIs report high load (429, 503, model overloaded)"
+      ],
+      [
+        "Autonomous Watchdog Continuation",
+        "Truncated or incomplete responses (unclosed code fences, mid-sentence cuts) automatically trigger continuation passes"
+      ],
+      [
+        "Seamless Stream Healing",
+        "Reconnecting and self-healing stream errors even after initial tokens were received without losing output"
+      ],
+      [
+        "Cross-Platform Release Sync",
+        "Coordinated v11.2.0 deployment across Web, Desktop (Windows, macOS, Linux), and Standalone Browser"
+      ]
+    ]
+  },
+  {
+    "version": "11.1.0",
+    "title": "Yogatik 11.1.0: Live Voice On-Device Whisper Fallback & Vision Modal JSON Formatter",
+    "date": "September 28, 2026",
+    "codename": "Live Voice Whisper Bypass, Vision JSON Formatter & Multimodal Guard",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Live Voice Desktop Fix",
+        "Skip failing cloud Web Speech in Electron and automatically fall back to on-device Whisper STT"
+      ],
+      [
+        "Vision Modal JSON Formatter",
+        "Interactive collapsible JSON tree viewer with Raw and Formatted view modes"
+      ],
+      [
+        "Conversational Vision Prompts",
+        "Enforced natural language responses for live multimodal camera and screen captures"
+      ],
+      [
+        "Cross-Platform Release Sync",
+        "Coordinated v11.1.0 deployment across Web, Desktop (Windows, macOS, Linux), and Browser"
+      ]
+    ]
+  },
+  {
+    "version": "11.0.0",
+    "title": "Yogatik 11.0.0: Modal Streaming Fixes, Session Replay, Cost Tracking & Git Worktree Isolation",
+    "date": "September 28, 2026",
+    "codename": "Modal Streaming Race Fix, Session Replay, Cost Tracking & Plugin System",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Modal Streaming Fix",
+        "Fixed race condition where modals closed before AI stream started with ensureStreamStart guarantee"
+      ],
+      [
+        "Session Replay System",
+        "Full event logging with playback, speed control, search/filter, and JSON export"
+      ],
+      [
+        "Cost Tracking UI",
+        "Per-conversation cost breakdown by model with provider pricing comparison table"
+      ],
+      [
+        "Git Worktree Isolation",
+        "git_worktree_add/remove/list/prune tools for parallel agent workspaces"
+      ]
+    ]
+  },
+  {
+    "version": "10.9.6",
+    "title": "Yogatik 10.9.6: Live AI Reasoning Visibility, Stream Transparency & Icon Persistence",
+    "date": "September 26, 2026",
+    "codename": "Live AI Reasoning Stream, Prompted Mode Transparency & NSIS Icon Fix",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Live AI Reasoning & Thinking Visibility",
+        "Streams <think>, <thought>, and <reasoning> tokens in real-time to both Reasoning accordion and Thinking & Actions panel across NVIDIA Nemotron, DeepSeek-R1, and QwQ models"
+      ],
+      [
+        "Prompted Tool Execution Transparency",
+        "Fixed reasoning suppression bug in prompted tool execution mode so thought tokens are displayed without delay"
+      ],
+      [
+        "Persistent Desktop App Icon",
+        "Updated Windows NSIS installer configuration with explicit icons and shortcuts, fixing icon disappearance after install"
+      ],
+      [
+        "Packaged Splash Screen Reliability",
+        "Standardized logo asset paths in packaged Electron builds for seamless startup"
+      ]
+    ]
+  },
+  {
+    "version": "10.9.5",
+    "title": "Yogatik 10.9.5: Autonomous Agent Circuit Breaker, Windows Path Precision & Zero-Leak Streaming",
+    "date": "September 25, 2026",
+    "codename": "Repetitive Failure Circuit Breaker, Windows Path Normalization & Tool Call Leakage Shield",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Repetitive Failure Circuit Breaker",
+        "Automatically detects consecutive tool errors and injects proactive intervention directives to prevent infinite action loops"
+      ],
+      [
+        "Windows Path Tolerant Tool Calling",
+        "Normalizes unescaped backslashes in Windows file paths inside JSON payloads, eliminating JSON syntax errors"
+      ],
+      [
+        "Zero-Leak Tool Markup Cleansing",
+        "Enhanced syntax stripper and recovery filters prevent raw JSON tool blocks from leaking into prose bubbles"
+      ],
+      [
+        "Path Hallucination Reflection",
+        "Detects when a model passes tool names as file paths (e.g. path: 'fs_read') and provides instant self-correction hints"
+      ],
+      [
+        "Relentless Mode Action Uncapping",
+        "Uncaps round ceilings to Infinity in relentless mode, ensuring deep engineering tasks finish completely"
+      ]
+    ]
+  },
+  {
+    "version": "10.9.4",
+    "title": "Yogatik 10.9.4: Autonomous Relentless AI Engine — Markdown Table Loop-Breaker Fix & Pattern Precision",
+    "date": "September 25, 2026",
+    "codename": "Table-Aware Loop Detection, Min-Length Precision & Wider Tail Window",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Markdown Table False-Positive Fix",
+        "Stream repetition loop breaker no longer truncates valid markdown tables from NVIDIA Nemotron and other models"
+      ],
+      [
+        "Table-Aware Loop Detection",
+        "Pipe-delimited rows (| col | col |) and separator rows (| --- | --- |) are now fully exempt from loop detection"
+      ],
+      [
+        "Raised Pattern Minimum (10→15 chars)",
+        "Prevents short table cell tokens like ' --- ' from falsely matching as repeating loop units"
+      ],
+      [
+        "Wider Detection Tail (300→500 chars)",
+        "More context available before any loop truncation decision fires, improving accuracy"
+      ]
+    ]
+  },
+  {
+    "version": "10.9.3",
+    "title": "Yogatik 10.9.3: Autonomous Relentless AI Engine — Auto-Prompted Tool Calling & Stream Loop Breaker",
+    "date": "September 25, 2026",
+    "codename": "Auto-Prompted Tools, Bracketed Invocations & Real-Time Stream Loop Breaker",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Auto-Prompted Tool Mode for Any Provider",
+        "Automatically injects tool schemas and execution formatting for providers lacking native tool support (e.g. NVIDIA NIM, local LLMs)"
+      ],
+      [
+        "Bracketed Tool Call Parser",
+        "Parses inline [Tool called: name {...}] format directly into executable agent actions, preventing halts and token dumps"
+      ],
+      [
+        "Stream Repetition Loop Breaker",
+        "Real-time detection of runaway loop patterns (repeating dots, endless cycles) with immediate safe abort to save tokens"
+      ],
+      [
+        "Clean Conversation Bubbles",
+        "Strips pseudo-tool markup and noise from visible answer bubbles while preserving background execution"
+      ]
+    ]
+  },
+  {
+    "version": "10.9.2",
+    "title": "Yogatik 10.9.2: Autonomous Relentless AI Engine — Provider Intelligence & Zero-Drop Streaming",
+    "date": "September 25, 2026",
+    "codename": "Provider Intelligence, Circuit-Breaker Failover, Adaptive Limits & Checkpoint Resume",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Anthropic Native Message Converter",
+        "Converts tool_calls to tool_use and tool results to tool_result blocks, eliminating 400 format errors on Anthropic Claude"
+      ],
+      [
+        "Provider Capability Registry",
+        "Declarative feature registry automatically strips unsupported params (e.g. tools for NVIDIA/Perplexity) before transmission"
+      ],
+      [
+        "Adaptive Max-Token Limits per Model",
+        "30-model lookup table automatically resolves exact token limits (65K for Gemini 2.5 Pro, 64K for Claude 3.7 Sonnet, 8K for Groq)"
+      ],
+      [
+        "Circuit-Breaker Failover & Deduplication",
+        "Cool down failing providers for 60s with automatic rerouting, and deduplicate concurrent identical stream requests"
+      ],
+      [
+        "Stateful Checkpoint & Resume Engine",
+        "Resume from Action N cleanly restores agent-internal tool states, eliminating duplicated error bubbles and turn loss"
+      ]
+    ]
+  },
+  {
+    "version": "10.9.1",
+    "title": "Yogatik 10.9.1: Seamless High-FPS Desktop & Terminal Shield Engine",
+    "date": "September 25, 2026",
+    "codename": "High-FPS Rendering, DirectComposition Fixes & Rogue Terminal Shield",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Seamless High-FPS Desktop Rendering",
+        "Eliminated Windows DWM DirectComposition MPO stalls and 15-FPS frame lock"
+      ],
+      [
+        "In-Process 2D Canvas Acceleration",
+        "Removed out-of-process rasterization bottlenecks at 1.5x/1.25x Windows fractional scaling"
+      ],
+      [
+        "Sub-Millisecond Keystroke Latency",
+        "Memoized historical message components with custom comparator, freezing DOM trees during typing and scroll"
+      ],
+      [
+        "Terminal Shield & Rogue Popup Guard",
+        "Enforced windowsHide on all background PowerShell/system processes and guarded terminal drawer shortcuts"
+      ]
+    ]
+  },
+  {
+    "version": "10.9.0",
+    "title": "Yogatik 10.9.0: Stateful Turn Checkpoints & Mid-Flight Resume Engine",
+    "date": "September 25, 2026",
+    "codename": "Turn Checkpoint & Mid-Flight Resume Engine: Zero-Loss Execution & Recovery",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Stateful Turn Checkpointing",
+        "Captures completed tool results, tool calls, and reasoning trace continuously during multi-action turns"
+      ],
+      [
+        "Mid-Flight Resume from Action N",
+        "Preserves all previous tool results when timeouts or errors occur, allowing seamless continuation without losing prior work"
+      ],
+      [
+        "Resume vs Restart Controls",
+        "Direct one-click 'Resume from Action N' button alongside 'Restart from Scratch' in error message bubbles"
+      ],
+      [
+        "Watchdog Extension to 10 Minutes",
+        "Extended safety watchdog timeout to 600 seconds and stream timeout to 300 seconds for massive coding operations"
+      ]
+    ]
+  },
+  {
+    "version": "10.8.0",
+    "title": "Yogatik 10.8.0: Autonomous Relentless Engine — Auto-Retry, Stream Reconnecting, Anti-Stagnation Rework & Disk Task Memory",
+    "date": "September 25, 2026",
+    "codename": "Autonomous Relentless Engine: Auto-Retry, Reconnecting, Anti-Stagnation Rework & Persistent Task Memory",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Relentless Resilient Transport",
+        "Automatic exponential backoff with full jitter on 429 rate limits, 502/503/504 server spikes, and network drops"
+      ],
+      [
+        "Continuous Autonomous Rework",
+        "When builds or tests fail, parses structured assertion diffs and automatically applies repairs without stopping"
+      ],
+      [
+        "Anti-Stagnation Entropy Engine",
+        "Detects repetitive failed patch attempts and instructs the model to pivot its architectural approach"
+      ],
+      [
+        "Disk-Backed Task Plan Memory",
+        "Long-horizon project tracking with .yogatik/TASK_PLAN.md preserving state across compaction horizons"
+      ],
+      [
+        "New Slash Command (/loop)",
+        "Triggers relentless autonomous execution on any prompt until verified or user presses Stop"
+      ]
+    ]
+  },
+  {
+    "version": "10.7.0",
+    "title": "Yogatik 10.7.0: Autonomous Code Execution, Self-Healing TDD Loop, Atomic Batch Replace & Seamless Huge Chat Scale",
+    "date": "September 25, 2026",
+    "codename": "Autonomous Code Execution, Self-Healing TDD, Batch Replace & Seamless Huge Chat Context",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Autonomous Code Execution & Zero Ambiguity",
+        "AI autonomously decides whether to execute tests, build commands, and write code without prompting for permission"
+      ],
+      [
+        "Auto-Approved File Editing with Time Machine Safety",
+        "Write, patch, and batch-replace files without recurring permission modals, backed by 1-click snapshot rollback"
+      ],
+      [
+        "Autonomous Test-and-Heal Loop (test_and_heal)",
+        "Executes test suites (Vitest, Jest, Pytest, Cargo, Go), parses structured diagnostics, and heals failures autonomously"
+      ],
+      [
+        "Atomic Multi-File Batch Replace (fs_batch_replace)",
+        "Perform targeted regex/string replacements across multiple workspace files in a single atomic transaction"
+      ],
+      [
+        "Seamless Huge Chat Scale",
+        "Preserves tool_calls, tool_call_id, and message sequences across compaction boundaries, eliminating provider stalls"
+      ],
+      [
+        "New Slash Commands (/tdd & /refactor)",
+        "Direct shortcuts for autonomous test-driven development loops and architecture refactoring"
+      ]
+    ]
+  },
+  {
+    "version": "10.6.0",
+    "title": "Yogatik 10.6.0: Frontier AI Studio — Smart Follow-Ups, Visual Code Diffs, Hover Citations, Chart Sandbox & Live Waveform Dictation",
+    "date": "September 24, 2026",
+    "codename": "Frontier AI Studio — Smart Follow-Ups, Visual Code Diffs, Interactive Data Sandbox & Voice Dictation",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Dynamic Follow-Up Suggestion Chips",
+        "Context-aware next-turn prompt chips (unit tests, optimizations, deep explanations, visual charts) automatically derived from assistant replies"
+      ],
+      [
+        "Rich Web Citation Hover Cards",
+        "Instant popover on hovering search citations displaying domain, favicon, verification badge, snippet preview, and direct link"
+      ],
+      [
+        "Cursor-Style Visual Code Diff & 1-Click Apply",
+        "Dedicated Diff button on all code snippets opening unified red/green diff review with line addition/deletion stats and one-click accept & apply"
+      ],
+      [
+        "Interactive Data Visualization Sandbox in Artifact Canvas",
+        "Zero-dependency SVG Bar, Line, and Donut charts parsing CSV, Markdown tables, or JSON directly inside Artifact Canvas"
+      ],
+      [
+        "Real-Time Voice Dictation with Live Waveform",
+        "Continuous speech-to-text dictation with pulsing listening orb and animated 4-bar equalizer streaming into composer textarea"
+      ],
+      [
+        "1-Click Smart History Compaction & Headroom Optimization",
+        "Quick-compact badge in ContextMeter when usage exceeds 50%, freeing 60%+ context tokens via semantic compaction"
+      ]
+    ]
+  },
+  {
+    "version": "10.5.0",
+    "title": "Yogatik 10.5.0: Autonomous Reasoner Recovery, Interactive RAG & Context Manager",
+    "date": "September 24, 2026",
+    "codename": "Autonomous Reasoner Recovery, Interactive RAG & Context Manager",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Interactive Local RAG Knowledge Hub",
+        "Click the composer RAG badge to view IndexedDB storage location, inspect passage chunks, copy text, export, or delete documents"
+      ],
+      [
+        "AI Context Window & Token Inspector",
+        "Click the context meter to open live token capacity gauges, itemized breakdown (System, History, Tools, RAG, Draft), and compaction actions"
+      ],
+      [
+        "Autonomous Reasoner Recovery & Nudge",
+        "Self-healing intent recognition and tool execution for reasoning models (Nemotron-3, DeepSeek-R1, Qwen)"
+      ],
+      [
+        "Windows Desktop Shell Integration",
+        "Native taskbar icon persistence and AppUserModelId association in development and production builds"
+      ],
+      [
+        "Seamless Root Electron Launcher",
+        "Integrated forwarding entry point eliminating module resolution errors when launching from repository root"
+      ],
+      [
+        "Robust Agent Turn Alternation",
+        "Proper user-assistant message sequencing preventing API reject errors during mid-turn tool nudging"
+      ]
+    ]
+  },
+  {
+    "version": "10.4.0",
+    "title": "Yogatik 10.4.0: Desktop Release Stability, Left-Aligned Composer & Enhanced RAG Tools",
+    "date": "September 23, 2026",
+    "codename": "Desktop Release Stability, Left-Aligned Composer & Enhanced RAG Tools",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Desktop Multi-Platform Build Pipeline",
+        "Resolved packaging main entrypoint in electron-builder, restoring automated Windows, macOS, and Linux artifact generation on GitHub Actions"
+      ],
+      [
+        "Unified Left-Aligned Composer Controls",
+        "Harmonized top composer row layout with persona selector dropdown, quick edit actions, and document context indicator left-aligned"
+      ],
+      [
+        "Interactive Document Context Management",
+        "Added quick inspection and deletion management for active RAG context documents directly from the composer"
+      ],
+      [
+        "Resilient Tool Discovery & Suggestion Engine",
+        "Cleaned and optimized public API tool suggestion ranking with token-aware keyword matching and safe fallback schemas"
+      ],
+      [
+        "Yogatik Browser Standalone Alignment",
+        "Synchronized cross-platform browser runtime bindings, ad-shield controls, and standalone desktop release triggers"
+      ]
+    ]
+  },
+  {
+    "version": "10.3.0",
+    "title": "Yogatik 10.3.0: Adaptive Vision, Persona Studio & Enhanced Icon Navigation",
+    "date": "September 23, 2026",
+    "codename": "Adaptive Vision, Persona Studio & Enhanced Icon Navigation",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Persona Selector & In-Place Editing",
+        "Interactive persona dropdown replacing crowded chips, with active-persona quick-edit icon and per-persona editor modal for prompt/name/icon changes"
+      ],
+      [
+        "Streamlined Icon Navigation",
+        "Left sidebar footer and composer actions consolidated into clean, accessible icon controls with clear tooltips"
+      ],
+      [
+        "Provider Stabilization",
+        "Removed non-functional and unreliably gated Chrome Built-in AI (Gemini Nano) with automatic migration to working providers"
+      ],
+      [
+        "Tri-State Vision Mode & Adaptive Framerate",
+        "Off, Auto, and Always vision modes with real-time HUD status badge and dynamic frame-rate scaling (0.2fps to 1.0fps) based on scene motion"
+      ],
+      [
+        "Audio Hardware Recovery & Prewarmed Voice",
+        "Automatic reconnection listeners for hot-swapped headsets and microphones, plus startup pre-warming of neural Kokoro-82M speech weights"
+      ],
+      [
+        "Event-Driven Tool Status Hub",
+        "Centralized pub/sub tool lifecycle tracking with typed state transitions, diagnostics logging, and execution telemetry"
+      ]
+    ]
+  },
+  {
+    "version": "10.2.0",
+    "title": "Yogatik 10.2.0: File Workspace Management, DOMPurify Security & Isolated Composer Drafts",
+    "date": "September 19, 2026",
+    "codename": "File Workspace Management, DOMPurify Security & Isolated Composer Drafts",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Per-Conversation Composer Drafts",
+        "Isolated prompt drafts per conversation with session persistence; scopes prompt enhancement undo toasts"
+      ],
+      [
+        "File Workspace & Picker Components",
+        "Virtualized FileBrowser tree view with search filtering and FilePicker with binary magic-bytes validation and path sanitization"
+      ],
+      [
+        "DOMPurify Hardened Security",
+        "Comprehensive DOMPurify sanitization across HTML, Markdown, and SVG protecting against XSS"
+      ],
+      [
+        "Zerodha Kite CORS & Desktop Performance",
+        "Direct desktop fetch without proxy relay, preview server proxy relay support, and manual access token fallback"
+      ]
+    ]
+  },
+  {
+    "version": "10.1.0",
+    "title": "Yogatik 10.1.0: Quantitative Trading Suite, Atomic Storage & Performance Hyperdrive",
+    "date": "September 19, 2026",
+    "codename": "Quantitative Trading Suite, Atomic Storage & Performance Hyperdrive",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Quantitative Trading Suite",
+        "Vector backtesting engine, risk management module, explainable signals & cryptographic trade journal"
+      ],
+      [
+        "Zerodha Kite Connect & Paper Trading",
+        "Live API integration with Indian market fee model (brokerage, STT, GST) and zero-risk paper simulator"
+      ],
+      [
+        "Performance Hyperdrive (~8x Scanner)",
+        "Parallelised market scanner via Promise.allSettled, stale-closure fix, and optimistic UI for instant feedback"
+      ],
+      [
+        "Atomic Storage & Hardened Resilience",
+        "Staging-key atomic localStorage write, aria-hidden accessibility, visible error banners & new unit tests"
+      ]
+    ]
+  },
+  {
+    "version": "9.0.0",
+    "title": "Yogatik 9.0.0: Standalone Yogatik Browser, AI-First Privacy Engine & Multi-Platform Hyperdrive",
+    "date": "September 18, 2026",
+    "codename": "Standalone Yogatik Browser & Hyperdrive",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Standalone Yogatik Browser",
+        "Independent Electron architecture in yogatik-browser/ with isolated data, custom brand DNA, and zero cloud tracking"
+      ],
+      [
+        "Hardware-Accelerated AdShield & Video Skipper",
+        "Strict network-level blocker stopping trackers, telemetry, and pre-roll YouTube video ads"
+      ],
+      [
+        "Distraction-Free Reader Mode (Ctrl+Shift+R)",
+        "In-place article extraction with Dark, Sepia, and Light reading modes plus dynamic font scaling"
+      ],
+      [
+        "Spotlight Command Palette (Ctrl+K) & Multi-Theme Engine",
+        "Fast keyboard navigation across open tabs, bookmarks, and actions with 5 curated themes"
+      ]
+    ]
+  },
+  {
+    "version": "8.5.2",
+    "title": "Yogatik 8.5.2: Desktop Entitlement Hardening, Multi-Device Cloud Sync & Live Trading Resilience",
+    "date": "September 17, 2026",
+    "codename": "Desktop Hardening & Multi-Device Sync",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Desktop Entitlement & In-App Browser Hardening",
+        "Direct user notification and automatic license upgrade dialog if opening the built-in autonomous browser without active Pro entitlement"
+      ],
+      [
+        "Cross-Platform Account Synchronization",
+        "Reliable multi-device cloud persistence for chats, preferences, API configurations, and custom agent states via Firebase Auth"
+      ],
+      [
+        "Zerodha Kite Connect 2FA & Token Flow",
+        "Streamlined request-token capture, instant SHA-256 session generation, and comprehensive in-app setup guidance"
+      ],
+      [
+        "Adaptive System Theme Alignment",
+        "Polished dark/light mode switching and high-contrast accessibility across all interactive modals and tool panels"
+      ]
+    ]
+  },
+  {
+    "version": "8.5.0",
+    "title": "Yogatik 8.5.0: Autonomous Quantitative Profit Engine & Zerodha Live Trading Suite",
+    "date": "September 17, 2026",
+    "codename": "Autonomous Quantitative Profit Engine",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Zerodha Kite Connect v3 Integration",
+        "Direct API trading: SHA-256 session exchange, margins, orders (CNC/MIS/NRML), real-time quotes, and live holdings/positions"
+      ],
+      [
+        "Autonomous Quantitative Profit Engine",
+        "Autonomous market scanner with indicator confluence (RSI, MACD, EMA 20/50, Bollinger Bands, ATR) and EV-maximizing profit locking"
+      ],
+      [
+        "Zero-Risk Virtual Paper Simulator",
+        "Full paper trading engine with ₹1,00,000 starting cash, real-time P&L tracking, trade history, and instant reset"
+      ],
+      [
+        "Human-in-the-Loop Trade Confirmations",
+        "Interactive trade confirmation cards in chat with automated stop-loss, target, and risk/reward preview"
+      ]
+    ]
+  },
+  {
+    "version": "8.4.0",
+    "title": "Yogatik 8.4.0: High-Resilience Agent Suite — Unlimited JS Execution, Fuzzy Filesystem Edits & Pre-Flight Syntax Validation",
+    "date": "September 17, 2026",
+    "codename": "High-Resilience Agent Suite",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Unlimited JS Execution",
+        "Direct Electron Node VM runner completely bypassing command-line length limits for arbitrary script sizes"
+      ],
+      [
+        "Fuzzy-Tolerant Filesystem Matching",
+        "Multi-pass tolerance for quotes, blank lines, and trailing punctuation with surrounding contextual hints on mismatch"
+      ],
+      [
+        "Pre-Flight Syntax Validation (code_validate)",
+        "Fast in-memory AST and structural validator catching bracket and tag errors before saving"
+      ],
+      [
+        "Uncapped Agent Autonomy",
+        "Unlimited execution rounds (Infinity) supporting deep autonomous agent workflows without artificial caps"
+      ]
+    ]
+  },
+  {
+    "version": "8.3.0",
+    "title": "Yogatik 8.3.0: Sovereign AI Workstation — Multi-Agent Swarms, Action Journal & Artifact Studio",
+    "date": "September 16, 2026",
+    "codename": "Sovereign AI Workstation",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Autonomous Multi-Agent Swarms",
+        "Hierarchical DAG scheduling with Planner, Coder, Critic, and QA roles plus self-healing retry loops"
+      ],
+      [
+        "Cryptographic Action Journal",
+        "Merkle hash-chained audit logging and 1-click time-machine state rollback for all file modifications"
+      ],
+      [
+        "Ambient Screen Intelligence",
+        "Optical diffing via Hamming distance perceptual hashing and silent proactive action chips"
+      ],
+      [
+        "Interactive Artifact Studio Canvas",
+        "Responsive multi-device viewport switching (Desktop, Tablet, Mobile) with live preview reload"
+      ]
+    ]
+  },
+  {
+    "version": "8.2.0",
+    "title": "Yogatik 8.2.0: Streamlined Core — First-Impression Focus, Strict CSP & 177 Tools Transparency",
+    "date": "September 12, 2026",
+    "codename": "Streamlined Core",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Focused First Impression",
+        "Streamlined onboarding centered on 'Choose a provider or run locally' with clear Cloud vs On-Device paths"
+      ],
+      [
+        "Above-The-Fold Privacy Disclosure",
+        "Full transparency on local-first storage, developer proxy for CORS-limited providers, and optional Firebase sync"
+      ],
+      [
+        "Strict Content Security Policy",
+        "Promoted CSP from Report-Only to enforced blocking headers protecting user API keys and client storage integrity"
+      ],
+      [
+        "Real 404 Route Handling",
+        "Dedicated static 404 page and scoped Firebase rewrites returning genuine HTTP 404 status codes for unknown URLs"
+      ],
+      [
+        "Metadata & Tool Count Sync",
+        "Unified tool count across metadata, OpenGraph, platforms guide, and PWA manifest to 177 tools"
+      ]
+    ]
+  },
+  {
+    "version": "8.1.0",
+    "title": "Yogatik 8.1.0: Apex Frontier — Full Modal Control, Ambient Telemetry & Action Chips",
+    "date": "September 11, 2026",
+    "codename": "Apex Frontier",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Frontier & Next-Gen Model Readiness",
+        "Full support for Claude Fable 5.1, GPT-6 Astra, and next-gen multimodal models with provider-agnostic streaming and schema mapping"
+      ],
+      [
+        "Ambient UI Telemetry & Situational Awareness",
+        "Real-time viewport, theme, active modal, active tab, and selected text telemetry automatically injected into system prompts"
+      ],
+      [
+        "Interactive Action Chips",
+        "AI models dynamically project clickable suggestion chips into the chat stream for seamless one-click workflows"
+      ],
+      [
+        "Full Programmatic Modal Control",
+        "Models can programmatically trigger any UI modal (File Editor, Settings, Domain Hub, Diagnostics, MCP) via app_settings"
+      ],
+      [
+        "Closed-Loop Visual Layout Inspection",
+        "One-click structural inspection and direct AI refinement loops in the Artifact Panel"
+      ]
+    ]
+  },
+  {
+    "version": "7.4.0",
+    "title": "Yogatik 7.4.0: Apex Autonomous Desktop Orchestrator, GrokDock & GeminiDock Side Panels",
+    "date": "September 9, 2026",
+    "codename": "Apex Autonomous Desktop Orchestrator",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Apex Autonomous Agent",
+        "The most capable multi-agent orchestrator for Yogatik Desktop — plans, researches, codes, edits files, runs shell commands, controls the browser, and spawns specialist agents end-to-end with no hand-holding"
+      ],
+      [
+        "GrokDock — xAI Grok Side Panel",
+        "Floating side-panel dock to interact with Grok models alongside the main chat, with bidirectional context and file bridge"
+      ],
+      [
+        "GeminiDock — Google Gemini Side Panel",
+        "Full Google Gemini studio integration with Deep Shadow DOM traversal, real-time code extraction, and comment-based filepath auto-detection"
+      ],
+      [
+        "Build Reliability Fixes",
+        "Resolved Vite module resolution errors that were blocking the Windows, macOS and Linux desktop builds from completing"
+      ],
+      [
+        "All 7.3.x Improvements Included",
+        "Context compaction, reflex prefetch, memory salience ranking, SOTA deep research engine and all prior improvements"
+      ]
+    ]
+  },
+  {
+    "version": "7.3.0",
+    "title": "Yogatik 7.3.0: SOTA Deep Research Engine, Multi-Facet Sub-Query Decomposition & Keyless Multi-Index Web Search",
+    "date": "September 7, 2026",
+    "codename": "SOTA Deep Research Engine, Multi-Facet Sub-Query Decomposition & Keyless Multi-Index Web Search",
+    "isLatest": false,
+    "highlights": [
+      [
+        "SOTA Deep Research Engine",
+        "Parallel multi-facet sub-query decomposition analyzing core overview, technical benchmarks, and critical challenges simultaneously"
+      ],
+      [
+        "Hacker News Algolia & Europe PMC Search",
+        "Zero-rate-limit, open-CORS keyless engines covering engineering/tech, AI, and peer-reviewed biomedical literature"
+      ],
+      [
+        "Structured Table & Metrics Extraction",
+        "Retains raw page HTML to extract spec comparisons, data benchmarks, and financial metrics into structured Markdown tables"
+      ],
+      [
+        "Dialectic Research Briefings & Study Guides",
+        "NotebookLM-inspired executive synthesis with quantitative metrics, active recall flashcards, and 4-speaker debate script"
+      ],
+      [
+        "Domain Extraction & Citable Links",
+        "Clean domain attribution with anti-hallucination markdown link anchors [Title](URL) across all tool results"
+      ]
+    ]
+  },
+  {
+    "version": "7.2.0",
+    "title": "Yogatik 7.2.0: Built-in BitTorrent Engine, Yogatik Browser Search Bar & Grok Local Files Bridge",
+    "date": "September 6, 2026",
+    "codename": "Built-in BitTorrent Engine, Yogatik Browser Search Bar & Grok Local Files Bridge",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Built-in BitTorrent P2P Engine",
+        "Download open-source torrents and magnet links natively in Yogatik Desktop with real-time peer swarms, download speeds, DHT, pause/resume, and destination path selection"
+      ],
+      [
+        "Yogatik Browser Search & New Tab Start Page",
+        "Dedicated, clean start page with DuckDuckGo, Google, Bing, Brave, GitHub, and Wikipedia search engine switcher and speed-dial shortcuts"
+      ],
+      [
+        "Grok.com Local Folder Files Bundler",
+        "Send multiple project files and full subfolder source code directly into Grok with explicit anti-artifacts cloud sandbox redirection"
+      ],
+      [
+        "Entitlement Matrix & Safe Window Hardening",
+        "All BitTorrent and desktop browser capabilities classified as Free Always (FA) and protected by safeWindow communication"
+      ],
+      [
+        "Bulletproof Exception Recovery",
+        "Comprehensive type guards on local paths and dialog pickers preventing React error #31"
+      ]
+    ]
+  },
+  {
+    "version": "7.1.0",
+    "title": "Yogatik 7.1.0: Grok.com & Gemini.com Studio Docks with Desktop Local Files Bridge",
+    "date": "September 6, 2026",
+    "codename": "Grok.com & Gemini.com Studio Docks with Desktop Local Files Bridge",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Grok.com Studio Dock with Local Files Bridge",
+        "Seamless embedded session of grok.com with bidirectional workspace file injector, active Git diff review, and 1-click code block extraction to disk"
+      ],
+      [
+        "Gemini.com Studio Dock with Deep Shadow DOM Traversal",
+        "Full Google Web Components integration, real-time code extraction, and comment-based filepath auto-detection"
+      ],
+      [
+        "Dynamic WebContentsView Occlusion & Detachment",
+        "Electron native webview automatically detaches during modal overlays (Send File, Code Pull Drawer, Ctrl+K Palette) eliminating layering occlusions"
+      ],
+      [
+        "Mutual Dock Exclusivity & 1-Click Switcher",
+        "Prevents concurrent GPU/RAM spikes with instant toggle between Grok and Gemini studios directly in the header"
+      ],
+      [
+        "Safe Local File Bridge Guards",
+        "Automatic binary file filtration and 180KB safe chunking for high-speed IPC transmission"
+      ]
+    ]
+  },
+  {
+    "version": "6.3.0",
+    "title": "Yogatik 6.3.0: Live Meeting Copilot, Multi-Agent Collaboration Board & Visual Browser Inspector",
+    "date": "September 6, 2026",
+    "codename": "Live Meeting Copilot, Multi-Agent Collaboration Board & Visual Browser Inspector",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Live Meeting Copilot in Desktop Companion",
+        "Real-time speaker audio transcription, interactive action items checklist, instant tactical whisper suggestions, and 1-click Markdown export"
+      ],
+      [
+        "Multi-Agent Collaboration Board",
+        "Responsive 4-column Kanban layout (Backlog, In Progress, Review, Completed) with real-time sync of sub-agents, autonomous planning steps, and team tasks"
+      ],
+      [
+        "Power Slash Command Palette",
+        "Instant slash commands (/deck, /doc, /anim, /audit, /cast, /swarm, /calc, /graph) with prompt auto-fill and composer focus"
+      ],
+      [
+        "Visual Browser DOM Live Inspector",
+        "In-app \"Agent Eye\" displaying accessibility element trees, interactive refs (ref_epoch_idx), and real-time browser action history"
+      ],
+      [
+        "Dual-Mode Semantic Memory & Knowledge Graph",
+        "Interactive radial visualization of quantized vector memory clusters and federated research citations with node inspection and memory pruning"
+      ]
+    ]
+  },
+  {
+    "version": "6.2.0",
+    "title": "Yogatik 6.2.0: LiveView Ambient HUD, Scanned PDF Auto-OCR & Universal File Extraction",
+    "date": "September 5, 2026",
+    "codename": "LiveView Ambient HUD, Scanned PDF Auto-OCR & Universal File Extraction",
+    "isLatest": false,
+    "highlights": [
+      [
+        "LiveView Ambient HUD & Perceptual Diffing",
+        "Floating pill HUD with biometric audio waveforms, dynamic 5 FPS frame scaling, and 70% bandwidth reduction via 64-bit pHash perceptual change detection"
+      ],
+      [
+        "Spatial Telestration & Live Stage",
+        "Real-time visual vectors, highlights, and annotations directly over screen feeds plus a synchronized workspace side stage for live code/document projections"
+      ],
+      [
+        "Scanned PDF Auto-OCR & RAG Persistence",
+        "Automatic detection of flattened raster tickets and image documents with 1.75x high-DPI offscreen canvas rendering and client-side Tesseract OCR indexing"
+      ],
+      [
+        "Universal Client-Side File Extraction",
+        "Direct extraction for Word (.docx), Excel spreadsheets (.xlsx/.xls), images via OCR, and 50+ programming languages with automated UTF-8 byte inspection fallback"
+      ],
+      [
+        "Multi-Platform Production Distributions",
+        "Automated release pipeline publishing standalone Windows (.exe), macOS Apple Silicon & Intel (.dmg/.zip), Linux (.AppImage/.deb), and self-hostable Web (.zip)"
+      ]
+    ]
+  },
+  {
+    "version": "6.1.0",
+    "title": "Yogatik 6.1.0: Real-Time Live Vision HUD, AI Voice Mute, Chrome AI Tools & Process Tree Management",
+    "date": "September 4, 2026",
+    "codename": "Real-Time Live Vision HUD, AI Voice Mute, Chrome AI Tools & Process Tree Management",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Live Feed Object Detection Overlay",
+        "Client-side continuous DETR object detection with smart mirror coordinate mapping and aHash change-gated visual processing"
+      ],
+      [
+        "AI Voice Output Mute",
+        "Dedicated speaker audio toggle in Live call controls with cascade choke-point gating and zero-latency gain-node muting"
+      ],
+      [
+        "Chrome Built-in AI (Gemini Nano) Tool Calling",
+        "Fixed prompted-mode tool injection on turn start and added interactive replay status heartbeats"
+      ],
+      [
+        "Honest Web Scraping & Proxy Routing",
+        "Eliminated fabricated bypass and browser claims in Scrapling and Lightpanda; routed all URL fetches through resilient proxy layer"
+      ],
+      [
+        "Sports Scores & Anime Lookup",
+        "Added keyless TheSportsDB live sports tracking and Jikan/MyAnimeList search; unified Wayback Machine archive tools"
+      ]
+    ]
+  },
+  {
+    "version": "5.2.0",
+    "title": "Yogatik 5.2.0: Dynamic Model Discovery, Provider CORS Bypass & Resilient Web Tools",
+    "date": "September 4, 2026",
+    "codename": "Dynamic Model Discovery, Provider CORS Bypass & Resilient Web Tools",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Dynamic Model Discovery",
+        "Directly queries and live-validates available models from upstream providers (NVIDIA NIM, Anthropic, OpenAI, custom endpoints) with zero hardcoded presets"
+      ],
+      [
+        "Provider CORS Bypass",
+        "High-speed edge proxy routing with X-Target-URL for NVIDIA NIM, Anthropic, and custom endpoints eliminating CORS preflight errors in browser"
+      ],
+      [
+        "Instant Bot-Free Web Search",
+        "Official DuckDuckGo Instant Answer API integration for high-speed search without anti-bot blocks or 500 relay failures"
+      ],
+      [
+        "Statically Bundled Tools",
+        "Built-in MCP registry bundling to eliminate dynamic chunk 404 network fetch errors during conversation turns"
+      ],
+      [
+        "Desktop Packaging Pipeline",
+        "Resilient GitHub Actions multi-platform workflow with continue-on-error artifact uploads and unmetered Releases publishing"
+      ]
+    ]
+  },
+  {
+    "version": "5.1.0",
+    "title": "Yogatik 5.1.0: MCP Auto-Connect, Relevance-Ranked Web Reading & On-Device AI Setup",
+    "date": "September 3, 2026",
+    "codename": "MCP Auto-Connect, Relevance-Ranked Web Reading & On-Device AI Setup",
+    "isLatest": false,
+    "highlights": [
+      [
+        "MCP Auto-Connect",
+        "a connector you already configured but left disabled reconnects on its own the moment a request needs it — no re-adding it by hand"
+      ],
+      [
+        "MCP Suggestions",
+        "when a request could use a connector you have not set up yet (GitHub, Stripe, Cloudflare, and more), Yogatik tells you so instead of quietly doing nothing"
+      ],
+      [
+        "Smarter Web Reading",
+        "web_extract can now target a long page for the passages that actually answer your question instead of just the first few thousand characters"
+      ],
+      [
+        "File Skimming",
+        "a new fs_skim tool lets the agent see a source file’s shape — every function and class signature — before deciding whether to read the whole thing"
+      ],
+      [
+        "On-Device AI Setup Fixed",
+        "picking WebLLM or Chrome’s built-in AI now shows a real consent screen with download progress, instead of silently starting a multi-hundred-MB download"
+      ]
+    ]
+  },
+  {
+    "version": "4.3.2",
+    "title": "Yogatik 4.3.2: Desktop Pro Entitlement Sync, Version Dropdown & Clean Tool Registry",
+    "date": "September 2, 2026",
+    "codename": "Desktop Pro Entitlement Sync, Version Dropdown & Clean Tool Registry",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Desktop Pro Account Sync",
+        "Fixed Firebase auth state preservation on desktop so Pro subscriptions and 30-day trials sync immediately between web and desktop"
+      ],
+      [
+        "Interactive Version Dropdown",
+        "Added version selector dropdown to the What’s New showcase with instantaneous switching across recent releases"
+      ],
+      [
+        "Clean & Resilient Tool Registry",
+        "Streamlined agent tools and removed noisy recipe lookup failures for smooth, robust task completion"
+      ],
+      [
+        "Cross-Platform Build Parity",
+        "Synchronized release 4.3.2 across web app, Windows installer (NSIS), macOS DMG, and Linux AppImage/Deb packages"
+      ],
+      [
+        "Hardened Native IPC Lifecycle",
+        "Safe window messaging across Electron main and renderer processes eliminating destroyed-window exceptions"
+      ]
+    ]
+  },
+  {
+    "version": "4.3.1",
+    "title": "Yogatik 4.3.1: Interactive Browser Automation, Agent Reflex Loop & Cross-Platform Desktop Sync",
+    "date": "September 2, 2026",
+    "codename": "Interactive Browser Automation, Agent Reflex Loop & Cross-Platform Desktop Sync",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Interactive Browser Automation",
+        "Full IPC-driven browser control with accessibility tree parsing, interactive element targeting, and visual viewport highlight overlay"
+      ],
+      [
+        "Autonomous Agent Reflex Loop",
+        "Added reflective self-evaluation heuristics to detect repetitive tool calls, inspect progress, and trigger corrective reasoning mid-turn"
+      ],
+      [
+        "Cross-Platform Desktop & Web Parity",
+        "Synchronized version 4.3.1 across web app, Windows installer (NSIS), macOS DMG, and Linux AppImage/Deb packages"
+      ],
+      [
+        "Hardened Native IPC Lifecycle",
+        "Safe window messaging across Electron main and renderer processes eliminating destroyed-window exceptions"
+      ],
+      [
+        "Optimized App State & Rendering",
+        "Clean separation of UI state helpers and reactive sub-agent pipelines for smooth chat execution"
+      ]
+    ]
+  },
+  {
+    "version": "4.2.0",
+    "title": "Yogatik 4.2: Desktop Account Linking Fix, Faster Startup, Cleaner Codebase",
+    "date": "September 2, 2026",
+    "codename": "Desktop Account Linking Fix, Faster Startup, Cleaner Codebase",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Fixed",
+        "desktop sign-in was authenticating to the CLOUD FUNCTION correctly but never actually authenticating its own local Firestore session — a credential-type mismatch (Firebase ID token fed to an API expecting Google's own OAuth token) meant every Firestore call from the desktop app went out unauthenticated and was silently rejected"
+      ],
+      [
+        "Fixed",
+        "API key / chat cloud sync between web and desktop for the same signed-in account — was a direct consequence of the auth bug above"
+      ],
+      [
+        "Fixed",
+        "desktop showing \"Trial ended\" / an upgrade prompt for accounts that are Pro on the web — the desktop's licence refresh was resending an already-expired sign-in token on every window-focus check instead of fetching a current one, and eventually the local licence cache aged out with nothing to renew it"
+      ],
+      [
+        "Yogatik 4.2: Desktop Account Linking Fix, Faster Startup, Cleaner Codebase",
+        "The \"Trial ended\" account screen now names the real reason (no licence yet, wrong account, clock rollback, awaiting renewal, etc.) instead of one label for every locked state"
+      ],
+      [
+        "Yogatik 4.2: Desktop Account Linking Fix, Faster Startup, Cleaner Codebase",
+        "Initial app bundle cut ~34% (1.79MB → 1.18MB, 587KB → 386KB gzipped) by loading the ~195-tool registry as its own background chunk instead of blocking first paint"
+      ]
+    ]
+  },
+  {
+    "version": "4.1.5",
+    "title": "Yogatik 4.1: Pro Payment Versioning, Cross-Platform Desktop Matrix & Unified Clean Provider Hub",
+    "date": "September 2, 2026",
+    "codename": "Pro Payment Versioning, Cross-Platform Desktop Matrix & Unified Clean Provider Hub",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Pro Payment Versioning",
+        "File-system access restrictions and pro entitlements tied directly to live Paddle/Razorpay subscription verification"
+      ],
+      [
+        "Cross-Platform Git Builds",
+        "Complete multi-platform build matrices configured for Windows (.exe / NSIS), macOS (.dmg / universal), and Linux (.AppImage / .deb)"
+      ],
+      [
+        "Clean AI Provider Hub",
+        "Neutral provider directory with auto-loading models across custom API endpoints, Ollama daemons, and on-device WebLLMs"
+      ],
+      [
+        "Sanitized Read Aloud TTS",
+        "Model thinking/scratchpads, tool execution traces, and raw code blocks are automatically filtered from voice playback"
+      ],
+      [
+        "Universal Theme Synchronization",
+        "Zero-flash light/dark theme persistence across all application surfaces, command palettes, and static marketing pages"
+      ]
+    ]
+  },
+  {
+    "version": "4.0.0",
+    "title": "Yogatik 4.0: Dedicated Full-Page Dashboard, Live Paddle Billing, Left Sidebar Overhaul & Theme Sync",
+    "date": "September 1, 2026",
+    "codename": "Dedicated Full-Page Dashboard, Live Paddle Billing, Left Sidebar Overhaul & Theme Sync",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Dedicated Full-Page Dashboard & Settings",
+        "Transformed settings and tool panels into a spacious, full-viewport dashboard experience with dedicated URLs (/app/settings, /app/billing, /app/agents, /app/usage, /app/mcp, /app/skills) and single-step Esc/Back-to-Chat navigation"
+      ],
+      [
+        "Clean Minimalist Sidebar",
+        "Streamlined conversation history view with date groupings, quick search, and an unobtrusive status and dashboard trigger"
+      ],
+      [
+        "Live Paddle & Razorpay Billing",
+        "Live subscription checkout ($9.99/mo & $99.99/yr), Google Secret Manager automated webhook signature verification, and instant pro entitlement activation"
+      ],
+      [
+        "Universal Light & Dark Theme Synchronization",
+        "Complete contrast and theme overhaul across the Universal Search Command Palette (Ctrl+K), Social Media & Domain Hub, and all modal surfaces"
+      ],
+      [
+        "Local AI Daemon & Multimodal Suite",
+        "Native ComfyUI daemon lifecycle, Windows Ollama binary resolution, and layered Live Voice & Vision HUD"
+      ]
+    ]
+  },
+  {
+    "version": "3.22.4",
+    "title": "Yogatik Ultra: ComfyUI Local Daemon, Deep Links, Layered Live HUD & Windows Ollama Path Resolution",
+    "date": "September 1, 2026",
+    "codename": "ComfyUI Local Daemon, Deep Links, Layered Live HUD & Windows Ollama Path Resolution",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Local ComfyUI Daemon & Workflows",
+        "Added native ComfyUI daemon lifecycle management and direct HTTP workflow execution for on-device image generation"
+      ],
+      [
+        "Windows Ollama Path Resolution",
+        "Fixed user profile path discovery for Windows accounts with special usernames and added HTTP model streaming fallback"
+      ],
+      [
+        "Layered Live HUD Overlay",
+        "Re-architected Live call HUD into non-colliding bands with safe-area spacing and Live settings bottom sheet"
+      ],
+      [
+        "Deep Linking & CSP Whitelisting",
+        "Added yogatik:// deep link support and updated CSP connect-src with explicit local loopback daemon ports (11434, 1234, 8188)"
+      ]
+    ]
+  },
+  {
+    "version": "3.22.3",
+    "title": "Yogatik Ultra: Live Device Picker, Front/Back Camera Flipping, On-Device Image Segmentation & Crash Hardening",
+    "date": "August 31, 2026",
+    "codename": "Live Device Picker, Front/Back Camera Flipping, On-Device Image Segmentation & Crash Hardening",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Live Device Selection",
+        "Real-time audio and camera device picker bottom sheet with instant front/back camera flipping without ending the call"
+      ],
+      [
+        "On-Device Image Segmentation",
+        "Added segment tool for instant background removal, object isolation and cutout operations"
+      ],
+      [
+        "Lint & Stability Hardening",
+        "Resolved undefined variable crashes in LiveView and PersonalisePanel, and prevented AdSense push TagError"
+      ],
+      [
+        "Global Pricing Normalization",
+        "Unified Pro tier at $9/mo or $99/year internationally across all checkout and landing pages"
+      ]
+    ]
+  },
+  {
+    "version": "3.22.2",
+    "title": "Yogatik Ultra: Seamless Marketing-to-Paywall Routing, In-Modal Sign-In & Platform Pricing Matrix",
+    "date": "August 31, 2026",
+    "codename": "Seamless Marketing-to-Paywall Routing, In-Modal Sign-In & Platform Pricing Matrix",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Deep-Linked Upgrade Funnel",
+        "Instant navigation from marketing pages (/platforms) directly to the interactive paywall with ?upgrade=1"
+      ],
+      [
+        "In-Modal Frictionless Sign-In",
+        "Direct sign-in action within the upgrade modal with automatic modal restoration post-auth"
+      ],
+      [
+        "Unified Marketing Pricing Matrix",
+        "Complete transparent tiers comparison on the platforms showcase"
+      ]
+    ]
+  },
+  {
+    "version": "3.22.1",
+    "title": "Yogatik Ultra: Multi-Surface Entitlements, Razorpay/Paddle Checkout Routing & Ad Suppression",
+    "date": "August 31, 2026",
+    "codename": "Multi-Surface Entitlements, Razorpay/Paddle Checkout Routing & Ad Suppression",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Multi-Surface Pro Entitlement",
+        "Unified single account subscription across web and desktop with reactive ad suppression"
+      ],
+      [
+        "Dedicated /checkout Gateway",
+        "Seamless routing for Razorpay (UPI/Card) and Paddle with token protection and CSP security"
+      ],
+      [
+        "Live Account Sync",
+        "Direct Firestore account integration for real-time subscription status without Cloud Function overhead"
+      ],
+      [
+        "Enhanced Upgrade Pitch",
+        "Surface-aware upgrade modals tailored for web and desktop capabilities"
+      ]
+    ]
+  },
+  {
+    "version": "3.22.0",
+    "title": "Yogatik Ultra: Interactive Human-In-The-Loop Execution, Native Video Players & Command Controls",
+    "date": "August 29, 2026",
+    "codename": "Interactive Human-In-The-Loop Execution, Native Video Players & Command Controls",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Interactive Human-In-The-Loop Execution",
+        "Added ask_user tool with interactive decision cards and option selection mid-turn"
+      ],
+      [
+        "Continuous Input & Steer Mode",
+        "Send messages seamlessly while the AI is busy; toggle between FIFO Queue and Immediate Steer execution"
+      ],
+      [
+        "Terminal Command Auto Execution Settings",
+        "Configure terminal approval policies (Always Proceed, Ask for Confirmation, Never Allow) in Settings"
+      ],
+      [
+        "Native Embedded Video & YouTube Player",
+        "Responsive in-chat YouTube video player with resilient ID parsing and HTML5 direct video playback"
+      ],
+      [
+        "Document Deduplication & Multi-Tier Translation",
+        "Zero-storage SHA-256 hash deduplication and multi-tier fallback translation pipeline"
+      ]
+    ]
+  },
+  {
+    "version": "3.21.0",
+    "title": "Yogatik Ultra: Isolated Workspace Roots, Zero-Latency Streaming & Academic Peer Review Swarm",
+    "date": "August 28, 2026",
+    "codename": "Isolated Workspace Roots, Zero-Latency Streaming & Academic Peer Review Swarm",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Strict Per-Chat Root Isolation",
+        "Added automatic unbinding on chat deletion and eliminated global default folder pollution"
+      ],
+      [
+        "Ultra-Low Latency Pipeline",
+        "Speculative Pyodide WASM pre-warming and parallel multi-agent swarm evaluation cut execution delays by >50%"
+      ],
+      [
+        "Enterprise Academic & IEEE Tools",
+        "Integrated OpenAlex citation graphs, DOI Crossref resolution, and CSL-JSON bibliography manager"
+      ],
+      [
+        "Hardware Verification & UVM Architecture",
+        "IEEE 1800.2 UVM testbench generator and SystemVerilog Assertions (SVA) synthesizer"
+      ],
+      [
+        "LaTeX Error Diagnostics & Multi-File Bundling",
+        "Automated Overleaf ZIP generator and compiler error triage parser"
+      ]
+    ]
+  },
+  {
+    "version": "3.20.0",
+    "title": "Yogatik Studio Edition: Native Git Tools, Intelligent Turn Auto-Scroll & Resilient File Diagnostics",
+    "date": "August 25, 2026",
+    "codename": "Native Git Tools, Intelligent Turn Auto-Scroll & Resilient File Diagnostics",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Native Git Tool (`fs_git`)",
+        "Added structured status, diff, log, commit, staging and unstage actions without raw shell risks"
+      ],
+      [
+        "Intelligent Turn Auto-Scroll",
+        "Opening or switching any chat instantly focuses on the latest prompt and response with sub-tick layout shift stabilization"
+      ],
+      [
+        "Self-Healing Query Aliases",
+        "Auto-repairs missing query keys from prompt topics, questions, and search terms to eliminate tool validation errors"
+      ],
+      [
+        "Resilient File System Diagnostics",
+        "Cleanly handles missing file lookups (ENOENT) with helpful directory search suggestions instead of provider error cards"
+      ],
+      [
+        "Multi-Chat Context Isolation",
+        "Parallel turns and subagents execute with fully isolated filesystem, PTY, and browser contexts"
+      ]
+    ]
+  },
+  {
+    "version": "3.19.0",
+    "title": "Yogatik Studio Edition: Multi-Chat Parallel Isolation, Advanced Browser Automation & JIT Schema Engine",
+    "date": "August 25, 2026",
+    "codename": "Multi-Chat Parallel Isolation, Advanced Browser Automation & JIT Schema Engine",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Multi-Chat Context Isolation",
+        "Parallel chats run their own independent tools, terminals, filesystem workspaces, and browser sessions without cross-talk"
+      ],
+      [
+        "Advanced Browser Automation",
+        "Added native hover, PDF export, cookie & storage inspectors, and batch script pipeline execution (`run_script`)"
+      ],
+      [
+        "JIT Schema Prioritization",
+        "Intent-driven tool schema filtering saves 70% prompt tokens and eliminates small-model hallucinations"
+      ],
+      [
+        "Multi-Agent Shared Blackboard",
+        "Inter-agent in-memory artifact sharing for parallel DAG dependency waves"
+      ],
+      [
+        "Self-Healing Tool Reflection",
+        "Inline error remediation hints and schema type coercion for zero-crash tool calling"
+      ]
+    ]
+  },
+  {
+    "version": "3.18.0",
+    "title": "Yogatik Studio Edition: 100% Independent Agentic Engine & 1,465+ Skills Library",
+    "date": "August 25, 2026",
+    "codename": "100% Independent Agentic Engine & 1,465+ Skills Library",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Yogatik Studio",
+        "Standalone, unrestricted desktop edition running with isolated storage and zero license gates"
+      ],
+      [
+        "Autonomous Skills Engine",
+        "Integrated Stable Skills Manifest v1 with 1,465+ agentic skills across 18 domains"
+      ],
+      [
+        "Autonomous Workflows",
+        "Built-in multi-stage execution DAGs (SaaS MVP Launch, Security Hardening, Refactoring, Full-Stack Delivery)"
+      ],
+      [
+        "Dynamic @skill Mentions",
+        "Instant prompt augmentation with specialized rules, constraints, and tool permissions"
+      ],
+      [
+        "Zero Cloud Dependency",
+        "Fully offline skill catalog indexing and local vector retrieval via TurboVec"
+      ]
+    ]
+  },
+  {
+    "version": "3.17.0",
+    "title": "Hyper-Stable Reactive Architecture, Window Guards & Unrestricted Desktop Suite",
+    "date": "August 25, 2026",
+    "codename": "Hyper-Stable Reactive Architecture, Window Guards & Unrestricted Desktop Suite",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Zero-Tear Terminal Store",
+        "Referentially stable cached snapshots resolving React re-render loops (Error #185)"
+      ],
+      [
+        "100% Unrestricted Personal Desktop",
+        "Gating bypass, zero license checks, and isolated application user profile"
+      ],
+      [
+        "Native Window Lifecycle Hardening",
+        "Full protection against destroyed object exceptions during background tray and second-instance activations"
+      ],
+      [
+        "Multi-Persona AI Companion",
+        "Pair Programmer, Security Analyst, Code Copilot, and Concierge with live voice PTT"
+      ],
+      [
+        "Proactive Quick Actions & Code Copy",
+        "1-click Git review, error scanner, test generator, and formatted code blocks"
+      ]
+    ]
+  },
+  {
+    "version": "3.16.0",
+    "title": "Unrestricted Personal Desktop Edition, Proactive AI Companion & Resilient Lifecycle",
+    "date": "August 25, 2026",
+    "codename": "Unrestricted Personal Desktop Edition, Proactive AI Companion & Resilient Lifecycle",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Unrestricted Personal Edition",
+        "100% unlocked native desktop application with no subscriptions, restrictions, or license gates"
+      ],
+      [
+        "Multi-Persona AI Companion",
+        "Specialized modes (Pair Programmer, Security Analyst, Code Copilot, Concierge) with dynamic prompt injection"
+      ],
+      [
+        "Proactive Dev Quick Actions",
+        "1-click Git Diff Review, Terminal Error Scanner, Active File Explainer, and Test Generation"
+      ],
+      [
+        "Push-to-Talk & Global Shortcuts",
+        "Dedicated PTT voice dictation, shortcuts (Ctrl+Alt+V / W / M), and live audio equalizer animation"
+      ],
+      [
+        "Syntax Code Blocks & Copy",
+        "High-readability formatted code blocks with 1-click copy inside AI Companion turns"
+      ]
+    ]
+  },
+  {
+    "version": "3.15.0",
+    "title": "Adaptive Scrapling Web Engine, Workspace IDE & Deep Task Limits",
+    "date": "August 25, 2026",
+    "codename": "Adaptive Scrapling Web Engine, Workspace IDE & Deep Task Limits",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Workspace IDE Suite",
+        "Integrated File Explorer, Git Changes panel, Side-by-Side Diff Viewer, and Code Editor pane"
+      ],
+      [
+        "Zero-Dependency Scrapling Engine",
+        "Self-healing adaptive element tracking using DOM fingerprints & semantic similarity"
+      ],
+      [
+        "Progressive Stealth Fetcher",
+        "Anti-bot bypass (Cloudflare Turnstile, Datadome, PerimeterX) with modern TLS hints"
+      ],
+      [
+        "Deep Tool Loop Allowance",
+        "Default round limit raised to 50–100 rounds for uninterrupted multi-step coding tasks"
+      ],
+      [
+        "Git Write Guard & Journal Core",
+        "Pre-write safety verification, workspace snapshotting, and transaction rollbacks"
+      ]
+    ]
+  },
+  {
+    "version": "3.14.0",
+    "title": "In-Flight Prompt Queueing, Arrow History Recall & Resilient Filesystem",
+    "date": "August 24, 2026",
+    "codename": "In-Flight Prompt Queueing, Arrow History Recall & Resilient Filesystem",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Interactive In-Flight Prompt Queueing",
+        "Queue messages while model generates with automatic FIFO execution"
+      ],
+      [
+        "In-Flight Prompt Queueing, Arrow History Recall & Resilient Filesystem",
+        "Keyboard Arrow History Navigation (↑/↓) with unsubmitted draft preservation"
+      ],
+      [
+        "In-Flight Prompt Queueing, Arrow History Recall & Resilient Filesystem",
+        "Ambient AI Companion screen forwarding, STT voice input, TTS voice out, and webcam capture"
+      ],
+      [
+        "In-Flight Prompt Queueing, Arrow History Recall & Resilient Filesystem",
+        "Resilient Fuzzy Line Matcher in fsCore & localFs for indentation-agnostic code edits"
+      ],
+      [
+        "In-Flight Prompt Queueing, Arrow History Recall & Resilient Filesystem",
+        "Windows Drive Path Sanitization & workspace boundary enforcement"
+      ]
+    ]
+  },
+  {
+    "version": "3.13.0",
+    "title": "Universal Model Protocol, Resilient Patcher & High-Speed MCP Suite",
+    "date": "August 24, 2026",
+    "codename": "Universal Model Protocol, Resilient Patcher & High-Speed MCP Suite",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Universal Model Protocol, Resilient Patcher & High-Speed MCP Suite",
+        "Universal XML, Nemotron, Hermes, Claude invoke & ReAct tool call parsing"
+      ],
+      [
+        "Universal Model Protocol, Resilient Patcher & High-Speed MCP Suite",
+        "Unified Diff Resilient Patching engine (fs_patch) with fuzzy whitespace matching"
+      ],
+      [
+        "Universal Model Protocol, Resilient Patcher & High-Speed MCP Suite",
+        "AST Code Outline & symbol extractor (code_outline) for high-speed file inspection"
+      ],
+      [
+        "Universal Model Protocol, Resilient Patcher & High-Speed MCP Suite",
+        "Zero-Latency Stale-While-Revalidate discovery cache (<1ms) for Model Context Protocol"
+      ],
+      [
+        "Universal Model Protocol, Resilient Patcher & High-Speed MCP Suite",
+        "Dynamic MCP Resource Templates, Multimodal Normalizer & Interactive Tool Tester"
+      ]
+    ]
+  },
+  {
+    "version": "3.12.0",
+    "title": "Autonomous Multi-Agent DAG & Multimodal UI Verification",
+    "date": "August 24, 2026",
+    "codename": "Autonomous Multi-Agent DAG & Multimodal UI Verification",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Autonomous Multi-Agent DAG & Multimodal UI Verification",
+        "Topological Multi-Agent DAG Wave Scheduling with automatic dependency piping"
+      ],
+      [
+        "Autonomous Multi-Agent DAG & Multimodal UI Verification",
+        "Multimodal UI Visual Verification tool (visual_verify) for offscreen component evaluation"
+      ],
+      [
+        "Autonomous Multi-Agent DAG & Multimodal UI Verification",
+        "Speculative runtime pre-warming on user typing intent via requestIdleCallback"
+      ],
+      [
+        "Autonomous Multi-Agent DAG & Multimodal UI Verification",
+        "Cross-Agent Shared Blackboard memory for zero-redundancy collaborative research"
+      ],
+      [
+        "Autonomous Multi-Agent DAG & Multimodal UI Verification",
+        "Dynamic Self-Healing Tool Reflection & Error Auto-Repair hints"
+      ]
+    ]
+  },
+  {
+    "version": "3.11.0",
+    "title": "Precision Prompting & High-Performance Hyperdrive",
+    "date": "August 23, 2026",
+    "codename": "Precision Prompting & High-Performance Hyperdrive",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Precision Prompting & High-Performance Hyperdrive",
+        "Unbiased, universal prompt enhancement engine independent of workspace or app bias"
+      ],
+      [
+        "Precision Prompting & High-Performance Hyperdrive",
+        "One-key prompt enhancement keyboard shortcut (Ctrl+Shift+E / Cmd+Shift+E)"
+      ],
+      [
+        "Precision Prompting & High-Performance Hyperdrive",
+        "Vite bundle optimization with ~50% faster compile/load times via split vendor chunks"
+      ],
+      [
+        "Precision Prompting & High-Performance Hyperdrive",
+        "Native Electron on-device Whisper speech recognition fallback with zero network errors"
+      ],
+      [
+        "Precision Prompting & High-Performance Hyperdrive",
+        "Reasoning stream separation preventing <think> scratchpad tokens from leaking into voice"
+      ]
+    ]
+  },
+  {
+    "version": "3.10.4",
+    "title": "Multi-Agent Orchestration & Enterprise RAG Frameworks",
+    "date": "August 23, 2026",
+    "codename": "Multi-Agent Orchestration & Enterprise RAG Frameworks",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Multi-Agent Orchestration & Enterprise RAG Frameworks",
+        "Implemented LangGraph stateful multi-agent workflows and Haystack RAG pipelines"
+      ],
+      [
+        "Multi-Agent Orchestration & Enterprise RAG Frameworks",
+        "DSPy prompt compilation, Aider copilot unified diffs, and LangSmith observability"
+      ],
+      [
+        "Multi-Agent Orchestration & Enterprise RAG Frameworks",
+        "Zero-key local LLM orchestration supporting Ollama and vLLM server endpoints"
+      ]
+    ]
+  },
+  {
+    "version": "3.10.0",
+    "title": "Autonomous Skills & Encrypted Vault Sync",
+    "date": "August 2026",
+    "codename": "Autonomous Skills & Encrypted Vault Sync",
+    "isLatest": false,
+    "highlights": [
+      [
+        "Autonomous Skills & Encrypted Vault Sync",
+        "Dynamic Auto-Skills discovery with rule generation"
+      ],
+      [
+        "Autonomous Skills & Encrypted Vault Sync",
+        "End-to-end encrypted cloud synchronization for keys and conversations"
+      ],
+      [
+        "Autonomous Skills & Encrypted Vault Sync",
+        "Live Companion video calling and screen share diagnostics"
+      ]
+    ]
+  }
+];
+
+      function renderRelease(idx) {
+        var r = RELEASES[idx] || RELEASES[0];
+        var tagEl = document.getElementById('wn-release-tag');
+        var badgeEl = document.getElementById('wn-release-badge');
+        var dateEl = document.getElementById('wn-release-date');
+        var codeEl = document.getElementById('wn-release-codename');
+        var titleEl = document.getElementById('wn-release-title');
+        var listEl = document.getElementById('wn-highlights');
+
+        if (tagEl) tagEl.textContent = 'v' + r.version;
+        if (badgeEl) badgeEl.style.display = r.isLatest ? 'inline-block' : 'none';
+        if (dateEl) dateEl.textContent = '📅 ' + r.date;
+        if (codeEl) codeEl.textContent = '🏷️ ' + r.codename;
+        if (titleEl) titleEl.textContent = r.title;
+
+        if (listEl) {
+          listEl.innerHTML = r.highlights.map(function (h) {
+            return '<li style="display:flex;align-items:flex-start;gap:10px;font-size:13.5px;color:var(--text);line-height:1.5">' +
+              '<span style="color:var(--brand);font-weight:bold;margin-top:1px">•</span>' +
+              '<div><strong>' + h[0] + ':</strong> ' + h[1] + '</div>' +
+              '</li>';
+          }).join('');
+        }
+      }
+
+      var sel = document.getElementById('wn-version-select');
+      if (sel) {
+        sel.innerHTML = RELEASES.map(function (r, i) {
+          return '<option value="' + i + '">v' + r.version + (r.isLatest ? ' (Current)' : '') + '</option>';
+        }).join('');
+        sel.onchange = function () {
+          renderRelease(parseInt(sel.value, 10) || 0);
+        };
+      }
+      renderRelease(0);
+    })();
+
+    // No automatic download. Fetching a 114MB executable because someone
+    // opened a page is a drive-by download: the visitor never consented, it
+    // burns their bandwidth, and browsers and AV treat unsolicited .exe
+    // transfers as hostile. The buttons below do it on a real click.
+    // (The old guard was also self-defeating — clicking the button CLEARED it,
+    // so every later visit downloaded the installer again.)
+    try { localStorage.removeItem('yogatik_autodl'); } catch (e) { /* ignore */ }
+
+    // Synchronize User Profile and Auth state across Web and Platform pages
+    (function () {
+      function renderUserAuth(user) {
+        var authEl = document.getElementById('auth-container');
+        var priceCta = document.querySelector('#pricing a.btn.primary');
+        if (!authEl) return;
+        // Keep the container visible in flex layout after innerHTML replacement
+        authEl.style.display = 'flex';
+        authEl.style.alignItems = 'center';
+        authEl.style.gap = '8px';
+        if (user && (user.displayName || user.email)) {
+          var name = user.displayName || (user.email ? user.email.split('@')[0] : 'Account');
+          var photo = user.photoURL || '/icon-192.svg';
+          authEl.innerHTML = '<div class="user-chip">' +
+            '<img src="' + photo + '" alt="" onerror="this.src=\'/icon-192.svg\'" />' +
+            '<span>' + name + '</span>' +
+            '<button type="button" class="signout-link" id="signout-btn" title="Sign out">Sign out</button>' +
+            '</div>';
+
+          var so = document.getElementById('signout-btn');
+          if (so) {
+            so.onclick = function () {
+              try { localStorage.removeItem('yogatik_user'); } catch (e) {}
+              if (window.indexedDB) {
+                try {
+                  var req = indexedDB.open('yogatik_db');
+                  req.onsuccess = function (e) {
+                    var idb = e.target.result;
+                    if (idb.objectStoreNames.contains('settings')) {
+                      var tx = idb.transaction('settings', 'readwrite');
+                      tx.objectStore('settings').delete('user');
+                    }
+                  };
+                } catch (err) {}
+              }
+              renderUserAuth(null);
+            };
+          }
+          if (priceCta) {
+            priceCta.textContent = 'Upgrade to Pro →';
+            priceCta.href = '/?upgrade=1';
+          }
+        } else {
+          authEl.innerHTML = '<a class="nav-cta" id="signin-btn" href="/?signin=1">Sign in</a>';
+          if (priceCta) {
+            priceCta.textContent = 'Sign in & go Pro';
+            priceCta.href = '/?upgrade=1';
+          }
+        }
+      }
+
+      // 1. Check instant localStorage cache
+      var cachedUser = null;
+      try {
+        var raw = localStorage.getItem('yogatik_user');
+        if (raw) cachedUser = JSON.parse(raw);
+      } catch (e) {}
+      renderUserAuth(cachedUser);
+
+      // 2. Fallback check from IndexedDB yogatik_db settings
+      if (!cachedUser && window.indexedDB) {
+        try {
+          var openReq = indexedDB.open('yogatik_db');
+          openReq.onsuccess = function (e) {
+            var idb = e.target.result;
+            if (idb.objectStoreNames.contains('settings')) {
+              var tx = idb.transaction('settings', 'readonly');
+              var getReq = tx.objectStore('settings').get('user');
+              getReq.onsuccess = function () {
+                if (getReq.result) {
+                  try { localStorage.setItem('yogatik_user', JSON.stringify(getReq.result)); } catch (err) {}
+                  renderUserAuth(getReq.result);
+                }
+              };
+            }
+          };
+        } catch (err) {}
+      }
+    })();
+
+    // Hamburger nav toggle for mobile
+    (function () {
+      var btn = document.getElementById('nav-hamburger');
+      var nav = document.getElementById('main-nav');
+      if (!btn || !nav) return;
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var open = nav.classList.toggle('open');
+        btn.classList.toggle('open', open);
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      // Close when tapping outside
+      document.addEventListener('click', function (e) {
+        if (!nav.contains(e.target) && !btn.contains(e.target)) {
+          nav.classList.remove('open');
+          btn.classList.remove('open');
+          btn.setAttribute('aria-expanded', 'false');
+        }
+      });
+      // Close on nav link click (smooth scroll / same-page anchors)
+      nav.querySelectorAll('a').forEach(function (a) {
+        a.addEventListener('click', function () {
+          nav.classList.remove('open');
+          btn.classList.remove('open');
+          btn.setAttribute('aria-expanded', 'false');
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

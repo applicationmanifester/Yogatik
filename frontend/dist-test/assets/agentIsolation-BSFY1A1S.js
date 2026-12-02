@@ -1,0 +1,1 @@
+function n(n,t,e=0){return`sub:${n}:${t}:${e}`}function t(t,e=[],{isolate:a=!1}={}){return(e||[]).map((e,d)=>({agentId:e,conversationId:a?n(t,e,d):t,isolated:!!a}))}function e(n=[],{isolated:t=!1}={}){const e=new Set(n||[]);return e.add("spawn_agents"),t&&e.add("fs_add_folder"),[...e]}export{n as isolationKeyFor,e as mergeIsolatedDisabled,t as planIsolation};

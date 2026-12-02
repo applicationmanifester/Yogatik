@@ -1,0 +1,1992 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Yogatik Browser — Standalone AI Privacy Browser</title>
+  <meta name="description" content="Download Yogatik Browser: an independent, ultra-fast desktop browser with hardware AdShield, zero-latency YouTube ad skipper, distraction-free reader mode, Spotlight palette, and offline local AI." />
+  <meta property="og:title" content="Yogatik Browser — Standalone AI Privacy Browser" />
+  <meta property="og:description" content="Hardware AdShield, YouTube ad skipper, distraction-free reader mode, Spotlight command palette, and local data isolation for Windows, macOS & Linux." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://yogatik.web.app/browser" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta name="keywords" content="Yogatik Browser, AI browser, privacy browser, AdShield, YouTube ad skipper, desktop browser, fast browser, standalone browser" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Yogatik Browser — Standalone AI Privacy Browser" />
+  <meta name="twitter:description" content="Independent ultra-fast desktop browser with hardware AdShield, YouTube ad skipper, and local AI." />
+  <meta name="twitter:image" content="https://yogatik.web.app/icon-512.png" />
+  <meta property="og:image" content="https://yogatik.web.app/icon-512.png" />
+  <link rel="icon" type="image/svg+xml" href="/icon-192.svg" />
+  <link rel="canonical" href="https://yogatik.web.app/browser" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Yogatik Browser",
+    "operatingSystem": "Windows, macOS, Linux",
+    "applicationCategory": "WebBrowser",
+    "description": "Ultra-fast desktop privacy browser with hardware AdShield, zero-latency YouTube ad skipper, distraction-free reader mode, Spotlight command palette, and local AI companion.",
+    "url": "https://yogatik.web.app/browser",
+    "downloadUrl": "https://yogatik.web.app/browser",
+    "softwareVersion": "12.4.0",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+  <meta name="google-adsense-account" content="ca-pub-8240433260986072" />
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8240433260986072" crossorigin="anonymous"></script>
+  <script src="/site-theme.js"></script>
+  <style>
+    :root {
+      --bg: #090d14;
+      --bg-alt: #0e1420;
+      --panel: #131a29;
+      --panel2: #0f1624;
+      --panel-glow: rgba(255, 107, 53, 0.08);
+      --line: rgba(255, 255, 255, 0.09);
+      --line-subtle: rgba(255, 255, 255, 0.05);
+      --text: #f0f4f9;
+      --muted: #94a3b8;
+      --muted-dark: #64748b;
+      --brand: #ff6b35;
+      --brand2: #ff9142;
+      --brand-glow: rgba(255, 107, 53, 0.35);
+      --accent-cyan: #06b6d4;
+      --accent-green: #10b981;
+      --accent-purple: #a855f7;
+      --card-radius: 20px;
+    }
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --bg-alt: #f1f5f9;
+      --panel: #ffffff;
+      --panel2: #f8fafc;
+      --panel-glow: rgba(232, 93, 37, 0.05);
+      --line: rgba(0, 0, 0, 0.08);
+      --line-subtle: rgba(0, 0, 0, 0.04);
+      --text: #0f172a;
+      --muted: #475569;
+      --muted-dark: #94a3b8;
+      --brand: #e85d25;
+      --brand2: #c44d1a;
+      --brand-glow: rgba(232, 93, 37, 0.2);
+      --accent-cyan: #0891b2;
+      --accent-green: #059669;
+      --accent-purple: #9333ea;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    a { color: inherit; text-decoration: none; }
+    a:focus-visible, button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+    code, kbd, pre { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+
+    /* Layout Containers */
+    .wrap { max-width: 1140px; margin: 0 auto; padding: 0 24px; }
+    .wrap-wide { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
+
+    /* Header Navigation */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 0;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      background: color-mix(in srgb, var(--bg) 85%, transparent);
+      border-bottom: 1px solid var(--line-subtle);
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 800;
+      font-size: 20px;
+      letter-spacing: -0.02em;
+    }
+    .logo svg {
+      width: 32px;
+      height: 32px;
+      fill: var(--brand);
+      filter: drop-shadow(0 2px 8px var(--brand-glow));
+    }
+    .logo-badge {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--brand);
+      background: rgba(255, 107, 53, 0.12);
+      border: 1px solid rgba(255, 107, 53, 0.3);
+      padding: 2px 8px;
+      border-radius: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .nav-link {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--muted);
+      transition: color 0.15s ease;
+    }
+    .nav-link:hover { color: var(--text); }
+    .nav-cta {
+      padding: 8px 18px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      transition: all 0.15s ease;
+      background: var(--panel2);
+    }
+    .nav-cta:hover {
+      border-color: var(--brand);
+      color: var(--brand2);
+      transform: translateY(-1px);
+    }
+    .nav-cta.accent {
+      background: var(--brand);
+      color: #fff;
+      border-color: var(--brand);
+      box-shadow: 0 4px 14px var(--brand-glow);
+    }
+    .nav-cta.accent:hover {
+      background: var(--brand2);
+      border-color: var(--brand2);
+      box-shadow: 0 6px 18px var(--brand-glow);
+    }
+    .theme-toggle-btn {
+      background: none;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+      padding: 6px 10px;
+      transition: all 0.15s ease;
+    }
+    .theme-toggle-btn:hover {
+      border-color: var(--brand);
+      color: var(--brand);
+      background: var(--panel);
+    }
+
+    /* Hero Section */
+    .hero {
+      text-align: center;
+      padding: 56px 0 36px;
+      position: relative;
+    }
+    .hero-glow {
+      position: absolute;
+      top: -60px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 700px;
+      height: 400px;
+      background: radial-gradient(circle, rgba(255, 107, 53, 0.14) 0%, rgba(168, 85, 247, 0.08) 50%, transparent 75%);
+      pointer-events: none;
+      z-index: -1;
+      filter: blur(40px);
+    }
+    .hero .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--brand2);
+      background: rgba(255, 107, 53, 0.08);
+      border: 1px solid rgba(255, 107, 53, 0.25);
+      border-radius: 999px;
+      padding: 6px 16px;
+      margin-bottom: 24px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+    .hero .pill .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 8px #10b981;
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse {
+      0% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(1.2); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+    .hero h1 {
+      font-size: clamp(34px, 5.8vw, 62px);
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+      font-weight: 800;
+      margin-bottom: 20px;
+    }
+    .hero h1 .grad {
+      background: linear-gradient(135deg, #ff6b35 0%, #ff9900 50%, #f43f5e 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero p {
+      font-size: clamp(16px, 2.2vw, 20px);
+      color: var(--muted);
+      max-width: 720px;
+      margin: 0 auto 30px;
+      line-height: 1.55;
+    }
+
+    /* Release Meta Bar */
+    .release-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 0 auto 28px;
+      padding: 7px 18px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      font-size: 13px;
+      color: var(--muted);
+      background: var(--panel2);
+    }
+    .release-meta b { color: var(--text); font-weight: 600; }
+    .release-meta .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--muted-dark); }
+    .release-meta .badge-green {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: #10b981;
+      font-weight: 600;
+    }
+
+    /* Quick Install & OS Detection Banner */
+    .os-quick-action {
+      max-width: 640px;
+      margin: 0 auto 34px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: center;
+    }
+    .os-detected-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: linear-gradient(135deg, var(--brand), #ff8800);
+      color: #fff;
+      font-weight: 700;
+      font-size: 16px;
+      padding: 14px 32px;
+      border-radius: 14px;
+      box-shadow: 0 6px 24px var(--brand-glow);
+      transition: all 0.2s ease;
+      cursor: pointer;
+    }
+    .os-detected-btn:hover {
+      background: linear-gradient(135deg, var(--brand2), #ffaa22);
+      transform: translateY(-2px);
+      box-shadow: 0 10px 30px var(--brand-glow);
+    }
+    .os-detected-btn:active { transform: translateY(0); }
+    .os-detected-btn svg { width: 22px; height: 22px; fill: currentColor; }
+    .os-detected-badge {
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.25);
+      padding: 2px 7px;
+      border-radius: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    /* Terminal Quick Command Pill */
+    .term-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 7px 14px;
+      font-size: 12.5px;
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .term-pill:hover {
+      border-color: var(--brand);
+      color: var(--text);
+    }
+    .term-pill code { color: #38bdf8; font-weight: 600; }
+    .copy-chip {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--brand);
+      background: rgba(255, 107, 53, 0.1);
+      border-radius: 4px;
+      padding: 2px 6px;
+    }
+
+    /* Interactive Live Browser Simulator */
+    .sim-section {
+      margin: 40px 0 60px;
+    }
+    .sim-nav {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+    }
+    .sim-tab-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--panel2);
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .sim-tab-btn:hover {
+      color: var(--text);
+      border-color: rgba(255, 107, 53, 0.4);
+      background: var(--panel);
+    }
+    .sim-tab-btn.active {
+      color: #fff;
+      background: linear-gradient(135deg, rgba(255, 107, 53, 0.2), rgba(168, 85, 247, 0.15));
+      border-color: var(--brand);
+      box-shadow: 0 2px 14px rgba(255, 107, 53, 0.2);
+    }
+
+    .browser-mockup {
+      background: #0d121c;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05);
+      text-align: left;
+      transition: all 0.3s ease;
+    }
+    [data-theme="light"] .browser-mockup {
+      background: #ffffff;
+      box-shadow: 0 24px 64px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.06);
+    }
+    .mock-topbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      background: #111723;
+      border-bottom: 1px solid var(--line);
+    }
+    [data-theme="light"] .mock-topbar { background: #f1f5f9; }
+    .mock-dots {
+      display: flex;
+      gap: 7px;
+    }
+    .mock-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+    }
+    .mock-dot.red { background: #ef4444; }
+    .mock-dot.yellow { background: #f59e0b; }
+    .mock-dot.green { background: #10b981; }
+
+    .mock-tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      overflow-x: auto;
+    }
+    .mock-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.04);
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    [data-theme="light"] .mock-tab { background: rgba(0, 0, 0, 0.04); }
+    .mock-tab.active {
+      color: var(--text);
+      background: #1a2232;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-weight: 600;
+    }
+    [data-theme="light"] .mock-tab.active { background: #ffffff; border-color: rgba(0,0,0,0.1); }
+    .mock-tab-badge {
+      font-size: 9px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-weight: 700;
+    }
+    .mock-tab-badge.green { background: rgba(16, 185, 129, 0.2); color: #10b981; }
+    .mock-tab-badge.orange { background: rgba(255, 107, 53, 0.2); color: #ff6b35; }
+    .mock-tab-badge.purple { background: rgba(168, 85, 247, 0.2); color: #c084fc; }
+
+    .mock-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      background: #0d121c;
+      border-bottom: 1px solid var(--line);
+    }
+    [data-theme="light"] .mock-toolbar { background: #f8fafc; }
+    .mock-nav-btn {
+      width: 26px;
+      height: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    .mock-omnibox {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #161e2e;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 5px 12px;
+      font-size: 12px;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--text);
+    }
+    [data-theme="light"] .mock-omnibox { background: #ffffff; }
+    .mock-omnibox .url-protocol { color: #10b981; font-weight: 600; }
+    .mock-omnibox .url-domain { color: var(--text); font-weight: 600; }
+    .mock-omnibox .url-path { color: var(--muted); }
+    .mock-shield-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: #10b981;
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      margin-left: auto;
+    }
+    .mock-ai-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: linear-gradient(135deg, rgba(99, 102, 241, 0.2), rgba(168, 85, 247, 0.2));
+      border: 1px solid rgba(168, 85, 247, 0.4);
+      color: #c084fc;
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .mock-viewport {
+      min-height: 380px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      background: #0a0e16;
+      position: relative;
+    }
+    [data-theme="light"] .mock-viewport { background: #ffffff; }
+
+    /* Simulator Content Panels */
+    .sim-pane { display: none; }
+    .sim-pane.active { display: block; animation: fadeIn 0.25s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* Pane 1: AdShield */
+    .adshield-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 768px) { .adshield-grid { grid-template-columns: 1fr; } }
+    .adshield-card {
+      background: #121927;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    [data-theme="light"] .adshield-card { background: #f8fafc; }
+    .adshield-card h4 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 14px;
+      margin-bottom: 12px;
+      color: var(--text);
+    }
+    .shield-badge-live {
+      background: rgba(16, 185, 129, 0.15);
+      color: #10b981;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .blocked-log-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--line-subtle);
+      font-size: 11.5px;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .blocked-log-item:last-child { border-bottom: none; }
+    .blocked-tag {
+      color: #ef4444;
+      background: rgba(239, 68, 68, 0.12);
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 600;
+    }
+    .speed-compare-bar {
+      margin-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .bar-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+    }
+    .bar-label { width: 90px; color: var(--muted); }
+    .bar-fill-wrap {
+      flex: 1;
+      height: 8px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    [data-theme="light"] .bar-fill-wrap { background: rgba(0, 0, 0, 0.08); }
+    .bar-fill { height: 100%; border-radius: 999px; }
+    .bar-fill.fast { width: 14%; background: #10b981; }
+    .bar-fill.slow { width: 85%; background: #ef4444; }
+
+    /* Pane 2: YouTube Skipper */
+    .yt-sim-wrap {
+      background: #121824;
+      border-radius: 14px;
+      padding: 18px;
+      border: 1px solid var(--line);
+    }
+    [data-theme="light"] .yt-sim-wrap { background: #f8fafc; }
+    .yt-player-box {
+      background: #000;
+      border-radius: 10px;
+      aspect-ratio: 16/9;
+      max-height: 220px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+    .yt-player-banner {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      background: rgba(16, 185, 129, 0.9);
+      color: #fff;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+    .yt-speed-pill {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      background: rgba(0, 0, 0, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff;
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .yt-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .yt-title { font-size: 14px; font-weight: 700; color: var(--text); }
+    .yt-features-list {
+      display: flex;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .yt-badge {
+      background: rgba(255, 107, 53, 0.12);
+      color: var(--brand);
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+
+    /* Pane 3: Reader Mode */
+    .reader-sim-wrap {
+      max-width: 680px;
+      margin: 0 auto;
+      background: var(--panel);
+      padding: 24px 30px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+    }
+    .reader-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--line-subtle);
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .reader-sim-wrap h3 { font-size: 18px; margin-bottom: 8px; line-height: 1.3; }
+    .reader-sim-wrap p { font-size: 13.5px; color: var(--muted); line-height: 1.65; margin-bottom: 12px; }
+
+    /* Pane 4: Spotlight Palette */
+    .spotlight-sim-wrap {
+      max-width: 580px;
+      margin: 10px auto;
+      background: #111724;
+      border: 1px solid rgba(255, 107, 53, 0.35);
+      border-radius: 14px;
+      box-shadow: 0 16px 48px rgba(0,0,0,0.6);
+      overflow: hidden;
+    }
+    [data-theme="light"] .spotlight-sim-wrap { background: #ffffff; }
+    .spotlight-input-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line);
+    }
+    .spotlight-input-row input {
+      background: none;
+      border: none;
+      font-size: 15px;
+      color: var(--text);
+      font-family: inherit;
+      width: 100%;
+      outline: none;
+    }
+    .spotlight-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      font-size: 13px;
+      border-bottom: 1px solid var(--line-subtle);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .spotlight-item.selected {
+      background: rgba(255, 107, 53, 0.12);
+      color: var(--text);
+      font-weight: 600;
+    }
+    .spotlight-hint {
+      font-size: 11px;
+      color: var(--muted-dark);
+      background: rgba(255, 255, 255, 0.06);
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+
+    /* Pane 5: Offline Local AI */
+    .ai-sim-grid {
+      display: grid;
+      grid-template-columns: 1fr 300px;
+      gap: 16px;
+    }
+    @media (max-width: 820px) { .ai-sim-grid { grid-template-columns: 1fr; } }
+    .ai-sim-web {
+      background: var(--panel2);
+      border-radius: 12px;
+      padding: 16px;
+      border: 1px solid var(--line);
+    }
+    .ai-sim-sidebar {
+      background: #111827;
+      border-radius: 12px;
+      padding: 14px;
+      border: 1px solid rgba(168, 85, 247, 0.3);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    [data-theme="light"] .ai-sim-sidebar { background: #f8fafc; }
+    .ai-sim-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: #c084fc;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .ai-bubble {
+      background: rgba(168, 85, 247, 0.08);
+      border: 1px solid rgba(168, 85, 247, 0.2);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    /* Platform Download Cards */
+    .platforms {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 22px;
+      margin: 28px 0 20px;
+      align-items: stretch;
+    }
+    @media (max-width: 900px) { .platforms { grid-template-columns: 1fr; } }
+    .card {
+      background: linear-gradient(180deg, var(--panel), var(--panel2));
+      border: 1px solid var(--line);
+      border-radius: var(--card-radius);
+      padding: 28px 24px;
+      text-align: left;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      box-sizing: border-box;
+    }
+    .card:hover {
+      border-color: rgba(255, 107, 53, 0.45);
+      transform: translateY(-4px);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.3);
+    }
+    [data-theme="light"] .card:hover { box-shadow: 0 16px 36px rgba(17, 24, 39, 0.08); }
+    .card.recommended {
+      border-color: var(--brand);
+      box-shadow: 0 0 20px rgba(255, 107, 53, 0.25);
+    }
+    .card.recommended::before {
+      content: 'Recommended for your system';
+      position: absolute;
+      top: -12px;
+      left: 24px;
+      background: linear-gradient(135deg, var(--brand), #ff9900);
+      color: #fff;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .card-top { display: flex; flex-direction: column; flex-grow: 1; }
+    .card .os {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 800;
+      font-size: 19px;
+      margin-bottom: 8px;
+    }
+    .card .os svg { width: 26px; height: 26px; fill: var(--brand); flex-shrink: 0; }
+    .card .sub { font-size: 13.5px; color: var(--muted); margin-bottom: 20px; min-height: 42px; }
+    .card-bottom { margin-top: auto; display: flex; flex-direction: column; }
+    .dl {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      background: linear-gradient(135deg, var(--brand), #ff9900);
+      color: #fff;
+      font-weight: 700;
+      font-size: 14.5px;
+      height: 48px;
+      padding: 0 16px;
+      border-radius: 12px;
+      box-sizing: border-box;
+      transition: all 0.15s ease;
+      box-shadow: 0 4px 16px rgba(255, 107, 53, 0.28);
+    }
+    .dl:hover {
+      background: linear-gradient(135deg, var(--brand2), #ffaa22);
+      box-shadow: 0 8px 24px rgba(255, 107, 53, 0.38);
+      transform: translateY(-1px);
+    }
+    .dl:active { transform: scale(0.98); }
+    .sub-links {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 12px;
+      height: 24px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .sub-links a { text-decoration: underline; text-underline-offset: 2px; color: var(--muted); }
+    .sub-links a:hover { color: var(--brand); }
+    .note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 12px;
+      line-height: 1.45;
+      text-align: center;
+    }
+
+    /* Comparison Banner */
+    .diff-banner {
+      max-width: 900px;
+      margin: 36px auto 0;
+      padding: 22px 26px;
+      background: linear-gradient(135deg, rgba(255, 107, 53, 0.1) 0%, rgba(99, 102, 241, 0.1) 100%);
+      border: 1px solid rgba(255, 107, 53, 0.25);
+      border-radius: 16px;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .diff-banner h4 { font-size: 16.5px; font-weight: 700; margin-bottom: 4px; }
+    .diff-banner p { font-size: 13.5px; color: var(--muted); margin: 0; }
+
+    /* Benchmark Metrics */
+    .metrics-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin: 60px 0 30px;
+    }
+    @media (max-width: 768px) { .metrics-bar { grid-template-columns: repeat(2, 1fr); } }
+    .metric-card {
+      background: var(--panel2);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 22px 18px;
+      text-align: center;
+    }
+    .metric-num {
+      font-size: clamp(28px, 3.5vw, 38px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--brand);
+      margin-bottom: 4px;
+    }
+    .metric-title { font-size: 13.5px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+    .metric-sub { font-size: 12px; color: var(--muted); }
+
+    /* Comparison Table */
+    .compare-section { padding: 60px 0 30px; }
+    .compare-section h2 { text-align: center; font-size: clamp(26px, 4vw, 38px); font-weight: 800; margin-bottom: 12px; }
+    .compare-section .lead { text-align: center; color: var(--muted); max-width: 640px; margin: 0 auto 36px; }
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+    }
+    .compare-table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 13.5px;
+    }
+    .compare-table th, .compare-table td {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--line-subtle);
+    }
+    .compare-table th {
+      background: var(--panel2);
+      font-weight: 700;
+      color: var(--muted);
+      font-size: 12.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .compare-table th.brand-col {
+      color: var(--brand);
+      background: rgba(255, 107, 53, 0.08);
+      border-left: 2px solid var(--brand);
+      border-right: 2px solid var(--brand);
+    }
+    .compare-table td.brand-col {
+      font-weight: 600;
+      color: var(--text);
+      background: rgba(255, 107, 53, 0.04);
+      border-left: 2px solid var(--brand);
+      border-right: 2px solid var(--brand);
+    }
+    .check-yes { color: #10b981; font-weight: 700; }
+    .check-no { color: #ef4444; opacity: 0.7; }
+
+    /* Core Features Grid */
+    section.feat { padding: 60px 0 30px; }
+    .feat h2 { text-align: center; font-size: clamp(26px, 4vw, 38px); font-weight: 800; letter-spacing: -0.02em; margin-bottom: 12px; }
+    .feat .lead { text-align: center; color: var(--muted); max-width: 660px; margin: 0 auto 40px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 20px; }
+    .feature {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 24px;
+      transition: all 0.2s ease;
+      display: flex;
+      flex-direction: column;
+    }
+    .feature:hover {
+      border-color: rgba(255, 107, 53, 0.35);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+    }
+    .feature-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .feature .ic { font-size: 26px; }
+    .feature-tag {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+    .tag-privacy { background: rgba(16, 185, 129, 0.15); color: #10b981; }
+    .tag-speed { background: rgba(6, 182, 212, 0.15); color: #06b6d4; }
+    .tag-ai { background: rgba(168, 85, 247, 0.15); color: #c084fc; }
+    .tag-flow { background: rgba(255, 107, 53, 0.15); color: #ff6b35; }
+    .feature h3 { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
+    .feature p { font-size: 13.5px; color: var(--muted); line-height: 1.6; }
+
+    /* Shortcuts Section */
+    .shortcuts-section { padding: 40px 0 20px; }
+    .shortcuts-section h2 { text-align: center; font-size: clamp(24px, 3.5vw, 32px); font-weight: 800; margin-bottom: 12px; }
+    .shortcuts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+      margin-top: 24px;
+    }
+    .shortcut-card {
+      background: var(--panel2);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .shortcut-card kbd {
+      background: #1e2638;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 11.5px;
+      color: #38bdf8;
+      box-shadow: 0 2px 0 rgba(0,0,0,0.4);
+    }
+    [data-theme="light"] .shortcut-card kbd { background: #e2e8f0; color: #0369a1; border-color: #cbd5e1; }
+    .shortcut-label { font-size: 13px; font-weight: 600; color: var(--text); }
+
+    /* FAQ Section */
+    .faq { max-width: 820px; margin: 40px auto 0; }
+    .faq-item {
+      border: 1px solid var(--line);
+      background: var(--panel2);
+      border-radius: 14px;
+      margin-bottom: 12px;
+      overflow: hidden;
+      transition: border-color 0.2s;
+    }
+    .faq-item:hover { border-color: rgba(255, 107, 53, 0.3); }
+    .faq-q {
+      padding: 18px 22px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+    .faq-q .faq-icon {
+      font-size: 18px;
+      color: var(--brand);
+      transition: transform 0.2s ease;
+    }
+    .faq-item.open .faq-q .faq-icon { transform: rotate(45deg); }
+    .faq-a {
+      padding: 0 22px 18px;
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.65;
+      display: none;
+    }
+    .faq-item.open .faq-a { display: block; }
+
+    /* Call To Action */
+    .cta {
+      text-align: center;
+      margin: 64px 0 40px;
+      background: linear-gradient(135deg, rgba(255, 107, 53, 0.12), rgba(168, 85, 247, 0.08));
+      border: 1px solid rgba(255, 107, 53, 0.28);
+      border-radius: 24px;
+      padding: 56px 24px;
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.2);
+    }
+    .cta h2 { font-size: clamp(26px, 4vw, 36px); font-weight: 800; margin-bottom: 12px; }
+    .cta p { color: var(--muted); margin-bottom: 28px; max-width: 600px; margin-left: auto; margin-right: auto; }
+    .btn {
+      padding: 13px 26px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 15px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.15s ease;
+    }
+    .btn.primary {
+      background: linear-gradient(135deg, var(--brand), #ff8800);
+      color: #fff;
+      box-shadow: 0 4px 18px var(--brand-glow);
+    }
+    .btn.primary:hover {
+      background: linear-gradient(135deg, var(--brand2), #ffaa22);
+      box-shadow: 0 8px 24px var(--brand-glow);
+      transform: translateY(-1px);
+    }
+    .btn.ghost {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      color: var(--text);
+    }
+    .btn.ghost:hover {
+      border-color: var(--brand);
+      color: var(--brand2);
+    }
+
+    footer {
+      border-top: 1px solid var(--line);
+      padding: 36px 0;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap" style="display:flex;align-items:center;justify-content:space-between;width:100%;">
+      <a class="logo" href="/">
+        <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+        <span>Yogatik Browser</span>
+        <span class="logo-badge">Standalone</span>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-link" href="#simulator">Simulator</a>
+        <a class="nav-link" href="#compare">Compare</a>
+        <a class="nav-link" href="#features">Features</a>
+        <a class="nav-link" href="#faq">FAQ</a>
+        <a class="nav-cta" href="/platforms">Desktop App →</a>
+        <a class="nav-cta" href="/mobile">Mobile App →</a>
+        <a class="nav-cta" href="/">Web App</a>
+        <button class="theme-toggle-btn" id="theme-toggle" aria-label="Toggle theme">🌓</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO SECTION -->
+    <div class="wrap">
+      <section class="hero">
+        <div class="hero-glow"></div>
+        <span class="pill">
+          <span class="pulse-dot"></span>
+          <span>Yogatik Browser v33.0.0 Standalone · Zero Surveillance</span>
+        </span>
+        <h1>Browse the Web at Pure Speed.<br /><span class="grad">Zero Ads. Zero Telemetry. 100% Private.</span></h1>
+        <p>An independent, ultra-lightweight desktop browser engineered with hardware-accelerated AdShield, zero-latency YouTube ad skipper, distraction-free reader mode, Spotlight command palette, and local Ollama AI intelligence. No account required.</p>
+
+        <!-- Dynamic Release Meta -->
+        <div class="release-meta" id="release-meta">
+          <span>Version <b>v33.0.0</b> (Core 33.0.0)</span>
+          <span class="dot"></span>
+          <span>Released December 2, 2026</span>
+          <span class="dot"></span>
+          <span class="badge-green">● Windows · macOS · Linux Ready</span>
+        </div>
+
+
+        <!-- OS-Detected Quick Action -->
+        <div class="os-quick-action" id="os-quick-box">
+          <a class="os-detected-btn" id="os-primary-dl" href="https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/YogatikBrowser-Setup.exe">
+            <svg id="os-icon" viewBox="0 0 448 512"><path d="M0 93.7l183.6-25.3v177.4H0zm0 324.6l183.6 25.3V268.4H0zm203.8 28L448 480V268.4H203.8zM203.8 66v180.1H448V32z"/></svg>
+            <span id="os-btn-text">Download for Windows (.exe)</span>
+            <span class="os-detected-badge" id="os-badge-text">Detected</span>
+          </a>
+          <div class="term-pill" id="term-cmd-pill" title="Click to copy terminal command">
+            <span>Terminal 1-Liner:</span>
+            <code id="term-cmd-text">winget install Yogatik.Browser</code>
+            <span class="copy-chip" id="copy-status">Copy</span>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- INTERACTIVE LIVE BROWSER SIMULATOR -->
+    <div class="wrap-wide sim-section" id="simulator">
+      <div class="sim-nav">
+        <button class="sim-tab-btn active" data-tab="adshield">🛡️ Hardware AdShield</button>
+        <button class="sim-tab-btn" data-tab="youtube">⏩ YouTube Ad Skipper</button>
+        <button class="sim-tab-btn" data-tab="reader">📖 Distraction-Free Reader</button>
+        <button class="sim-tab-btn" data-tab="spotlight">⚡ Spotlight Palette (Ctrl+K)</button>
+        <button class="sim-tab-btn" data-tab="ai">🦙 Offline Local AI (Ollama)</button>
+      </div>
+
+      <div class="browser-mockup">
+        <!-- Top bar with tabs & window controls -->
+        <div class="mock-topbar">
+          <div class="mock-dots">
+            <span class="mock-dot red"></span>
+            <span class="mock-dot yellow"></span>
+            <span class="mock-dot green"></span>
+          </div>
+          <div class="mock-tabs">
+            <div class="mock-tab active" id="sim-active-tab">
+              <span>🛡️ AdShield Network Monitor</span>
+              <span class="mock-tab-badge green">ACTIVE</span>
+            </div>
+            <div class="mock-tab">
+              <span>YouTube: Quantum Computing</span>
+              <span class="mock-tab-badge orange">0.0s ADS</span>
+            </div>
+            <div class="mock-tab">
+              <span>ArXiv Research Paper</span>
+              <span class="mock-tab-badge purple">READER</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Toolbar & Omnibox -->
+        <div class="mock-toolbar">
+          <div class="mock-nav-btn">&#8592;</div>
+          <div class="mock-nav-btn">&#8594;</div>
+          <div class="mock-nav-btn">&#8635;</div>
+          <div class="mock-omnibox">
+            <span class="url-protocol">https://</span><span class="url-domain" id="sim-url-domain">tech-trends-2026.org</span><span class="url-path" id="sim-url-path">/deep-dive/ai-agents</span>
+            <span class="mock-shield-pill" id="sim-shield-badge">🛡️ 28 Blocked · 0ms Ads</span>
+            <span class="mock-ai-pill">✨ AI Ready</span>
+          </div>
+          <div class="mock-nav-btn" title="Bookmarks">&#9734;</div>
+          <div class="mock-nav-btn" title="Downloads">&#8595;</div>
+        </div>
+
+        <!-- Viewport Content -->
+        <div class="mock-viewport">
+          <!-- 1. AdShield Pane -->
+          <div class="sim-pane active" id="pane-adshield">
+            <div class="adshield-grid">
+              <div class="adshield-card">
+                <h4>
+                  <span>Interception Stream (Kernel-Level)</span>
+                  <span class="shield-badge-live">● 28 Neutralized</span>
+                </h4>
+                <div class="blocked-log-item">
+                  <span>google-analytics.com/analytics.js</span>
+                  <span class="blocked-tag">TRACKER DROPPED</span>
+                </div>
+                <div class="blocked-log-item">
+                  <span>adservice.google.com/adsid/integrator.sync</span>
+                  <span class="blocked-tag">AD SCRIPT DROPPED</span>
+                </div>
+                <div class="blocked-log-item">
+                  <span>connect.facebook.net/en_US/fbevents.js</span>
+                  <span class="blocked-tag">BEACON REFUSED</span>
+                </div>
+                <div class="blocked-log-item">
+                  <span>static.criteo.net/js/ld/ld.js</span>
+                  <span class="blocked-tag">FINGERPRINT DROPPED</span>
+                </div>
+                <div class="blocked-log-item">
+                  <span>clarity.ms/s/0.7.20/clarity.js</span>
+                  <span class="blocked-tag">SESSION RECORDER KILLED</span>
+                </div>
+              </div>
+              <div class="adshield-card">
+                <h4>
+                  <span>Page Load & Bandwidth Savings</span>
+                  <span style="color:#10b981;font-weight:700;">88% Faster</span>
+                </h4>
+                <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">Trackers and heavyweight video ads are blocked before network bytes touch the DOM renderer.</p>
+                <div class="speed-compare-bar">
+                  <div class="bar-row">
+                    <span class="bar-label">Yogatik</span>
+                    <div class="bar-fill-wrap"><div class="bar-fill fast"></div></div>
+                    <span style="color:#10b981;font-weight:700;">320ms</span>
+                  </div>
+                  <div class="bar-row">
+                    <span class="bar-label">Chrome</span>
+                    <div class="bar-fill-wrap"><div class="bar-fill slow"></div></div>
+                    <span style="color:#ef4444;font-weight:700;">2,840ms</span>
+                  </div>
+                </div>
+                <div style="margin-top:16px;padding:10px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.2);border-radius:8px;font-size:11.5px;color:#10b981;">
+                  🔒 <b>Zero Fingerprint Farbling:</b> Canvas, AudioContext & WebGL metrics randomized per session.
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. YouTube Skipper Pane -->
+          <div class="sim-pane" id="pane-youtube">
+            <div class="yt-sim-wrap">
+              <div class="yt-player-box">
+                <div style="text-align:center;color:#fff;">
+                  <div style="font-size:36px;margin-bottom:6px;">▶</div>
+                  <div style="font-size:13px;font-weight:600;">Quantum Computing in 2026: Architectures & Benchmarks</div>
+                </div>
+                <div class="yt-player-banner">
+                  <span>⏩ Pre-roll advertisement neutralized (0.00s) — playback uninterrupted</span>
+                </div>
+                <div class="yt-speed-pill">2.5× Speed · Skip Silence Active</div>
+              </div>
+              <div class="yt-meta-row">
+                <div class="yt-title">Seamless YouTube Ad-Free Viewing with Zero Anti-Adblock Warnings</div>
+                <div class="yt-features-list">
+                  <span class="yt-badge">No 3-video warning</span>
+                  <span class="yt-badge">Bypasses manifest restrictions</span>
+                  <span class="yt-badge">Smart volume normalization</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Reader Mode Pane -->
+          <div class="sim-pane" id="pane-reader">
+            <div class="reader-sim-wrap">
+              <div class="reader-controls">
+                <span>📖 Reader Mode · 4 min read · 890 words</span>
+                <div style="display:flex;gap:6px;">
+                  <button style="background:#1a2232;border:1px solid var(--line);color:#e2e8f0;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer;">Dark</button>
+                  <button style="background:#f4ecd8;color:#433422;border:none;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer;">Sepia</button>
+                  <button style="background:none;border:1px solid var(--line);color:var(--muted);padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer;">A-</button>
+                  <button style="background:none;border:1px solid var(--line);color:var(--muted);padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer;">A+</button>
+                  <button style="background:rgba(255,107,53,0.15);border:1px solid rgba(255,107,53,0.3);color:var(--brand);padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer;">Export .md</button>
+                </div>
+              </div>
+              <h3>The Convergence of Autonomous Edge AI and Browser Sandboxing</h3>
+              <p>Modern applications increasingly run complex neural reasoning locally. By isolating browser storage into private profiles without telemetry hooks, users achieve instant privacy and performance gains.</p>
+              <p>Yogatik's distraction-free reader strips cookie prompts, paywall overlays, floating sticky headers, and newsletter popups with a single keystroke: <code>Ctrl+Shift+R</code>.</p>
+            </div>
+          </div>
+
+          <!-- 4. Spotlight Palette Pane -->
+          <div class="sim-pane" id="pane-spotlight">
+            <div class="spotlight-sim-wrap">
+              <div class="spotlight-input-row">
+                <span style="color:var(--brand);font-size:18px;">⚡</span>
+                <input type="text" value="summarize open research tabs" readonly />
+                <span class="spotlight-hint">ESC to close</span>
+              </div>
+              <div class="spotlight-item selected">
+                <span>🤖 <b>Summarize All Tabs:</b> Multi-Tab Intelligence Digest</span>
+                <span class="spotlight-hint">Enter</span>
+              </div>
+              <div class="spotlight-item">
+                <span>📖 <b>Toggle Reader Mode:</b> Clean typography & strip banners</span>
+                <span class="spotlight-hint">Ctrl+Shift+R</span>
+              </div>
+              <div class="spotlight-item">
+                <span>🔍 <b>Switch Search Engine:</b> DuckDuckGo → Perplexity AI</span>
+                <span class="spotlight-hint">Tab</span>
+              </div>
+              <div class="spotlight-item">
+                <span>🛡️ <b>AdShield Dashboard:</b> Inspect blocked network connections</span>
+                <span class="spotlight-hint">Ctrl+Shift+A</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5. Offline Local AI Pane -->
+          <div class="sim-pane" id="pane-ai">
+            <div class="ai-sim-grid">
+              <div class="ai-sim-web">
+                <h4 style="font-size:14px;margin-bottom:8px;color:var(--text);">Active Tab: Next-Gen Vector Indexing</h4>
+                <p style="font-size:12.5px;color:var(--muted);line-height:1.5;">This technical specification covers quantization methods in HNSW index trees, reducing RAM footprint by 75% while maintaining recall rates over 98% on billion-scale embeddings.</p>
+              </div>
+              <div class="ai-sim-sidebar">
+                <div class="ai-sim-badge">
+                  <span>🦙 Ollama Local (llama3.2)</span>
+                </div>
+                <div class="ai-bubble">
+                  <b>Executive Summary:</b><br />
+                  • Vector quantization cuts memory 4×.<br />
+                  • Preserves 98.4% recall.<br />
+                  • 0 data sent over the network.
+                </div>
+                <button style="background:rgba(168,85,247,0.2);border:1px solid rgba(168,85,247,0.4);color:#d8b4fe;border-radius:6px;padding:6px;font-size:11px;font-weight:600;cursor:pointer;">
+                  Ask Follow-up Question
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PLATFORM DOWNLOAD CARDS -->
+    <div class="wrap">
+      <div class="platforms">
+        <!-- Windows -->
+        <div class="card" id="card-win">
+          <div class="card-top">
+            <div class="os">
+              <svg viewBox="0 0 448 512"><path d="M0 93.7l183.6-25.3v177.4H0zm0 324.6l183.6 25.3V268.4H0zm203.8 28L448 480V268.4H203.8zM203.8 66v180.1H448V32z"/></svg>
+              Windows
+            </div>
+            <div class="sub">Windows 10 &amp; 11 · 64-bit installer (.exe)</div>
+          </div>
+          <div class="card-bottom">
+            <a class="dl" id="win-browser-dl" href="https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/YogatikBrowser-Setup.exe">Download for Windows (.exe)</a>
+            <div class="sub-links">
+              <a href="https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/YogatikBrowser-Setup.exe">Installer (.exe)</a>
+              <span>•</span>
+              <a href="https://github.com/applicationmanifester/Yogatik-releases/releases">All Releases</a>
+            </div>
+            <div class="note">Run <code>YogatikBrowser-Setup.exe</code> to install. Auto-updates built in.</div>
+          </div>
+        </div>
+
+        <!-- macOS -->
+        <div class="card" id="card-mac">
+          <div class="card-top">
+            <div class="os">
+              <svg viewBox="0 0 384 512"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zM256.6 93.4c25.9-30.8 23.6-58.8 22.9-68.9-22.9 1.3-49.4 15.6-64.5 33.2-16.6 18.9-26.4 42.2-24.3 67.4 24.8 1.9 47.5-10.8 65.9-31.7z"/></svg>
+              macOS
+            </div>
+            <div class="sub">Apple Silicon &amp; Intel universal build (.dmg)</div>
+          </div>
+          <div class="card-bottom">
+            <a class="dl" id="mac-browser-dl" href="https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/YogatikBrowser-arm64.dmg">Download for macOS (.dmg)</a>
+            <div class="sub-links">
+              <a href="https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/YogatikBrowser-x64.dmg">Intel (.dmg)</a>
+              <span>•</span>
+              <a href="https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/YogatikBrowser-arm64.zip">ZIP Archive</a>
+            </div>
+            <div class="note">Universal Apple Silicon &amp; Intel build. Right-click → <b>Open</b> first time.</div>
+          </div>
+        </div>
+
+        <!-- Linux -->
+        <div class="card" id="card-linux">
+          <div class="card-top">
+            <div class="os">
+              <svg viewBox="0 0 448 512"><path d="M220.8 123.3c1 .5 1.8 1.7 3 1.7 1.1 0 2.8-.4 2.9-1.5.2-1.4-1.9-2.3-3.2-2.9-1.7-.7-3.9-1-5.5-.1-.4.2-.8.7-.6 1.1.3 1.3 2 1.2 3.4 1.6zm-21.9 1.7c1.2 0 2-1.2 3-1.7 1.4-.4 3.1-.3 3.4-1.6.2-.4-.2-.9-.6-1.1-1.6-.9-3.8-.6-5.5.1-1.3.6-3.4 1.5-3.2 2.9.1 1 1.8 1.5 2.9 1.4zM420 403.8c-3.6-4-5.3-11.6-7.2-19.7-1.8-8.1-3.9-16.8-10.5-22.4-1.3-1.1-2.6-2.1-4-2.9 1.3-6.7 2-13.5 2-20.3 0-104.8-58.6-189.9-131-189.9S138 233.6 138 338.4c0 6.5.6 12.9 1.8 19.3-1.6.9-3.1 2-4.5 3.2-6.6 5.6-8.7 14.3-10.5 22.4-1.9 8.1-3.6 15.7-7.2 19.7-8.4 9.3-9.5 20.9-3.3 32.8 6.1 11.9 20.5 20 42.5 25 7.9 1.8 15.4 3 22.6 3.6 5.1 5.6 12.2 10.9 21.5 13.5 6.5 1.8 13.6 2.7 20.8 2.7s14.3-.9 20.8-2.7c9.3-2.6 16.4-7.9 21.5-13.5 7.2-.6 14.7-1.8 22.6-3.6 22-5 36.4-13.1 42.5-25 6.2-11.9 5.1-23.5-3.4-32.7z"/></svg>
+              Linux
+            </div>
+            <div class="sub">x86_64 AppImage &amp; Debian / Ubuntu (.deb)</div>
+          </div>
+          <div class="card-bottom">
+            <a class="dl" id="linux-browser-dl" href="https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/YogatikBrowser.AppImage">Download for Linux (.AppImage)</a>
+            <div class="sub-links">
+              <a href="https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/YogatikBrowser.deb">Debian / Ubuntu (.deb)</a>
+              <span>•</span>
+              <a href="https://github.com/applicationmanifester/Yogatik-releases/releases">All Releases</a>
+            </div>
+            <div class="note"><code>chmod +x YogatikBrowser.AppImage</code> or install .deb package.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Studio Comparison Callout -->
+      <div class="diff-banner">
+        <div>
+          <h4>Looking for the full AI Studio &amp; Local Code Agent?</h4>
+          <p>Yogatik Desktop offers local Ollama models, workspace file editing, and 177 tools.</p>
+        </div>
+        <a class="btn ghost" href="/platforms">Go to Yogatik Desktop App →</a>
+      </div>
+
+      <!-- Benchmark Metrics -->
+      <div class="metrics-bar">
+        <div class="metric-card">
+          <div class="metric-num">0.0s</div>
+          <div class="metric-title">Ad Interruption</div>
+          <div class="metric-sub">YouTube &amp; web ads skipped with zero latency</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-num">100%</div>
+          <div class="metric-title">Local Data Isolation</div>
+          <div class="metric-sub">Zero telemetry, cloud sync, or profiling</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-num">~180MB</div>
+          <div class="metric-title">Base RAM Footprint</div>
+          <div class="metric-sub">Up to 75% lighter than Chrome &amp; Edge</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-num">AES-256</div>
+          <div class="metric-title">Encrypted Backup</div>
+          <div class="metric-sub">Portable E2E profile archive (.yogabak)</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- COMPARISON TABLE -->
+    <div class="wrap compare-section" id="compare">
+      <h2>Engineered to Outperform</h2>
+      <p class="lead">See how Yogatik Browser stacks up against mainstream and privacy-focused browsers.</p>
+      
+      <div class="table-wrap">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th>Feature / Capability</th>
+              <th class="brand-col">Yogatik Browser</th>
+              <th>Google Chrome</th>
+              <th>Brave</th>
+              <th>Arc</th>
+              <th>MS Edge</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>Zero Telemetry &amp; Data Logging</b></td>
+              <td class="brand-col"><span class="check-yes">✔ 100% Offline</span></td>
+              <td><span class="check-no">✖ Invasive Sync</span></td>
+              <td><span class="check-yes">✔ Opt-out</span></td>
+              <td><span class="check-no">✖ Cloud Sync</span></td>
+              <td><span class="check-no">✖ Diagnostics</span></td>
+            </tr>
+            <tr>
+              <td><b>Hardware AdShield (Protocol Level)</b></td>
+              <td class="brand-col"><span class="check-yes">✔ Built-in</span></td>
+              <td><span class="check-no">✖ Manifest V3 Limit</span></td>
+              <td><span class="check-yes">✔ Shields</span></td>
+              <td><span class="check-no">✖ Extension only</span></td>
+              <td><span class="check-no">✖ Basic</span></td>
+            </tr>
+            <tr>
+              <td><b>YouTube Ad-Skipping Engine</b></td>
+              <td class="brand-col"><span class="check-yes">✔ Zero-Latency Native</span></td>
+              <td><span class="check-no">✖ Blocked / Warned</span></td>
+              <td><span class="check-yes">✔ Partial</span></td>
+              <td><span class="check-no">✖ None</span></td>
+              <td><span class="check-no">✖ None</span></td>
+            </tr>
+            <tr>
+              <td><b>Offline Local AI (Ollama)</b></td>
+              <td class="brand-col"><span class="check-yes">✔ Native llama3.2</span></td>
+              <td><span class="check-no">✖ Cloud Gemini</span></td>
+              <td><span class="check-no">✖ Cloud Leo</span></td>
+              <td><span class="check-no">✖ Cloud AI</span></td>
+              <td><span class="check-no">✖ Cloud Copilot</span></td>
+            </tr>
+            <tr>
+              <td><b>Distraction-Free Reader + MD Export</b></td>
+              <td class="brand-col"><span class="check-yes">✔ Built-in</span></td>
+              <td><span class="check-no">✖ Extension required</span></td>
+              <td><span class="check-yes">✔ Basic</span></td>
+              <td><span class="check-no">✖ None</span></td>
+              <td><span class="check-yes">✔ Immersive</span></td>
+            </tr>
+            <tr>
+              <td><b>Encrypted Profile Backup (.yogabak)</b></td>
+              <td class="brand-col"><span class="check-yes">✔ AES-256-GCM</span></td>
+              <td><span class="check-no">✖ Cloud Google Acct</span></td>
+              <td><span class="check-yes">✔ Sync Chain</span></td>
+              <td><span class="check-no">✖ Proprietary</span></td>
+              <td><span class="check-no">✖ MS Account</span></td>
+            </tr>
+            <tr>
+              <td><b>Spotlight Command Palette (Ctrl+K)</b></td>
+              <td class="brand-col"><span class="check-yes">✔ Built-in</span></td>
+              <td><span class="check-no">✖ None</span></td>
+              <td><span class="check-no">✖ Basic</span></td>
+              <td><span class="check-yes">✔ Command Bar</span></td>
+              <td><span class="check-no">✖ None</span></td>
+            </tr>
+            <tr>
+              <td><b>100% Free &amp; Open Source</b></td>
+              <td class="brand-col"><span class="check-yes">✔ Open Source</span></td>
+              <td><span class="check-no">✖ Proprietary</span></td>
+              <td><span class="check-yes">✔ Open Core</span></td>
+              <td><span class="check-no">✖ Proprietary</span></td>
+              <td><span class="check-no">✖ Proprietary</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- CORE FEATURES SECTION -->
+    <div class="wrap">
+      <section class="feat" id="features">
+        <h2>Engineered for Privacy, Speed &amp; Flow</h2>
+        <p class="lead">Everything you want from a modern browser, without the telemetry, tracking, or ad interruptions.</p>
+        
+        <div class="grid">
+          <div class="feature">
+            <div class="feature-top">
+              <div class="ic">🛡️</div>
+              <span class="feature-tag tag-privacy">Privacy</span>
+            </div>
+            <h3>Hardware-Accelerated AdShield</h3>
+            <p>Network-level blocking of intrusive ads, tracking beacons, fingerprinting scripts, and telemetry before requests touch the renderer.</p>
+          </div>
+
+          <div class="feature">
+            <div class="feature-top">
+              <div class="ic">⏩</div>
+              <span class="feature-tag tag-speed">Speed</span>
+            </div>
+            <h3>Automated YouTube Ad Skipper</h3>
+            <p>Intelligent zero-latency engine that auto-skips YouTube video advertisements and banner overlays for a clean, uninterrupted viewing experience.</p>
+          </div>
+
+          <div class="feature">
+            <div class="feature-top">
+              <div class="ic">📖</div>
+              <span class="feature-tag tag-flow">Focus</span>
+            </div>
+            <h3>Distraction-Free Reader Mode</h3>
+            <p>Instant distraction removal with <kbd>Ctrl+Shift+R</kbd>. Converts any article into clean typography with Dark, Sepia, and Light reading modes and Markdown export.</p>
+          </div>
+
+          <div class="feature">
+            <div class="feature-top">
+              <div class="ic">⚡</div>
+              <span class="feature-tag tag-flow">Speed</span>
+            </div>
+            <h3>Spotlight Command Palette</h3>
+            <p>Press <kbd>Ctrl+K</kbd> / <kbd>Cmd+K</kbd> to search open tabs, jump to bookmarks, toggle reader mode, or switch search providers with keyboard speed.</p>
+          </div>
+
+          <div class="feature">
+            <div class="feature-top">
+              <div class="ic">🦙</div>
+              <span class="feature-tag tag-ai">AI Engine</span>
+            </div>
+            <h3>Local AI Engine (Ollama)</h3>
+            <p>The AI companion runs on local Ollama models — fully offline, no API key, nothing sent to any cloud. Summarizes, extracts data, and answers questions with zero cloud leaks.</p>
+          </div>
+
+          <div class="feature">
+            <div class="feature-top">
+              <div class="ic">🍪</div>
+              <span class="feature-tag tag-privacy">Privacy</span>
+            </div>
+            <h3>Cookie Banner Auto-Reject</h3>
+            <p>Auto-declines non-essential cookies on all major consent platforms (OneTrust, CookieBot, Quantcast, TrustArc…) before banners finish rendering. Never clicks accept.</p>
+          </div>
+
+          <div class="feature">
+            <div class="feature-top">
+              <div class="ic">🎭</div>
+              <span class="feature-tag tag-privacy">Anti-Fingerprint</span>
+            </div>
+            <h3>Fingerprint Randomization</h3>
+            <p>Brave-style farbling: canvas, WebGL, audio, and hardware fingerprints get per-session noise — trackers cannot construct a stable ID across your sessions.</p>
+          </div>
+
+          <div class="feature">
+            <div class="feature-top">
+              <div class="ic">🔐</div>
+              <span class="feature-tag tag-privacy">Security</span>
+            </div>
+            <h3>DoH, HTTPS-Only &amp; Encrypted Backup</h3>
+            <p>Encrypted DNS via Quad9, forced HTTPS upgrades, and an AES-256-GCM encrypted profile backup (.yogabak) — bookmarks, tabs, and settings, portable and E2E.</p>
+          </div>
+
+          <div class="feature">
+            <div class="feature-top">
+              <div class="ic">⧉</div>
+              <span class="feature-tag tag-speed">Multitask</span>
+            </div>
+            <h3>Split View &amp; Video Controls</h3>
+            <p>Two tabs side by side with <kbd>Ctrl+\</kbd>, and a floating speed pill on any video site: 3× speed, ±10s seek, and RMS-based Skip Silence for lectures and podcasts.</p>
+          </div>
+
+          <div class="feature">
+            <div class="feature-top">
+              <div class="ic">🗂️</div>
+              <span class="feature-tag tag-ai">Intelligence</span>
+            </div>
+            <h3>Multi-Tab Intelligence</h3>
+            <p>Summarize your whole workspace as one, and search across every open tab by meaning — "which tab mentioned pricing?" — not just the active page.</p>
+          </div>
+
+          <div class="feature">
+            <div class="feature-top">
+              <div class="ic">🧠</div>
+              <span class="feature-tag tag-ai">AI Tabs</span>
+            </div>
+            <h3>AI Auto Tab-Grouping</h3>
+            <p>Local embeddings cluster your open tabs into named topic groups — Research, Docs, Shopping — in one click. Falls back to smart keyword buckets offline.</p>
+          </div>
+
+          <div class="feature">
+            <div class="feature-top">
+              <div class="ic">👁️</div>
+              <span class="feature-tag tag-flow">Monitoring</span>
+            </div>
+            <h3>Page Monitoring &amp; Vim Nav</h3>
+            <p>Watch any page for changes with scheduled AI alerts (price drops, restocks), and opt into vim-style keyboard navigation with link hints.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- KEYBOARD SHORTCUTS REFERENCE -->
+      <section class="shortcuts-section">
+        <h2>Power Shortcuts for Maximum Flow</h2>
+        <div class="shortcuts-grid">
+          <div class="shortcut-card">
+            <span class="shortcut-label">Spotlight Command Palette</span>
+            <kbd>Ctrl+K</kbd>
+          </div>
+          <div class="shortcut-card">
+            <span class="shortcut-label">Distraction-Free Reader</span>
+            <kbd>Ctrl+Shift+R</kbd>
+          </div>
+          <div class="shortcut-card">
+            <span class="shortcut-label">Smart Screenshot</span>
+            <kbd>Ctrl+Shift+S</kbd>
+          </div>
+          <div class="shortcut-card">
+            <span class="shortcut-label">Toggle AI Companion</span>
+            <kbd>Ctrl+I</kbd>
+          </div>
+          <div class="shortcut-card">
+            <span class="shortcut-label">Split View (Side by Side)</span>
+            <kbd>Ctrl+\</kbd>
+          </div>
+          <div class="shortcut-card">
+            <span class="shortcut-label">Reopen Last Closed Tab</span>
+            <kbd>Ctrl+Shift+T</kbd>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ SECTION -->
+      <section class="feat" id="faq">
+        <h2>Frequently Asked Questions</h2>
+        <p class="lead">Common questions about Yogatik Browser standalone.</p>
+
+        <div class="faq">
+          <div class="faq-item open">
+            <div class="faq-q">
+              <span>How does Yogatik Browser differ from the Yogatik Desktop App?</span>
+              <span class="faq-icon">+</span>
+            </div>
+            <div class="faq-a">
+              Yogatik Desktop (/platforms) is the full developer &amp; AI assistant workspace with local Ollama models, file editing, terminal, and 177 tools. Yogatik Browser (/browser) is an ultra-fast, independent standalone desktop browser built specifically for daily web browsing with native AdShield, zero-latency YouTube ad skipping, Reader Mode, and local data isolation.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <div class="faq-q">
+              <span>Does Yogatik Browser collect my browsing history or search queries?</span>
+              <span class="faq-icon">+</span>
+            </div>
+            <div class="faq-a">
+              No. Yogatik Browser has zero telemetry, no user tracking beacons, and no remote surveillance. Your bookmarks, browsing history, and scratchpad notes live strictly inside your local machine profile in <code>YogatikBrowser</code>.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <div class="faq-q">
+              <span>How does hardware-accelerated AdShield work?</span>
+              <span class="faq-icon">+</span>
+            </div>
+            <div class="faq-a">
+              AdShield intercepts network requests at the Electron protocol layer before they load into the DOM, completely neutralizing known ad networks, trackers, and cryptominers without slowing down page rendering or consuming extra memory.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <div class="faq-q">
+              <span>Will YouTube block my account for using the ad skipper?</span>
+              <span class="faq-icon">+</span>
+            </div>
+            <div class="faq-a">
+              No. Unlike conventional extension adblockers that inject aggressive scripts or get caught by YouTube's 3-video warning screen, Yogatik's skipper interacts directly with the media element clock and event loop, accelerating and skipping ad segments in 0ms without triggering adblock detection flags.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <div class="faq-q">
+              <span>Is Yogatik Browser completely free to use?</span>
+              <span class="faq-icon">+</span>
+            </div>
+            <div class="faq-a">
+              Yes, 100% free and open-source. There are no subscriptions, paywalls, or hidden limitations for browsing the web with Yogatik Browser.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CALL TO ACTION -->
+      <div class="cta">
+        <h2>Ready for faster, distraction-free browsing?</h2>
+        <p>Download Yogatik Browser for your platform today and experience true privacy, speed, and focus.</p>
+        <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+          <a class="btn primary" href="https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/YogatikBrowser-Setup.exe">Download for Windows (.exe)</a>
+          <a class="btn ghost" href="/platforms">View Yogatik Desktop App →</a>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p style="margin-bottom:10px">
+        <a href="/" style="color:var(--brand2)">App</a> ·
+        <a href="/browser" style="color:var(--brand2)">Browser</a> ·
+        <a href="/platforms" style="color:var(--brand2)">Desktop App</a> ·
+        <a href="/guide" style="color:var(--brand2)">Guide</a> ·
+        <a href="/tools" style="color:var(--brand2)">Tools</a> ·
+        <a href="/faq" style="color:var(--brand2)">FAQ</a> ·
+        <a href="/privacy" style="color:var(--brand2)">Privacy</a> ·
+        <a href="/terms" style="color:var(--brand2)">Terms</a>
+      </p>
+      Yogatik Browser · Standalone AI Privacy Browser · <a href="/browser" style="color:var(--brand2)">yogatik.web.app/browser</a>
+    </div>
+  </footer>
+
+  <script>
+    // 1. Theme toggle synchronization
+    (function () {
+      var btn = document.getElementById('theme-toggle');
+      if (!btn) return;
+      btn.addEventListener('click', function () {
+        var current = document.documentElement.getAttribute('data-theme') || 'dark';
+        var next = current === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        localStorage.setItem('yogatik_theme', next);
+      });
+      var saved = localStorage.getItem('yogatik_theme');
+      if (saved) document.documentElement.setAttribute('data-theme', saved);
+    })();
+
+    // 2. OS Detection & Hero Primary Download Setup
+    (function () {
+      var ua = navigator.userAgent || '';
+      var platform = navigator.platform || '';
+      var os = 'win';
+      if (/Mac/i.test(platform) || /Macintosh|Mac OS X/i.test(ua)) os = 'mac';
+      else if (/Linux/i.test(platform) || /Linux/i.test(ua)) os = 'linux';
+
+      var primaryDl = document.getElementById('os-primary-dl');
+      var btnText = document.getElementById('os-btn-text');
+      var termCmd = document.getElementById('term-cmd-text');
+
+      var winCard = document.getElementById('card-win');
+      var macCard = document.getElementById('card-mac');
+      var linuxCard = document.getElementById('card-linux');
+
+      if (os === 'mac') {
+        if (primaryDl) primaryDl.href = 'https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/YogatikBrowser-arm64.dmg';
+        if (btnText) btnText.textContent = 'Download for macOS (.dmg)';
+        if (termCmd) termCmd.textContent = 'brew install --cask yogatik-browser';
+        if (macCard) macCard.classList.add('recommended');
+      } else if (os === 'linux') {
+        if (primaryDl) primaryDl.href = 'https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/YogatikBrowser.AppImage';
+        if (btnText) btnText.textContent = 'Download for Linux (.AppImage)';
+        if (termCmd) termCmd.textContent = 'curl -fsSL https://yogatik.web.app/install-browser.sh | bash';
+        if (linuxCard) linuxCard.classList.add('recommended');
+      } else {
+        if (winCard) winCard.classList.add('recommended');
+      }
+
+      // Copy terminal command handler
+      var copyPill = document.getElementById('term-cmd-pill');
+      var copyStatus = document.getElementById('copy-status');
+      if (copyPill && copyStatus && termCmd) {
+        copyPill.addEventListener('click', function () {
+          navigator.clipboard.writeText(termCmd.textContent.trim()).then(function () {
+            copyStatus.textContent = 'Copied!';
+            setTimeout(function () { copyStatus.textContent = 'Copy'; }, 1800);
+          }).catch(function () {});
+        });
+      }
+    })();
+
+    // 3. Interactive Browser Simulator Tabs
+    (function () {
+      var tabBtns = document.querySelectorAll('.sim-tab-btn');
+      var panes = document.querySelectorAll('.sim-pane');
+      var activeTabName = document.getElementById('sim-active-tab');
+      var urlDomain = document.getElementById('sim-url-domain');
+      var urlPath = document.getElementById('sim-url-path');
+      var shieldBadge = document.getElementById('sim-shield-badge');
+
+      var meta = {
+        adshield: {
+          title: '🛡️ AdShield Network Monitor',
+          badge: 'ACTIVE',
+          badgeCls: 'green',
+          domain: 'tech-trends-2026.org',
+          path: '/deep-dive/ai-agents',
+          shield: '🛡️ 28 Blocked · 0ms Ads'
+        },
+        youtube: {
+          title: 'YouTube: Quantum Computing Decoded',
+          badge: '0.0s ADS',
+          badgeCls: 'orange',
+          domain: 'youtube.com',
+          path: '/watch?v=quantum_2026',
+          shield: '⏩ Ad Neutralized · 0.0s'
+        },
+        reader: {
+          title: 'ArXiv: Transformer Latency Reductions',
+          badge: 'READER',
+          badgeCls: 'purple',
+          domain: 'arxiv.org',
+          path: '/abs/2610.01234',
+          shield: '📖 Clean Typography'
+        },
+        spotlight: {
+          title: 'Spotlight: Universal Search & Tabs',
+          badge: 'CTRL+K',
+          badgeCls: 'green',
+          domain: 'spotlight.internal',
+          path: '#command-palette',
+          shield: '⚡ Instant Palette'
+        },
+        ai: {
+          title: 'Yogatik AI Companion: Offline Ollama',
+          badge: 'LOCAL',
+          badgeCls: 'purple',
+          domain: 'vector-indexing-spec.com',
+          path: '/docs/hnsw-quantization',
+          shield: '🔒 100% Offline'
+        }
+      };
+
+      tabBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var target = btn.getAttribute('data-tab');
+          tabBtns.forEach(function (b) { b.classList.remove('active'); });
+          btn.classList.add('active');
+
+          panes.forEach(function (p) { p.classList.remove('active'); });
+          var activePane = document.getElementById('pane-' + target);
+          if (activePane) activePane.classList.add('active');
+
+          var m = meta[target];
+          if (m && activeTabName) {
+            activeTabName.innerHTML = '<span>' + m.title + '</span><span class="mock-tab-badge ' + m.badgeCls + '">' + m.badge + '</span>';
+            if (urlDomain) urlDomain.textContent = m.domain;
+            if (urlPath) urlPath.textContent = m.path;
+            if (shieldBadge) shieldBadge.textContent = m.shield;
+          }
+        });
+      });
+    })();
+
+    // 4. FAQ Accordion Toggle
+    (function () {
+      var items = document.querySelectorAll('.faq-item');
+      items.forEach(function (item) {
+        var q = item.querySelector('.faq-q');
+        if (q) {
+          q.addEventListener('click', function () {
+            item.classList.toggle('open');
+          });
+        }
+      });
+    })();
+
+    // 5. Dynamic release meta check from GitHub Releases
+    (function () {
+      var repo = 'applicationmanifester/Yogatik-releases';
+      fetch('https://api.github.com/repos/' + repo + '/releases/latest', {
+        headers: { Accept: 'application/vnd.github+json' }
+      })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (rel) {
+        var meta = document.getElementById('release-meta');
+        if (meta) {
+          var exe = (rel.assets || []).find(function (as) { return as.name === 'YogatikBrowser-Setup.exe'; });
+          var tag = rel.tag_name || 'v33.0.0';
+          var bits = ['Version <b>' + tag + '</b> (Core 33.0.0)'];
+
+          if (rel.published_at) {
+            var d = new Date(rel.published_at);
+            if (!isNaN(d)) {
+              bits.push('<span class="dot"></span>Released ' + d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }));
+            }
+          }
+          if (exe && exe.size) {
+            bits.push('<span class="dot"></span>' + (exe.size / 1048576).toFixed(0) + ' MB (Windows)');
+          }
+          bits.push('<span class="dot"></span><span class="badge-green">● All Platforms Ready</span>');
+          meta.innerHTML = bits.join(' ');
+        }
+      })
+      .catch(function () {});
+    })();
+  </script>
+</body>
+</html>

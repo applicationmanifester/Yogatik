@@ -76,11 +76,13 @@ async function getWebTorrentClient() {
     dht: true,
     tracker: true,
     lsd: true,
-    utp: true,
+    // Disable UDP uTP so WebTorrent connects directly via fast TCP instead of
+    // stalling under uTP LEDBAT throttling or waiting 5s on blocked UDP ports.
+    utp: false,
     utPex: true,
     natUpnp: true,
     natPmp: true,
-    maxConns: 400,
+    maxConns: 500,
     downloadLimit: -1,
     uploadLimit: -1,
     seedOutgoingConnections: true
@@ -138,7 +140,9 @@ function setupTorrentOptimizations(torrent, record) {
       }
     } catch {}
 
-    wire._lastActiveTime = Date.now()
+    const now = Date.now()
+    wire._connectedAt = now
+    wire._lastActiveTime = now
     wire.on('download', () => {
       const t = Date.now()
       if (t - wire._lastActiveTime > 2000) {
@@ -168,46 +172,56 @@ function setupTorrentOptimizations(torrent, record) {
   }
 }
 
-function boostSwarm(record) {
+function boostSwarm(record, { forceAnnounce = true } = {}) {
   if (!record || !record.torrent || record.paused) {
     return { success: false, error: 'Torrent is paused or inactive' }
   }
   const t = record.torrent
+  const now = Date.now()
   let trackerCount = 0
   let dhtTriggered = false
   let recycledPeers = 0
 
-  try {
-    if (t.discovery && t.discovery.tracker) {
-      if (typeof t.discovery.tracker.update === 'function') {
-        t.discovery.tracker.update()
-        trackerCount = Array.isArray(t.discovery._announce) ? t.discovery._announce.length : 1
-      } else if (typeof t.discovery.tracker._announce === 'function') {
-        t.discovery.tracker._announce()
+  if (forceAnnounce || now - (record._lastTrackerBoostAt || 0) >= 30000) {
+    record._lastTrackerBoostAt = now
+    try {
+      if (t.discovery && t.discovery.tracker) {
+        if (typeof t.discovery.tracker.update === 'function') {
+          t.discovery.tracker.update()
+          trackerCount = Array.isArray(t.discovery._announce) ? t.discovery._announce.length : 1
+        } else if (typeof t.discovery.tracker._announce === 'function') {
+          t.discovery.tracker._announce()
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
+
+  if (forceAnnounce || now - (record._lastDhtBoostAt || 0) >= 20000) {
+    record._lastDhtBoostAt = now
+    try {
+      if (t.discovery) {
+        if (typeof t.discovery._dhtAnnounce === 'function') {
+          t.discovery._dhtAnnounce()
+          dhtTriggered = true
+        }
+        if (t.discovery.dht && typeof t.discovery.dht.lookup === 'function') {
+          t.discovery.dht.lookup(t.infoHash)
+          dhtTriggered = true
+        }
+      }
+    } catch {}
+  }
 
   try {
-    if (t.discovery) {
-      if (typeof t.discovery._dhtAnnounce === 'function') {
-        t.discovery._dhtAnnounce()
-        dhtTriggered = true
-      }
-      if (t.discovery.dht && typeof t.discovery.dht.lookup === 'function') {
-        t.discovery.dht.lookup(t.infoHash)
-        dhtTriggered = true
-      }
-    }
-  } catch {}
-
-  try {
-    if (Array.isArray(t.wires) && t._queue && t._queue.length > 0) {
-      const now = Date.now()
+    const hasQueuedPeers = Boolean(t._queue && t._queue.length > 0)
+    if (Array.isArray(t.wires) && (hasQueuedPeers || t.wires.length > 10)) {
       for (const wire of [...t.wires]) {
-        const isStalled = wire.peerChoking && (wire.downloadSpeed ? wire.downloadSpeed() === 0 : true)
-        const idleDuration = now - (wire._lastActiveTime || now)
-        if (isStalled && idleDuration > 15000) {
+        const wireSpeed = typeof wire.downloadSpeed === 'function' ? wire.downloadSpeed() : 0
+        const idleDuration = now - (wire._lastActiveTime || wire._connectedAt || now)
+        const connAge = now - (wire._connectedAt || now)
+        const isChokedStall = wire.peerChoking && wireSpeed === 0 && idleDuration > 15000
+        const isTricklingDead = connAge > 20000 && wireSpeed < 1024 && idleDuration > 15000
+        if (isChokedStall || isTricklingDead) {
           try {
             wire.destroy()
             recycledPeers++
@@ -252,7 +266,7 @@ function formatTorrentData(t, isPaused = false, error = null, includeFiles = fal
     error: error || null,
     strategy: t.strategy || 'rarest',
     wiresCount: Array.isArray(t.wires) ? t.wires.length : 0,
-    maxConns: t.client?.maxConns || 400,
+    maxConns: t.client?.maxConns || 500,
     fileCount: fileList.length
   }
   if (includeFiles || expandedHashes.has(t.infoHash)) {
@@ -287,7 +301,7 @@ function formatQueuedData(q) {
     error: null,
     strategy: q.strategy || 'rarest',
     wiresCount: 0,
-    maxConns: 400,
+    maxConns: 500,
     fileCount: 0
   }
 }
@@ -345,14 +359,14 @@ function startBroadcasting() {
 
     broadcastTick++
 
-    // Swarm auto-maintenance every 60 seconds only for active, starved downloads
-    if (broadcastTick % 60 === 0) {
+    // Swarm auto-maintenance every 15 seconds for starved or slow downloads
+    if (broadcastTick % 15 === 0) {
       for (const [, record] of activeTorrents.entries()) {
         if (record.torrent && !record.paused && !record.torrent.done) {
           const peers = record.torrent.numPeers || 0
           const speed = record.torrent.downloadSpeed || 0
-          if (peers < 8 || speed < 32 * 1024) {
-            boostSwarm(record)
+          if (peers < 15 || speed < 128 * 1024) {
+            boostSwarm(record, { forceAnnounce: false })
           }
         }
       }
@@ -367,7 +381,7 @@ async function startTorrentEngine({ torrentSource, targetDir, strategy = 'rarest
   return new Promise((resolve) => {
     let settled = false
 
-    const uploadSlots = maxActiveDownloads === 1 ? 10 : 6
+    const uploadSlots = maxActiveDownloads === 1 ? 16 : 10
     const addOpts = {
       path: targetDir,
       announce: HIGH_SPEED_PUBLIC_TRACKERS,
