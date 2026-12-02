@@ -17,12 +17,11 @@ const activeTorrents = new Map()
 
 // High-speed public Tier-1 trackers to maximize swarm peer discovery across firewalls
 const HIGH_SPEED_PUBLIC_TRACKERS = [
-  // Tier-1 Ultra-Reliable UDP Trackers (Opentrackr, OpenBitTorrent, Stealth, Torrent.eu.org, etc.)
+  // Tier-1 Ultra-Reliable UDP Trackers
   'udp://tracker.opentrackr.org:1337/announce',
   'udp://open.stealth.si:80/announce',
   'udp://tracker.torrent.eu.org:451/announce',
   'udp://tracker.bittor.pw:1337/announce',
-  'udp://opentracker.i2p.rocks:6969/announce',
   'udp://tracker.dler.org:6969/announce',
   'udp://explodie.org:6969/announce',
   'udp://tracker.openbittorrent.com:6969/announce',
@@ -41,10 +40,8 @@ const HIGH_SPEED_PUBLIC_TRACKERS = [
   'http://tracker.openbittorrent.com:80/announce',
   'https://tracker.tamersunion.org:443/announce',
   'http://torrent.ubuntu.com:6969/announce',
-  // WebSocket / WebRTC Trackers (Crucial for hybrid web/desktop peer discovery)
+  // WebSocket / WebRTC Trackers
   'wss://tracker.openwebtorrent.com',
-  'wss://tracker.btorrent.xyz',
-  'wss://tracker.fastcast.nz',
   'wss://tracker.webtorrent.dev',
   'wss://tracker.files.fm:7073/announce'
 ]
@@ -121,10 +118,13 @@ function setupTorrentOptimizations(torrent, record, getWindow) {
       }
     } catch {}
 
-    // Record wire activity timestamp for stalled peer recycling
+    // Record wire activity timestamp for stalled peer recycling (throttled to avoid per-block Date.now overhead)
     wire._lastActiveTime = Date.now()
     wire.on('download', () => {
-      wire._lastActiveTime = Date.now()
+      const t = Date.now()
+      if (t - wire._lastActiveTime > 2000) {
+        wire._lastActiveTime = t
+      }
     })
   })
 
@@ -200,10 +200,10 @@ function boostSwarm(record) {
     if (Array.isArray(t.wires) && t._queue && t._queue.length > 0) {
       const now = Date.now()
       for (const wire of [...t.wires]) {
-        // If wire has been choking us and hasn't downloaded anything for > 35s
+        // Recycle peers that have been choking us with 0 download for > 15s
         const isStalled = wire.peerChoking && (wire.downloadSpeed ? wire.downloadSpeed() === 0 : true)
         const idleDuration = now - (wire._lastActiveTime || now)
-        if (isStalled && idleDuration > 35000) {
+        if (isStalled && idleDuration > 15000) {
           try {
             wire.destroy()
             recycledPeers++
@@ -305,17 +305,22 @@ function broadcastTorrentList(getWindow) {
 function startBroadcasting(getWindow) {
   if (statusTimer) return
   statusTimer = setInterval(() => {
-    if (!activeTorrents.size) return
+    if (!activeTorrents.size) {
+      clearInterval(statusTimer)
+      statusTimer = null
+      return
+    }
 
     broadcastTick++
 
-    // Swarm auto-maintenance every 12 seconds: auto-boost low peer or stalled downloads
-    if (broadcastTick % 12 === 0) {
+    // Swarm auto-maintenance every 45 seconds only for starved downloads
+    // (avoids hammering 24 trackers + DHT on healthy swarms and stalling IPC)
+    if (broadcastTick % 45 === 0) {
       for (const [, record] of activeTorrents.entries()) {
         if (record.torrent && !record.paused && !record.torrent.done) {
           const peers = record.torrent.numPeers || 0
           const speed = record.torrent.downloadSpeed || 0
-          if (peers < 30 || speed < 128 * 1024) {
+          if (peers < 8 || speed < 32 * 1024) {
             boostSwarm(record)
           }
         }
@@ -388,9 +393,9 @@ function registerTorrentIpc(getWindow) {
           path: targetDir,
           announce: HIGH_SPEED_PUBLIC_TRACKERS,
           strategy: strategy === 'sequential' ? 'sequential' : 'rarest', // Rarest-first piece selection for maximal concurrent peer saturation
-          storeCacheSlots: 512,       // 512-slot chunk RAM cache to eliminate synchronous disk I/O bottlenecks
-          maxWebConns: 24,            // High web-seed mirror concurrency
-          uploads: 25,                // Reciprocal upload slots to trigger tit-for-tat seeder reciprocation
+          storeCacheSlots: 1024,      // 16MB chunk RAM cache to eliminate synchronous disk I/O bottlenecks
+          maxWebConns: 32,            // High web-seed mirror concurrency
+          uploads: 8,                 // Concentrate reciprocal upload slots on top peers for faster tit-for-tat unchoking
           alwaysChokeSeeders: true,   // Conserve upload slots for peers that trade data
         }
 
@@ -553,13 +558,7 @@ function registerTorrentIpc(getWindow) {
 
       if (deleteFiles && torrentPath && torrentName) {
         const fullPath = path.join(torrentPath, torrentName)
-        try {
-          if (fs.existsSync(fullPath)) {
-            fs.rmSync(fullPath, { recursive: true, force: true })
-          }
-        } catch {
-          // ignore
-        }
+        fs.promises.rm(fullPath, { recursive: true, force: true }).catch(() => {})
       }
 
       activeTorrents.delete(infoHash)

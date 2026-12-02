@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '32.2.0'
+export const APP_VERSION = '32.3.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 32.2.0 — Fixed React Error #310 Hooks Crash in App.jsx'
+export const APP_CODENAME = 'Yogatik 32.3.0 — Torrent Anti-Freeze & High-Speed Swarm Tuning'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,36 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "32.3.0",
+    "title": "Yogatik 32.3.0: Torrent Anti-Freeze & High-Speed Swarm Tuning",
+    "date": "December 2, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Eliminated Torrent UI Freezes: Removed 12s tracker storms on active swarms, made file deletion async, throttled block callbacks, fixed flex scrolling, and hid modal-only controls in standalone windows",
+      "Faster P2P Throughput: Upgraded RAM chunk cache to 1024 slots, raised web-seed concurrency to 32, focused upload reciprocation slots to 8, and accelerated stalled-peer recycling to 15s",
+      "Multi-Platform 32.3.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "⚡ Torrent Speed & Stability",
+        "items": [
+          {
+            "title": "Responsive Standalone Downloader",
+            "description": "Fixed event-loop stalls, async file deletion, scroll container flex sizing, and standalone window buttons."
+          },
+          {
+            "title": "High-Throughput Swarm Engine",
+            "description": "Increased cache to 1024 slots, streamlined Tier-1 trackers, and tuned upload/recycle parameters for faster downloads."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "32.2.0",
     "title": "Yogatik 32.2.0: Fixed React Error #310 Hooks Crash in App.jsx",
     "date": "December 2, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "React #310 Crash Fix: Removed nested useCallback calls inside makeOnEdit and makeOnResume in App.jsx and verified zero react-hooks/rules-of-hooks or no-undef errors across frontend/src",
       "Multi-Platform 32.2.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"

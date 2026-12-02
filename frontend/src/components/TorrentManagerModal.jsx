@@ -133,6 +133,8 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
 
   const isAvailableRef = useRef(false)
   const completedNotifiedRef = useRef(new Set())
+  const showToastRef = useRef(showToast)
+  showToastRef.current = showToast
 
   // Initialize paths and verify desktop bridge availability
   useEffect(() => {
@@ -159,7 +161,7 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
         updatedList.forEach(t => {
           if ((t.done || (t.progress != null && t.progress >= 1)) && !completedNotifiedRef.current.has(t.infoHash)) {
             completedNotifiedRef.current.add(t.infoHash)
-            showToast?.(`✓ Download complete: ${t.name || t.infoHash}`)
+            showToastRef.current?.(`✓ Download complete: ${t.name || t.infoHash}`)
           }
         })
       }
@@ -167,7 +169,7 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
     return () => {
       if (typeof unsubscribe === 'function') unsubscribe()
     }
-  }, [isOpen, isAvailable, showToast])
+  }, [isOpen, isAvailable])
 
   // Window drag handlers for minimized widget (Mouse & Touch)
   const handleMinibarMouseDown = useCallback((e) => {
@@ -798,8 +800,7 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
           color: 'var(--text-primary, #f3f4f6)',
           border: isStandalone ? 'none' : '1px solid var(--border-color, rgba(255, 255, 255, 0.1))',
           boxShadow: isStandalone ? 'none' : '0 24px 48px rgba(0, 0, 0, 0.5)',
-          overflow: 'hidden',
-          transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
+          overflow: 'hidden'
         }}
       >
         {/* Modal Header */}
@@ -849,7 +850,7 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                   {isAvailable ? (
                     <>
                       <Zap size={11} style={{ color: '#fbbf24' }} />
-                      <span>Turbo P2P Engine Active (300 Conns • 512 Cache)</span>
+                      <span>Turbo P2P Engine Active (300 Conns • 1024 Cache)</span>
                     </>
                   ) : 'Web Version (Desktop Only)'}
                 </span>
@@ -861,34 +862,36 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             {!isStandalone && (
-              <button
-                className="icon-btn popout-btn"
-                onClick={handlePopOut}
-                style={{ padding: '6px', borderRadius: '8px', cursor: 'pointer', color: '#9ca3af' }}
-                title="Pop out to dedicated window"
-                aria-label="Pop out to dedicated window"
-              >
-                <ExternalLink size={16} />
-              </button>
+              <>
+                <button
+                  className="icon-btn popout-btn"
+                  onClick={handlePopOut}
+                  style={{ padding: '6px', borderRadius: '8px', cursor: 'pointer', color: '#9ca3af' }}
+                  title="Pop out to dedicated window"
+                  aria-label="Pop out to dedicated window"
+                >
+                  <ExternalLink size={16} />
+                </button>
+                <button
+                  className="icon-btn"
+                  onClick={() => setIsMinimized(true)}
+                  style={{ padding: '6px', borderRadius: '8px', cursor: 'pointer', color: '#9ca3af' }}
+                  title="Minimize to floating mini-bar"
+                  aria-label="Minimize"
+                >
+                  <Minus size={16} />
+                </button>
+                <button
+                  className="icon-btn"
+                  onClick={() => setIsMaximized(m => !m)}
+                  style={{ padding: '6px', borderRadius: '8px', cursor: 'pointer', color: '#9ca3af' }}
+                  title={isMaximized ? "Restore standard size" : "Maximize window"}
+                  aria-label="Maximize"
+                >
+                  {isMaximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                </button>
+              </>
             )}
-            <button
-              className="icon-btn"
-              onClick={() => setIsMinimized(true)}
-              style={{ padding: '6px', borderRadius: '8px', cursor: 'pointer', color: '#9ca3af' }}
-              title="Minimize to floating mini-bar"
-              aria-label="Minimize"
-            >
-              <Minus size={16} />
-            </button>
-            <button
-              className="icon-btn"
-              onClick={() => setIsMaximized(m => !m)}
-              style={{ padding: '6px', borderRadius: '8px', cursor: 'pointer', color: '#9ca3af' }}
-              title={isMaximized ? "Restore standard size" : "Maximize window"}
-              aria-label="Maximize"
-            >
-              {isMaximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-            </button>
             <button
               className="icon-btn"
               onClick={onClose}
@@ -902,7 +905,7 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
         </div>
 
         {/* Modal Body */}
-        <div style={{ padding: '20px 24px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div style={{ padding: '20px 24px', overflowY: 'auto', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {!isAvailable ? (
             <div
               style={{
