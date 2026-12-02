@@ -3322,7 +3322,7 @@ export default function App() {
     }, { okLabel: 'Remove' })
   }
 
-  const handleTTS = async (text) => {
+  const handleTTS = useCallback(async (text) => {
     // Web Speech API speaks directly — there is no audio file to fetch.
     if (ttsPlaying) { stopTTS(); setTtsPlaying(false); return }
     try {
@@ -3330,7 +3330,7 @@ export default function App() {
       const result = await requestTTS(text.slice(0, 5000), { onEnd: () => setTtsPlaying(false) })
       if (!result?.success) setTtsPlaying(false)
     } catch { setTtsPlaying(false); console.error('TTS failed') }
-  }
+  }, [ttsPlaying, stopTTS, requestTTS])
 
 
 
@@ -4953,6 +4953,10 @@ export default function App() {
       }],
     })
   }, [isStreamingHere, input, autoResize, showToast])
+
+  const makeOnEdit = useCallback((index) => useCallback((text) => editAndResend(index, text), [editAndResend, index]), [editAndResend])
+
+  const makeOnResume = useCallback((msg) => useCallback(() => resumeTurn(msg), [resumeTurn, msg]), [resumeTurn])
 
   const startRename = (idx) => {
     setRenamingIdx(idx)
@@ -6669,9 +6673,9 @@ export default function App() {
                       onOpenArtifact={handleOpenArtifact}
                       onRegenerate={isLastAssistant && !isStreamingHere ? regenerate : undefined}
                       onContinue={isLastAssistant && !isStreamingHere ? continueTurn : undefined}
-                      onEdit={isLastUser && !isStreamingHere ? (text) => editAndResend(absolute, text) : undefined}
+                      onEdit={isLastUser && !isStreamingHere ? makeOnEdit(absolute) : undefined}
                     onRetry={m.error && !isStreamingHere ? regenerate : undefined}
-                    onResume={m.error && m.checkpoint && !isStreamingHere ? () => resumeTurn(m) : undefined}
+                    onResume={m.error && m.checkpoint && !isStreamingHere ? makeOnResume(m) : undefined}
                     onOpenSettings={handleOpenSettings}
                     onAutoPick={handleAutoPick}
                     onLoadLocalModel={handleLoadLocalModel} />

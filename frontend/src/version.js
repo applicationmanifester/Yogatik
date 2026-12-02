@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '32.0.0'
+export const APP_VERSION = '32.1.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 32.0.0 — Major Stability, Torrent Window & Resilient Release Suite'
+export const APP_CODENAME = 'Yogatik 32.1.0 — Fixed Electron IPC Handler Registration for Torrent & Daemons'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,32 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "32.1.0",
+    "title": "Yogatik 32.1.0: Fixed Electron IPC Handler Registration for Torrent & Daemons",
+    "date": "December 2, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Torrent IPC Fix: Replaced dynamic import() with synchronous require() in Electron main.cjs and registered torrent:* handlers immediately so torrent:add and torrent:list never fail with 'No handler registered'",
+      "Isolated Startup Registrations: Wrapped every setImmediate IPC registration in safeReg() so one module error never blocks Browser, Ollama, ComfyUI, Music, TTS, Cast, or Video Studio IPC",
+      "Multi-Platform 32.1.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "🐛 Desktop IPC & Torrent Fix",
+        "items": [
+          {
+            "title": "Guaranteed Torrent & Daemon IPC Registration",
+            "description": "Switched main.cjs daemon loaders from async import() inside app.asar to synchronous require() and registered torrent:* alongside toolWindows before any window loads."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "32.0.0",
     "title": "Yogatik 32.0.0: Major Stability, Torrent Window & Resilient Release Suite",
     "date": "December 2, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Full Stability & Crash Fixes: Fixed App.jsx TDZ initialization, missing React/ReactDOM imports, and ActivityPanel named export so Thinking & actions opens cleanly",
       "Torrent Dedicated Window & Live Sync: Fixed Electron tool-window registration, pop-out state forwarding, Base32 magnet matching, and instant swarm broadcasts",

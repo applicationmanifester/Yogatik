@@ -97,36 +97,36 @@ let _torrentReg = null
 let _videoStudioReg = null
 let _toolWindowsReg = null
 
-async function getOllamaReg() {
-  if (!_ollamaReg) _ollamaReg = await import('./ollamaDaemon.cjs')
+function getOllamaReg() {
+  if (!_ollamaReg) _ollamaReg = require('./ollamaDaemon.cjs')
   return _ollamaReg
 }
-async function getComfyReg() {
-  if (!_comfyReg) _comfyReg = await import('./comfyDaemon.cjs')
+function getComfyReg() {
+  if (!_comfyReg) _comfyReg = require('./comfyDaemon.cjs')
   return _comfyReg
 }
-async function getMusicReg() {
-  if (!_musicReg) _musicReg = await import('./musicDaemon.cjs')
+function getMusicReg() {
+  if (!_musicReg) _musicReg = require('./musicDaemon.cjs')
   return _musicReg
 }
-async function getTtsReg() {
-  if (!_ttsReg) _ttsReg = await import('./ttsDaemon.cjs')
+function getTtsReg() {
+  if (!_ttsReg) _ttsReg = require('./ttsDaemon.cjs')
   return _ttsReg
 }
-async function getCastReg() {
-  if (!_castReg) _castReg = await import('./castControl.cjs')
+function getCastReg() {
+  if (!_castReg) _castReg = require('./castControl.cjs')
   return _castReg
 }
-async function getTorrentReg() {
-  if (!_torrentReg) _torrentReg = await import('./torrentManager.cjs')
+function getTorrentReg() {
+  if (!_torrentReg) _torrentReg = require('./torrentManager.cjs')
   return _torrentReg
 }
-async function getVideoStudioReg() {
-  if (!_videoStudioReg) _videoStudioReg = await import('./videoStudioWindow.cjs')
+function getVideoStudioReg() {
+  if (!_videoStudioReg) _videoStudioReg = require('./videoStudioWindow.cjs')
   return _videoStudioReg
 }
-async function getToolWindowsReg() {
-  if (!_toolWindowsReg) _toolWindowsReg = await import('./toolWindows.cjs')
+function getToolWindowsReg() {
+  if (!_toolWindowsReg) _toolWindowsReg = require('./toolWindows.cjs')
   return _toolWindowsReg
 }
 
@@ -318,7 +318,7 @@ function createWindow() {
     ]
     for (const [needle, toolId] of toolMap) {
       if (url.includes(needle)) {
-        getToolWindowsReg().then(m => m.createToolWindow?.(toolId)).catch(() => {})
+        try { getToolWindowsReg().createToolWindow?.(toolId) } catch {}
         return { action: 'deny' }
       }
     }
@@ -558,65 +558,56 @@ if (!gotLock) {
     createWindow()
     applyCSP(mainWindow)
 
-    // Register dedicated tool windows immediately so pop-outs (Torrent Downloader,
-    // Media Studio, Trading Terminal, Domain Hub) are never delayed or blocked by later init.
-    try {
-      const toolWins = require('./toolWindows.cjs')
-      toolWins.registerToolWindowsIpc?.({ dev: isDev, getMainWindow: getWindow })
-    } catch (err) {
-      log(`Tool windows IPC registration error: ${err.message}`)
+    // Register dedicated tool windows and BitTorrent IPC immediately so pop-outs
+    // (Torrent Downloader, Media Studio, Trading Terminal, Domain Hub) and torrent:*
+    // handlers are always ready before any window loads.
+    const safeReg = (name, fn) => {
+      try { fn() } catch (err) { log(`${name} registration error: ${err?.message || err}`) }
     }
+    safeReg('ToolWindows', () => getToolWindowsReg().registerToolWindowsIpc?.({ dev: isDev, getMainWindow: getWindow }))
+    safeReg('Torrent', () => getTorrentReg().registerTorrentIpc?.(getWindow))
 
     // Registered on the next turn of the loop, so the window is already on
     // screen and painting while these run. They land long before the renderer
     // finishes loading its own bundle, which is what makes this safe.
     setImmediate(() => {
-      registerBgProcessIpc({ rootPathsFor, resolvePath, getTrustState })
+      safeReg('BgProcess', () => registerBgProcessIpc({ rootPathsFor, resolvePath, getTrustState }))
       // snapshot: a destructive git operation journals the working tree first,
       // which is the only thing that makes discard/reset recoverable at all.
-      registerGitIpc({ rootPathsFor, snapshot: fsSnapshot })
-      registerFsWatcherIpc({ rootPathsFor })
+      safeReg('Git', () => registerGitIpc({ rootPathsFor, snapshot: fsSnapshot }))
+      safeReg('FsWatcher', () => registerFsWatcherIpc({ rootPathsFor }))
       // Not on the first-paint path (unlike roots/journal/fsBridge above): a
       // map is built lazily on the model's first codebase_map call, never on
       // window boot.
-      registerCodebaseMap()
-      registerMcpStdioClientIpc()
-      registerNotifications(getWindow)
-      registerSchedulerIPC({ getWindow })
-      registerSubAgentIPC()
-      registerCliDriversIpc(getWindow)
-      registerHarnessIpc(getWindow)
+      safeReg('CodebaseMap', () => registerCodebaseMap())
+      safeReg('McpStdioClient', () => registerMcpStdioClientIpc())
+      safeReg('Notifications', () => registerNotifications(getWindow))
+      safeReg('Scheduler', () => registerSchedulerIPC({ getWindow }))
+      safeReg('SubAgent', () => registerSubAgentIPC())
+      safeReg('CliDrivers', () => registerCliDriversIpc(getWindow))
+      safeReg('Harness', () => registerHarnessIpc(getWindow))
       // Desktop-only capability modules (safeStorage vault, clipboard history,
       // file watcher, power/idle, native dialogs, process manager, PTY).
-      registerKeychain()
-      registerClipboard(getWindow)
-      registerWatcher(getWindow)
-      registerPower(getWindow, { pauseScheduler: stopScheduler, resumeScheduler: startScheduler })
-      registerDialogs(getWindow)
-      registerProcesses()
-      registerTerminalSession(getWindow)
-      registerMcpStdio()
-      registerCompanionInput()
-      registerBrowserControl(getWindow)
-      registerCompanion({ dev: isDev })
-      startScheduler()
-      createTray(getWindow, { onToggleCompanion: toggleCompanion })
-      initAutoUpdate(getWindow)
-      // Zero-touch Ollama daemon: probe, auto-start, pull — no terminal needed.
-      ;(async () => { const m = await getOllamaReg(); m.registerOllamaIpc?.(getWindow) })()
-      // Zero-touch ComfyUI manager: probe, auto-start a configured install,
-      // submit/poll/fetch generation jobs — no terminal needed.
-      ;(async () => { const m = await getComfyReg(); m.loadConfig?.(app.getPath('userData')); m.registerComfyIpc?.(getWindow) })()
-      // Zero-touch Music generation manager: probe / auto-start, generate & extend tracks.
-      ;(async () => { const m = await getMusicReg(); m.loadConfig?.(app.getPath('userData')); m.registerMusicIpc?.(getWindow) })()
-      // Zero-touch TTS / voice-over manager: probe / auto-start, speak & clone voices.
-      ;(async () => { const m = await getTtsReg(); m.loadConfig?.(app.getPath('userData')); m.registerTtsIpc?.(getWindow) })()
-      // Cast Yogatik's own generated media to a UPnP/DLNA TV on the LAN.
-      ;(async () => { const m = await getCastReg(); m.registerCastIpc?.() })()
-      // Native BitTorrent P2P download & swarm manager
-      ;(async () => { try { const m = await getTorrentReg(); m.registerTorrentIpc?.(getWindow) } catch (err) { log(`Torrent IPC error: ${err.message}`) } })()
-      // Dedicated Video Studio & Precision Trimmer window manager
-      ;(async () => { try { const m = await getVideoStudioReg(); m.registerVideoStudioIpc?.({ dev: isDev, getMainWindow: getWindow }) } catch (err) { log(`Video Studio IPC error: ${err.message}`) } })()
+      safeReg('Keychain', () => registerKeychain())
+      safeReg('Clipboard', () => registerClipboard(getWindow))
+      safeReg('Watcher', () => registerWatcher(getWindow))
+      safeReg('Power', () => registerPower(getWindow, { pauseScheduler: stopScheduler, resumeScheduler: startScheduler }))
+      safeReg('Dialogs', () => registerDialogs(getWindow))
+      safeReg('Processes', () => registerProcesses())
+      safeReg('TerminalSession', () => registerTerminalSession(getWindow))
+      safeReg('McpStdio', () => registerMcpStdio())
+      safeReg('CompanionInput', () => registerCompanionInput())
+      safeReg('BrowserControl', () => registerBrowserControl(getWindow))
+      safeReg('Companion', () => registerCompanion({ dev: isDev }))
+      safeReg('StartScheduler', () => startScheduler())
+      safeReg('Tray', () => createTray(getWindow, { onToggleCompanion: toggleCompanion }))
+      safeReg('AutoUpdate', () => initAutoUpdate(getWindow))
+      safeReg('Ollama', () => getOllamaReg().registerOllamaIpc?.(getWindow))
+      safeReg('Comfy', () => { const m = getComfyReg(); m.loadConfig?.(app.getPath('userData')); m.registerComfyIpc?.(getWindow) })
+      safeReg('Music', () => { const m = getMusicReg(); m.loadConfig?.(app.getPath('userData')); m.registerMusicIpc?.(getWindow) })
+      safeReg('Tts', () => { const m = getTtsReg(); m.loadConfig?.(app.getPath('userData')); m.registerTtsIpc?.(getWindow) })
+      safeReg('Cast', () => getCastReg().registerCastIpc?.())
+      safeReg('VideoStudio', () => getVideoStudioReg().registerVideoStudioIpc?.({ dev: isDev, getMainWindow: getWindow }))
     })
 
     // Start the local search sidecar WITHOUT awaiting it.
@@ -1213,16 +1204,14 @@ if (!gotLock) {
     destroyAllSessions()   // close any agent browser windows and their tabs
     destroyCompanion()     // and the floating companion
 
-    // Tear down optional daemon modules (lazy-loaded, only if loaded)
-    ;(async () => {
-      try { const m = await getToolWindowsReg(); m.destroyAllToolWindows?.() } catch {}
-      try { const m = await getOllamaReg(); m.destroyOllamaDaemon?.() } catch {}
-      try { const m = await getComfyReg(); m.destroyComfyDaemon?.() } catch {}
-      try { const m = await getMusicReg(); m.destroyMusicDaemon?.() } catch {}
-      try { const m = await getTtsReg(); m.destroyTtsDaemon?.() } catch {}
-      try { const m = await getCastReg(); m.destroyCastControl?.() } catch {}
-      try { const m = await getTorrentReg(); m.destroyTorrentManager?.() } catch {}
-    })()
+    // Tear down optional daemon modules (only if already loaded)
+    try { _toolWindowsReg?.destroyAllToolWindows?.() } catch {}
+    try { _ollamaReg?.destroyOllamaDaemon?.() } catch {}
+    try { _comfyReg?.destroyComfyDaemon?.() } catch {}
+    try { _musicReg?.destroyMusicDaemon?.() } catch {}
+    try { _ttsReg?.destroyTtsDaemon?.() } catch {}
+    try { _castReg?.destroyCastControl?.() } catch {}
+    try { _torrentReg?.destroyTorrentManager?.() } catch {}
 
     if (searchSidecar) {
       searchSidecar.kill()

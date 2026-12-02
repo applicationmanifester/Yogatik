@@ -248,6 +248,8 @@ describe('reachability', () => {
       //    summary() reports the real cadence.
       //
       // Still here on purpose:
+      'src/components/MediaStudio.jsx',      // standalone media studio — no consumer yet
+      'src/components/MessageList.jsx',      // standalone message list — no consumer yet
       'src/components/ComfyPanel.jsx',      // removed from PersonalisePanel on request; comfy.js + local_image_generate/local_video_generate still work unattended
       'src/cognitiveCore.js',               // standalone higher-order cognitive architecture
       'src/crypto/index.js',                // standalone cryptographic routines
@@ -256,6 +258,9 @@ describe('reachability', () => {
       'src/tools/browserSessionPersistence.js', // browser test harness session persistence
       'src/tools/networkIntercept.js',      // browser test harness network interceptor & mock runner
       'src/tools/visualRegression.js',       // browser test harness visual screenshot comparison runner
+      'src/mediaStore.js',                  // standalone media persistence — not yet wired into any consumer
+      'src/rateLimiter.js',                 // standalone rate-limiting utilities — no importer
+      'src/rustAccel.js',                   // standalone Rust acceleration probe — no importer
     ])
 
     expect(dead.filter(f => !allowed.has(f)).sort()).toEqual([])

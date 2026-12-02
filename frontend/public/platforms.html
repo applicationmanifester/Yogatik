@@ -685,11 +685,28 @@
     (function () {
       var RELEASES = [
   {
+    "version": "32.1.0",
+    "title": "Yogatik 32.1.0: Fixed Electron IPC Handler Registration for Torrent & Daemons",
+    "date": "December 2, 2026",
+    "codename": "Fixed Electron IPC Handler Registration for Torrent & Daemons",
+    "isLatest": true,
+    "highlights": [
+      [
+        "Torrent & Daemon IPC Fix",
+        "Replaced async import() in Electron main.cjs with synchronous require() and registered torrent:* handlers immediately so torrent:add works reliably"
+      ],
+      [
+        "Multi-Platform 32.1.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
     "version": "32.0.0",
     "title": "Yogatik 32.0.0: Major Stability, Torrent Window & Resilient Release Suite",
     "date": "December 2, 2026",
     "codename": "Major Stability, Torrent Window & Resilient Release Suite",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "Crash-Free Startup & Thinking Panel",
