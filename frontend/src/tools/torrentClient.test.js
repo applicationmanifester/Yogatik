@@ -5,6 +5,11 @@ import {
   listTorrents,
   pauseTorrent,
   resumeTorrent,
+  forceStartTorrent,
+  getTorrentFiles,
+  setExpandedTorrentHashes,
+  setTorrentConcurrency,
+  getTorrentConfig,
   boostTorrent,
   setTorrentStrategy,
   removeTorrent,
@@ -126,5 +131,17 @@ describe('torrentClient', () => {
 
     subscribeTorrentUpdates(() => {})
     expect(onUpdateMock).toHaveBeenCalled()
+
+    window.__YOGATIK_TORRENT__.forceStart = vi.fn().mockResolvedValue({ success: true })
+    window.__YOGATIK_TORRENT__.getFiles = vi.fn().mockResolvedValue({ success: true, files: [{ name: 'movie.mkv' }] })
+    window.__YOGATIK_TORRENT__.setExpandedHashes = vi.fn().mockResolvedValue({ success: true })
+    window.__YOGATIK_TORRENT__.setConcurrency = vi.fn().mockResolvedValue({ success: true, maxActiveDownloads: 1 })
+    window.__YOGATIK_TORRENT__.getConfig = vi.fn().mockResolvedValue({ success: true, maxActiveDownloads: 2 })
+
+    expect((await forceStartTorrent('abc')).success).toBe(true)
+    expect((await getTorrentFiles('abc')).files.length).toBe(1)
+    expect((await setExpandedTorrentHashes(['abc'])).success).toBe(true)
+    expect((await setTorrentConcurrency(1)).maxActiveDownloads).toBe(1)
+    expect((await getTorrentConfig()).maxActiveDownloads).toBe(2)
   })
 })

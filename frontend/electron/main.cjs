@@ -64,6 +64,7 @@ const { startScheduler, stopScheduler, registerSchedulerIPC } = require('./sched
 const { registerSubAgentIPC } = require('./subAgentRunner.cjs')
 const { registerCliDriversIpc, killAllCliDrivers } = require('./cliDrivers.cjs')
 const { registerHarnessIpc, stopHarnessServer } = require('./harnessServer.cjs')
+const { registerLocalGatewayIpc, stopLocalGateway } = require('./localGateway.cjs')
 const { registerKeychain } = require('./keychain.cjs')
 const { registerClipboard, stopPolling } = require('./clipboardManager.cjs')
 const { registerWatcher, stopAllWatchers } = require('./watcher.cjs')
@@ -586,6 +587,7 @@ if (!gotLock) {
       safeReg('SubAgent', () => registerSubAgentIPC())
       safeReg('CliDrivers', () => registerCliDriversIpc(getWindow))
       safeReg('Harness', () => registerHarnessIpc(getWindow))
+      safeReg('LocalGateway', () => registerLocalGatewayIpc())
       // Desktop-only capability modules (safeStorage vault, clipboard history,
       // file watcher, power/idle, native dialogs, process manager, PTY).
       safeReg('Keychain', () => registerKeychain())
@@ -1262,6 +1264,7 @@ if (!gotLock) {
     killAllMcpStdio()
     killAllCliDrivers()
     stopHarnessServer()
+    stopLocalGateway()
     killAllBgProcesses()   // never orphan a background process on quit
     stopAllFsWatchers()
     stopAllMcpStdioClients()

@@ -442,8 +442,27 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
   const handleResume = async (infoHash) => {
     const res = await resumeTorrent(infoHash)
     if (res.success) {
-      setTorrents(prev => prev.map(t => t.infoHash === infoHash ? { ...t, paused: false } : t))
+      setTorrents(prev => prev.map(t => t.infoHash === infoHash ? { ...t, paused: false, queued: false } : t))
       showToast?.('Torrent resumed')
+    }
+  }
+
+  const handleForceStart = async (infoHash) => {
+    const res = await forceStartTorrent(infoHash)
+    if (res.success) {
+      setTorrents(prev => prev.map(t => t.infoHash === infoHash ? { ...t, paused: false, queued: false } : t))
+      showToast?.('Started queued torrent immediately')
+    } else {
+      showToast?.(res.error || 'Failed to start queued torrent')
+    }
+  }
+
+  const handleConcurrencyChange = async (val) => {
+    setMaxActiveDownloads(val)
+    const res = await setTorrentConcurrency(val)
+    if (res.success) {
+      showToast?.(val === 0 ? 'Max Active: Unlimited (All parallel)' : `Max Active Downloads set to ${val} (Smart Queue)`)
+      fetchTorrents()
     }
   }
 
@@ -499,10 +518,20 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
   }
 
   const toggleFiles = (infoHash) => {
-    setExpandedFiles(prev => ({
-      ...prev,
-      [infoHash]: !prev[infoHash]
-    }))
+    setExpandedFiles(prev => {
+      const nextExpanded = !prev[infoHash]
+      const next = { ...prev, [infoHash]: nextExpanded }
+      const activeHashes = Object.keys(next).filter(k => next[k])
+      setExpandedTorrentHashes(activeHashes)
+      if (nextExpanded) {
+        getTorrentFiles(infoHash).then(res => {
+          if (res?.success && Array.isArray(res.files)) {
+            setTorrents(curr => curr.map(t => t.infoHash === infoHash ? { ...t, files: res.files } : t))
+          }
+        })
+      }
+      return next
+    })
   }
 
   if (!isOpen) return null
@@ -873,7 +902,7 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                   {isAvailable ? (
                     <>
                       <Zap size={11} style={{ color: '#fbbf24' }} />
-                      <span>Turbo P2P Engine Active (300 Conns • 1024 Cache)</span>
+                      <span>Turbo P2P Worker (400 Conns • Smart Queue)</span>
                     </>
                   ) : 'Web Version (Desktop Only)'}
                 </span>
@@ -1133,7 +1162,7 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
               {/* Active Torrents Section */}
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px', color: 'var(--text-secondary, #9ca3af)' }}>
                       Transfers ({torrents.length})
                     </h3>
@@ -1142,6 +1171,41 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                         {activeCount} active
                       </span>
                     )}
+                    {torrents.some(t => t.queued) && (
+                      <span style={{ fontSize: '11px', color: '#f59e0b', background: 'rgba(245, 158, 11, 0.12)', padding: '2px 6px', borderRadius: '4px', fontWeight: 600 }}>
+                        {torrents.filter(t => t.queued).length} queued
+                      </span>
+                    )}
+                    <div
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: '6px', padding: '2px 6px', borderRadius: '6px', border: '1px solid var(--border-color, rgba(128,128,128,0.2))', background: 'rgba(99, 102, 241, 0.06)' }}
+                      title="Limit concurrent downloads so active torrents get maximum bandwidth and upload slots instead of dividing speed"
+                    >
+                      <span style={{ fontSize: '10px', color: 'var(--text-secondary, #9ca3af)', fontWeight: 600 }}>Max Active:</span>
+                      {[
+                        { val: 1, label: '1' },
+                        { val: 2, label: '2' },
+                        { val: 3, label: '3' },
+                        { val: 0, label: 'All' }
+                      ].map(opt => (
+                        <button
+                          key={opt.val}
+                          type="button"
+                          onClick={() => handleConcurrencyChange(opt.val)}
+                          style={{
+                            padding: '1px 6px',
+                            borderRadius: '4px',
+                            border: 'none',
+                            fontSize: '10px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            background: maxActiveDownloads === opt.val ? '#6366f1' : 'transparent',
+                            color: maxActiveDownloads === opt.val ? '#fff' : 'var(--text-secondary, #9ca3af)'
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '12px', color: 'var(--text-secondary, #9ca3af)' }}>
                     {torrents.length > 0 && (
@@ -1275,268 +1339,26 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    {filteredTorrents.map((t) => {
-                      const isPaused = t.paused
-                      const isComplete = t.done || t.progress >= 1
-                      const pct = Math.round((t.progress || 0) * 100)
-
-                      return (
-                        <div
-                          key={t.infoHash}
-                          style={{
-                            background: 'rgba(255, 255, 255, 0.03)',
-                            border: '1px solid var(--border-color, rgba(255, 255, 255, 0.08))',
-                            borderRadius: '10px',
-                            padding: '14px 16px',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '10px'
-                          }}
-                        >
-                          {/* Row 1: Title and Controls */}
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                              <button
-                                onClick={() => toggleFiles(t.infoHash)}
-                                style={{
-                                  background: 'none',
-                                  border: 'none',
-                                  color: '#9ca3af',
-                                  cursor: 'pointer',
-                                  padding: '2px',
-                                  display: 'flex'
-                                }}
-                                title="Toggle file list"
-                              >
-                                {expandedFiles[t.infoHash] ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                              </button>
-                              <div style={{ minWidth: 0 }}>
-                                <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary, #f3f4f6)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={t.name}>
-                                  {t.name}
-                                </div>
-                                <div style={{ fontSize: '11px', color: 'var(--text-secondary, #6b7280)', fontFamily: 'monospace', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                  <span>{t.infoHash?.substring(0, 16)}...</span>
-                                  <button
-                                    onClick={() => handleCopyHash(t.infoHash)}
-                                    style={{
-                                      background: 'none',
-                                      border: 'none',
-                                      color: copiedHash === t.infoHash ? '#22c55e' : '#6366f1',
-                                      cursor: 'pointer',
-                                      padding: '2px',
-                                      display: 'flex',
-                                      alignItems: 'center'
-                                    }}
-                                    title="Copy full InfoHash"
-                                  >
-                                    {copiedHash === t.infoHash ? <Check size={12} /> : <Copy size={12} />}
-                                  </button>
-                                  <button
-                                    onClick={() => handleCopyMagnet(t)}
-                                    style={{
-                                      background: 'none',
-                                      border: 'none',
-                                      color: copiedMagnet === t.infoHash ? '#22c55e' : '#6366f1',
-                                      cursor: 'pointer',
-                                      padding: '2px',
-                                      display: 'flex',
-                                      alignItems: 'center'
-                                    }}
-                                    title="Copy Magnet URI"
-                                  >
-                                    {copiedMagnet === t.infoHash ? <Check size={12} /> : <Link2 size={12} />}
-                                  </button>
-                                  <button
-                                    onClick={() => handleToggleStrategy(t.infoHash, t.strategy || 'rarest')}
-                                    style={{
-                                      background: (t.strategy || 'rarest') === 'rarest' ? 'rgba(99, 102, 241, 0.16)' : 'var(--bg-tertiary, rgba(128, 128, 128, 0.08))',
-                                      color: (t.strategy || 'rarest') === 'rarest' ? '#6366f1' : 'var(--text-secondary, #9ca3af)',
-                                      border: `1px solid ${(t.strategy || 'rarest') === 'rarest' ? 'rgba(99, 102, 241, 0.35)' : 'var(--border-color, rgba(128, 128, 128, 0.2))'}`,
-                                      borderRadius: '4px',
-                                      padding: '1px 6px',
-                                      fontSize: '10px',
-                                      fontWeight: 600,
-                                      cursor: 'pointer',
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '3px',
-                                      marginLeft: '4px'
-                                    }}
-                                    title="Click to toggle between Turbo (Rarest-First) and Sequential piece selection"
-                                  >
-                                    <Zap size={10} style={{ color: (t.strategy || 'rarest') === 'rarest' ? '#fbbf24' : '#9ca3af' }} />
-                                    {(t.strategy || 'rarest') === 'rarest' ? 'Turbo P2P' : 'Sequential'}
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Actions */}
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                              {isComplete ? (
-                                <>
-                                  <span style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: isPaused ? '#4ade80' : '#38bdf8', marginRight: '6px' }}>
-                                    <CheckCircle2 size={14} /> {isPaused ? 'Complete' : 'Seeding'}
-                                  </span>
-                                  {isPaused ? (
-                                    <button
-                                      className="icon-btn"
-                                      onClick={() => handleResume(t.infoHash)}
-                                      title="Seed Torrent (Resume Uploading)"
-                                      style={{ padding: '6px', background: 'rgba(99, 102, 241, 0.1)', color: '#a5b4fc', borderRadius: '6px', cursor: 'pointer' }}
-                                    >
-                                      <Play size={14} />
-                                    </button>
-                                  ) : (
-                                    <button
-                                      className="icon-btn"
-                                      onClick={() => handlePause(t.infoHash)}
-                                      title="Stop Seeding & Disconnect Peers"
-                                      style={{ padding: '6px', background: 'rgba(234, 179, 8, 0.1)', color: '#facc15', borderRadius: '6px', cursor: 'pointer' }}
-                                    >
-                                      <Pause size={14} />
-                                    </button>
-                                  )}
-                                </>
-                              ) : isPaused ? (
-                                <button
-                                  className="icon-btn"
-                                  onClick={() => handleResume(t.infoHash)}
-                                  title="Resume Download"
-                                  style={{ padding: '6px', background: 'rgba(34, 197, 94, 0.1)', color: '#4ade80', borderRadius: '6px', cursor: 'pointer' }}
-                                >
-                                  <Play size={14} />
-                                </button>
-                              ) : (
-                                <>
-                                  <button
-                                    className="icon-btn"
-                                    onClick={() => handleBoost(t.infoHash)}
-                                    disabled={boostingMap[t.infoHash]}
-                                    title="⚡ Boost Swarm (Re-announce to Tier-1 Trackers & DHT, Recycle Stalled Connections)"
-                                    style={{
-                                      padding: '6px',
-                                      background: 'rgba(245, 158, 11, 0.12)',
-                                      color: '#fbbf24',
-                                      border: '1px solid rgba(245, 158, 11, 0.25)',
-                                      borderRadius: '6px',
-                                      cursor: boostingMap[t.infoHash] ? 'wait' : 'pointer',
-                                      display: 'flex',
-                                      alignItems: 'center'
-                                    }}
-                                  >
-                                    <Zap size={14} className={boostingMap[t.infoHash] ? 'spinning' : ''} />
-                                  </button>
-                                  <button
-                                    className="icon-btn"
-                                    onClick={() => handlePause(t.infoHash)}
-                                    title="Pause Download"
-                                    style={{ padding: '6px', background: 'rgba(234, 179, 8, 0.1)', color: '#facc15', borderRadius: '6px', cursor: 'pointer' }}
-                                  >
-                                    <Pause size={14} />
-                                  </button>
-                                </>
-                              )}
-
-                              <button
-                                className="icon-btn"
-                                onClick={() => handleOpenFolder(t.infoHash)}
-                                title="Open in File Explorer"
-                                style={{ padding: '6px', background: 'rgba(255, 255, 255, 0.05)', borderRadius: '6px', cursor: 'pointer' }}
-                              >
-                                <FolderOpen size={14} />
-                              </button>
-
-                              <button
-                                className="icon-btn"
-                                onClick={() => setConfirmDelete({ infoHash: t.infoHash, name: t.name })}
-                                title="Remove Torrent"
-                                style={{ padding: '6px', background: 'rgba(239, 68, 68, 0.1)', color: '#f87171', borderRadius: '6px', cursor: 'pointer' }}
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Progress Bar */}
-                          <div style={{ width: '100%', height: '6px', borderRadius: '3px', background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
-                            <div
-                              style={{
-                                width: `${pct}%`,
-                                height: '100%',
-                                borderRadius: '3px',
-                                background: isComplete
-                                  ? 'linear-gradient(90deg, #10b981, #059669)'
-                                  : isPaused
-                                  ? '#eab308'
-                                  : 'linear-gradient(90deg, #6366f1, #a855f7)',
-                                transition: 'width 0.3s ease'
-                              }}
-                            />
-                          </div>
-
-                          {/* Stats Bar */}
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-secondary, #9ca3af)' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                              <span style={{ fontWeight: 600, color: 'var(--text-primary, #e5e7eb)' }}>{pct}%</span>
-                              <span>{formatBytes(t.downloaded)} / {formatBytes(t.length)}</span>
-                              <span style={{ color: t.downloadSpeed > 0 ? '#16a34a' : 'var(--text-secondary, #9ca3af)', fontWeight: 500 }}>↓ {formatSpeed(t.downloadSpeed)}</span>
-                              <span>↑ {formatSpeed(t.uploadSpeed)}</span>
-                              <span>{t.numPeers || 0} peers{t.wiresCount ? ` (${t.wiresCount} active)` : ''}</span>
-                              {(t.strategy || 'rarest') === 'rarest' && (
-                                <span style={{ color: '#6366f1', display: 'inline-flex', alignItems: 'center', gap: '3px', fontWeight: 500 }}>
-                                  <Zap size={10} style={{ color: '#f59e0b' }} /> Turbo Active
-                                </span>
-                              )}
-                            </div>
-                            <div>
-                              <span>ETA: {isComplete ? 'Done' : formatEta(t.timeRemaining / 1000)}</span>
-                            </div>
-                          </div>
-
-                          {/* Expandable Files List */}
-                          {expandedFiles[t.infoHash] && t.files && t.files.length > 0 && (
-                            <div
-                              style={{
-                                marginTop: '6px',
-                                padding: '10px',
-                                background: 'var(--bg-tertiary, rgba(128,128,128,0.08))',
-                                border: '1px solid var(--border-color, rgba(128,128,128,0.15))',
-                                borderRadius: '6px',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: '6px',
-                                maxHeight: '180px',
-                                overflowY: 'auto'
-                              }}
-                            >
-                              <div style={{ fontSize: '11px', color: 'var(--text-secondary, #6b7280)', fontWeight: 600 }}>
-                                Files ({t.files.length}):
-                              </div>
-                              {t.files.map((file, fIdx) => {
-                                const fPct = Math.round((file.progress || 0) * 100)
-                                return (
-                                  <div key={fIdx} style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-primary, #d1d5db)', gap: '8px' }}>
-                                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                        <FileText size={12} style={{ opacity: 0.6, flexShrink: 0 }} />
-                                        <span title={file.name}>{file.name}</span>
-                                      </div>
-                                      <span style={{ color: 'var(--text-secondary, #9ca3af)', flexShrink: 0 }}>
-                                        {fPct}% • {formatBytes(file.length)}
-                                      </span>
-                                    </div>
-                                    <div style={{ width: '100%', height: '3px', borderRadius: '2px', background: 'rgba(128,128,128,0.18)', overflow: 'hidden' }}>
-                                      <div style={{ width: `${fPct}%`, height: '100%', background: fPct >= 100 ? '#10b981' : '#6366f1', transition: 'width 0.3s ease' }} />
-                                    </div>
-                                  </div>
-                                )
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )
-                    })}
+                    {filteredTorrents.map((t) => (
+                      <TorrentCard
+                        key={t.infoHash}
+                        t={t}
+                        isExpanded={Boolean(expandedFiles[t.infoHash])}
+                        isBoosting={Boolean(boostingMap[t.infoHash])}
+                        isCopiedHash={copiedHash === t.infoHash}
+                        isCopiedMagnet={copiedMagnet === t.infoHash}
+                        onToggleFiles={toggleFiles}
+                        onCopyHash={handleCopyHash}
+                        onCopyMagnet={handleCopyMagnet}
+                        onToggleStrategy={handleToggleStrategy}
+                        onForceStart={handleForceStart}
+                        onResume={handleResume}
+                        onPause={handlePause}
+                        onBoost={handleBoost}
+                        onOpenFolder={handleOpenFolder}
+                        onConfirmDelete={setConfirmDelete}
+                      />
+                    ))}
                   </div>
                 )}
               </div>
@@ -1677,3 +1499,319 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
     </div>
   )
 }
+
+const TorrentCard = memo(function TorrentCard({
+  t,
+  isExpanded,
+  isBoosting,
+  isCopiedHash,
+  isCopiedMagnet,
+  onToggleFiles,
+  onCopyHash,
+  onCopyMagnet,
+  onToggleStrategy,
+  onForceStart,
+  onResume,
+  onPause,
+  onBoost,
+  onOpenFolder,
+  onConfirmDelete
+}) {
+  const isPaused = t.paused
+  const isQueued = Boolean(t.queued)
+  const isComplete = t.done || t.progress >= 1
+  const pct = Math.round((t.progress || 0) * 100)
+
+  return (
+    <div
+      style={{
+        background: 'rgba(255, 255, 255, 0.03)',
+        border: '1px solid var(--border-color, rgba(255, 255, 255, 0.08))',
+        borderRadius: '10px',
+        padding: '14px 16px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px'
+      }}
+    >
+      {/* Row 1: Title and Controls */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+          <button
+            onClick={() => onToggleFiles(t.infoHash)}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: '#9ca3af',
+              cursor: 'pointer',
+              padding: '2px',
+              display: 'flex'
+            }}
+            title="Toggle file list"
+          >
+            {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          </button>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary, #f3f4f6)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={t.name}>
+              {t.name}
+            </div>
+            <div style={{ fontSize: '11px', color: 'var(--text-secondary, #6b7280)', fontFamily: 'monospace', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span>{t.infoHash?.substring(0, 16)}...</span>
+              <button
+                onClick={() => onCopyHash(t.infoHash)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: isCopiedHash ? '#22c55e' : '#6366f1',
+                  cursor: 'pointer',
+                  padding: '2px',
+                  display: 'flex',
+                  alignItems: 'center'
+                }}
+                title="Copy full InfoHash"
+              >
+                {isCopiedHash ? <Check size={12} /> : <Copy size={12} />}
+              </button>
+              <button
+                onClick={() => onCopyMagnet(t)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: isCopiedMagnet ? '#22c55e' : '#6366f1',
+                  cursor: 'pointer',
+                  padding: '2px',
+                  display: 'flex',
+                  alignItems: 'center'
+                }}
+                title="Copy Magnet URI"
+              >
+                {isCopiedMagnet ? <Check size={12} /> : <Link2 size={12} />}
+              </button>
+              <button
+                onClick={() => onToggleStrategy(t.infoHash, t.strategy || 'rarest')}
+                style={{
+                  background: (t.strategy || 'rarest') === 'rarest' ? 'rgba(99, 102, 241, 0.16)' : 'var(--bg-tertiary, rgba(128, 128, 128, 0.08))',
+                  color: (t.strategy || 'rarest') === 'rarest' ? '#6366f1' : 'var(--text-secondary, #9ca3af)',
+                  border: `1px solid ${(t.strategy || 'rarest') === 'rarest' ? 'rgba(99, 102, 241, 0.35)' : 'var(--border-color, rgba(128, 128, 128, 0.2))'}`,
+                  borderRadius: '4px',
+                  padding: '1px 6px',
+                  fontSize: '10px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                  marginLeft: '4px'
+                }}
+                title="Click to toggle between Turbo (Rarest-First) and Sequential piece selection"
+              >
+                <Zap size={10} style={{ color: (t.strategy || 'rarest') === 'rarest' ? '#fbbf24' : '#9ca3af' }} />
+                {(t.strategy || 'rarest') === 'rarest' ? 'Turbo P2P' : 'Sequential'}
+              </button>
+              {isQueued && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '1px 6px', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.14)', color: '#f59e0b', fontSize: '10px', fontWeight: 600, fontFamily: 'sans-serif' }}>
+                  <Clock size={10} /> Queued
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Actions */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+          {isComplete ? (
+            <>
+              <span style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: isPaused ? '#4ade80' : '#38bdf8', marginRight: '6px' }}>
+                <CheckCircle2 size={14} /> {isPaused ? 'Complete' : 'Seeding'}
+              </span>
+              {isPaused ? (
+                <button
+                  className="icon-btn"
+                  onClick={() => onResume(t.infoHash)}
+                  title="Seed Torrent (Resume Uploading)"
+                  style={{ padding: '6px', background: 'rgba(99, 102, 241, 0.1)', color: '#a5b4fc', borderRadius: '6px', cursor: 'pointer' }}
+                >
+                  <Play size={14} />
+                </button>
+              ) : (
+                <button
+                  className="icon-btn"
+                  onClick={() => onPause(t.infoHash)}
+                  title="Stop Seeding & Disconnect Peers"
+                  style={{ padding: '6px', background: 'rgba(234, 179, 8, 0.1)', color: '#facc15', borderRadius: '6px', cursor: 'pointer' }}
+                >
+                  <Pause size={14} />
+                </button>
+              )}
+            </>
+          ) : isQueued ? (
+            <button
+              className="icon-btn"
+              onClick={() => onForceStart(t.infoHash)}
+              title="Start Now (Bypass Queue)"
+              style={{ padding: '6px', background: 'rgba(34, 197, 94, 0.12)', color: '#4ade80', borderRadius: '6px', cursor: 'pointer' }}
+            >
+              <Play size={14} />
+            </button>
+          ) : isPaused ? (
+            <button
+              className="icon-btn"
+              onClick={() => onResume(t.infoHash)}
+              title="Resume Download"
+              style={{ padding: '6px', background: 'rgba(34, 197, 94, 0.1)', color: '#4ade80', borderRadius: '6px', cursor: 'pointer' }}
+            >
+              <Play size={14} />
+            </button>
+          ) : (
+            <>
+              <button
+                className="icon-btn"
+                onClick={() => onBoost(t.infoHash)}
+                disabled={isBoosting}
+                title="⚡ Boost Swarm (Re-announce to Tier-1 Trackers & DHT, Recycle Stalled Connections)"
+                style={{
+                  padding: '6px',
+                  background: 'rgba(245, 158, 11, 0.12)',
+                  color: '#fbbf24',
+                  border: '1px solid rgba(245, 158, 11, 0.25)',
+                  borderRadius: '6px',
+                  cursor: isBoosting ? 'wait' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center'
+                }}
+              >
+                <Zap size={14} className={isBoosting ? 'spinning' : ''} />
+              </button>
+              <button
+                className="icon-btn"
+                onClick={() => onPause(t.infoHash)}
+                title="Pause Download"
+                style={{ padding: '6px', background: 'rgba(234, 179, 8, 0.1)', color: '#facc15', borderRadius: '6px', cursor: 'pointer' }}
+              >
+                <Pause size={14} />
+              </button>
+            </>
+          )}
+
+          <button
+            className="icon-btn"
+            onClick={() => onOpenFolder(t.infoHash)}
+            title="Open in File Explorer"
+            style={{ padding: '6px', background: 'rgba(255, 255, 255, 0.05)', borderRadius: '6px', cursor: 'pointer' }}
+          >
+            <FolderOpen size={14} />
+          </button>
+
+          <button
+            className="icon-btn"
+            onClick={() => onConfirmDelete({ infoHash: t.infoHash, name: t.name })}
+            title="Remove Torrent"
+            style={{ padding: '6px', background: 'rgba(239, 68, 68, 0.1)', color: '#f87171', borderRadius: '6px', cursor: 'pointer' }}
+          >
+            <Trash2 size={14} />
+          </button>
+        </div>
+      </div>
+
+      {/* Progress Bar */}
+      <div style={{ width: '100%', height: '6px', borderRadius: '3px', background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+        <div
+          style={{
+            width: `${pct}%`,
+            height: '100%',
+            borderRadius: '3px',
+            background: isComplete
+              ? 'linear-gradient(90deg, #10b981, #059669)'
+              : isQueued
+              ? '#f59e0b'
+              : isPaused
+              ? '#eab308'
+              : 'linear-gradient(90deg, #6366f1, #a855f7)',
+            transition: 'width 0.3s ease'
+          }}
+        />
+      </div>
+
+      {/* Stats Bar */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-secondary, #9ca3af)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <span style={{ fontWeight: 600, color: 'var(--text-primary, #e5e7eb)' }}>{pct}%</span>
+          <span>{formatBytes(t.downloaded)} / {formatBytes(t.length)}</span>
+          <span style={{ color: t.downloadSpeed > 0 ? '#16a34a' : 'var(--text-secondary, #9ca3af)', fontWeight: 500 }}>↓ {formatSpeed(t.downloadSpeed)}</span>
+          <span>↑ {formatSpeed(t.uploadSpeed)}</span>
+          <span>{t.numPeers || 0} peers{t.wiresCount ? ` (${t.wiresCount} active)` : ''}</span>
+          {(t.strategy || 'rarest') === 'rarest' && !isQueued && !isPaused && (
+            <span style={{ color: '#6366f1', display: 'inline-flex', alignItems: 'center', gap: '3px', fontWeight: 500 }}>
+              <Zap size={10} style={{ color: '#f59e0b' }} /> Turbo Active
+            </span>
+          )}
+        </div>
+        <div>
+          <span>{isQueued ? 'Waiting in queue' : `ETA: ${isComplete ? 'Done' : formatEta(t.timeRemaining / 1000)}`}</span>
+        </div>
+      </div>
+
+      {/* Expandable Files List */}
+      {isExpanded && t.files && t.files.length > 0 && (
+        <div
+          style={{
+            marginTop: '6px',
+            padding: '10px',
+            background: 'var(--bg-tertiary, rgba(128,128,128,0.08))',
+            border: '1px solid var(--border-color, rgba(128,128,128,0.15))',
+            borderRadius: '6px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+            maxHeight: '180px',
+            overflowY: 'auto'
+          }}
+        >
+          <div style={{ fontSize: '11px', color: 'var(--text-secondary, #6b7280)', fontWeight: 600 }}>
+            Files ({t.files.length}):
+          </div>
+          {t.files.map((file, fIdx) => {
+            const fPct = Math.round((file.progress || 0) * 100)
+            return (
+              <div key={fIdx} style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-primary, #d1d5db)', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <FileText size={12} style={{ opacity: 0.6, flexShrink: 0 }} />
+                    <span title={file.name}>{file.name}</span>
+                  </div>
+                  <span style={{ color: 'var(--text-secondary, #9ca3af)', flexShrink: 0 }}>
+                    {fPct}% • {formatBytes(file.length)}
+                  </span>
+                </div>
+                <div style={{ width: '100%', height: '3px', borderRadius: '2px', background: 'rgba(128,128,128,0.18)', overflow: 'hidden' }}>
+                  <div style={{ width: `${fPct}%`, height: '100%', background: fPct >= 100 ? '#10b981' : '#6366f1', transition: 'width 0.3s ease' }} />
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}, (prev, next) => (
+  prev.isExpanded === next.isExpanded &&
+  prev.isBoosting === next.isBoosting &&
+  prev.isCopiedHash === next.isCopiedHash &&
+  prev.isCopiedMagnet === next.isCopiedMagnet &&
+  prev.t.infoHash === next.t.infoHash &&
+  prev.t.name === next.t.name &&
+  prev.t.progress === next.t.progress &&
+  prev.t.downloaded === next.t.downloaded &&
+  prev.t.uploaded === next.t.uploaded &&
+  prev.t.downloadSpeed === next.t.downloadSpeed &&
+  prev.t.uploadSpeed === next.t.uploadSpeed &&
+  prev.t.numPeers === next.t.numPeers &&
+  prev.t.wiresCount === next.t.wiresCount &&
+  prev.t.timeRemaining === next.t.timeRemaining &&
+  prev.t.done === next.t.done &&
+  prev.t.paused === next.t.paused &&
+  prev.t.queued === next.t.queued &&
+  prev.t.strategy === next.t.strategy &&
+  prev.t.error === next.t.error &&
+  (prev.t.files?.length || 0) === (next.t.files?.length || 0)
+))

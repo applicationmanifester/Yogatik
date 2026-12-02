@@ -13,7 +13,7 @@ import { program } from 'commander'
 import { fileURLToPath } from 'url'
 import { dirname, resolve, join } from 'path'
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs'
-import { open } from 'open'
+import open from 'open'
 import chalk from 'chalk'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -147,7 +147,13 @@ async function main() {
         ].filter(Boolean).join('\n')
         const deepLink = buildDeepLink({ ...options, cwd, prompt: triagePrompt })
         console.log(chalk.cyan('Opening Yogatik Triage thread…'))
-        await open(deepLink)
+        try {
+          await open(deepLink)
+          console.log(chalk.green('✓ Triage prompt sent to Yogatik'))
+        } catch {
+          console.log(chalk.gray('Deep link:'), deepLink)
+          console.log(triagePrompt)
+        }
         return
       }
       

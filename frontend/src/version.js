@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '32.3.0'
+export const APP_VERSION = '33.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 32.3.0 — Torrent Anti-Freeze & High-Speed Swarm Tuning'
+export const APP_CODENAME = 'Yogatik 33.0.0 — ACP Drivers, Git Checkpoints, Remote WebSocket & Developer Suite'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,38 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "33.0.0",
+    "title": "Yogatik 33.0.0: ACP Drivers, Git Checkpoints, Remote WebSocket & Developer Suite",
+    "date": "December 2, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Local CLI & ACP v1/v2 Drivers: Persistent bidirectional pipes, permission replies, and isolated profiles across opencode, kiro, pi, cursor, acp, claude, codex, and grok",
+      "Portable Handoffs, Queue vs Steer & Prompt Stash: Cross-provider context handoffs, mid-turn queue/steer mode toggle, and per-chat prompt stash",
+      "Git Checkpoints, Worktree Threads & Diff Review: Hidden refs/yogatik/checkpoints snapshots, Split/Unified diff search, inline review chips, and .yogatik/config.json project actions",
+      "Remote Control, Browser Picker & Self-Triage: RFC-6455 /ws, 24h Guest Links, HTTP /mcp server, masked request_secret prompts, Browser DOM element picker, Ctrl/Cmd+Shift+S snapshots, and CLI triage",
+      "Multi-Platform 33.0.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "🚀 Major Platform & Agent Upgrades",
+        "items": [
+          {
+            "title": "ACP Drivers, Git Checkpoints & Diff Review",
+            "description": "Bidirectional ACP v1/v2 engines, hidden Git ref checkpoints, worktree thread management, and Split diff review with inline comment chips."
+          },
+          {
+            "title": "Remote Control, Privacy & Triage",
+            "description": "Upgraded WebSocket/Guest Links/HTTP MCP server, masked secret prompts, Browser element picker & viewport presets, terminal replay, and AI self-triage."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "32.3.0",
     "title": "Yogatik 32.3.0: Torrent Anti-Freeze & High-Speed Swarm Tuning",
     "date": "December 2, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Eliminated Torrent UI Freezes: Removed 12s tracker storms on active swarms, made file deletion async, throttled block callbacks, fixed flex scrolling, and hid modal-only controls in standalone windows",
       "Faster P2P Throughput: Upgraded RAM chunk cache to 1024 slots, raised web-seed concurrency to 32, focused upload reciprocation slots to 8, and accelerated stalled-peer recycling to 15s",

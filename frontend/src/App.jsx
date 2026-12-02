@@ -750,7 +750,7 @@ export default function App() {
   const [contextChips, setContextChips] = useState([])
   const contextChipsRef = useRef([])
   contextChipsRef.current = contextChips
-  const [promptStashes, setPromptStashes] = useState(() => listPromptStashes('__default__'))
+  const [, setPromptStashes] = useState(() => listPromptStashes('__default__'))
 
   const [apiKeyInput, setApiKeyInput] = useState({})
   const [savingApiKey, setSavingApiKey] = useState(null)
@@ -7325,7 +7325,6 @@ export default function App() {
                     onClick={() => {
                       const popped = popPromptStash(chatKey, st.id)
                       setPromptStashes(popped.stashes)
-                      setStashCount(popped.stashes.length)
                       if (popped.item?.text) {
                         setInput(popped.item.text)
                         inputRef.current = popped.item.text
@@ -7630,7 +7629,6 @@ export default function App() {
                   const key = activeClientId || '__default__'
                   const next = stashPrompt(key, input)
                   setPromptStashes(next)
-                  setStashCount(next.length)
                   setInput('')
                   inputRef.current = ''
                   if (textareaRef.current) textareaRef.current.style.height = 'auto'

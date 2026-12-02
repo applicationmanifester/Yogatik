@@ -271,7 +271,9 @@ const CHANNELS = {
   'torrent:getDefaultPath': FA, 'torrent:add': FA, 'torrent:list': FA,
   'torrent:pause': FA, 'torrent:resume': FA, 'torrent:remove': FA,
   'torrent:boost': FA, 'torrent:setStrategy': FA,
-  'torrent:openFolder': FA,
+  'torrent:openFolder': FA, 'torrent:getFiles': FA,
+  'torrent:setExpandedHashes': FA, 'torrent:forceStart': FA,
+  'torrent:setConcurrency': FA, 'torrent:getConfig': FA,
   'yogatik:loadConfig': FA, 'yogatik:saveConfig': FA,
   // Local native Rust accelerator helpers (always available)
   'rust:status': F, 'rust:tokens': F, 'rust:route': F,

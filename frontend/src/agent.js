@@ -1483,7 +1483,7 @@ function safelyParseToolArgs(raw) {
 
     // Round 0 action continuation if the model announces intent without a tool
     // payload — bounded-retried, same as every later stall point.
-    if (toolCallsToProcess.length === 0) await nudgeIntoAction()
+    const nudgeAttempts = toolCallsToProcess.length === 0 ? await nudgeIntoAction() : 0
     throwIfAborted()
 
     // If the model formulated a clear plan to explore files/workspace but stalled without emitting tool markup:
@@ -1512,8 +1512,8 @@ function safelyParseToolArgs(raw) {
     }
 
     // Bounded 1-shot checkpoint recovery when a turn produced only reasoning (<think>)
-    // with zero visible text and zero tool calls (stream cut or silent empty stop).
-    if (toolCallsToProcess.length === 0 && !visibleAnswer(roundContent)) {
+    // with zero visible text and zero tool calls (and nudgeIntoAction did not already retry).
+    if (nudgeAttempts === 0 && toolCallsToProcess.length === 0 && !visibleAnswer(roundContent)) {
       const { reasoning: extractedReasoning } = splitReasoning(roundContent)
       const outcome = {
         sawReasoning: Boolean(extractedReasoning),

@@ -6,7 +6,6 @@ import {
   validateCoverageLedger,
   createFindingRecord,
   validateFindings,
-  compileAuditReports,
   ATTACK_CLASS_GUIDES,
 } from './securityAuditLedger'
 import { deepsecTool } from './deepsec'
