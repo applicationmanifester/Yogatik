@@ -35,6 +35,46 @@ export async function resumeTorrent(infoHash) {
   return window.__YOGATIK_TORRENT__.resume({ infoHash })
 }
 
+export async function forceStartTorrent(infoHash) {
+  if (!isTorrentAvailable()) return { success: false, error: 'Desktop only' }
+  if (typeof window.__YOGATIK_TORRENT__.forceStart === 'function') {
+    return window.__YOGATIK_TORRENT__.forceStart({ infoHash })
+  }
+  return window.__YOGATIK_TORRENT__.resume({ infoHash })
+}
+
+export async function getTorrentFiles(infoHash) {
+  if (!isTorrentAvailable()) return { success: false, files: [] }
+  if (typeof window.__YOGATIK_TORRENT__.getFiles === 'function') {
+    return window.__YOGATIK_TORRENT__.getFiles({ infoHash })
+  }
+  return { success: false, files: [] }
+}
+
+export async function setExpandedTorrentHashes(infoHashes) {
+  if (!isTorrentAvailable()) return { success: false }
+  if (typeof window.__YOGATIK_TORRENT__.setExpandedHashes === 'function') {
+    return window.__YOGATIK_TORRENT__.setExpandedHashes({ infoHashes })
+  }
+  return { success: false }
+}
+
+export async function setTorrentConcurrency(maxActiveDownloads) {
+  if (!isTorrentAvailable()) return { success: false, error: 'Desktop only' }
+  if (typeof window.__YOGATIK_TORRENT__.setConcurrency === 'function') {
+    return window.__YOGATIK_TORRENT__.setConcurrency({ maxActiveDownloads })
+  }
+  return { success: false, error: 'Concurrency control not supported by current desktop build' }
+}
+
+export async function getTorrentConfig() {
+  if (!isTorrentAvailable()) return { success: false, maxActiveDownloads: 2 }
+  if (typeof window.__YOGATIK_TORRENT__.getConfig === 'function') {
+    return window.__YOGATIK_TORRENT__.getConfig()
+  }
+  return { success: true, maxActiveDownloads: 2 }
+}
+
 export async function boostTorrent(infoHash) {
   if (!isTorrentAvailable()) return { success: false, error: 'Desktop only' }
   if (typeof window.__YOGATIK_TORRENT__.boost === 'function') {

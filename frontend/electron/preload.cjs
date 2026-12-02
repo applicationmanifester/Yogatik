@@ -19,6 +19,8 @@ const FS_COMMANDS = new Set([
   'hooks_run', 'hooks_list', 'hooks_trust', 'hooks_trusted',
   'git_run', 'git_status', 'git_log', 'git_diff', 'git_write', 'git_show_untracked',
   'git_worktree_list', 'git_worktree_add', 'git_worktree_remove', 'git_worktree_prune',
+  'git_checkpoint_capture', 'git_checkpoint_list', 'git_checkpoint_diff', 'git_checkpoint_restore',
+  'git_project_config',
   // A handler not named here is rejected as "Unknown command" — that is how
   // fs_find_files shipped dead. Every new git_* handler goes in this list.
   'git_file_history', 'git_show_file',
@@ -105,7 +107,13 @@ contextBridge.exposeInMainWorld('__YOGATIK_DESKTOP__', {
 // Desktop AI Companion & Screen-Watcher bridge
 contextBridge.exposeInMainWorld('__YOGATIK_COMPANION__', {
   captureScreen: () => ipcRenderer.invoke('desktop:captureScreen'),
+  snapshotWindow: () => ipcRenderer.invoke('desktop:snapshotWindow'),
   getActiveWindow: () => ipcRenderer.invoke('desktop:getActiveWindow'),
+  onWindowSnapshot: (cb) => {
+    const handler = (_e, payload) => { try { cb(payload) } catch { /* ignore */ } }
+    ipcRenderer.on('window-snapshot', handler)
+    return () => ipcRenderer.removeListener('window-snapshot', handler)
+  },
   setCompanionMode: (enable) => ipcRenderer.invoke('desktop:setCompanionMode', enable),
   executeAction: (action) => ipcRenderer.invoke('desktop:executeAction', action),
   onToggleHotkey: (cb) => {
@@ -357,6 +365,8 @@ contextBridge.exposeInMainWorld('__YOGATIK_BROWSER__', {
   },
   takeWheel: (p) => ipcRenderer.invoke('browser:take-wheel', p || {}),
   releaseWheel: (p) => ipcRenderer.invoke('browser:release-wheel', p || {}),
+  pickElement: (p) => ipcRenderer.invoke('browser:pick-element', p || {}),
+  setViewport: (p) => ipcRenderer.invoke('browser:set-viewport', p || {}),
 })
 
 // The floating companion window (always-on-top mini assistant).
@@ -572,17 +582,26 @@ contextBridge.exposeInMainWorld('__YOGATIK_SUBAGENT__', {
 contextBridge.exposeInMainWorld('__YOGATIK_TORRENT__', {
   add: (opts) => ipcRenderer.invoke('torrent:add', opts),
   list: () => ipcRenderer.invoke('torrent:list'),
+  getFiles: (opts) => ipcRenderer.invoke('torrent:getFiles', opts),
+  setExpandedHashes: (opts) => ipcRenderer.invoke('torrent:setExpandedHashes', opts),
   pause: (opts) => ipcRenderer.invoke('torrent:pause', opts),
   resume: (opts) => ipcRenderer.invoke('torrent:resume', opts),
+  forceStart: (opts) => ipcRenderer.invoke('torrent:forceStart', opts),
   boost: (opts) => ipcRenderer.invoke('torrent:boost', opts),
   setStrategy: (opts) => ipcRenderer.invoke('torrent:setStrategy', opts),
   remove: (opts) => ipcRenderer.invoke('torrent:remove', opts),
   openFolder: (opts) => ipcRenderer.invoke('torrent:openFolder', opts),
   getDefaultPath: () => ipcRenderer.invoke('torrent:getDefaultPath'),
+  setConcurrency: (opts) => ipcRenderer.invoke('torrent:setConcurrency', opts),
+  getConfig: () => ipcRenderer.invoke('torrent:getConfig'),
   onUpdate: (cb) => {
     const handler = (_e, data) => { try { cb(data) } catch { /* ignore */ } }
+    ipcRenderer.send('torrent:subscribe')
     ipcRenderer.on('torrent:update', handler)
-    return () => ipcRenderer.removeListener('torrent:update', handler)
+    return () => {
+      ipcRenderer.removeListener('torrent:update', handler)
+      ipcRenderer.send('torrent:unsubscribe')
+    }
   }
 })
 
@@ -605,11 +624,16 @@ contextBridge.exposeInMainWorld('__YOGATIK_TUI__', {
   sendError: (error) => ipcRenderer.send('tui:stream-error', error),
 })
 
-// Local CLI Agent Drivers bridge (claude, codex, grok)
+// Local CLI & ACP Agent Drivers bridge (claude, codex, grok, opencode, kiro, pi, cursor, acp)
 contextBridge.exposeInMainWorld('__YOGATIK_CLI_DRIVERS__', {
   detect: () => ipcRenderer.invoke('cli-drivers:detect'),
   setPath: (engine, binaryPath) => ipcRenderer.invoke('cli-drivers:set-path', { engine, binaryPath }),
   run: (opts) => ipcRenderer.invoke('cli-drivers:run', opts || {}),
+  replyPermission: (opts) => ipcRenderer.invoke('cli-drivers:reply-permission', opts || {}),
+  sendInput: (opts) => ipcRenderer.invoke('cli-drivers:send-input', opts || {}),
+  listInstances: () => ipcRenderer.invoke('cli-drivers:list-instances'),
+  saveInstance: (instance) => ipcRenderer.invoke('cli-drivers:save-instance', instance || {}),
+  deleteInstance: (instanceId) => ipcRenderer.invoke('cli-drivers:delete-instance', instanceId),
   stop: (runId) => ipcRenderer.invoke('cli-drivers:stop', runId),
   list: () => ipcRenderer.invoke('cli-drivers:list'),
   onEvent: (cb) => {
@@ -619,7 +643,7 @@ contextBridge.exposeInMainWorld('__YOGATIK_CLI_DRIVERS__', {
   },
 })
 
-// Local HTTP+SSE Harness & Phone Pairing bridge
+// Local HTTP + WebSocket + SSE Harness, Remote Control, Guest Links & /mcp bridge
 contextBridge.exposeInMainWorld('__YOGATIK_HARNESS__', {
   start: (opts) => ipcRenderer.invoke('harness:start', opts || {}),
   stop: () => ipcRenderer.invoke('harness:stop'),
@@ -628,6 +652,14 @@ contextBridge.exposeInMainWorld('__YOGATIK_HARNESS__', {
   publish: (opts) => ipcRenderer.invoke('harness:publish', opts || {}),
   syncSnapshot: (snapshot) => ipcRenderer.invoke('harness:sync-snapshot', snapshot || {}),
   readTranscript: (threadId) => ipcRenderer.invoke('harness:read-transcript', threadId),
+  createGuestLink: (opts) => ipcRenderer.invoke('harness:create-guest-link', opts || {}),
+  listGuestLinks: () => ipcRenderer.invoke('harness:list-guest-links'),
+  revokeGuestLink: (token) => ipcRenderer.invoke('harness:revoke-guest-link', token),
+  listDevices: () => ipcRenderer.invoke('harness:list-devices'),
+  approveDevice: (opts) => ipcRenderer.invoke('harness:approve-device', opts || {}),
+  revokeDevice: (deviceId) => ipcRenderer.invoke('harness:revoke-device', deviceId),
+  setRequireApproval: (flag) => ipcRenderer.invoke('harness:set-require-approval', flag),
+  detectRoutes: () => ipcRenderer.invoke('harness:detect-routes'),
   onInbound: (cb) => {
     const handler = (_e, data) => { try { cb(data) } catch { /* ignore */ } }
     ipcRenderer.on('harness:inbound', handler)

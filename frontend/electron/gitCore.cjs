@@ -342,9 +342,85 @@ function parseWorktreeList(raw) {
   return worktrees
 }
 
+const CHECKPOINT_REF_PREFIX = 'refs/yogatik/checkpoints'
+
+function sanitizeSegment(raw, fallback = 'default') {
+  const clean = String(raw || '').replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.+/g, '.').replace(/^\.+|\.+$/g, '')
+  return clean ? clean.slice(0, 80) : fallback
+}
+
+function checkpointRefFor(chatId, turnId) {
+  const chat = sanitizeSegment(chatId, 'default')
+  const turn = sanitizeSegment(turnId, String(Date.now()))
+  return `${CHECKPOINT_REF_PREFIX}/${chat}/${turn}`
+}
+
+function isValidCheckpointRef(ref) {
+  const s = String(ref || '').trim()
+  return s.startsWith(`${CHECKPOINT_REF_PREFIX}/`) && VALID_REF.test(s) && !s.includes('..')
+}
+
+function parseCheckpointRefs(raw) {
+  return String(raw || '')
+    .split(REC)
+    .map(r => r.trim())
+    .filter(Boolean)
+    .map(r => {
+      const [ref, oid, date, ...subject] = r.split(FIELD)
+      const rel = String(ref || '').startsWith(`${CHECKPOINT_REF_PREFIX}/`)
+        ? String(ref).slice(CHECKPOINT_REF_PREFIX.length + 1)
+        : String(ref || '')
+      const [chatId = 'default', ...rest] = rel.split('/')
+      return {
+        ref: String(ref || '').trim(),
+        oid: String(oid || '').trim(),
+        chatId,
+        turnId: rest.join('/') || oid,
+        date: String(date || '').trim(),
+        label: subject.join(FIELD).trim() || 'Turn checkpoint',
+      }
+    })
+    .filter(c => isValidCheckpointRef(c.ref))
+}
+
+function normalizeRepoProjectConfig(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const mode = raw.defaultThreadEnvMode === 'worktree' ? 'worktree' : 'local'
+  const scripts = Array.isArray(raw.scripts)
+    ? raw.scripts
+      .filter(s => s && typeof s.name === 'string' && typeof s.command === 'string' && s.command.trim())
+      .slice(0, 50)
+      .map((s) => ({
+        name: String(s.name).trim().slice(0, 64),
+        command: String(s.command).trim().slice(0, 1000),
+        icon: typeof s.icon === 'string' ? s.icon : 'play',
+        runOnWorktreeCreate: Boolean(s.runOnWorktreeCreate),
+        runOnSettle: Boolean(s.runOnSettle),
+        stopOnSettle: Boolean(s.stopOnSettle),
+        previewUrl: typeof s.previewUrl === 'string' ? s.previewUrl.trim() : null,
+        autoOpenPreview: Boolean(s.autoOpenPreview),
+        async: Boolean(s.async),
+      }))
+    : []
+  const ignoreRepositories = Array.isArray(raw.ignoreRepositories)
+    ? raw.ignoreRepositories.filter(p => typeof p === 'string' && p.trim()).map(p => p.trim())
+    : []
+  return {
+    iconPath: typeof raw.iconPath === 'string' ? raw.iconPath.trim() : null,
+    defaultThreadEnvMode: mode,
+    worktreeSubmodules: ['recursive', 'top-level', 'none'].includes(raw.worktreeSubmodules)
+      ? raw.worktreeSubmodules
+      : 'recursive',
+    ignoreRepositories,
+    scripts,
+  }
+}
+
 module.exports = {
   parseStatus, parseStatusV2, parseLog, parseBranches, summarizeStatus,
   operationInProgress, isSafeGitArgs, buildWriteArgs,
   WRITE_OPS, DESTRUCTIVE_OPS, BRANCH_OPS, READ_ONLY, VALID_REF, REC, FIELD,
   parseWorktreeList,
+  CHECKPOINT_REF_PREFIX, checkpointRefFor, isValidCheckpointRef, parseCheckpointRefs,
+  normalizeRepoProjectConfig,
 }

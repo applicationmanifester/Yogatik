@@ -41,10 +41,19 @@ export const IPC_COMMANDS = [
   'local-search',
   'auth:google-desktop',
   'desktop:captureScreen',
+  'desktop:snapshotWindow',
   'desktop:getActiveWindow',
   'desktop:setCompanionMode',
   'desktop:executeAction',
   'desktop:getAiCapabilities',
+  // Git Checkpoints, Project Actions, Browser Picker & Viewport, CLI Drivers, Harness Remote
+  'git_checkpoint_capture', 'git_checkpoint_list', 'git_checkpoint_diff', 'git_checkpoint_restore',
+  'git_project_config',
+  'browser:pick-element', 'browser:set-viewport',
+  'cli-drivers:reply-permission', 'cli-drivers:send-input',
+  'cli-drivers:list-instances', 'cli-drivers:save-instance', 'cli-drivers:delete-instance',
+  'harness:create-guest-link', 'harness:list-guest-links', 'harness:revoke-guest-link',
+  'harness:list-devices', 'harness:approve-device', 'harness:revoke-device', 'harness:detect-routes',
 ] as const
 
 export type IpcCommand = (typeof IPC_COMMANDS)[number]
@@ -123,8 +132,28 @@ export interface IpcContracts {
   'local-search': { query: string; options?: { count?: number; recency?: string; engines?: string; site?: string } }
   'auth:google-desktop': Record<string, never>
   'desktop:captureScreen': Record<string, never>
+  'desktop:snapshotWindow': Record<string, never>
   'desktop:getActiveWindow': Record<string, never>
   'desktop:setCompanionMode': { enable?: boolean }
   'desktop:executeAction': { action: { type: string; text?: string; keys?: string; targetUrl?: string; targetApp?: string } }
   'desktop:getAiCapabilities': { force?: boolean }
+  'git_checkpoint_capture': { ctx?: unknown; turnId?: string; label?: string }
+  'git_checkpoint_list': { ctx?: unknown }
+  'git_checkpoint_diff': { ctx?: unknown; fromRef: string; toRef: string }
+  'git_checkpoint_restore': { ctx?: unknown; ref: string; confirm?: boolean }
+  'git_project_config': { ctx?: unknown }
+  'browser:pick-element': { conversationId?: string; tabId?: string }
+  'browser:set-viewport': { conversationId?: string; tabId?: string; preset: 'fill' | 'mobile' | 'tablet' | 'desktop' }
+  'cli-drivers:reply-permission': { runId: string; requestId: string | number; allow: boolean; optionId?: string }
+  'cli-drivers:send-input': { runId: string; text: string }
+  'cli-drivers:list-instances': Record<string, never>
+  'cli-drivers:save-instance': { id?: string; engine: string; name: string; binaryPath?: string; literalArgs?: string[]; env?: Record<string, string>; isolatedHome?: boolean }
+  'cli-drivers:delete-instance': string
+  'harness:create-guest-link': { threadId?: string; title?: string }
+  'harness:list-guest-links': Record<string, never>
+  'harness:revoke-guest-link': string
+  'harness:list-devices': Record<string, never>
+  'harness:approve-device': { deviceId: string; approved?: boolean }
+  'harness:revoke-device': string
+  'harness:detect-routes': Record<string, never>
 }

@@ -123,7 +123,8 @@ async function buildDiffPreview(tool, args = {}) {
   const { getWorkspaceCtx } = await import('./tools/localFs')
   let before = ''
   try {
-    before = await core.invoke('fs_read', { path: args.path, ctx: getWorkspaceCtx() }) || ''
+    const raw = await core.invoke('fs_read', { path: args.path, ctx: getWorkspaceCtx() })
+    before = typeof raw === 'string' ? raw : (raw?.content || '')
   } catch { before = '' } // new file
 
   let after

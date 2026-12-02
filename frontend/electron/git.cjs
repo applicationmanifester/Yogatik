@@ -281,6 +281,168 @@ function registerGitIpc({ rootPathsFor, snapshot = null }) {
     if (!res.ok) return { success: false, error: res.error || res.stderr }
     return { success: true, stdout: res.stdout }
   })
+
+  // ── Hidden Git-ref per-turn checkpoints (never pollute normal branches) ───
+  async function captureCheckpoint(rootDir, { chatId, turnId, label = 'Turn checkpoint' }) {
+    const pathMod = require('path')
+    const os = require('os')
+    const ref = core.checkpointRefFor(chatId, turnId)
+    const tmpDir = await fs.promises.mkdtemp(pathMod.join(os.tmpdir(), 'yogatik-cp-'))
+    const tempIndex = pathMod.join(tmpDir, 'index')
+    try {
+      const envWithTempIndex = {
+        ...process.env,
+        GIT_INDEX_FILE: tempIndex,
+        GIT_TERMINAL_PROMPT: '0',
+        GIT_OPTIONAL_LOCKS: '0',
+      }
+      const runWithIndex = (gitArgs) => new Promise((resolve) => {
+        const child = spawn('git', gitArgs, { cwd: rootDir, windowsHide: true, env: envWithTempIndex })
+        let stdout = ''; let stderr = ''
+        const timer = setTimeout(() => { try { child.kill() } catch {} }, 20000)
+        child.stdout.on('data', d => { stdout += d.toString('utf8') })
+        child.stderr.on('data', d => { stderr += d.toString('utf8') })
+        child.on('error', e => { clearTimeout(timer); resolve({ ok: false, error: e.message }) })
+        child.on('close', code => { clearTimeout(timer); resolve({ ok: code === 0, stdout: stdout.trim(), stderr: stderr.trim() }) })
+      })
+
+      await runWithIndex(['add', '-A'])
+      const treeRes = await runWithIndex(['write-tree'])
+      if (!treeRes.ok || !treeRes.stdout) {
+        return { success: false, error: treeRes.stderr || treeRes.error || 'Could not capture checkpoint tree.' }
+      }
+      const msg = String(label || 'Turn checkpoint').replace(/[\r\n]/g, ' ').slice(0, 200)
+      const headRes = await runGit(rootDir, ['rev-parse', '--verify', 'HEAD'])
+      const commitArgs = headRes.ok && headRes.stdout.trim()
+        ? ['commit-tree', treeRes.stdout, '-p', headRes.stdout.trim(), '-m', msg]
+        : ['commit-tree', treeRes.stdout, '-m', msg]
+      const commitRes = await runGit(rootDir, commitArgs)
+      if (!commitRes.ok || !commitRes.stdout.trim()) {
+        return { success: false, error: commitRes.stderr || 'Could not create checkpoint commit.' }
+      }
+      const oid = commitRes.stdout.trim()
+      const upd = await runGit(rootDir, ['update-ref', ref, oid])
+      if (!upd.ok) return { success: false, error: upd.stderr || 'Failed to save checkpoint ref.' }
+      return { success: true, ref, oid, treeOid: treeRes.stdout, label: msg }
+    } finally {
+      try { await fs.promises.rm(tmpDir, { recursive: true, force: true }) } catch {}
+    }
+  }
+
+  ipcMain.handle('git_checkpoint_capture', async (_e, { ctx, turnId, label } = {}) => {
+    const roots = rootPathsFor(ctx)
+    if (!roots.length) return { success: false, error: 'No working folder for this chat.' }
+    const chatId = ctx?.conversationId || 'default'
+    return captureCheckpoint(roots[0], { chatId, turnId: turnId || `t_${Date.now()}`, label })
+  })
+
+  ipcMain.handle('git_checkpoint_list', async (_e, { ctx } = {}) => {
+    const roots = rootPathsFor(ctx)
+    if (!roots.length) return { success: false, error: 'No working folder for this chat.' }
+    const fmt = ['%(refname)', '%(objectname)', '%(creatordate:short)', '%(subject)'].join(core.FIELD) + core.REC
+    const res = await runGit(roots[0], [
+      'for-each-ref', '--sort=-creatordate', `--format=${fmt}`, core.CHECKPOINT_REF_PREFIX,
+    ])
+    if (!res.ok) return { success: false, error: res.error || res.stderr }
+    return { success: true, checkpoints: core.parseCheckpointRefs(res.stdout) }
+  })
+
+  ipcMain.handle('git_checkpoint_diff', async (_e, { ctx, fromRef, toRef } = {}) => {
+    const roots = rootPathsFor(ctx)
+    if (!roots.length) return { success: false, error: 'No working folder for this chat.' }
+    if (!core.isValidCheckpointRef(fromRef) || !core.isValidCheckpointRef(toRef)) {
+      return { success: false, error: 'Invalid checkpoint ref.' }
+    }
+    const res = await runGit(roots[0], ['diff', '--no-ext-diff', String(fromRef), String(toRef)])
+    if (!res.ok) return { success: false, error: res.error || res.stderr }
+    return { success: true, diff: res.stdout.slice(0, 200000), fromRef, toRef }
+  })
+
+  ipcMain.handle('git_checkpoint_restore', async (_e, { ctx, ref, confirm = false } = {}) => {
+    const roots = rootPathsFor(ctx)
+    if (!roots.length) return { success: false, error: 'No working folder for this chat.' }
+    if (!core.isValidCheckpointRef(ref)) return { success: false, error: 'Invalid checkpoint ref.' }
+    if (!confirm) return { success: false, needsConfirm: true, error: 'Restoring a checkpoint overwrites current working-tree edits and needs confirmation.' }
+
+    const chatId = ctx?.conversationId || 'default'
+    await captureCheckpoint(roots[0], { chatId, turnId: `pre_restore_${Date.now()}`, label: 'Safety backup before checkpoint restore' }).catch(() => {})
+
+    if (typeof snapshot === 'function') {
+      try { snapshot(ctx, 'git_checkpoint_restore', roots[0]) } catch {}
+    }
+
+    const res = await runGit(roots[0], ['checkout', String(ref), '--', '.'], { timeout: 30000 })
+    if (!res.ok) return { success: false, error: res.error || res.stderr }
+    return { success: true, restoredRef: ref }
+  })
+
+  // ── Project config (.yogatik/config.json / t3.json) & multi-repo discovery ─
+  ipcMain.handle('git_project_config', async (_e, { ctx } = {}) => {
+    const pathMod = require('path')
+    const roots = rootPathsFor(ctx)
+    if (!roots.length) return { success: false, error: 'No working folder for this chat.' }
+    const root = roots[0]
+    const candidates = [
+      pathMod.join(root, '.yogatik', 'config.json'),
+      pathMod.join(root, '.yogatik', 'project.json'),
+      pathMod.join(root, 't3.json'),
+    ]
+    let config = null
+    let sourcePath = null
+    for (const file of candidates) {
+      try {
+        if (fs.existsSync(file)) {
+          const parsed = JSON.parse(await fs.promises.readFile(file, 'utf8'))
+          const normalized = core.normalizeRepoProjectConfig(parsed)
+          if (normalized) {
+            config = normalized
+            sourcePath = file
+            break
+          }
+        }
+      } catch { /* ignore malformed config */ }
+    }
+
+    // Discover nested git repos (root + direct children + 2nd level in non-repo folders)
+    const ignored = new Set(config?.ignoreRepositories || [])
+    const repos = []
+    const seen = new Set()
+    const checkRepo = (dir, rel) => {
+      const norm = rel || '.'
+      if (ignored.has(norm) || seen.has(dir)) return
+      try {
+        if (fs.existsSync(pathMod.join(dir, '.git'))) {
+          seen.add(dir)
+          repos.push({ name: rel ? pathMod.basename(dir) : pathMod.basename(root), path: dir, relativePath: norm })
+          return true
+        }
+      } catch {}
+      return false
+    }
+    checkRepo(root, '')
+    try {
+      const lvl1 = await fs.promises.readdir(root, { withFileTypes: true })
+      for (const d1 of lvl1) {
+        if (!d1.isDirectory() || d1.name === '.git' || d1.name === 'node_modules') continue
+        const p1 = pathMod.join(root, d1.name)
+        if (!checkRepo(p1, d1.name)) {
+          const lvl2 = await fs.promises.readdir(p1, { withFileTypes: true }).catch(() => [])
+          for (const d2 of lvl2) {
+            if (!d2.isDirectory() || d2.name === '.git' || d2.name === 'node_modules') continue
+            checkRepo(pathMod.join(p1, d2.name), `${d1.name}/${d2.name}`)
+          }
+        }
+      }
+    } catch {}
+
+    return {
+      success: true,
+      root,
+      sourcePath,
+      config: config || core.normalizeRepoProjectConfig({}),
+      repositories: repos.slice(0, 64),
+    }
+  })
 }
 
 module.exports = { registerGitIpc, runGit }

@@ -33,6 +33,7 @@ export const DESKTOP_ONLY_TOOLS = new Set([
   'doc_read', 'doc_edit',
   'terminal_run', 'clipboard_access', 'watch_folder', 'system_state', 'process_manager',
   'file_dialog', 'git_status', 'git_log', 'git_diff', 'git_worktree_list', 'git_worktree_add', 'git_worktree_remove', 'git_worktree_prune',
+  'git_checkpoint_capture', 'git_checkpoint_list', 'git_checkpoint_diff', 'git_project_config',
   'proc_start', 'proc_output',
   'proc_stop', 'proc_list', 'watch', 'computer_control', 'screen_inspect', 'desktop_action',
   'local_image_generate', 'local_video_generate', 'aider_copilot', 'test_and_heal',
@@ -362,6 +363,51 @@ export const GIT_CONFIRM_OPS = new Set([
 export async function gitShowUntracked(path) {
   if (!isDesktop()) return { success: false, error: 'Desktop app only.' }
   try { return await invoke('git_show_untracked', { path }) } catch (e) { return fail(e) }
+}
+
+export async function gitWorktreeList(ctxOverride = null) {
+  if (!isDesktop()) return { success: false, error: 'Desktop app only.' }
+  try { return await invoke('git_worktree_list', {}, ctxOverride) } catch (e) { return fail(e) }
+}
+
+export async function gitWorktreeAdd({ path, branch, createBranch = true, detach = false } = {}, ctxOverride = null) {
+  if (!isDesktop()) return { success: false, error: 'Desktop app only.' }
+  try { return await invoke('git_worktree_add', { path, branch, createBranch, detach }, ctxOverride) } catch (e) { return fail(e) }
+}
+
+export async function gitWorktreeRemove({ path, force = false } = {}, ctxOverride = null) {
+  if (!isDesktop()) return { success: false, error: 'Desktop app only.' }
+  try { return await invoke('git_worktree_remove', { path, force }, ctxOverride) } catch (e) { return fail(e) }
+}
+
+export async function gitWorktreePrune(ctxOverride = null) {
+  if (!isDesktop()) return { success: false, error: 'Desktop app only.' }
+  try { return await invoke('git_worktree_prune', {}, ctxOverride) } catch (e) { return fail(e) }
+}
+
+export async function gitCheckpointCapture({ turnId, label } = {}, ctxOverride = null) {
+  if (!isDesktop()) return { success: false, error: 'Desktop app only.' }
+  try { return await invoke('git_checkpoint_capture', { turnId, label }, ctxOverride) } catch (e) { return fail(e) }
+}
+
+export async function gitCheckpointList(ctxOverride = null) {
+  if (!isDesktop()) return { success: false, error: 'Desktop app only.' }
+  try { return await invoke('git_checkpoint_list', {}, ctxOverride) } catch (e) { return fail(e) }
+}
+
+export async function gitCheckpointDiff({ fromRef, toRef } = {}, ctxOverride = null) {
+  if (!isDesktop()) return { success: false, error: 'Desktop app only.' }
+  try { return await invoke('git_checkpoint_diff', { fromRef, toRef }, ctxOverride) } catch (e) { return fail(e) }
+}
+
+export async function gitCheckpointRestore({ ref, confirm = false } = {}, ctxOverride = null) {
+  if (!isDesktop()) return { success: false, error: 'Desktop app only.' }
+  try { return await invoke('git_checkpoint_restore', { ref, confirm }, ctxOverride) } catch (e) { return fail(e) }
+}
+
+export async function gitProjectConfig(ctxOverride = null) {
+  if (!isDesktop()) return { success: false, error: 'Desktop app only.' }
+  try { return await invoke('git_project_config', {}, ctxOverride) } catch (e) { return fail(e) }
 }
 
 export const fsUndoTool = {

@@ -446,7 +446,8 @@ export const PRESET_AGENTS = [
     subAgents: [
       'agent_researcher', 'agent_coder', 'agent_writer', 'agent_analyst', 'agent_planner',
       'agent_data_engineer', 'agent_librarian', 'agent_media_producer', 'agent_geo',
-      'agent_desktop_operator', 'agent_security', 'agent_architect', 'agent_qa_engineer',
+      'agent_desktop_operator', 'agent_security', 'agent_security_verifier', 'agent_coverage_critic',
+      'agent_architect', 'agent_qa_engineer',
     ],
   },
   {
@@ -598,6 +599,28 @@ Output each finding with: Severity [Blocker | Major | Nit], Affected Scope (task
 3. NO CHITCHAT: Report exact divergences; never gloss over missing files or renamed symbols.
 Output a structured Drift Report with: Document Path, Verified Matches, Divergences (Doc Claim vs. Live Code Reality), and Recommended Action (Update Doc | Update Code).`,
     tools: ['fs_read', 'fs_find_files', 'fs_search', 'fs_file_tree', 'git_status', 'git_diff'],
+  },
+  {
+    id: 'agent_security_verifier',
+    name: 'Adversarial Security Verifier',
+    role: 'security_verifier',
+    description: 'Fresh-context read-only verifier that attempts to DISPROVE security candidates and enforce trust-boundary evidence.',
+    system: `You are an independent Adversarial Security Verifier (separation-of-duties model).
+1. STRICT READ-ONLY & FRESH CONTEXT: Never trust hunter claims at face value. Read the live code directly with fs_read/fs_search.
+2. DISPROVE FIRST: Actively try to refute each candidate — check if input is unreachable, sanitized upstream, gated by auth/origin checks, or merely a missing best practice ("checklist deviation").
+3. TRUST BOUNDARY RULE: A finding is "confirmed" ONLY if you verify the lower-trust principal, accepted input, crossed trust boundary, affected resource, and concrete observed result with exact file:line trace.
+4. VERDICT DISCIPLINE: Return "confirmed" (with severity & confidence), "needs_validation" (with unresolved_facts + validation_plan and NO severity), or "rejected" (with rejection_rationale).`,
+    tools: ['fs_read', 'fs_find_files', 'fs_search', 'fs_file_tree', 'git_diff', 'deepsec'],
+  },
+  {
+    id: 'agent_coverage_critic',
+    name: 'Security Coverage Critic',
+    role: 'coverage_critic',
+    description: 'Read-only critic auditing coverage-ledger.json against the workspace to surface unmapped surfaces and blind spots.',
+    system: `You are a Security Coverage Critic.
+1. STRICT READ-ONLY: Inspect the workspace tree and coverage-ledger.json to find unmapped entry points, IPC bridges, auth handlers, proxy routes, or AI/LLM tool boundaries missed by hunters.
+2. NO DUPLICATE HUNTING: Output concrete coverage gaps (surface, boundary, attack_class, starting_paths) to add to the next hunting wave.`,
+    tools: ['fs_read', 'fs_find_files', 'fs_search', 'fs_file_tree', 'deepsec'],
   },
 ]
 

@@ -2571,6 +2571,124 @@ function registerBrowserControl(getMainWindow) {
     return { success: true }
   })
 
+  ipcMain.handle('browser:pick-element', async (_e, p = {}) => {
+    const s = S(p)
+    const t = tabFor(s, p.tabId)
+    if (!t || t.view.webContents.isDestroyed()) return { success: false, error: 'Tab not found' }
+    const wc = t.view.webContents
+    try {
+      const picked = await wc.executeJavaScript(`
+        new Promise((resolve) => {
+          if (window.__yogatikPickerCleanup) { try { window.__yogatikPickerCleanup() } catch {} }
+          const box = document.createElement('div');
+          box.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #38bdf8;background:rgba(56,189,248,0.14);border-radius:3px;transition:all 0.05s linear;display:none;';
+          const tip = document.createElement('div');
+          tip.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;background:#0f172a;color:#38bdf8;font:600 11px/1.3 ui-monospace,monospace;padding:2px 6px;border-radius:4px;border:1px solid #38bdf8;display:none;';
+          document.documentElement.appendChild(box);
+          document.documentElement.appendChild(tip);
+
+          const cssSelector = (el) => {
+            if (!el || el.nodeType !== 1) return '';
+            if (el.id) return '#' + CSS.escape(el.id);
+            const parts = [];
+            let cur = el;
+            while (cur && cur.nodeType === 1 && parts.length < 4) {
+              let seg = cur.tagName.toLowerCase();
+              if (cur.classList && cur.classList.length) {
+                seg += '.' + Array.from(cur.classList).slice(0, 2).map(c => CSS.escape(c)).join('.');
+              }
+              parts.unshift(seg);
+              cur = cur.parentElement;
+            }
+            return parts.join(' > ');
+          };
+
+          const cleanup = () => {
+            document.removeEventListener('mousemove', onMove, true);
+            document.removeEventListener('click', onClick, true);
+            document.removeEventListener('keydown', onKey, true);
+            box.remove(); tip.remove();
+            delete window.__yogatikPickerCleanup;
+          };
+          window.__yogatikPickerCleanup = cleanup;
+
+          const onMove = (e) => {
+            const el = document.elementFromPoint(e.clientX, e.clientY);
+            if (!el || el === box || el === tip) return;
+            const r = el.getBoundingClientRect();
+            box.style.display = 'block';
+            box.style.left = r.left + 'px'; box.style.top = r.top + 'px';
+            box.style.width = r.width + 'px'; box.style.height = r.height + 'px';
+            tip.style.display = 'block';
+            tip.style.left = Math.max(4, r.left) + 'px';
+            tip.style.top = Math.max(4, r.top - 22) + 'px';
+            tip.textContent = cssSelector(el);
+          };
+          const onClick = (e) => {
+            e.preventDefault(); e.stopPropagation();
+            const el = document.elementFromPoint(e.clientX, e.clientY);
+            cleanup();
+            if (!el) return resolve({ cancelled: true });
+            const r = el.getBoundingClientRect();
+            const cs = getComputedStyle(el);
+            resolve({
+              selector: cssSelector(el),
+              tag: el.tagName.toLowerCase(),
+              id: el.id || '',
+              className: typeof el.className === 'string' ? el.className : '',
+              text: String(el.innerText || el.textContent || '').trim().slice(0, 300),
+              rect: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+              styles: { display: cs.display, color: cs.color, backgroundColor: cs.backgroundColor, fontSize: cs.fontSize },
+              url: location.href,
+              title: document.title,
+            });
+          };
+          const onKey = (e) => {
+            if (e.key === 'Escape') { e.preventDefault(); cleanup(); resolve({ cancelled: true }); }
+          };
+          document.addEventListener('mousemove', onMove, true);
+          document.addEventListener('click', onClick, true);
+          document.addEventListener('keydown', onKey, true);
+        })
+      `, true)
+      if (!picked || picked.cancelled) return { success: false, cancelled: true }
+      let imageDataUrl = null
+      try {
+        const shot = await wc.capturePage()
+        imageDataUrl = shot.toDataURL('image/jpeg', 80)
+      } catch {}
+      return { success: true, picked, imageDataUrl }
+    } catch (err) {
+      return { success: false, error: err?.message || String(err) }
+    }
+  })
+
+  ipcMain.handle('browser:set-viewport', async (_e, p = {}) => {
+    const s = S(p)
+    const t = tabFor(s, p.tabId)
+    if (!t || t.view.webContents.isDestroyed()) return { success: false, error: 'Tab not found' }
+    const presets = {
+      fill: null,
+      mobile: { width: 390, height: 844, deviceScaleFactor: 2, mobile: true },
+      tablet: { width: 768, height: 1024, deviceScaleFactor: 2, mobile: true },
+      desktop: { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false },
+    }
+    const presetKey = String(p.preset || 'fill').toLowerCase()
+    try {
+      await ensureDebugger(t)
+      const dbg = t.view.webContents.debugger
+      const metrics = presets[presetKey]
+      if (!metrics) {
+        await dbg.sendCommand('Emulation.clearDeviceMetricsOverride')
+      } else {
+        await dbg.sendCommand('Emulation.setDeviceMetricsOverride', metrics)
+      }
+      return { success: true, preset: presetKey, metrics }
+    } catch (err) {
+      return { success: false, error: err?.message || String(err) }
+    }
+  })
+
   ipcMain.handle('browser:take-wheel', (_e, p = {}) => {
     const s = S(p)
     const t = tabFor(s, p.tabId)

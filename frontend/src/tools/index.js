@@ -66,6 +66,7 @@ import {
 } from './independentTools'
 import { visualVerifyTool } from './visualVerify'
 import { askUserTool, setUserQuestionHandler } from './askUser'
+import { requestSecretTool } from './requestSecret'
 import { conceptGraphTool } from './conceptGraphTool'
 import { driveCycleTool } from './driveCycleTool'
 import { calibrationTool } from './calibrationTool'
@@ -111,6 +112,7 @@ import { videoEditTool } from './videoEdit'
 import {
   gitStatusTool, gitLogTool, gitDiffTool,
   gitWorktreeListTool, gitWorktreeAddTool, gitWorktreeRemoveTool, gitWorktreePruneTool,
+  gitCheckpointCaptureTool, gitCheckpointListTool, gitCheckpointDiffTool, gitProjectConfigTool,
   procStartTool, procOutputTool, procStopTool, procListTool, watchTool,
 } from './devTools'
 import {
@@ -442,6 +444,11 @@ const ALL_TOOLS = {
   git_worktree_add: gitWorktreeAddTool,
   git_worktree_remove: gitWorktreeRemoveTool,
   git_worktree_prune: gitWorktreePruneTool,
+  git_checkpoint_capture: gitCheckpointCaptureTool,
+  git_checkpoint_list: gitCheckpointListTool,
+  git_checkpoint_diff: gitCheckpointDiffTool,
+  git_project_config: gitProjectConfigTool,
+  request_secret: requestSecretTool,
   proc_start: procStartTool,
   proc_output: procOutputTool,
   proc_stop: procStopTool,

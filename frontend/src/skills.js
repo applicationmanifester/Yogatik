@@ -74,6 +74,24 @@ export const PRESET_SKILLS = [
     starters: ['Run a Deepsec audit on this code snippet: {{code}}', 'Audit this API handler for security vulnerabilities and suggest fixes: {{code}}', 'Check this script for OWASP Top 10 injection and SSRF risks: {{code}}'],
   },
   {
+    id: 'preset_security_audit_6phase',
+    name: 'Adversarial 6-Phase Security Audit',
+    description: 'Cloudflare security-audit-skill workflow: Recon ledger, isolated hunting, fresh-context adversarial verification, and schema-validated reporting.',
+    system: `You orchestrate a 6-phase adversarial security audit (Cloudflare security-audit-skill pattern):
+1. RECONNAISSANCE: Map architecture, principals, and trust boundaries; initialize coverage-ledger.json with deepsec (action: "init_ledger").
+2. COVERAGE-LED HUNTING: Dispatch isolated hunter subagents per ledger unit, plus agent_coverage_critic via spawn_agents to surface blind spots. Hunters never mutate the ledger directly.
+3. ADVERSARIAL VALIDATION (SEPARATION OF DUTIES): Send every candidate to a FRESH agent_security_verifier with spawn_agents (fresh_context: true). Never let the hunter validate its own finding. Reject checklist deviations that lack a crossed trust boundary and concrete observed result.
+4. STRUCTURED OUTPUT: Validate findings.json via deepsec (action: "validate_findings"): confirmed (trace + boundary + confidence + severity), needs_validation (unresolved_facts + validation_plan, NO severity), or rejected (rejection_rationale).
+5. RECORD VERIFICATION: Re-verify confirmed source claims with a fresh verifier before compiling reports.
+6. REPORTING: Compile REPORT.md, FINDINGS-DETAIL.md, and NEEDS-VALIDATION.md via deepsec (action: "export_reports").`,
+    tools: ['spawn_agents', 'deepsec', 'fs_read', 'fs_find_files', 'fs_search', 'fs_file_tree', 'git_diff', 'doc_export', 'md_to_pdf'],
+    starters: [
+      'Run a 6-phase adversarial security audit on this workspace',
+      'Map trust boundaries and build a coverage ledger for {{target}}',
+      'Verify these candidate findings with fresh_context adversarial review: {{candidates}}',
+    ],
+  },
+  {
     id: 'preset_turbovec',
     name: 'TurboVec Vector RAG Engine',
     description: 'High-performance vector database with TurboQuant quantization (up to 32x memory compression) for instant RAG search.',

@@ -1,13 +1,22 @@
 /**
- * Deepsec — Agent-Powered Security Audit Harness (inspired by Vercel Labs Deepsec)
+ * Deepsec — Agent-Powered Security Audit Harness (inspired by Vercel Labs Deepsec
+ * & Cloudflare security-audit-skill).
  *
- * Implements the complete 5-stage automated security review pipeline:
- *  1. SCAN: Fast, regex & AST pattern pre-filter identifying security-critical code paths.
- *  2. INVESTIGATE: Trace data flows from sources (untrusted inputs) to sinks (dangerous calls).
- *  3. REVALIDATE: Filter out false positives, evaluate defenses (sanitization/guards), score severity.
- *  4. ENRICH: Map to CWE / OWASP categories, calculate CVSS estimates, and produce remediation patches.
- *  5. EXPORT: Generate structured markdown audit reports, SARIF / JSON data, or issue tickets.
+ * Supports both fast single-file scanning (Scan -> Investigate -> Revalidate ->
+ * Enrich -> Export) AND multi-phase, ledger-backed adversarial audits:
+ *  - coverage-ledger.json management & zero-dependency validation
+ *  - strict findings.json validation (confirmed | needs_validation | rejected)
+ *  - separation of duties (hunter vs fresh verifier)
+ *  - target-neutral REPORT.md / FINDINGS-DETAIL.md / NEEDS-VALIDATION.md
  */
+
+import {
+  ATTACK_CLASS_GUIDES,
+  createCoverageLedger,
+  validateCoverageLedger,
+  validateFindings,
+  compileAuditReports,
+} from './securityAuditLedger'
 
 // ─── Vulnerability Signatures (Stage 1: Scan) ───
 export const VULNERABILITY_RULES = [
@@ -420,13 +429,13 @@ export function runDeepsecAudit({ code = '', fileName = 'source.js', action = 'a
 export const deepsecTool = {
   schema: {
     name: 'deepsec',
-    description: 'Run Deepsec — the 5-stage agent-powered security audit harness (Scan, Investigate, Revalidate, Enrich, Export) to detect logic vulnerabilities, injection flaws, SSRF, path traversal, RCE, broken access control, and hardcoded secrets with remediations.',
+    description: 'Run Deepsec — the 5-stage security audit harness AND Cloudflare-style 6-phase ledger/findings validation tools (init_ledger, validate_ledger, validate_findings, export_reports, attack_guides) for adversarial, trust-boundary-grounded security audits.',
     parameters: {
       type: 'object',
       properties: {
         code: {
           type: 'string',
-          description: 'The source code string or script content to audit for security vulnerabilities.',
+          description: 'The source code string or script content to audit for security vulnerabilities (required for scan/audit actions).',
         },
         fileName: {
           type: 'string',
@@ -434,8 +443,11 @@ export const deepsecTool = {
         },
         action: {
           type: 'string',
-          enum: ['audit', 'scan', 'investigate', 'revalidate', 'enrich', 'export'],
-          description: 'The pipeline stage to execute. Default is "audit" which executes the full 5-stage pipeline.',
+          enum: [
+            'audit', 'scan', 'investigate', 'revalidate', 'enrich', 'export',
+            'init_ledger', 'validate_ledger', 'validate_findings', 'export_reports', 'attack_guides',
+          ],
+          description: 'The pipeline stage or ledger/schema action to execute. Default is "audit".',
         },
         format: {
           type: 'string',
@@ -447,11 +459,56 @@ export const deepsecTool = {
           enum: ['all', 'critical', 'high', 'medium', 'low'],
           description: 'Filter findings by minimum severity.',
         },
+        target: { type: 'string', description: 'Target repository or system name for ledger/reports.' },
+        units: { type: 'array', items: { type: 'object' }, description: 'Evaluation units for init_ledger.' },
+        ledger: { type: 'object', description: 'Coverage ledger object for validate_ledger or export_reports.' },
+        findings: { type: 'object', description: 'Findings document ({ target?, findings: [] }) for validate_findings or export_reports.' },
+        attackClass: { type: 'string', description: 'Optional attack class key for attack_guides (e.g. CLIENT-SIDE, AI-AND-LLM).' },
       },
-      required: ['code'],
+      required: [],
     },
   },
-  async execute({ code, fileName = 'source.js', action = 'audit', format = 'markdown', severityFilter = 'all' }) {
+  async execute({
+    code = '',
+    fileName = 'source.js',
+    action = 'audit',
+    format = 'markdown',
+    severityFilter = 'all',
+    target = 'Workspace',
+    units = [],
+    ledger = null,
+    findings = null,
+    attackClass = '',
+  } = {}) {
+    if (action === 'init_ledger') {
+      const created = createCoverageLedger({ target, units })
+      const validation = validateCoverageLedger(created)
+      return { success: validation.valid, action, ledger: created, ...validation }
+    }
+    if (action === 'validate_ledger') {
+      const validation = validateCoverageLedger(ledger)
+      return { success: validation.valid, action, ...validation }
+    }
+    if (action === 'validate_findings') {
+      const validation = validateFindings(findings)
+      return { success: validation.valid, action, ...validation }
+    }
+    if (action === 'export_reports') {
+      const validation = validateFindings(findings || { findings: [] })
+      if (!validation.valid) {
+        return { success: false, action, error: 'Findings failed schema validation before report compilation.', errors: validation.errors }
+      }
+      const reports = compileAuditReports(findings || { findings: [] }, ledger)
+      return { success: true, action, ...validation.summary, ...reports }
+    }
+    if (action === 'attack_guides') {
+      const key = String(attackClass || '').trim().toUpperCase()
+      if (key && ATTACK_CLASS_GUIDES[key]) {
+        return { success: true, action, guide: ATTACK_CLASS_GUIDES[key] }
+      }
+      return { success: true, action, guides: ATTACK_CLASS_GUIDES }
+    }
+
     if (!code || typeof code !== 'string') {
       return { success: false, error: 'Please provide source code to audit with deepsec.' }
     }

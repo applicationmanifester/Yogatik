@@ -40,6 +40,7 @@ import { generateCanary, checkCanaryLeak } from './tools/guardrails'
 import { logError, logWatchdogEvent } from './errorLog'
 import { buildToolPrompt, parseToolCalls, formatToolResults, stripToolCallSyntax } from './promptedTools'
 import { splitReasoning, visibleAnswer } from './reasoning'
+import { canRecoverReasoningOnly, buildRecoveryMessages, RECOVERY_DEFAULTS } from './recovery'
 import { setVisionContext } from './tools/see'
 import { describeWithoutModel } from './vision/source'
 import { formatVisualContextPrompt } from './vision/visualContextPackage'
@@ -529,6 +530,8 @@ const FILE_ACCESS_TOOLS = {
 const UNTRUSTED_TOOLS = new Set([
   'web_search', 'web_extract', 'deep_research', 'link_preview', 'rss_feed',
   'youtube', 'browser_control', 'browser_autopilot', 'identify',
+  'agent_reach', 'lightpanda', 'firecrawl', 'scrapling_scrape',
+  'social_search', 'wikipedia', 'scholar', 'stackoverflow', 'archive', 'job_search',
 ])
 const isUntrustedTool = (name) => UNTRUSTED_TOOLS.has(name) || String(name || '').startsWith('mcp__')
 
@@ -1505,6 +1508,34 @@ function safelyParseToolArgs(raw) {
           parsedArgs: { pattern, limit: 30 },
         })
         onStatus?.('📂 Exploring project structure to execute planned fixes…')
+      }
+    }
+
+    // Bounded 1-shot checkpoint recovery when a turn produced only reasoning (<think>)
+    // with zero visible text and zero tool calls (stream cut or silent empty stop).
+    if (toolCallsToProcess.length === 0 && !visibleAnswer(roundContent)) {
+      const { reasoning: extractedReasoning } = splitReasoning(roundContent)
+      const outcome = {
+        sawReasoning: Boolean(extractedReasoning),
+        sawText: false,
+        sawToolCall: false,
+        reasoningText: extractedReasoning,
+      }
+      if (canRecoverReasoningOnly(outcome)) {
+        onStatus?.('🔄 Recovering final answer from reasoning checkpoint…')
+        const savedTools = tools
+        const savedMaxTokens = maxTokens
+        tools = null
+        maxTokens = Math.min(maxTokens || RECOVERY_DEFAULTS.maxOutputTokens, RECOVERY_DEFAULTS.maxOutputTokens)
+        const recoveryMsgs = buildRecoveryMessages(messages, extractedReasoning)
+        messages.length = 0
+        messages.push(...recoveryMsgs)
+        try {
+          await processStream()
+        } finally {
+          tools = savedTools
+          maxTokens = savedMaxTokens
+        }
       }
     }
 

@@ -26,6 +26,8 @@ interface YogatikConfig {
   workingDir?: string
   headless?: boolean
   autoApprove?: boolean
+  defaultThreadEnvMode?: 'local' | 'worktree'
+  scripts?: Array<{ name: string; command: string; runOnWorktreeCreate?: boolean; previewUrl?: string; autoOpenPreview?: boolean; stopOnSettle?: boolean }>
 }
 
 interface CLIOptions {
@@ -35,6 +37,9 @@ interface CLIOptions {
   headless?: boolean
   config?: string
   autoApprove?: boolean
+  triage?: boolean
+  init?: boolean
+  tui?: boolean
   version?: boolean
 }
 
@@ -119,6 +124,7 @@ async function main() {
     .option('--auto-approve', 'Auto-approve all tool calls')
     .option('--config <path>', 'Path to config file')
     .option('--init', 'Initialize .yogatik/config.json in current directory')
+    .option('--triage', 'Collect diagnostics and launch a Yogatik triage thread')
     .option('--tui', 'Launch Terminal UI mode')
     .action(async (prompt: string | undefined, options: CLIOptions) => {
       const cwd = resolve(options.cwd || process.cwd())
@@ -131,13 +137,30 @@ async function main() {
         ...(options.headless && { headless: options.headless }),
         ...(options.autoApprove && { autoApprove: options.autoApprove }),
       }
+
+      if (options.triage) {
+        const triagePrompt = [
+          'Triage issue in Yogatik workspace:',
+          `- Node: ${process.version} (${process.platform}/${process.arch})`,
+          `- CWD: ${cwd}`,
+          prompt ? `- Problem: ${prompt}` : '',
+        ].filter(Boolean).join('\n')
+        const deepLink = buildDeepLink({ ...options, cwd, prompt: triagePrompt })
+        console.log(chalk.cyan('Opening Yogatik Triage thread…'))
+        await open(deepLink)
+        return
+      }
       
       if (options.init) {
         saveConfig(cwd, {
           model: 'gpt-4',
+          defaultThreadEnvMode: 'local',
           tools: ['fs_read', 'fs_write', 'fs_edit', 'fs_search', 'terminal_run', 'git_status'],
           rules: 'Follow AGENTS.md in repo root if present.',
           workingDir: '.',
+          scripts: [
+            { name: 'Test', command: 'npm test', runOnWorktreeCreate: false },
+          ],
         })
         console.log(chalk.green('✓ Created .yogatik/config.json'))
         return

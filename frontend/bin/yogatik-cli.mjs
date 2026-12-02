@@ -115,6 +115,7 @@ function printHelp() {
   console.log(`    ${C.yellow}/files [filter]${C.reset}  List files in the workspace (e.g. /files src)`)
   console.log(`    ${C.yellow}/read <file>${C.reset}     Quick preview of a local file`)
   console.log(`    ${C.yellow}/git${C.reset}             Show git status and active branch diff summary`)
+  console.log(`    ${C.yellow}/triage${C.reset}          Collect OS, git & runtime diagnostic bundle for issue triage`)
   console.log(`    ${C.yellow}/run <command>${C.reset}   Execute terminal command directly from Yogatik`)
   console.log(`    ${C.yellow}/calc <math>${C.reset}     Run Yogatik built-in mathematical evaluator`)
   console.log(`    ${C.yellow}/clear${C.reset}           Clear terminal screen and reset view`)
@@ -394,6 +395,18 @@ async function main() {
       readFilePreview(file)
     } else if (input === '/git') {
       showGit()
+    } else if (input === '/triage') {
+      let gitStat = ''
+      try { gitStat = execSync('git status -sb', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() } catch { gitStat = 'not a git repo' }
+      const triagePrompt = [
+        'Investigate an issue in this Yogatik workspace. Ask before editing files or posting anything.',
+        `- Node: ${process.version} (${process.platform}/${process.arch})`,
+        `- Workspace: ${WORKSPACE_DIR}`,
+        `- Git: ${gitStat}`,
+      ].join('\n')
+      console.log(`\n  ${C.cyan}Triage Bundle Prepared:${C.reset}\n${triagePrompt}\n`)
+      if (activeProvider === 'ollama') await streamOllama(triagePrompt)
+      else await streamCloud(triagePrompt)
     } else if (input === '/bot' || input.startsWith('/bot ')) {
       await checkBotGateway()
     } else if (input.startsWith('/run ')) {

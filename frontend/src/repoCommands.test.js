@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseCommandFile, commandToSkill, mergeRepoCommands } from './repoCommands'
+import { parseCommandFile, parseSkillBundle, commandToSkill, mergeRepoCommands } from './repoCommands'
 
 describe('parseCommandFile', () => {
   it('reads YAML-ish frontmatter and body', () => {
@@ -75,5 +75,26 @@ describe('mergeRepoCommands', () => {
   it('handles empty inputs', () => {
     expect(mergeRepoCommands([], [])).toEqual([])
     expect(mergeRepoCommands(null, null)).toEqual([])
+  })
+})
+
+describe('parseSkillBundle', () => {
+  it('parses SKILL.md with references, schemas, and scripts metadata', () => {
+    const bundle = parseSkillBundle(
+      'security-audit',
+      '---\nname: Security Audit\ndescription: Six-phase audit\ntools: fs_read, deepsec\n---\nRun 6-phase audit.',
+      {
+        references: ['CLIENT-SIDE.md', 'AI-AND-LLM.md'],
+        schemas: ['report-schema.json'],
+        scripts: ['validate-findings.cjs'],
+      }
+    )
+    expect(bundle.name).toBe('Security Audit')
+    expect(bundle.tools).toEqual(['fs_read', 'deepsec'])
+    expect(bundle.file).toBe('security-audit/SKILL.md')
+    expect(bundle.system).toContain('Run 6-phase audit.')
+    expect(bundle.system).toContain('CLIENT-SIDE.md, AI-AND-LLM.md')
+    expect(bundle.system).toContain('report-schema.json')
+    expect(bundle.system).toContain('validate-findings.cjs')
   })
 })

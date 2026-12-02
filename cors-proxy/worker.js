@@ -64,7 +64,7 @@ function resolveCorsOrigin(requestOrigin, env) {
   if (!configured) return '*';
   const allowlist = String(configured).split(',').map(s => s.trim()).filter(Boolean);
   if (allowlist.length === 0) return '*';
-  return allowlist.includes(requestOrigin) ? requestOrigin : allowlist[0];
+  return allowlist.includes(requestOrigin) ? requestOrigin : null;
 }
 
 function checkRateLimit(origin, targetHostname) {
@@ -87,14 +87,14 @@ function checkRateLimit(origin, targetHostname) {
   // Per-origin total
   entry.count++;
   if (entry.count > RATE_LIMIT_MAX_REQUESTS) {
-    return { allowed: false, reason: 'origin' };
+    return { allowed: false, reason: 'origin', windowStart: entry.windowStart, now };
   }
 
   // Per-origin per-target sub-limit
   const targetCount = entry.targets.get(targetHostname) || 0;
   entry.targets.set(targetHostname, targetCount + 1);
   if (targetCount + 1 > RATE_LIMIT_MAX_PER_TARGET) {
-    return { allowed: false, reason: 'target' };
+    return { allowed: false, reason: 'target', windowStart: entry.windowStart, now };
   }
 
   return { allowed: true };
@@ -106,6 +106,10 @@ export default {
     const target = url.searchParams.get('target') || request.headers.get('x-target-url');
     const origin = request.headers.get('origin') || 'unknown';
     const corsOrigin = resolveCorsOrigin(origin, env);
+
+    if (corsOrigin === null) {
+      return new Response('Origin not allowed', { status: 403 });
+    }
     
     if (!target) {
       return new Response('Missing target parameter', { status: 400 });
@@ -134,7 +138,7 @@ export default {
     // Rate limiting: per-origin + per-origin-per-target
     const rateLimit = checkRateLimit(origin, targetUrl.hostname);
     if (!rateLimit.allowed) {
-      const retryAfter = Math.ceil((rateLimit.windowStart + RATE_LIMIT_WINDOW_MS - now) / 1000);
+      const retryAfter = Math.ceil((rateLimit.windowStart + RATE_LIMIT_WINDOW_MS - rateLimit.now) / 1000);
       return new Response('Rate limit exceeded', { 
         status: 429,
         headers: {
@@ -193,5 +197,8 @@ export default {
         statusText: response.statusText,
         headers: responseHeaders
       });
-n    } catch (err) {
-n      return new Response(`Upstream error: ${err.message}`, { status: 502 });nn    }nn  }nn};
+    } catch (err) {
+      return new Response(`Upstream error: ${err.message}`, { status: 502 });
+    }
+  }
+};

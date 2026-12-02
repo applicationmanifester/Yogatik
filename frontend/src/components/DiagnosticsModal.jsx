@@ -167,6 +167,22 @@ export function DiagnosticsModal({ onClose, embedded = false, respond = null }) 
             <button
               type="button"
               className="error-btn-secondary"
+              onClick={() => {
+                try {
+                  const report = getDiagnosticsReport()
+                  window.dispatchEvent(new CustomEvent('yogatik:start-triage', { detail: { report } }))
+                  onClose?.()
+                } catch {}
+              }}
+              title="Open a fresh triage chat with diagnostics pre-attached"
+              style={{ padding: '4px 10px', fontSize: 11, color: '#38bdf8', borderColor: 'rgba(56,189,248,0.35)' }}
+            >
+              <Zap size={12} />
+              <span>Triage with AI</span>
+            </button>
+            <button
+              type="button"
+              className="error-btn-secondary"
               onClick={handleCopy}
               title="Copy JSON Diagnostics Report"
               style={{ padding: '4px 10px', fontSize: 11 }}

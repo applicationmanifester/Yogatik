@@ -17,6 +17,7 @@ export const SKILL_CATEGORIES = [
   { id: 'science', label: 'Scientific & Bio', icon: 'Atom' },
   { id: 'documents', label: 'Documents & Reading', icon: 'FileText' },
   { id: 'product_growth', label: 'Product & CRO', icon: 'TrendingUp' },
+  { id: 'gamedev', label: 'Game Development', icon: 'Gamepad2' },
 ]
 
 export const AUTONOMOUS_WORKFLOWS = [
@@ -70,6 +71,18 @@ export const AUTONOMOUS_WORKFLOWS = [
       { step: 2, skill: 'api-design-principles', label: 'REST / tRPC API Contracts' },
       { step: 3, skill: 'react-patterns', label: 'Reactive Component Implementation' },
       { step: 4, skill: 'webapp-testing', label: 'Playwright E2E UI Flow' },
+    ],
+  },
+  {
+    id: 'wf_gamedev_prototype',
+    name: 'Game Dev Prototype & Feel Loop',
+    description: 'Detect engine context, scaffold core gameplay loop, tune game feel (hit-stop, camera, audio), and verify in browser.',
+    category: 'gamedev',
+    steps: [
+      { step: 1, skill: 'brainstorming', label: 'Core Loop & Engine Detection' },
+      { step: 2, skill: 'frontend-design', label: 'HUD, Controls & Input Mapping' },
+      { step: 3, skill: 'performance-profiling', label: '60fps Frame Budget & Polish' },
+      { step: 4, skill: 'webapp-testing', label: 'Playtest & Input Verification' },
     ],
   },
   {

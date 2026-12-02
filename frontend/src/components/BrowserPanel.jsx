@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react'
 import {
   ExternalLink, X, ArrowLeft, ArrowRight, RotateCw, Plus,
   ZoomIn, ZoomOut, Search, Download, FolderOpen, Eye, Layers, Check, Sparkles, Compass, RefreshCw,
+  Crosshair, Smartphone,
 } from 'lucide-react'
 
 const sessionKeyFor = (conversationId) => conversationId || '__default__'
@@ -65,6 +66,37 @@ export function BrowserPanel({ conversationId, url, onPopOut, onClose, occluded 
   const [downloads, setDownloads] = useState([])
   const [downloadsOpen, setDownloadsOpen] = useState(false)
   const [indexState, setIndexState] = useState(null) // null | 'indexing' | 'indexed' | 'error'
+  const [pickingElement, setPickingElement] = useState(false)
+  const [viewportPreset, setViewportPreset] = useState('fill')
+
+  const handlePickElement = async () => {
+    const b = br()
+    if (!b?.pickElement || pickingElement) return
+    setPickingElement(true)
+    try {
+      const res = await b.pickElement({ conversationId, tabId: nav.activeTabId })
+      if (res?.success && res.picked) {
+        const p = res.picked
+        const snippet = `<${p.tag}> "${p.text || ''}" styles=${JSON.stringify(p.styles || {})} rect=${JSON.stringify(p.rect || {})}`
+        window.dispatchEvent(new CustomEvent('yogatik:add-context-chip', {
+          detail: {
+            type: 'browser-element',
+            label: p.selector || p.tag,
+            selector: p.selector,
+            url: p.url || nav.url,
+            snippet,
+            imageDataUrl: res.imageDataUrl || null,
+          },
+        }))
+      }
+    } catch { /* ignore cancel */ }
+    setPickingElement(false)
+  }
+
+  const handleViewportChange = async (preset) => {
+    setViewportPreset(preset)
+    await br()?.setViewport?.({ conversationId, tabId: nav.activeTabId, preset }).catch(() => {})
+  }
 
   const handleIndexCurrentPage = async () => {
     const targetUrl = nav.url || url
@@ -416,6 +448,30 @@ export function BrowserPanel({ conversationId, url, onPopOut, onClose, occluded 
               </div>
             )}
           </div>
+          <button
+            className={`artifact-btn${pickingElement ? ' active' : ''}`}
+            onClick={handlePickElement}
+            title="Pick a page element to attach as Composer Context Chip"
+            aria-label="Pick Element"
+            style={{
+              background: pickingElement ? 'rgba(56, 189, 248, 0.25)' : undefined,
+              color: pickingElement ? '#38bdf8' : undefined,
+            }}
+          >
+            <Crosshair size={14} />
+          </button>
+          <select
+            aria-label="Browser viewport preset"
+            title="Responsive viewport preset"
+            value={viewportPreset}
+            onChange={(e) => handleViewportChange(e.target.value)}
+            style={{ fontSize: 11, padding: '2px 4px', background: 'transparent', color: 'inherit', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 5 }}
+          >
+            <option value="fill">Fill</option>
+            <option value="mobile">Mobile 390×844</option>
+            <option value="tablet">Tablet 768×1024</option>
+            <option value="desktop">Desktop 1280×800</option>
+          </select>
           <button
             className={`artifact-btn${inspectorOpen ? ' active' : ''}`}
             onClick={() => setInspectorOpen((v) => !v)}

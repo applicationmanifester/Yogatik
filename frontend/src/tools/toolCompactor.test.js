@@ -32,4 +32,37 @@ describe('toolCompactor', () => {
     expect(compacted.endsWith('END')).toBe(true)
     expect(compacted).toContain('characters compacted')
   })
+
+  it('compacts git diff while preserving file headers, hunks, and +/- counts', () => {
+    const contextLines = Array.from({ length: 30 }, (_, i) => ` context line ${i}`).join('\n')
+    const diff = [
+      'diff --git a/src/app.js b/src/app.js',
+      'index 1111111..2222222 100644',
+      '--- a/src/app.js',
+      '+++ b/src/app.js',
+      '@@ -1,40 +1,40 @@',
+      contextLines,
+      '-const oldVal = 1',
+      '+const newVal = 2',
+      contextLines,
+    ].join('\n')
+    const out = compactToolResult(diff, 2000)
+    expect(out).toContain('src/app.js')
+    expect(out).toContain('@@ -1,40 +1,40 @@')
+    expect(out).toContain('-const oldVal = 1')
+    expect(out).toContain('+const newVal = 2')
+    expect(out).toContain('+1 -1')
+    expect(out.length).toBeLessThan(diff.length)
+  })
+
+  it('groups grep matches by file and deduplicates repeated log lines', () => {
+    const grepLines = Array.from({ length: 20 }, (_, i) => `src/file${i % 2}.js:${i + 1}:const match${i} = true`).join('\n')
+    const grepOut = compactToolResult(grepLines, 5000)
+    expect(grepOut).toContain('src/file0.js (10 matches):')
+    expect(grepOut).toContain('src/file1.js (10 matches):')
+
+    const logLines = Array.from({ length: 25 }, () => '2026-12-02T10:00:00Z INFO heartbeat ok').join('\n')
+    const logOut = compactToolResult(logLines, 5000)
+    expect(logOut).toContain('[repeated 25x]')
+  })
 })

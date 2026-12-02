@@ -4,6 +4,7 @@
  */
 
 import { getProviders } from './llm'
+import { comboChain } from './combos'
 
 /**
  * Task type detected from user message
@@ -428,4 +429,14 @@ export function getCriticModel({ primaryProvider, primaryModel, keysByProvider =
     }
   }
   return { provider: primaryProvider, model: primaryModel, apiKey: keysByProvider?.[primaryProvider] || null, independent: false }
+}
+
+/**
+ * Resolve a combo entry into healthy ordered candidates, skipping providers
+ * whose circuit breaker is currently open.
+ */
+export function resolveComboCandidates(comboEntry, catalog, options = {}) {
+  const chain = comboChain(comboEntry, catalog, options)
+  const healthy = chain.filter(c => !c.provider || isProviderHealthy(c.provider))
+  return healthy.length > 0 ? healthy : chain
 }

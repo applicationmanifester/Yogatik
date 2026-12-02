@@ -140,5 +140,14 @@ describe('CORS proxy worker hardening', () => {
       resetRateLimits()
     }
   })
+
+  it('rejects disallowed origins with 403 when ALLOWED_ORIGINS is configured', async () => {
+    resetRateLimits()
+    const req = new Request('https://proxy.test/?target=https://api.openai.com/v1/models', {
+      headers: { origin: 'https://evil.example' },
+    })
+    const res = await worker.fetch(req, { ALLOWED_ORIGINS: 'https://yogatik.web.app' })
+    expect(res.status).toBe(403)
+  })
 })
 

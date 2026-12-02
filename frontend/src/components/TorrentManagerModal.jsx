@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react'
+import React, { useState, useEffect, useCallback, useRef, memo } from 'react'
 import {
   DownloadCloud,
   Play,
@@ -26,7 +26,8 @@ import {
   GripVertical,
   Move,
   Link2,
-  Search
+  Search,
+  Clock
 } from 'lucide-react'
 import {
   isTorrentAvailable,
@@ -34,6 +35,11 @@ import {
   listTorrents,
   pauseTorrent,
   resumeTorrent,
+  forceStartTorrent,
+  getTorrentFiles,
+  setExpandedTorrentHashes,
+  setTorrentConcurrency,
+  getTorrentConfig,
   boostTorrent,
   setTorrentStrategy,
   removeTorrent,
@@ -105,6 +111,7 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
   const [copiedMagnet, setCopiedMagnet] = useState(null)
   const [filterStatus, setFilterStatus] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
+  const [maxActiveDownloads, setMaxActiveDownloads] = useState(2)
 
   // Persistent & draggable minibar position
   const [minibarPos, setMinibarPos] = useState(() => {
@@ -147,6 +154,11 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
       getDefaultDownloadPath().then(p => {
         if (typeof p === 'string' && p) setTargetPath(prev => prev || p)
       })
+      getTorrentConfig().then(cfg => {
+        if (typeof cfg?.maxActiveDownloads === 'number') {
+          setMaxActiveDownloads(cfg.maxActiveDownloads)
+        }
+      })
       fetchTorrents()
     }
   }, [isOpen])
@@ -156,7 +168,18 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
     if (!isOpen || !isAvailable) return
     const unsubscribe = subscribeTorrentUpdates((updatedList) => {
       if (Array.isArray(updatedList)) {
-        setTorrents(updatedList)
+        setTorrents(prev => {
+          const prevFilesByHash = new Map()
+          for (const p of prev) {
+            if (p.files && p.files.length > 0) prevFilesByHash.set(p.infoHash, p.files)
+          }
+          return updatedList.map(t => {
+            if (!t.files && prevFilesByHash.has(t.infoHash)) {
+              return { ...t, files: prevFilesByHash.get(t.infoHash) }
+            }
+            return t
+          })
+        })
         // Alert when any downloading torrent completes
         updatedList.forEach(t => {
           if ((t.done || (t.progress != null && t.progress >= 1)) && !completedNotifiedRef.current.has(t.infoHash)) {

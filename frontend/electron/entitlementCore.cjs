@@ -90,6 +90,9 @@ const CHANNELS = {
   git_file_history: P(CAP.FILES), git_show_file: P(CAP.FILES),
   git_worktree_list: P(CAP.FILES), git_worktree_add: P(CAP.FILES),
   git_worktree_remove: P(CAP.FILES), git_worktree_prune: P(CAP.FILES),
+  git_checkpoint_capture: P(CAP.FILES), git_checkpoint_list: P(CAP.FILES),
+  git_checkpoint_diff: P(CAP.FILES), git_checkpoint_restore: P(CAP.FILES),
+  git_project_config: P(CAP.FILES),
   // A watcher reports the contents of a directory over time.
   watch_start: P(CAP.FILES), watch_stop: P(CAP.FILES), watch_changes: P(CAP.FILES),
   'watcher:start': P(CAP.FILES), 'watcher:stop': P(CAP.FILES),
@@ -145,12 +148,14 @@ const CHANNELS = {
   'browser:open-download': P(CAP.BROWSER), 'browser:show-download': P(CAP.BROWSER),
   'browser:take-wheel': P(CAP.BROWSER), 'browser:release-wheel': P(CAP.BROWSER),
   'browser:inspect': P(CAP.BROWSER),
+  'browser:pick-element': P(CAP.BROWSER), 'browser:set-viewport': P(CAP.BROWSER),
 
   /* ── control: the screen and other applications ────────────────────── */
   // NATIVE capture only. companion/capture.js already tiers native →
   // getDisplayMedia → null, so a locked build still watches a shared tab and
   // says which it is using. The toggle never becomes a dead switch.
   'desktop:captureScreen': P(CAP.CONTROL),
+  'desktop:snapshotWindow': P(CAP.CONTROL),
   'desktop:executeAction': P(CAP.CONTROL),
   'desktop:eval-js': P(CAP.CONTROL),
   'desktop:openVlc': P(CAP.CONTROL),
@@ -174,7 +179,28 @@ const CHANNELS = {
   // completion, same class as a sub-agent — gated, but discovery is not (see
   // the free block below, mirroring ollama:status).
   'comfy:generate-image': P(CAP.AUTOMATION), 'comfy:generate-video': P(CAP.AUTOMATION),
+  'comfy:generate-image-anime': P(CAP.AUTOMATION), 'comfy:generate-video-from-text': P(CAP.AUTOMATION),
+  'comfy:mux-mp4': P(CAP.AUTOMATION), 'comfy:anime-presets': F,
   'comfy:cancel': P(CAP.AUTOMATION),
+  // Local Music / TTS daemons (discovery/setup free, synthesis automation)
+  'music:status': F, 'music:set-root': F, 'music:start': F,
+  'music:generate': P(CAP.AUTOMATION), 'music:extend': P(CAP.AUTOMATION),
+  'tts:status': F, 'tts:set-root': F, 'tts:start': F,
+  'tts:speak': P(CAP.AUTOMATION), 'tts:clone-voice': P(CAP.AUTOMATION),
+  // Local CLI & ACP Drivers (detection/listing free, execution gated as SHELL)
+  'cli-drivers:detect': F, 'cli-drivers:list': F, 'cli-drivers:list-instances': F,
+  'cli-drivers:set-path': P(CAP.SHELL), 'cli-drivers:run': P(CAP.SHELL),
+  'cli-drivers:reply-permission': P(CAP.SHELL), 'cli-drivers:send-input': P(CAP.SHELL),
+  'cli-drivers:save-instance': P(CAP.SHELL), 'cli-drivers:delete-instance': P(CAP.SHELL),
+  'cli-drivers:stop': P(CAP.SHELL),
+  // Remote Control Harness, Guest Links & /mcp Server
+  'harness:status': F, 'harness:detect-routes': F, 'harness:list-guest-links': F,
+  'harness:list-devices': F, 'harness:read-transcript': F,
+  'harness:start': P(CAP.AUTOMATION), 'harness:stop': P(CAP.AUTOMATION),
+  'harness:rotate-pairing': P(CAP.AUTOMATION), 'harness:publish': P(CAP.AUTOMATION),
+  'harness:sync-snapshot': P(CAP.AUTOMATION), 'harness:create-guest-link': P(CAP.AUTOMATION),
+  'harness:revoke-guest-link': P(CAP.AUTOMATION), 'harness:approve-device': P(CAP.AUTOMATION),
+  'harness:revoke-device': P(CAP.AUTOMATION), 'harness:set-require-approval': P(CAP.AUTOMATION),
 
   /* ── dialogs: split, deliberately ──────────────────────────────────── */
   // The OS picker returning ONE user-chosen file is functionally identical to
@@ -247,6 +273,9 @@ const CHANNELS = {
   'torrent:boost': FA, 'torrent:setStrategy': FA,
   'torrent:openFolder': FA,
   'yogatik:loadConfig': FA, 'yogatik:saveConfig': FA,
+  // Local native Rust accelerator helpers (always available)
+  'rust:status': F, 'rust:tokens': F, 'rust:route': F,
+  'rust:audio': F, 'rust:dhash': F, 'rust:topk': F,
 }
 
 /** Every capability a state grants, or null for "everything". */

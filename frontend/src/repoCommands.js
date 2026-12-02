@@ -16,6 +16,11 @@
 import { isDesktop, listRoots } from './tools/localFs'
 
 const COMMANDS_DIR = '.yogatik/commands'
+const SKILL_BUNDLE_DIRS = ['.yogatik/skills', '.claude/skills', 'skills']
+
+function unwrapReadText(raw) {
+  return typeof raw === 'string' ? raw : (raw?.content || '')
+}
 
 /** Minimal frontmatter reader — enough for name/description/tools, no YAML dep. */
 function readFrontmatter(text) {
@@ -70,7 +75,47 @@ export function mergeRepoCommands(stored = [], repo = []) {
   return [...s, ...r.filter(x => x && !taken.has(x.id))]
 }
 
-/** Read `.yogatik/commands/*.md` from every folder bound to the active chat. */
+/**
+ * Parse a standard SKILL.md bundle directory (SKILL.md + optional references/,
+ * schemas/, scripts/ metadata). Scripts are NEVER auto-executed.
+ */
+export function parseSkillBundle(dirName, skillMdText, { references = [], schemas = [], scripts = [] } = {}) {
+  const parsed = parseCommandFile(`${dirName}.md`, skillMdText)
+  if (!parsed) return null
+
+  const extras = []
+  if (references.length) {
+    extras.push(`References: ${references.map(r => r.name || r).join(', ')}`)
+  }
+  if (schemas.length) {
+    extras.push(`Schemas: ${schemas.map(s => s.name || s).join(', ')}`)
+  }
+  if (scripts.length) {
+    extras.push(`Validators/Scripts (inspect before running): ${scripts.map(s => s.name || s).join(', ')}`)
+  }
+
+  const system = extras.length
+    ? `${parsed.system}\n\n[Skill Bundle Assets]\n${extras.join('\n')}`
+    : parsed.system
+
+  return {
+    ...parsed,
+    system,
+    file: `${dirName}/SKILL.md`,
+    bundle: { references, schemas, scripts },
+  }
+}
+
+async function listDirSafe(core, dirPath, ctx) {
+  try {
+    const entries = await core.invoke('fs_list', { path: dirPath, ctx })
+    return Array.isArray(entries) ? entries : []
+  } catch {
+    return []
+  }
+}
+
+/** Read `.yogatik/commands/*.md` and `SKILL.md` bundles from every folder bound to the active chat. */
 export async function loadRepoCommands() {
   if (!isDesktop()) return []
   try {
@@ -82,17 +127,41 @@ export async function loadRepoCommands() {
     const roots = await listRoots()
     const out = []
     for (const root of roots) {
-      let entries = []
-      try {
-        entries = await core.invoke('fs_list', { path: `${root.path}/${COMMANDS_DIR}`, ctx }) || []
-      } catch { continue } // no commands directory in this root
+      // 1. Flat .yogatik/commands/*.md
+      const entries = await listDirSafe(core, `${root.path}/${COMMANDS_DIR}`, ctx)
       for (const e of entries) {
         if (e.is_dir || !/\.md$/i.test(e.name)) continue
         try {
-          const text = await core.invoke('fs_read', { path: e.path, maxBytes: 40000, ctx })
+          const text = unwrapReadText(await core.invoke('fs_read', { path: e.path, maxBytes: 40000, ctx }))
           const skill = commandToSkill(parseCommandFile(e.name, text), root.path)
           if (skill) out.push(skill)
         } catch { /* skip unreadable file */ }
+      }
+
+      // 2. Standard SKILL.md bundles (.yogatik/skills/*, .claude/skills/*, skills/*)
+      for (const baseDir of SKILL_BUNDLE_DIRS) {
+        const skillDirs = await listDirSafe(core, `${root.path}/${baseDir}`, ctx)
+        for (const d of skillDirs) {
+          if (!d.is_dir) continue
+          try {
+            const skillMdRaw = await core.invoke('fs_read', { path: `${d.path}/SKILL.md`, maxBytes: 60000, ctx })
+            const skillMdText = unwrapReadText(skillMdRaw)
+            if (!skillMdText.trim()) continue
+
+            const [refs, schemas, scripts] = await Promise.all([
+              listDirSafe(core, `${d.path}/references`, ctx),
+              listDirSafe(core, `${d.path}/schemas`, ctx),
+              listDirSafe(core, `${d.path}/scripts`, ctx),
+            ])
+            const bundle = parseSkillBundle(d.name, skillMdText, {
+              references: refs.filter(x => !x.is_dir).map(x => x.name),
+              schemas: schemas.filter(x => !x.is_dir).map(x => x.name),
+              scripts: scripts.filter(x => !x.is_dir).map(x => x.name),
+            })
+            const skill = commandToSkill(bundle, root.path)
+            if (skill) out.push(skill)
+          } catch { /* skip directories without readable SKILL.md */ }
+        }
       }
     }
     return out

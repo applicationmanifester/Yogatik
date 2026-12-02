@@ -20,31 +20,101 @@ export function calculateBackoffWithJitter(attempt, { baseDelay = 1000, maxDelay
   return Math.min(maxDelay, Math.max(baseDelay, Math.round(exp + jitter)))
 }
 
+export const FAILURE_KIND = Object.freeze({
+  INVALID_REQUEST: 'invalid_request',
+  CONTEXT_WINDOW: 'context_window',
+  AUTH: 'auth',
+  PERMISSION: 'permission',
+  BILLING: 'billing',
+  RATE_LIMIT: 'rate_limit',
+  OVERLOADED: 'overloaded',
+  TIMEOUT: 'timeout',
+  UPSTREAM: 'upstream',
+  UNAVAILABLE: 'unavailable',
+  ABORTED: 'aborted',
+  UNKNOWN: 'unknown',
+})
+
+export const FAILURE_SCOPE = Object.freeze({
+  REQUEST: 'request',
+  ACCOUNT: 'account',
+  PROVIDER: 'provider',
+  TRANSIENT: 'transient',
+})
+
+const COOLDOWN_LONG_MS = 120_000
+const COOLDOWN_SHORT_MS = 5_000
+const TRANSIENT_COOLDOWN_MS = 30_000
+
+/**
+ * Classify a failure into `{ kind, scope, retryable, cooldownMs, rule }`.
+ * Separates request-scoped errors (invalid_request, context_window) from
+ * account-scoped credential/billing errors and provider/transient errors.
+ */
+export function classifyFailure(err, { attempt = 0 } = {}) {
+  if (!err) {
+    return { kind: FAILURE_KIND.UNKNOWN, scope: FAILURE_SCOPE.TRANSIENT, retryable: false, cooldownMs: 0, rule: 'empty' }
+  }
+  if (err.name === 'AbortError') {
+    return { kind: FAILURE_KIND.ABORTED, scope: FAILURE_SCOPE.REQUEST, retryable: false, cooldownMs: 0, rule: 'abort' }
+  }
+
+  const status = Number(err.status || err.statusCode || 0)
+  const code = String(err.code || '').toLowerCase()
+  const msg = String(err.message || err).toLowerCase()
+
+  // Context window errors are request-scoped: compact history, never blind-retry
+  if (
+    code === 'context_length_exceeded' ||
+    code === 'model_context_window_exceeded' ||
+    /context_length_exceeded|maximum context length|context window exceeded|exceeds the context window|prompt is too long/i.test(msg)
+  ) {
+    return { kind: FAILURE_KIND.CONTEXT_WINDOW, scope: FAILURE_SCOPE.REQUEST, retryable: false, cooldownMs: 0, rule: 'context-window' }
+  }
+
+  if (status === 401 || /invalid_api_key|invalid credential|unauthorized|no credentials/i.test(msg)) {
+    return { kind: FAILURE_KIND.AUTH, scope: FAILURE_SCOPE.ACCOUNT, retryable: false, cooldownMs: COOLDOWN_LONG_MS, rule: 'auth' }
+  }
+  if (status === 402 || /insufficient.*quota|billing|payment required/i.test(msg)) {
+    return { kind: FAILURE_KIND.BILLING, scope: FAILURE_SCOPE.ACCOUNT, retryable: false, cooldownMs: COOLDOWN_LONG_MS, rule: 'billing' }
+  }
+  if (status === 403 || /permission_denied|forbidden|request not allowed/i.test(msg)) {
+    return { kind: FAILURE_KIND.PERMISSION, scope: FAILURE_SCOPE.ACCOUNT, retryable: false, cooldownMs: COOLDOWN_SHORT_MS, rule: 'permission' }
+  }
+  if (status === 404 || /model_not_found/i.test(msg)) {
+    return { kind: FAILURE_KIND.UNAVAILABLE, scope: FAILURE_SCOPE.ACCOUNT, retryable: false, cooldownMs: COOLDOWN_LONG_MS, rule: 'missing-model' }
+  }
+  if (status === 400 || /improperly formed request|invalid_request/i.test(msg)) {
+    return { kind: FAILURE_KIND.INVALID_REQUEST, scope: FAILURE_SCOPE.REQUEST, retryable: false, cooldownMs: 0, rule: 'invalid-request' }
+  }
+  if (status === 429 || /too many requests|rate limit|quota exceeded/i.test(msg)) {
+    const cooldownMs = calculateBackoffWithJitter(attempt, { baseDelay: 2000, maxDelay: 120_000 })
+    return { kind: FAILURE_KIND.RATE_LIMIT, scope: FAILURE_SCOPE.ACCOUNT, retryable: true, cooldownMs, rule: 'rate-limit' }
+  }
+  if ([502, 503, 504, 529].includes(status) || /overloaded|capacity spikes|resource_?exhausted|service unavailable/i.test(msg)) {
+    const cooldownMs = calculateBackoffWithJitter(attempt, { baseDelay: 2000, maxDelay: 120_000 })
+    return { kind: FAILURE_KIND.OVERLOADED, scope: FAILURE_SCOPE.PROVIDER, retryable: true, cooldownMs, rule: 'overloaded' }
+  }
+  if (status === 408 || err.name === 'TimeoutError' || /etimedout|timeout|stream stalled/i.test(msg)) {
+    return { kind: FAILURE_KIND.TIMEOUT, scope: FAILURE_SCOPE.TRANSIENT, retryable: true, cooldownMs: TRANSIENT_COOLDOWN_MS, rule: 'timeout' }
+  }
+  if (
+    [500, 520, 522, 524].includes(status) ||
+    /fetch failed|econnreset|network error|networkerror|failed to fetch|cold-starts/i.test(msg)
+  ) {
+    return { kind: FAILURE_KIND.UPSTREAM, scope: FAILURE_SCOPE.TRANSIENT, retryable: true, cooldownMs: TRANSIENT_COOLDOWN_MS, rule: 'transient-upstream' }
+  }
+
+  return { kind: FAILURE_KIND.UNKNOWN, scope: FAILURE_SCOPE.TRANSIENT, retryable: false, cooldownMs: 0, rule: 'unknown' }
+}
+
 /**
  * Determines if an error is transient (safe to retry with backoff).
  * @param {Error|object|string} err
  * @returns {boolean}
  */
 export function isTransientError(err) {
-  if (!err) return false
-  if (err.name === 'AbortError') return false
-  const status = Number(err.status || err.statusCode)
-  if ([408, 429, 500, 502, 503, 504, 520, 522, 524].includes(status)) return true
-  const msg = String(err.message || err).toLowerCase()
-  return (
-    msg.includes('fetch failed') ||
-    msg.includes('econnreset') ||
-    msg.includes('etimedout') ||
-    msg.includes('network error') ||
-    msg.includes('networkerror') ||
-    msg.includes('failed to fetch') ||
-    msg.includes('stream stalled') ||
-    msg.includes('rate limit') ||
-    msg.includes('overloaded') ||
-    msg.includes('capacity spikes') ||
-    msg.includes('cold-starts') ||
-    msg.includes('service unavailable')
-  )
+  return classifyFailure(err).retryable
 }
 
 /**

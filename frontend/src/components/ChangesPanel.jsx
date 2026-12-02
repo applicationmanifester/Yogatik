@@ -2,11 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react'
 import {
   GitBranch, RefreshCw, Plus, Minus, Check, Loader2, Sparkles, Undo2, AlertTriangle,
   FileDiff, History, Download, ArrowUp, ArrowDown, Archive, ArchiveRestore,
+  BookmarkCheck, Layers, FolderGit2, Play, Trash2,
 } from 'lucide-react'
 import { parseUnifiedDiff, diffTexts } from '../workspace/diffModel'
 import {
   gitStatus, gitDiff, gitLog, gitWrite, gitShowUntracked, GIT_CONFIRM_OPS,
   listJournal, revertJournalEntry, journalDiff,
+  gitCheckpointCapture, gitCheckpointList, gitCheckpointDiff, gitCheckpointRestore,
+  gitWorktreeList, gitWorktreeAdd, gitWorktreeRemove, gitWorktreePrune, gitProjectConfig,
 } from '../tools/localFs'
 import DiffView from './DiffView'
 
@@ -465,6 +468,285 @@ function JournalView({ root }) {
   )
 }
 
+/* ──────────────────────────── checkpoints ──────────────────────────────── */
+
+function CheckpointsView() {
+  const [checkpoints, setCheckpoints] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [selPair, setSelPair] = useState(null) // { cp, base }
+  const [diff, setDiff] = useState(null)
+  const [labelInput, setLabelInput] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState(null)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    const res = await gitCheckpointList()
+    setCheckpoints(res?.success ? (res.checkpoints || []) : [])
+    setNotice(res?.success ? null : { tone: 'error', text: res?.error || 'Could not load checkpoints.' })
+    setLoading(false)
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  const handleCapture = async () => {
+    setBusy(true)
+    const res = await gitCheckpointCapture({
+      turnId: `turn_${Date.now()}`,
+      label: labelInput.trim() || 'Manual workspace checkpoint',
+    })
+    setBusy(false)
+    if (res?.success) {
+      setLabelInput('')
+      setNotice({ tone: 'ok', text: `Captured ${res.label} (${String(res.oid).slice(0, 7)})` })
+      await load()
+    } else {
+      setNotice({ tone: 'error', text: res?.error || 'Failed to capture checkpoint.' })
+    }
+  }
+
+  const compareCheckpoint = async (cp, idx) => {
+    const prev = checkpoints[idx + 1]
+    if (!prev) {
+      setSelPair({ cp, base: null })
+      setDiff({ error: 'Need an earlier checkpoint to compute a turn-scoped diff.' })
+      return
+    }
+    setSelPair({ cp, base: prev })
+    setDiff({ loading: true })
+    const res = await gitCheckpointDiff({ fromRef: prev.ref, toRef: cp.ref })
+    if (!res?.success) { setDiff({ error: res?.error || 'Diff failed.' }); return }
+    const files = parseUnifiedDiff(res.diff)
+    const combinedHunks = files.flatMap(f => f.hunks || [])
+    const added = files.reduce((s, f) => s + (f.added || 0), 0)
+    const removed = files.reduce((s, f) => s + (f.removed || 0), 0)
+    setDiff({
+      hunks: combinedHunks,
+      added,
+      removed,
+      note: `${files.length} file(s) changed between ${prev.label} and ${cp.label}`,
+    })
+  }
+
+  const handleRestore = async (cp) => {
+    setBusy(true)
+    const res = await gitCheckpointRestore({ ref: cp.ref, confirm: true })
+    setBusy(false)
+    if (res?.success) {
+      setNotice({ tone: 'ok', text: `Restored workspace to checkpoint "${cp.label}" (auto-backed up previous state).` })
+      await load()
+    } else {
+      setNotice({ tone: 'error', text: res?.error || 'Restore failed.' })
+    }
+  }
+
+  if (loading) return <div className="ws-empty sm"><Loader2 size={18} className="ws-spin" /><p>Loading hidden Git checkpoints…</p></div>
+
+  return (
+    <div className="ws-changes">
+      <div className="ws-toolbar">
+        <span className="ws-branch"><BookmarkCheck size={12} /> Hidden Ref Checkpoints</span>
+        <span className="ws-muted">{checkpoints.length}</span>
+        <button className="icon-btn" title="Refresh" aria-label="Refresh checkpoints" onClick={load}><RefreshCw size={13} /></button>
+      </div>
+
+      <div className="ws-branch-new">
+        <input
+          value={labelInput}
+          placeholder="Checkpoint label (optional)…"
+          aria-label="Checkpoint label"
+          onChange={e => setLabelInput(e.target.value)}
+        />
+        <button className="ws-primary-btn sm" disabled={busy} onClick={handleCapture}>
+          Capture
+        </button>
+      </div>
+
+      {notice && <div className={`ws-notice ${notice.tone}`}>{notice.text}</div>}
+
+      <div className="ws-change-list">
+        {!checkpoints.length ? (
+          <div className="ws-empty sm">
+            <BookmarkCheck size={18} />
+            <p>No turn checkpoints yet</p>
+            <span>Turn checkpoints snapshot your repo to hidden refs without polluting commit history.</span>
+          </div>
+        ) : checkpoints.map((cp, idx) => (
+          <div
+            key={cp.ref}
+            className={`ws-change-row ${selPair?.cp?.ref === cp.ref ? 'selected' : ''}`}
+            onClick={() => compareCheckpoint(cp, idx)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={e => e.key === 'Enter' && compareCheckpoint(cp, idx)}
+            title={cp.ref}
+          >
+            <span className="ws-badge git-M">{String(cp.oid).slice(0, 5)}</span>
+            <span className="ws-change-name">{cp.label}</span>
+            <span className="ws-change-dir">{cp.date || cp.turnId}</span>
+            <button
+              className="icon-btn"
+              title="Restore workspace to this checkpoint"
+              aria-label={`Restore ${cp.label}`}
+              disabled={busy}
+              onClick={e => { e.stopPropagation(); handleRestore(cp) }}
+            >
+              <Undo2 size={12} />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      {selPair && (
+        <div className="ws-diff-wrap">
+          {diff?.loading && <div className="ws-empty sm"><Loader2 size={16} className="ws-spin" /><p>Computing turn diff…</p></div>}
+          {diff?.error && <div className="ws-notice error">{diff.error}</div>}
+          {diff && !diff.loading && !diff.error && (
+            <DiffView
+              title={`Turn Diff: ${selPair.cp.label}`}
+              hunks={diff.hunks}
+              added={diff.added}
+              removed={diff.removed}
+              note={diff.note}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ──────────────────────────── worktrees & scripts ──────────────────────── */
+
+function WorktreesView({ root }) {
+  const [worktrees, setWorktrees] = useState([])
+  const [proj, setProj] = useState(null)
+  const [branchName, setBranchName] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState(null)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    const [wt, cfg] = await Promise.all([gitWorktreeList(), gitProjectConfig()])
+    setWorktrees(wt?.success ? (wt.worktrees || []) : [])
+    if (cfg?.success) setProj(cfg)
+    setLoading(false)
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  const handleCreateWorktree = async (openThread = true) => {
+    const clean = (branchName.trim() || `wt-${Date.now().toString(36)}`).replace(/[^A-Za-z0-9._/-]/g, '-')
+    const parent = root ? root.replace(/[\\/][^\\/]+$/, '') : '..'
+    const wtPath = `${parent}/${clean.replace(/\//g, '-')}-worktree`
+    setBusy(true)
+    const res = await gitWorktreeAdd({ path: wtPath, branch: clean, createBranch: true })
+    setBusy(false)
+    if (!res?.success) {
+      setNotice({ tone: 'error', text: res?.error || 'Could not create worktree.' })
+      return
+    }
+    setBranchName('')
+    setNotice({ tone: 'ok', text: `Created worktree on branch "${clean}" at ${wtPath}` })
+    await load()
+    if (openThread && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('yogatik:open-worktree-chat', {
+        detail: { path: wtPath, branch: clean, scripts: proj?.config?.scripts || [] },
+      }))
+    }
+  }
+
+  const handleRemove = async (wtPath) => {
+    setBusy(true)
+    const res = await gitWorktreeRemove({ path: wtPath, force: false })
+    setBusy(false)
+    if (res?.success) {
+      setNotice({ tone: 'ok', text: `Removed worktree ${wtPath}` })
+      await load()
+    } else {
+      setNotice({ tone: 'error', text: res?.error || 'Could not remove worktree.' })
+    }
+  }
+
+  const handleRunScript = async (script) => {
+    if (window.__YOGATIK_TERMINAL__?.run) {
+      await window.__YOGATIK_TERMINAL__.run({ command: script.command, cwd: root || undefined })
+      setNotice({ tone: 'ok', text: `Started "${script.name}" in Terminal` })
+    }
+    if (script.autoOpenPreview && script.previewUrl && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('yogatik:open-browser-preview', { detail: { url: script.previewUrl } }))
+    }
+  }
+
+  if (loading) return <div className="ws-empty sm"><Loader2 size={18} className="ws-spin" /><p>Inspecting worktrees…</p></div>
+
+  return (
+    <div className="ws-changes">
+      <div className="ws-toolbar">
+        <span className="ws-branch"><Layers size={12} /> Worktrees &amp; Project</span>
+        <span className="ws-muted">{worktrees.length}</span>
+        <button className="icon-btn" title="Prune stale worktrees" onClick={() => gitWorktreePrune().then(load)}><Trash2 size={12} /></button>
+        <button className="icon-btn" title="Refresh" onClick={load}><RefreshCw size={13} /></button>
+      </div>
+
+      <div className="ws-branch-new">
+        <input
+          value={branchName}
+          placeholder="New worktree branch (e.g. feat/auth)…"
+          aria-label="New worktree branch"
+          onChange={e => setBranchName(e.target.value)}
+        />
+        <button className="ws-primary-btn sm" disabled={busy} onClick={() => handleCreateWorktree(true)}>
+          New Worktree Thread
+        </button>
+      </div>
+
+      {notice && <div className={`ws-notice ${notice.tone}`}>{notice.text}</div>}
+
+      <div className="ws-change-list">
+        {worktrees.map((w, i) => (
+          <div key={w.path || i} className="ws-change-row" title={w.path}>
+            <span className="ws-badge git-M">{w.branch ? w.branch.replace('refs/heads/', '').slice(0, 8) : 'HEAD'}</span>
+            <span className="ws-change-name">{String(w.path || '').split(/[/\\]/).pop()}</span>
+            <span className="ws-change-dir">{w.path}</span>
+            {i > 0 && (
+              <button className="icon-btn danger" title="Remove worktree" disabled={busy} onClick={() => handleRemove(w.path)}>
+                <Trash2 size={12} />
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {proj?.config?.scripts?.length > 0 && (
+        <div className="ws-log" style={{ marginTop: 8 }}>
+          <div className="ws-group-head"><Play size={11} /> Project Actions ({proj.sourcePath?.split(/[/\\]/).pop() || 'config'})</div>
+          {proj.config.scripts.map((sc, idx) => (
+            <div key={idx} className="ws-log-row" style={{ justifyContent: 'space-between' }}>
+              <span className="ws-change-name">{sc.name}</span>
+              <code style={{ fontSize: 10.5, opacity: 0.7 }}>{sc.command}</code>
+              <button className="ws-ghost-btn sm" onClick={() => handleRunScript(sc)}><Play size={10} /> Run</button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {proj?.repositories?.length > 1 && (
+        <div className="ws-log" style={{ marginTop: 8 }}>
+          <div className="ws-group-head"><FolderGit2 size={11} /> Discovered Repositories ({proj.repositories.length})</div>
+          {proj.repositories.map((r, i) => (
+            <div key={i} className="ws-log-row" title={r.path}>
+              <code>{r.relativePath}</code>
+              <span className="ws-change-name">{r.name}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /* ──────────────────────────────── wrapper ──────────────────────────────── */
 
 export function ChangesPanel({ tab = 'git', onTab, root = null }) {
@@ -477,8 +759,14 @@ export function ChangesPanel({ tab = 'git', onTab, root = null }) {
         <button role="tab" aria-selected={tab === 'journal'} className={tab === 'journal' ? 'active' : ''} onClick={() => onTab?.('journal')}>
           <Sparkles size={12} /> Agent
         </button>
+        <button role="tab" aria-selected={tab === 'checkpoints'} className={tab === 'checkpoints' ? 'active' : ''} onClick={() => onTab?.('checkpoints')}>
+          <BookmarkCheck size={12} /> Turns
+        </button>
+        <button role="tab" aria-selected={tab === 'worktrees'} className={tab === 'worktrees' ? 'active' : ''} onClick={() => onTab?.('worktrees')}>
+          <Layers size={12} /> Worktrees
+        </button>
       </div>
-      {tab === 'git' ? <GitView /> : <JournalView root={root} />}
+      {tab === 'git' ? <GitView /> : tab === 'journal' ? <JournalView root={root} /> : tab === 'checkpoints' ? <CheckpointsView /> : <WorktreesView root={root} />}
     </div>
   )
 }

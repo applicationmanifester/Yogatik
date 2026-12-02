@@ -908,6 +908,55 @@ if (!gotLock) {
       }
     })
 
+    // 1b. SnapShot Active Window (captures foreground window screenshot + app/title context for composer chip)
+    async function captureWindowSnapshot() {
+      let winMeta = { appName: 'Desktop', title: 'Active Window', processId: null }
+      if (process.platform === 'win32') {
+        try {
+          winMeta = await new Promise((resolve) => {
+            const psScript = `
+              $sig = '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);'
+              Add-Type -MemberDefinition $sig -Name "SnapWin32" -Namespace "Win32" -ErrorAction SilentlyContinue
+              $h = [Win32.SnapWin32]::GetForegroundWindow()
+              $sb = New-Object System.Text.StringBuilder 256
+              [void][Win32.SnapWin32]::GetWindowText($h, $sb, 256)
+              $p = 0
+              [void][Win32.SnapWin32]::GetWindowThreadProcessId($h, [ref]$p)
+              $pr = Get-Process -Id $p -ErrorAction SilentlyContinue
+              @{ appName = ($pr.ProcessName ?? 'Desktop'); title = $sb.ToString(); processId = $p } | ConvertTo-Json -Compress
+            `
+            exec(`powershell -NoProfile -Command "${psScript.replace(/"/g, '\\"')}"`, { windowsHide: true, timeout: 2500 }, (err, stdout) => {
+              if (!err && stdout) {
+                try { return resolve(JSON.parse(stdout.trim())) } catch {}
+              }
+              resolve(winMeta)
+            })
+          })
+        } catch {}
+      }
+      const sources = await desktopCapturer.getSources({
+        types: ['window', 'screen'],
+        thumbnailSize: { width: 1440, height: 900 },
+      })
+      const match = (winMeta.title && sources.find(s => s.id.startsWith('window:') && s.name && s.name.includes(winMeta.title.slice(0, 24))))
+        || sources.find(s => s.id.startsWith('window:') && !/^Yogatik/i.test(s.name || ''))
+        || sources.find(s => s.id.startsWith('screen:'))
+        || sources[0]
+      if (!match) return { success: false, error: 'No window or screen source found' }
+      return {
+        success: true,
+        appName: winMeta.appName || 'Desktop',
+        windowTitle: winMeta.title || match.name || 'Window',
+        sourceName: match.name,
+        dataUrl: match.thumbnail.toDataURL('image/jpeg', 85),
+        capturedAt: Date.now(),
+      }
+    }
+
+    ipcMain.handle('desktop:snapshotWindow', async () => {
+      try { return await captureWindowSnapshot() } catch (err) { return { success: false, error: err.message } }
+    })
+
     // 2. Query the active foreground application & window title (Windows OS)
     ipcMain.handle('desktop:getActiveWindow', async () => {
       if (process.platform !== 'win32') {
@@ -1172,6 +1221,21 @@ if (!gotLock) {
         mainWindow.show()
         mainWindow.focus()
         safeSend(mainWindow, 'menu', 'open-palette')
+      } catch {}
+    })
+
+    // Global Window SnapShot hotkey: captures foreground window + metadata into Composer draft
+    globalShortcut.register('CommandOrControl+Shift+S', async () => {
+      try {
+        const snap = await captureWindowSnapshot()
+        if (!alive(mainWindow)) createWindow()
+        safeWin(mainWindow, w => {
+          if (w.isMinimized()) w.restore()
+          w.show(); w.focus()
+        })
+        if (snap?.success) {
+          safeSend(mainWindow, 'window-snapshot', snap)
+        }
       } catch {}
     })
 

@@ -184,8 +184,10 @@ export function BotRosterView({ onToast }) {
           [targetId]: [...(prev[targetId] || []), {
             id: `perm_${ev.id || Date.now()}`,
             role: 'approval',
+            runId: payload.runId,
             approvalId: ev.id,
             tool: ev.tool,
+            options: ev.options || [],
             text: ev.description || `Approve ${ev.tool}?`,
             status: 'pending',
           }],
@@ -493,25 +495,37 @@ export function BotRosterView({ onToast }) {
                 {m.author && m.role !== 'system' && <div style={{ fontSize: 10, fontWeight: 700, opacity: 0.7, marginBottom: 2 }}>{m.author}</div>}
                 {m.text}
                 {m.role === 'approval' && m.status === 'pending' && (
-                  <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                    <button
-                      className="small-btn"
-                      onClick={() => updateThreads(prev => ({
-                        ...prev,
-                        [threadKey]: (prev[threadKey] || []).map(x => (x.id === m.id ? { ...x, status: 'allowed', text: `${x.text} (Allowed)` } : x)),
-                      }))}
-                    >
-                      Allow
-                    </button>
-                    <button
-                      className="small-btn"
-                      onClick={() => updateThreads(prev => ({
-                        ...prev,
-                        [threadKey]: (prev[threadKey] || []).map(x => (x.id === m.id ? { ...x, status: 'denied', text: `${x.text} (Denied)` } : x)),
-                      }))}
-                    >
-                      Deny
-                    </button>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                    {(Array.isArray(m.options) && m.options.length > 0 ? m.options : [
+                      { optionId: 'allow_once', name: 'Allow', allow: true },
+                      { optionId: 'reject_once', name: 'Deny', allow: false },
+                    ]).map((opt, idx) => {
+                      const isAllow = opt.allow !== undefined ? opt.allow : !/reject|deny|cancel/i.test(opt.kind || opt.optionId || '')
+                      return (
+                        <button
+                          key={opt.optionId || idx}
+                          className="small-btn"
+                          onClick={async () => {
+                            if (m.runId && window.__YOGATIK_CLI_DRIVERS__?.replyPermission) {
+                              await window.__YOGATIK_CLI_DRIVERS__.replyPermission({
+                                runId: m.runId,
+                                requestId: m.approvalId,
+                                allow: isAllow,
+                                optionId: opt.optionId,
+                              }).catch(() => {})
+                            }
+                            updateThreads(prev => ({
+                              ...prev,
+                              [threadKey]: (prev[threadKey] || []).map(x => (
+                                x.id === m.id ? { ...x, status: isAllow ? 'allowed' : 'denied', text: `${x.text} (${opt.name || (isAllow ? 'Allowed' : 'Denied')})` } : x
+                              )),
+                            }))
+                          }}
+                        >
+                          {opt.name || (isAllow ? 'Allow' : 'Deny')}
+                        </button>
+                      )
+                    })}
                   </div>
                 )}
               </div>
@@ -569,42 +583,57 @@ export function BotRosterView({ onToast }) {
 
           {drawer === 'engines' && (
             <>
-              <div style={{ fontWeight: 700, fontSize: 12 }}><Cpu size={12} /> Local CLI Engines</div>
+              <div style={{ fontWeight: 700, fontSize: 12 }}><Cpu size={12} /> Local CLI &amp; ACP Engines</div>
               <div style={{ fontSize: 11, opacity: 0.7 }}>
-                Run bots on locally installed <code>claude</code>, <code>codex</code>, or <code>grok</code> CLIs.
+                Run bots on local <code>claude</code>, <code>codex</code>, <code>grok</code>, or any ACP v1/v2 coding agent (OpenCode, Kiro, Pi, Cursor, custom ACP).
               </div>
-              {(drivers.length ? drivers : [
-                { id: 'claude', label: 'Claude Code CLI', available: false },
-                { id: 'codex', label: 'OpenAI Codex CLI', available: false },
-                { id: 'grok', label: 'Grok CLI', available: false },
-              ]).map(d => (
-                <div key={d.id} style={{ padding: 8, borderRadius: 6, background: 'rgba(255,255,255,0.04)', fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600 }}>
-                    <span>{d.label}</span>
-                    <span style={{ color: d.available ? '#34d399' : '#94a3b8' }}>{d.available ? 'Ready' : 'Not found'}</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 280, overflowY: 'auto' }}>
+                {(drivers.length ? drivers : [
+                  { id: 'claude', label: 'Claude Code CLI', available: false, protocol: 'stream-json' },
+                  { id: 'codex', label: 'OpenAI Codex CLI', available: false, protocol: 'json-rpc' },
+                  { id: 'grok', label: 'Grok CLI', available: false, protocol: 'acp' },
+                  { id: 'opencode', label: 'OpenCode (ACP)', available: false, protocol: 'acp' },
+                  { id: 'kiro', label: 'Kiro CLI (ACP)', available: false, protocol: 'acp' },
+                  { id: 'pi', label: 'Pi Agent (ACP)', available: false, protocol: 'acp' },
+                  { id: 'cursor', label: 'Cursor CLI (ACP)', available: false, protocol: 'acp' },
+                  { id: 'acp', label: 'Custom ACP Agent', available: false, protocol: 'acp' },
+                ]).map(d => (
+                  <div key={d.id} style={{ padding: 8, borderRadius: 6, background: 'rgba(255,255,255,0.04)', fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 600 }}>
+                      <span>{d.label}</span>
+                      <span style={{ color: d.available ? '#34d399' : '#94a3b8', fontSize: 10.5 }}>{d.available ? 'Ready' : 'Not found'}</span>
+                    </div>
+                    {d.capabilities && (
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', fontSize: 9.5, opacity: 0.75 }}>
+                        <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(255,255,255,0.06)' }}>{String(d.protocol || 'cli').toUpperCase()}</span>
+                        {d.capabilities.steer && <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(56,189,248,0.14)' }}>Steer</span>}
+                        {d.capabilities.plan && <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(168,85,247,0.14)' }}>Plan</span>}
+                        {d.capabilities.sessionResume && <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(16,185,129,0.14)' }}>Resume</span>}
+                      </div>
+                    )}
+                    {d.resolvedPath && <div style={{ fontSize: 10, opacity: 0.6, wordBreak: 'break-all' }}>{d.resolvedPath}</div>}
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <input
+                        type="text"
+                        placeholder="Custom binary path..."
+                        value={customPaths[d.id] ?? d.configuredPath ?? ''}
+                        onChange={e => setCustomPaths(prev => ({ ...prev, [d.id]: e.target.value }))}
+                        style={{ flex: 1, fontSize: 10.5, padding: '3px 5px' }}
+                      />
+                      <button
+                        className="small-btn"
+                        onClick={() => {
+                          window.__YOGATIK_CLI_DRIVERS__?.setPath(d.id, customPaths[d.id] || '').then(r => {
+                            if (r?.success) setDrivers(r.drivers || [])
+                          })
+                        }}
+                      >
+                        Save
+                      </button>
+                    </div>
                   </div>
-                  {d.resolvedPath && <div style={{ fontSize: 10, opacity: 0.6, wordBreak: 'break-all' }}>{d.resolvedPath}</div>}
-                  <div style={{ display: 'flex', gap: 4 }}>
-                    <input
-                      type="text"
-                      placeholder="Custom binary path..."
-                      value={customPaths[d.id] ?? d.configuredPath ?? ''}
-                      onChange={e => setCustomPaths(prev => ({ ...prev, [d.id]: e.target.value }))}
-                      style={{ flex: 1, fontSize: 10.5, padding: '3px 5px' }}
-                    />
-                    <button
-                      className="small-btn"
-                      onClick={() => {
-                        window.__YOGATIK_CLI_DRIVERS__?.setPath(d.id, customPaths[d.id] || '').then(r => {
-                          if (r?.success) setDrivers(r.drivers || [])
-                        })
-                      }}
-                    >
-                      Save
-                    </button>
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
               {activeBot && (
                 <div style={{ marginTop: 4 }}>
                   <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 4 }}>Engine for {activeBot.name}:</div>
@@ -616,7 +645,12 @@ export function BotRosterView({ onToast }) {
                     <option value="builtin">Yogatik Built-in API / Ollama</option>
                     <option value="claude">Local claude CLI</option>
                     <option value="codex">Local codex CLI</option>
-                    <option value="grok">Local grok CLI</option>
+                    <option value="grok">Local grok CLI (ACP)</option>
+                    <option value="opencode">OpenCode (ACP)</option>
+                    <option value="kiro">Kiro CLI (ACP)</option>
+                    <option value="pi">Pi Agent (ACP)</option>
+                    <option value="cursor">Cursor CLI (ACP)</option>
+                    <option value="acp">Custom ACP Executable</option>
                   </select>
                 </div>
               )}
@@ -625,22 +659,39 @@ export function BotRosterView({ onToast }) {
 
           {drawer === 'pairing' && (
             <>
-              <div style={{ fontWeight: 700, fontSize: 12 }}><Smartphone size={12} /> Harness &amp; Phone Pairing</div>
+              <div style={{ fontWeight: 700, fontSize: 12 }}><Smartphone size={12} /> Remote, Guest Links &amp; /mcp</div>
               <div style={{ fontSize: 11, opacity: 0.7 }}>
-                Local HTTP + SSE server (127.0.0.1:{harness.port}) for mobile companion &amp; remote control.
+                HTTP + WebSocket + SSE + <code>/mcp</code> server ({harness.host || '127.0.0.1'}:{harness.port}) for phone, Tailscale &amp; outside agents.
               </div>
-              <div style={{ display: 'flex', gap: 4 }}>
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                 <button className="small-btn" onClick={toggleHarness}>
                   {harness.running ? <><Square size={11} /> Stop Harness</> : <><Play size={11} /> Start Harness</>}
                 </button>
                 {harness.running && (
-                  <button className="small-btn" onClick={rotatePairing}><RefreshCw size={11} /> Rotate</button>
+                  <>
+                    <button className="small-btn" onClick={rotatePairing}><RefreshCw size={11} /> Rotate</button>
+                    <button
+                      className="small-btn"
+                      onClick={async () => {
+                        const res = await window.__YOGATIK_HARNESS__?.createGuestLink?.({
+                          threadId: threadKey,
+                          title: activeChannel ? `#${activeChannel.name}` : (activeBot?.name || 'Yogatik Thread'),
+                        })
+                        if (res?.success && res.link?.url) {
+                          navigator.clipboard?.writeText(res.link.url).catch(() => {})
+                          onToast?.(`Copied 24h guest link: ${res.link.url}`)
+                        }
+                      }}
+                    >
+                      Guest Link
+                    </button>
+                  </>
                 )}
               </div>
               {harness.running && (
                 <div style={{ fontSize: 11, background: 'rgba(255,255,255,0.04)', padding: 8, borderRadius: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <div><strong>Code:</strong> {harness.pairingCode}</div>
-                  <div><strong>SSE Clients:</strong> {harness.clients}</div>
+                  <div><strong>Code:</strong> {harness.pairingCode} · <strong>Clients:</strong> {harness.clients}</div>
+                  <div><strong>MCP Endpoint:</strong> <code>{harness.mcpUrl}</code></div>
                   <div style={{ wordBreak: 'break-all', fontSize: 10, opacity: 0.8 }}>{harness.pairingUrl}</div>
                 </div>
               )}

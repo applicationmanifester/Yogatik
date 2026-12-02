@@ -272,3 +272,72 @@ export const watchTool = {
     })
   },
 }
+
+// ── hidden-ref turn checkpoints & repo project config (.yogatik/config.json) ─
+
+export const gitCheckpointCaptureTool = {
+  schema: {
+    description: 'Capture a hidden Git ref snapshot of the workspace before or after edits without adding commits to user branches. Desktop app only.',
+    parameters: {
+      type: 'object',
+      properties: {
+        turnId: { type: 'string', description: 'Unique turn or checkpoint identifier.' },
+        label: { type: 'string', description: 'Short human-readable checkpoint description.' },
+      },
+      required: [],
+    },
+  },
+  async execute({ turnId, label } = {}, opts = {}) {
+    return guard(async () => {
+      const r = await invoke('git_checkpoint_capture', { turnId, label }, opts?.ctx)
+      return r?.success ? ok({ tool: 'git_checkpoint_capture', ...r }) : fail(r?.error || 'Checkpoint capture failed.')
+    })
+  },
+}
+
+export const gitCheckpointListTool = {
+  schema: {
+    description: 'List hidden Git turn checkpoints recorded for this workspace. Desktop app only.',
+    parameters: { type: 'object', properties: {}, required: [] },
+  },
+  async execute(_args = {}, opts = {}) {
+    return guard(async () => {
+      const r = await invoke('git_checkpoint_list', {}, opts?.ctx)
+      return r?.success ? ok({ tool: 'git_checkpoint_list', ...r }) : fail(r?.error || 'Failed to list checkpoints.')
+    })
+  },
+}
+
+export const gitCheckpointDiffTool = {
+  schema: {
+    description: 'Diff between two hidden turn checkpoint refs (turn-scoped diff without pull/rebase noise). Desktop app only.',
+    parameters: {
+      type: 'object',
+      properties: {
+        fromRef: { type: 'string', description: 'Starting checkpoint ref.' },
+        toRef: { type: 'string', description: 'Ending checkpoint ref.' },
+      },
+      required: ['fromRef', 'toRef'],
+    },
+  },
+  async execute({ fromRef, toRef } = {}, opts = {}) {
+    if (!fromRef || !toRef) return fail('fromRef and toRef are required')
+    return guard(async () => {
+      const r = await invoke('git_checkpoint_diff', { fromRef, toRef }, opts?.ctx)
+      return r?.success ? ok({ tool: 'git_checkpoint_diff', ...r }) : fail(r?.error || 'Checkpoint diff failed.')
+    })
+  },
+}
+
+export const gitProjectConfigTool = {
+  schema: {
+    description: 'Read .yogatik/config.json (or t3.json) project actions/scripts and discover nested repositories in the workspace. Desktop app only.',
+    parameters: { type: 'object', properties: {}, required: [] },
+  },
+  async execute(_args = {}, opts = {}) {
+    return guard(async () => {
+      const r = await invoke('git_project_config', {}, opts?.ctx)
+      return r?.success ? ok({ tool: 'git_project_config', ...r }) : fail(r?.error || 'Failed to inspect project config.')
+    })
+  },
+}

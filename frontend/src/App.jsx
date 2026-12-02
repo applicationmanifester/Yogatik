@@ -1,10 +1,20 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, useDeferredValue, startTransition } from 'react'
 import ReactDOM from 'react-dom'
-import { Send, Plus, Sun, Moon, Upload, Menu, X, Trash2, Plug, LogIn, LogOut, User, Square, Download, DownloadCloud, Share2, Sparkles, Mic, MicOff, Wrench, Smartphone, AlertTriangle, Globe, FileText, Film, Search, Pencil, RefreshCw, ChevronDown, Key, Cloud, CloudOff, Zap, GitCompare, Radio, Sliders, Cpu, Folder, Star, Tag, Filter, Clock, Bell, Monitor, Activity, Bot, ListPlus, Edit2, PanelLeft, TerminalSquare, Compass, FileCode, Wand2, CheckCircle2, PlayCircle, ShieldCheck, Shield, ShieldAlert, ShieldOff, Brain, Play, DollarSign, LayoutDashboard, ExternalLink, Camera, TrendingUp, Package } from 'lucide-react'
+import { Send, Plus, Sun, Moon, Upload, Menu, X, Trash2, Plug, LogIn, LogOut, User, Square, Download, DownloadCloud, Share2, Sparkles, Mic, MicOff, Wrench, Smartphone, AlertTriangle, Globe, FileText, Film, Search, Pencil, RefreshCw, ChevronDown, Key, Cloud, CloudOff, Zap, GitCompare, Radio, Sliders, Cpu, Folder, Star, Tag, Filter, Clock, Bell, Monitor, Activity, Bot, ListPlus, Edit2, PanelLeft, TerminalSquare, Compass, FileCode, Wand2, CheckCircle2, PlayCircle, ShieldCheck, Shield, ShieldAlert, ShieldOff, Brain, Play, DollarSign, LayoutDashboard, ExternalLink, Camera, TrendingUp, Package, Lock, Archive, GitBranch } from 'lucide-react'
 import { streamMessage, stopGeneration, enhancePromptText, uploadDocument, getModels, removeProvider, testProvider, saveProviderApiKey, logout, getMe, getConversations, getConversation, deleteConversation, getTemplates, requestTTS, stopTTS, listDocuments, removeDocument, createConversation, saveMessage, renameConversation, updateConversationFolder, updateConversationTags, updateConversationModel, trimConversationFrom, getActiveProvider, setActiveProvider, getActiveModel, setActiveModel, getAllProviderStatus, ensureTested, autoPickModel, getTools, setToolEnabled, setToolsEnabledBulk, getPrefs, setPref, getTodayUsage, getProjects, createProject, deleteProject, getActiveProject, setActiveProject, hasAcceptedTerms, acceptTerms, downloadBackup, restoreBackup, getMeasuredModels, isRetiredModelError, pruneRetiredModel, getAllKeyInfo, forgetApiKey, getLiveConfig, checkGoogleRedirect, authRedirectPending, hasAnyProviderKey, getStoredProvider, getVisionStatus, syncCloudKeys, createTemplate, updateTemplate, deleteTemplate, addCustomModelToProvider } from './api'
 import { isDesktop, addRoot, listRoots, removeRoot, setPrimaryRoot, rebindChatRoots, unbindChatRoots, setWorkspaceContext } from './tools/localFs'
 import { getFavoriteLocations, addFavoriteLocation, removeFavoriteLocation, isFavoriteLocation, toggleFavoriteLocation, getRecentLocations, recordRecentLocation } from './tools/favoriteLocations'
 import { setUserQuestionHandler } from './tools/askUser'
+import { setSecretRequestHandler } from './tools/requestSecret'
+import {
+  detectProviderSwitch,
+  buildPortableHandoff,
+  listPromptStashes,
+  stashPrompt,
+  popPromptStash,
+  normalizeContextChip,
+  formatContextChipsBlock,
+} from './portableHandoff'
 import { useToast } from './hooks/useToast'
 import { useKeyboard, useKeyboardBodyClass } from './hooks/useKeyboard.jsx'
 import { copyChatScope, rebindChatScope } from './chatScope'
@@ -727,28 +737,145 @@ export default function App() {
   // Interactive human-in-the-loop question prompt (ask_user tool)
   const [userQuestionPrompt, setUserQuestionPrompt] = useState(null) // { question, options, placeholder, allow_custom, resolve, reject }
   const [userQuestionAnswer, setUserQuestionAnswer] = useState('')
+  const [userQuestionAttachments, setUserQuestionAttachments] = useState([])
+  const userQuestionAttachmentsRef = useRef([])
+  userQuestionAttachmentsRef.current = userQuestionAttachments
+
+  // Private request_secret card modal (never writes raw secret into chat history)
+  const [secretPrompt, setSecretPrompt] = useState(null) // { keyName, reason, allowReference, resolve, reject }
+  const [secretValue, setSecretValue] = useState('')
+
+  // Follow-up mode while streaming ('queue' | 'steer'), Composer context chips, & Prompt Stash
+  const [followUpMode, setFollowUpMode] = useState('queue')
+  const [contextChips, setContextChips] = useState([])
+  const contextChipsRef = useRef([])
+  contextChipsRef.current = contextChips
+  const [promptStashes, setPromptStashes] = useState(() => listPromptStashes('__default__'))
+
   const [apiKeyInput, setApiKeyInput] = useState({})
   const [savingApiKey, setSavingApiKey] = useState(null)
   const [errorModalMsg, setErrorModalMsg] = useState(null)
 
-  // Wire interactive question handler so AI model can ask questions mid-execution
+  // Wire interactive question & secret handlers so AI models can request inputs cleanly
   useEffect(() => {
     setUserQuestionHandler((args) => {
       return new Promise((resolve, reject) => {
         setUserQuestionAnswer('')
+        setUserQuestionAttachments([])
         setUserQuestionPrompt({
           ...args,
           resolve: (ans) => {
+            const files = userQuestionAttachmentsRef.current || []
             setUserQuestionPrompt(null)
-            resolve(ans)
+            setUserQuestionAttachments([])
+            if (files.length > 0 && typeof ans === 'string') {
+              resolve({ text: ans, attachments: files })
+            } else {
+              resolve(ans)
+            }
           },
           reject: (err) => {
             setUserQuestionPrompt(null)
+            setUserQuestionAttachments([])
             reject(err)
           },
         })
       })
     })
+    setSecretRequestHandler((args) => {
+      return new Promise((resolve, reject) => {
+        setSecretValue('')
+        setSecretPrompt({
+          ...args,
+          resolve: (res) => { setSecretPrompt(null); setSecretValue(''); resolve(res) },
+          reject: (err) => { setSecretPrompt(null); setSecretValue(''); reject(err) },
+        })
+      })
+    })
+    return () => {
+      setUserQuestionHandler(null)
+      setSecretRequestHandler(null)
+    }
+  }, [])
+
+  // Listen for Composer Context Chips, Worktree threads, Browser Previews, Window SnapShots, & Triage
+  useEffect(() => {
+    const onChip = (e) => {
+      const chip = normalizeContextChip(e?.detail)
+      if (!chip) return
+      setContextChips(prev => [...prev.slice(-11), chip])
+      if (chip.imageDataUrl && !attachedImageRef.current) {
+        setAttachedImage({
+          name: chip.label || 'snapshot.jpg',
+          dataUrl: chip.imageDataUrl,
+          thumb: chip.imageDataUrl,
+          width: 0,
+          height: 0,
+        })
+      }
+      showToast(`Attached context chip: ${chip.label}`)
+      setTimeout(() => textareaRef.current?.focus(), 30)
+    }
+    const onWorktreeChat = async (e) => {
+      const detail = e?.detail || {}
+      newChatRef.current?.()
+      if (detail.path && isDesktop()) {
+        setTimeout(() => {
+          const cur = conversationsRef.current[activeIdxRef.current]
+          if (cur?.clientId) {
+            window.__TAURI__?.core?.invoke?.('roots_add', { path: detail.path, ctx: { conversationId: cur.clientId } }).catch(() => {})
+          }
+        }, 120)
+      }
+      if (detail.branch) {
+        setInput(`Working in isolated worktree branch \`${detail.branch}\` (${detail.path || ''}). `)
+        setTimeout(() => textareaRef.current?.focus(), 140)
+      }
+      showToast(`Worktree thread ready on branch ${detail.branch || 'isolated'}`)
+    }
+    const onBrowserPreview = (e) => {
+      if (e?.detail?.url) setBrowserPanel({ url: e.detail.url })
+    }
+    const onStartTriage = (e) => {
+      const report = e?.detail?.report || getDiagnosticsReport()
+      newChatRef.current?.()
+      setInput(
+        'Triage an issue in this Yogatik workspace using the attached diagnostics snapshot. Ask before applying fixes.\n\n```json\n'
+        + String(report || '').slice(0, 6000)
+        + '\n```'
+      )
+      setTimeout(() => {
+        if (textareaRef.current) {
+          textareaRef.current.style.height = 'auto'
+          textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 200) + 'px'
+        }
+        textareaRef.current?.focus()
+      }, 100)
+    }
+    window.addEventListener('yogatik:add-context-chip', onChip)
+    window.addEventListener('yogatik:open-worktree-chat', onWorktreeChat)
+    window.addEventListener('yogatik:open-browser-preview', onBrowserPreview)
+    window.addEventListener('yogatik:start-triage', onStartTriage)
+    const unsubSnap = window.__YOGATIK_COMPANION__?.onWindowSnapshot?.((snap) => {
+      if (!snap?.success) return
+      window.dispatchEvent(new CustomEvent('yogatik:add-context-chip', {
+        detail: {
+          type: 'window-snapshot',
+          label: `${snap.appName || 'Window'}: ${String(snap.windowTitle || '').slice(0, 32)}`,
+          appName: snap.appName,
+          windowTitle: snap.windowTitle,
+          snippet: `Captured active desktop window "${snap.windowTitle}" (${snap.appName})`,
+          imageDataUrl: snap.dataUrl || null,
+        },
+      }))
+    })
+    return () => {
+      window.removeEventListener('yogatik:add-context-chip', onChip)
+      window.removeEventListener('yogatik:open-worktree-chat', onWorktreeChat)
+      window.removeEventListener('yogatik:open-browser-preview', onBrowserPreview)
+      window.removeEventListener('yogatik:start-triage', onStartTriage)
+      unsubSnap?.()
+    }
   }, [])
 
   // Memory-based proactive check-in (once/day, opt-out via proactiveAgent).
@@ -3435,7 +3562,7 @@ export default function App() {
   }, [handlePickProviderModel, showToast])
 
   const send = async (text = input, overrideImage = null, explicitIdx = null, turnOptions = {}) => {
-    const { resumeCheckpoint = null, onStreamStart = null } = turnOptions || {}
+    const { resumeCheckpoint = null, onStreamStart = null, followUpMode: modeOverride = null } = turnOptions || {}
     if (compareMode) {
       runCompare(text)
       return
@@ -3450,10 +3577,20 @@ export default function App() {
       checkpointMapRef.current[targetClientId] = resumeCheckpoint
     }
 
-    if (!text.trim() && !attachedFile && !attachedImage && !overrideImage) return
+    const activeChips = contextChipsRef.current || []
+    if (!text.trim() && !attachedFile && !attachedImage && !overrideImage && !activeChips.length) return
 
-    // If this conversation is currently generating, push the message into its FIFO queue
+    // If this conversation is currently generating, either Steer (interrupt & immediately apply) or Queue
     if (loadingMapRef.current[targetClientId]) {
+      const effectiveFollowUp = modeOverride || followUpMode
+      if (effectiveFollowUp === 'steer') {
+        await handleStopRef.current?.()
+        setTimeout(() => {
+          sendRef.current?.(text, overrideImage, explicitIdx, { ...turnOptions, followUpMode: 'queue' })
+        }, 60)
+        showToast('⚡ Steering current thread immediately…')
+        return
+      }
       const queueItem = {
         text: text.trim(),
         attachedFile,
@@ -3625,9 +3762,24 @@ export default function App() {
     const sentImage = overrideImage || attachedImage
     if (attachedImage) setAttachedImage(null)
 
-    const fallbackPrompt = sentImage ? 'What is in this image?' : 'Process the attached file'
-    const finalText = fileContext + (isMultiAgent ? collaborateTopic : (msgText || fallbackPrompt))
-    const displayText = msgText || (sentFile ? `📎 ${sentFile.name}` : (sentImage ? '' : ''))
+    const chipsPrefix = activeChips.length ? formatContextChipsBlock(activeChips) : ''
+    if (activeChips.length) setContextChips([])
+
+    const sw = detectProviderSwitch(targetConv, useProvider, useModel)
+    const handoffPrefix = sw.switched
+      ? (() => {
+          const pkg = buildPortableHandoff(targetConv.messages, { fromProvider: sw.fromProvider, toProvider: sw.toProvider })
+          if (pkg.handoffBlock) {
+            showToast(`🔄 Portable handoff (${pkg.includedCount} turns: ${sw.fromProvider} → ${sw.toProvider})`)
+            return pkg.handoffBlock + '\n\n'
+          }
+          return ''
+        })()
+      : ''
+
+    const fallbackPrompt = sentImage ? 'What is in this image?' : (activeChips.length ? 'Inspect attached context chips' : 'Process the attached file')
+    const finalText = handoffPrefix + chipsPrefix + fileContext + (isMultiAgent ? collaborateTopic : (msgText || fallbackPrompt))
+    const displayText = msgText || (sentFile ? `📎 ${sentFile.name}` : (activeChips.length ? activeChips.map(c => `[${c.label}]`).join(' ') : (sentImage ? '' : '')))
     const userMsg = {
       role: 'user', content: displayText, sources: [], createdAt: Date.now(),
       ...(sentImage ? { image: sentImage.dataUrl || sentImage.thumb, imageName: sentImage.name } : {}),
@@ -4700,7 +4852,12 @@ export default function App() {
 
     if (e.key === 'Enter' && (!e.shiftKey || e.ctrlKey || e.metaKey)) {
       e.preventDefault()
-      sendRef.current?.()
+      if (isStreamingHere && (e.ctrlKey || e.metaKey)) {
+        const inverted = followUpMode === 'queue' ? 'steer' : 'queue'
+        sendRef.current?.(input, null, null, { followUpMode: inverted })
+      } else {
+        sendRef.current?.()
+      }
     }
   }
 
@@ -5037,6 +5194,25 @@ export default function App() {
       { id: 'download-pwa', group: 'View', label: 'Install / download desktop app (PWA)', run: () => setShowDownloadModal(true) },
       { id: 'new-persona', group: 'Personas', label: 'Create new custom persona...', run: () => setShowPersonaModal(true) },
       { id: 'diagnostics', group: 'Settings', label: 'Error Findings & Diagnostics Inspector', hint: 'Inspect Logs', run: () => navigateDashboard('diagnostics') },
+      { id: 'triage-issue', group: 'Debug', label: '🐞 Triage an issue with AI', hint: 'Diagnostics + AI', run: () => window.dispatchEvent(new CustomEvent('yogatik:start-triage', { detail: { report: getDiagnosticsReport() } })) },
+      { id: 'snapshot-window', group: 'Tools', label: '📸 SnapShot Active Window into Composer', hint: 'Ctrl+Shift+S', run: async () => {
+        const res = await window.__YOGATIK_COMPANION__?.snapshotWindow?.()
+        if (res?.success) {
+          window.dispatchEvent(new CustomEvent('yogatik:add-context-chip', {
+            detail: {
+              type: 'window-snapshot',
+              label: `${res.appName || 'Window'}: ${String(res.windowTitle || '').slice(0, 32)}`,
+              appName: res.appName,
+              windowTitle: res.windowTitle,
+              snippet: `Captured desktop window "${res.windowTitle}" (${res.appName})`,
+              imageDataUrl: res.dataUrl || null,
+            },
+          }))
+        } else {
+          showToast(res?.error || 'Window SnapShot requires Yogatik desktop app.')
+        }
+      } },
+      { id: 'new-worktree-thread', group: 'Chat', label: '🌿 New Worktree Thread & Source Control', hint: 'Isolated Branch', run: () => { setShowWorkspace(true); showToast('Open Source Control -> Worktrees to launch a branch thread') } },
       { id: 'billing', group: 'Settings', label: 'Billing — plan and payment history', hint: 'View invoices', run: () => navigateDashboard('billing') },
       { id: 'mcp-servers', group: 'Settings', label: 'MCP Servers — connect external tools & data', hint: 'Connectors', run: () => navigateDashboard('mcp') },
       { id: 'plugins', group: 'Settings', label: 'Plugins — install & manage extensions', hint: 'Extensions', run: () => navigateDashboard('plugins') },
@@ -7080,6 +7256,103 @@ export default function App() {
               </div>
             )
           })()}
+          {/* Composer Context Chips (diff review comments, picked browser elements, window SnapShots) */}
+          {contextChips.length > 0 && (
+            <div style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '6px',
+              width: '100%',
+              maxWidth: 'var(--chat-max-width)',
+              margin: '0 auto 6px',
+              boxSizing: 'border-box',
+            }}>
+              {contextChips.map((chip) => (
+                <div
+                  key={chip.id}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    fontSize: '11.5px',
+                    background: 'rgba(56, 189, 248, 0.14)',
+                    border: '1px solid rgba(56, 189, 248, 0.35)',
+                    color: '#7dd3fc',
+                    maxWidth: '100%',
+                  }}
+                  title={chip.comment || chip.snippet || chip.label}
+                >
+                  <GitBranch size={11} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 260 }}>
+                    {chip.label}{chip.comment ? `: "${chip.comment.slice(0, 36)}"` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Remove ${chip.label}`}
+                    onClick={() => setContextChips(prev => prev.filter(c => c.id !== chip.id))}
+                    style={{ padding: 0 }}
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {/* Prompt Stash Shelf */}
+          {(() => {
+            const chatKey = activeClientId || '__default__'
+            const stashes = listPromptStashes(chatKey)
+            if (!stashes.length) return null
+            return (
+              <div style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '6px',
+                width: '100%',
+                maxWidth: 'var(--chat-max-width)',
+                margin: '0 auto 6px',
+                boxSizing: 'border-box',
+              }}>
+                {stashes.slice(0, 4).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    className="small-btn"
+                    title={`Restore stashed prompt: ${st.text}`}
+                    onClick={() => {
+                      const popped = popPromptStash(chatKey, st.id)
+                      setPromptStashes(popped.stashes)
+                      setStashCount(popped.stashes.length)
+                      if (popped.item?.text) {
+                        setInput(popped.item.text)
+                        inputRef.current = popped.item.text
+                        setTimeout(() => { autoResize(); textareaRef.current?.focus() }, 20)
+                      }
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      fontSize: '11px',
+                      padding: '3px 9px',
+                      background: 'rgba(168, 85, 247, 0.14)',
+                      border: '1px solid rgba(168, 85, 247, 0.35)',
+                      color: '#d8b4fe',
+                      borderRadius: '999px',
+                    }}
+                  >
+                    <Archive size={11} />
+                    <span style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      Stash: {st.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )
+          })()}
           {/* Queued Prompts Banner */}
           {(() => {
             const currentQueue = queuedMessagesMap[activeClientId] || []
@@ -7347,6 +7620,27 @@ export default function App() {
                 <ChevronDown size={11} className={`perm-mode-chevron${showPermModeMenu ? ' open' : ''}`} />
               </button>
             </div>
+            {input.trim() && !isStreamingHere && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Stash current prompt draft onto shelf"
+                aria-label="Stash prompt"
+                onClick={() => {
+                  const key = activeClientId || '__default__'
+                  const next = stashPrompt(key, input)
+                  setPromptStashes(next)
+                  setStashCount(next.length)
+                  setInput('')
+                  inputRef.current = ''
+                  if (textareaRef.current) textareaRef.current.style.height = 'auto'
+                  showToast('Stashed prompt onto draft shelf')
+                }}
+                style={{ padding: '4px 6px', opacity: 0.75 }}
+              >
+                <Archive size={14} />
+              </button>
+            )}
             <VoiceDictationButton
               disabled={isStreamingHere}
               onTranscript={(spokenText) => {
@@ -7360,15 +7654,24 @@ export default function App() {
             />
             {isStreamingHere ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                {(input.trim() || attachedFile || attachedImage) && (
+                <button
+                  type="button"
+                  className="small-btn"
+                  onClick={() => setFollowUpMode(m => (m === 'queue' ? 'steer' : 'queue'))}
+                  title={`Follow-up behavior: ${followUpMode === 'steer' ? 'Steer (interrupt & redirect immediately)' : 'Queue (wait for turn finish)'}. Ctrl+Enter inverts.`}
+                  style={{ padding: '5px 8px', fontSize: '11px', opacity: 0.9 }}
+                >
+                  {followUpMode === 'steer' ? '⚡ Steer' : '⏳ Queue'}
+                </button>
+                {(input.trim() || attachedFile || attachedImage || contextChips.length > 0) && (
                   <button
                     type="button"
                     className="send-btn queue-btn"
-                    aria-label="Queue message"
+                    aria-label={followUpMode === 'steer' ? 'Steer agent' : 'Queue message'}
                     onClick={() => sendRef.current?.()}
-                    title="Queue message to send automatically after current reply"
+                    title={followUpMode === 'steer' ? 'Interrupt & steer immediately' : 'Queue message to send automatically after current reply'}
                     style={{
-                      background: 'var(--accent-color, #ff6b35)',
+                      background: followUpMode === 'steer' ? '#0284c7' : 'var(--accent-color, #ff6b35)',
                       color: '#fff',
                       borderRadius: '8px',
                       padding: '6px 12px',
@@ -7382,7 +7685,7 @@ export default function App() {
                       boxShadow: '0 2px 8px rgba(255, 107, 53, 0.3)',
                     }}
                   >
-                    <ListPlus size={15} /> Queue
+                    <ListPlus size={15} /> {followUpMode === 'steer' ? 'Steer' : 'Queue'}
                   </button>
                 )}
                 <button
@@ -7400,7 +7703,7 @@ export default function App() {
                 className="send-btn composer-send-btn"
                 aria-label="Send message"
                 onClick={() => sendRef.current?.()}
-                disabled={!input.trim() && !attachedFile && !attachedImage}
+                disabled={!input.trim() && !attachedFile && !attachedImage && !contextChips.length}
               >
                 <Send size={18} />
               </button>
@@ -7849,11 +8152,11 @@ export default function App() {
               </div>
             )}
 
-            {/* Custom Input */}
+            {/* Custom Input & Attachments inside Question Card */}
             {userQuestionPrompt.allow_custom !== false && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <label style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
-                  {userQuestionPrompt.options?.length ? 'Or Provide Custom Input:' : 'Your Response:'}
+                  {userQuestionPrompt.options?.length ? 'Or Provide Custom Input / Attach Files:' : 'Your Response:'}
                 </label>
                 <input
                   type="text"
@@ -7864,7 +8167,7 @@ export default function App() {
                   onKeyDown={e => {
                     if (e.key === 'Enter') {
                       e.preventDefault()
-                      if (userQuestionAnswer.trim()) {
+                      if (userQuestionAnswer.trim() || userQuestionAttachments.length > 0) {
                         userQuestionPrompt.resolve(userQuestionAnswer.trim())
                       }
                     }
@@ -7879,6 +8182,40 @@ export default function App() {
                     fontSize: '13px',
                   }}
                 />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                  <label className="small-btn" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5 }}>
+                    <Upload size={12} /> Attach File / Screenshot
+                    <input
+                      type="file"
+                      multiple
+                      hidden
+                      onChange={async (e) => {
+                        const chosen = Array.from(e.target.files || []).slice(0, 10)
+                        const entries = []
+                        for (const f of chosen) {
+                          let excerpt = ''
+                          try {
+                            if (f.size < 256 * 1024 && !/^image\//.test(f.type)) {
+                              excerpt = await f.text()
+                            }
+                          } catch {}
+                          const diskPath = typeof window !== 'undefined' ? window.__YOGATIK_DND__?.getPathForFile?.(f) : null
+                          entries.push({ name: f.name, type: f.type, size: f.size, path: diskPath || null, excerpt })
+                        }
+                        if (entries.length) setUserQuestionAttachments(prev => [...prev, ...entries].slice(0, 12))
+                        e.target.value = ''
+                      }}
+                    />
+                  </label>
+                  {userQuestionAttachments.map((att, idx) => (
+                    <span key={idx} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, padding: '2px 8px', borderRadius: 999, background: 'rgba(99,102,241,0.15)', border: '1px solid rgba(99,102,241,0.35)' }}>
+                      📎 {att.name}
+                      <button type="button" className="icon-btn" onClick={() => setUserQuestionAttachments(prev => prev.filter((_, i) => i !== idx))} style={{ padding: 0 }}>
+                        <X size={10} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -7893,14 +8230,67 @@ export default function App() {
               <button
                 type="button"
                 className="small-btn btn-primary"
-                disabled={!userQuestionAnswer.trim()}
+                disabled={!userQuestionAnswer.trim() && userQuestionAttachments.length === 0}
                 onClick={() => {
-                  if (userQuestionAnswer.trim()) {
+                  if (userQuestionAnswer.trim() || userQuestionAttachments.length > 0) {
                     userQuestionPrompt.resolve(userQuestionAnswer.trim())
                   }
                 }}
               >
                 Submit Response
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Private Credential Request Card (request_secret — masked & never saved to chat logs) */}
+      {secretPrompt && (
+        <Modal
+          title={`Private Credential Request: ${secretPrompt.keyName}`}
+          icon={<Lock size={18} style={{ color: '#10b981' }} />}
+          onClose={() => secretPrompt.resolve({ declined: true })}
+        >
+          <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ fontSize: '13px', lineHeight: 1.5, background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', padding: '10px 12px', borderRadius: 8 }}>
+              <strong>{secretPrompt.keyName}</strong> — {secretPrompt.reason || 'Requested for tool execution.'}
+              <div style={{ fontSize: '11.5px', opacity: 0.8, marginTop: 4 }}>
+                This secret stays out of conversation history and transcripts.
+              </div>
+            </div>
+            <input
+              type="password"
+              autoFocus
+              value={secretValue}
+              onChange={(e) => setSecretValue(e.target.value)}
+              placeholder={secretPrompt.allowReference ? 'Enter secret value or op://vault/item/field…' : 'Enter masked secret value…'}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && secretValue.trim()) {
+                  e.preventDefault()
+                  secretPrompt.resolve({ value: secretValue.trim(), declined: false })
+                }
+              }}
+              style={{
+                width: '100%',
+                padding: '10px 12px',
+                background: 'var(--bg-input, rgba(255,255,255,0.05))',
+                border: '1px solid var(--border, rgba(255,255,255,0.15))',
+                borderRadius: '6px',
+                color: 'var(--text-primary, inherit)',
+                fontSize: '13px',
+              }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+              <button type="button" className="small-btn" onClick={() => secretPrompt.resolve({ declined: true })}>
+                Decline
+              </button>
+              <button
+                type="button"
+                className="small-btn btn-primary"
+                disabled={!secretValue.trim()}
+                onClick={() => secretPrompt.resolve({ value: secretValue.trim(), declined: false })}
+              >
+                Save Securely
               </button>
             </div>
           </div>

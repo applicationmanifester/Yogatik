@@ -6,6 +6,7 @@
 
 import { createReasoningTagger } from './reasoning.js'
 import { calculateBackoffWithJitter, isTransientError } from './resilientTransport.js'
+import { budgetFor, effortPatchFor } from './effort.js'
 
 export const PROVIDERS = {
   nvidia: {
@@ -855,9 +856,16 @@ export async function streamChat({
     delete body.tool_choice
   }
 
-  // Provider-specific options (e.g., Anthropic thinking, OpenAI reasoning)
+  // Provider-specific options (e.g., Anthropic thinking, OpenAI reasoning, effort ladder)
   if (providerOptions && typeof providerOptions === 'object') {
-    Object.assign(body, providerOptions)
+    if (providerOptions.effort && !prov.isAnthropic) {
+      const modelMeta = { reasoning: isReasoningModel, maxOutput: resolvedMaxTokens || 32768 }
+      const patch = effortPatchFor(providerOptions.effort, modelMeta)
+      if (patch) Object.assign(body, patch)
+      else body.max_tokens = budgetFor(providerOptions.effort, modelMeta, maxTokens, resolvedMaxTokens)
+    }
+    const { effort: _ignoredEffort, ...restOpts } = providerOptions
+    Object.assign(body, restOpts)
   }
 
   // Structured output (JSON mode) — only for OpenAI-compatible providers
@@ -1026,45 +1034,86 @@ export async function streamChat({
     // Per-stream: wraps the provider's separate reasoning channel in <think>.
     const reasoningTagger = createReasoningTagger()
 
+    // Sniff the first chunk by shape rather than trusting Content-Type alone:
+    // some gateways return 200 + application/json containing SSE frames, or an
+    // SSE endpoint returns a 200 JSON error envelope.
+    let firstReadDone = false
+    let prefetchedChunk = null
+    try {
+      const first = await reader.read()
+      if (first.done) {
+        firstReadDone = true
+      } else {
+        const sample = decoder.decode(first.value, { stream: true })
+        const trimmed = sample.trimStart()
+        if (/^<!doctype|^<html/i.test(trimmed)) {
+          reader.cancel().catch(() => {})
+          onError?.(new Error(`LLM proxy misconfigured — ${getProxyEndpoint()} returned HTML instead of a stream.`))
+          return
+        }
+        if (trimmed.startsWith('{') && !/\bdata:\s*/.test(trimmed)) {
+          try {
+            const parsedJson = JSON.parse(trimmed)
+            if (parsedJson?.error) {
+              reader.cancel().catch(() => {})
+              onError?.(new Error(parseProviderError(resp.status || 502, trimmed)))
+              return
+            }
+          } catch {
+            // Incomplete JSON or SSE-like chunk; fall through to normal stream loop
+          }
+        }
+        prefetchedChunk = sample
+      }
+    } catch (sniffErr) {
+      reader.cancel().catch(() => {})
+      throw sniffErr
+    }
+
     // 90s between-chunk watchdog: 30s was too aggressive on iOS/mobile where
     // 300s (5-minute) between-chunk watchdog for massive models (e.g. 550B) with
     // progressive status updates at 30s, 60s, 120s, 180s, and 240s so the user sees live progress.
     const STREAM_CHUNK_TIMEOUT_MS = 300000
-    while (true) {
-      // Chunk-stall watchdog: aborts if provider connection freezes mid-stream
-      let chunkTimer, nudge30, nudge60, nudge120, nudge180, nudge240
-      const chunkPromise = new Promise((_, reject) => {
-        nudge30 = setTimeout(() => onStatus?.('⏳ Still working — waiting for the model…'), 30000)
-        nudge60 = setTimeout(() => onStatus?.('⏳ Large model processing deep context, please wait…'), 60000)
-        nudge120 = setTimeout(() => onStatus?.('⏳ Massive model reasoning in progress — holding connection open…'), 120000)
-        nudge180 = setTimeout(() => onStatus?.('⏳ Model formulating response — connection healthy…'), 180000)
-        nudge240 = setTimeout(() => onStatus?.('⏳ Heavy inference in progress — waiting for tokens…'), 240000)
-        chunkTimer = setTimeout(() => {
-          const err = new Error('Stream stalled — no tokens received from provider for 300s.')
-          err.name = 'TimeoutError'
-          reject(err)
-        }, STREAM_CHUNK_TIMEOUT_MS)
-      })
-
-      const readPromise = reader.read().finally(() => {
-        clearTimeout(chunkTimer)
-        clearTimeout(nudge30)
-        clearTimeout(nudge60)
-        clearTimeout(nudge120)
-        clearTimeout(nudge180)
-        clearTimeout(nudge240)
-      })
+    while (!firstReadDone) {
       let chunkRes
-      try {
-        chunkRes = await Promise.race([readPromise, chunkPromise])
-      } catch (raceErr) {
-        reader.cancel().catch(() => {})
-        throw raceErr
+      if (prefetchedChunk !== null) {
+        chunkRes = { done: false, value: null, __decoded: prefetchedChunk }
+        prefetchedChunk = null
+      } else {
+        // Chunk-stall watchdog: aborts if provider connection freezes mid-stream
+        let chunkTimer, nudge30, nudge60, nudge120, nudge180, nudge240
+        const chunkPromise = new Promise((_, reject) => {
+          nudge30 = setTimeout(() => onStatus?.('⏳ Still working — waiting for the model…'), 30000)
+          nudge60 = setTimeout(() => onStatus?.('⏳ Large model processing deep context, please wait…'), 60000)
+          nudge120 = setTimeout(() => onStatus?.('⏳ Massive model reasoning in progress — holding connection open…'), 120000)
+          nudge180 = setTimeout(() => onStatus?.('⏳ Model formulating response — connection healthy…'), 180000)
+          nudge240 = setTimeout(() => onStatus?.('⏳ Heavy inference in progress — waiting for tokens…'), 240000)
+          chunkTimer = setTimeout(() => {
+            const err = new Error('Stream stalled — no tokens received from provider for 300s.')
+            err.name = 'TimeoutError'
+            reject(err)
+          }, STREAM_CHUNK_TIMEOUT_MS)
+        })
+
+        const readPromise = reader.read().finally(() => {
+          clearTimeout(chunkTimer)
+          clearTimeout(nudge30)
+          clearTimeout(nudge60)
+          clearTimeout(nudge120)
+          clearTimeout(nudge180)
+          clearTimeout(nudge240)
+        })
+        try {
+          chunkRes = await Promise.race([readPromise, chunkPromise])
+        } catch (raceErr) {
+          reader.cancel().catch(() => {})
+          throw raceErr
+        }
       }
-      const { done, value } = chunkRes
+      const { done, value, __decoded } = chunkRes
       if (done) break
 
-      buffer += decoder.decode(value, { stream: true })
+      buffer += __decoded !== undefined ? __decoded : decoder.decode(value, { stream: true })
       const lines = buffer.split('\n')
       buffer = lines.pop()
 

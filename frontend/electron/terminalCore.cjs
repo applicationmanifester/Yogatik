@@ -23,10 +23,11 @@
 
 const { createRingBuffer } = require('./procCore.cjs')
 
-/** Output kept per block. Beyond this the head is dropped and the block says so. */
-const MAX_BLOCK_CHARS = 200_000
-/** Blocks kept per chat. A long session must not grow until the app dies. */
-const MAX_BLOCKS = 200
+/** Output kept per block (~512 KiB). Beyond this the head is dropped and the block says so. */
+const MAX_BLOCK_CHARS = 512_000
+/** Blocks kept per chat. Bounded ~8 MiB total retention with reconnect cursor replay. */
+const MAX_BLOCKS = 300
+const MAX_SESSION_BYTES = 8 * 1024 * 1024
 
 const AUTHOR = {
   AGENT: 'agent',   // the model, via terminal_run
@@ -125,10 +126,15 @@ function serializeBlock(b, { withOutput = true } = {}) {
   }
 }
 
-/** The whole timeline, newest last — what the drawer renders when it opens. */
-function serializeSession(session, { limit = MAX_BLOCKS } = {}) {
-  const blocks = session.blocks.slice(-limit).map(b => serializeBlock(b))
-  return { chatId: session.chatId, blocks }
+/** The whole timeline, newest last — what the drawer renders when it opens.
+ *  Supports optional `sinceSeq` cursor for clean remote/reload catch-up. */
+function serializeSession(session, { limit = MAX_BLOCKS, sinceSeq = 0 } = {}) {
+  let blocks = session.blocks
+  if (sinceSeq > 0) {
+    blocks = blocks.filter(b => b.seq > sinceSeq || b.status === STATUS.RUNNING)
+  }
+  const sliced = blocks.slice(-limit).map(b => serializeBlock(b))
+  return { chatId: session.chatId, seq: session.seq, maxBytes: MAX_SESSION_BYTES, blocks: sliced }
 }
 
 /**
