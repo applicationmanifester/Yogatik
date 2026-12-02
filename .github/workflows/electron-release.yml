@@ -164,34 +164,40 @@ jobs:
       # or when RELEASE_TOKEN is provided, publish assets automatically into the release.
       - name: Publish to public mirror Release
         if: env.RELEASE_TOKEN != '' || github.repository == 'applicationmanifester/Yogatik-releases'
-        uses: softprops/action-gh-release@v2
-        with:
-          repository: applicationmanifester/Yogatik-releases
-          token: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag || steps.release-version.outputs.pkg_tag }}
-          name: 'Yogatik ${{ github.ref_type == ''tag'' && github.ref_name || inputs.tag || steps.release-version.outputs.pkg_tag }}'
-          body: |
-            ### 🚀 Yogatik Desktop (${{ steps.release-version.outputs.pkg_tag }})
-            Desktop builds for Windows, macOS and Linux — download under Assets.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          REL_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag || steps.release-version.outputs.pkg_tag }}
+          PKG_TAG: ${{ steps.release-version.outputs.pkg_tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          REPO="applicationmanifester/Yogatik-releases"
 
-            * **Windows** — `Yogatik-Setup.exe`
-            * **macOS (Apple Silicon M1/M2/M3)** — `Yogatik-arm64.dmg` or `Yogatik-arm64.zip`
-            * **macOS (Intel)** — `Yogatik-x64.dmg` or `Yogatik-x64.zip`
-            * **Linux** — `Yogatik.AppImage` or `Yogatik.deb`
+          BODY_FILE="$(mktemp)"
+          cat > "$BODY_FILE" <<EOF
+          ### 🚀 Yogatik Desktop (${PKG_TAG})
+          Desktop builds for Windows, macOS and Linux — download under Assets.
 
-            ### 🌐 Yogatik Browser (${{ steps.release-version.outputs.pkg_tag }}) Standalone AI Browser
-            * **Windows** — `YogatikBrowser-Setup.exe`
-            * **macOS (Apple Silicon M1/M2/M3)** — `YogatikBrowser-arm64.dmg` or `YogatikBrowser-arm64.zip`
-            * **macOS (Intel)** — `YogatikBrowser-x64.dmg` or `YogatikBrowser-x64.zip`
-            * **Linux** — `YogatikBrowser.AppImage` or `YogatikBrowser.deb`
+          * **Windows** — \`Yogatik-Setup.exe\`
+          * **macOS (Apple Silicon M1/M2/M3)** — \`Yogatik-arm64.dmg\` or \`Yogatik-arm64.zip\`
+          * **macOS (Intel)** — \`Yogatik-x64.dmg\` or \`Yogatik-x64.zip\`
+          * **Linux** — \`Yogatik.AppImage\` or \`Yogatik.deb\`
 
-            These builds are unsigned. macOS will need right-click → Open the
-            first time, and Windows SmartScreen may warn; that is expected until
-            code-signing certificates are added.
+          ### 🌐 Yogatik Browser (${PKG_TAG}) Standalone AI Browser
+          * **Windows** — \`YogatikBrowser-Setup.exe\`
+          * **macOS (Apple Silicon M1/M2/M3)** — \`YogatikBrowser-arm64.dmg\` or \`YogatikBrowser-arm64.zip\`
+          * **macOS (Intel)** — \`YogatikBrowser-x64.dmg\` or \`YogatikBrowser-x64.zip\`
+          * **Linux** — \`YogatikBrowser.AppImage\` or \`YogatikBrowser.deb\`
 
-            `latest*.yml` and `.blockmap` enable in-app auto-update.
-          fail_on_unmatched_files: false
-          files: |
+          These builds are unsigned. macOS will need right-click → Open the
+          first time, and Windows SmartScreen may warn; that is expected until
+          code-signing certificates are added.
+
+          \`latest*.yml\` and \`.blockmap\` enable in-app auto-update.
+          EOF
+
+          FILES=(
             frontend/release-electron/*.exe
             frontend/release-electron/*.dmg
             frontend/release-electron/*.zip
@@ -206,8 +212,33 @@ jobs:
             yogatik-browser/release/*.deb
             yogatik-browser/release/*.blockmap
             yogatik-browser/release/browser*.yml
-        env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          )
+
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "No release assets matched."
+            exit 0
+          fi
+
+          if ! gh release view "$REL_TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release create "$REL_TAG" -R "$REPO" --title "Yogatik $REL_TAG" --notes-file "$BODY_FILE" || true
+          fi
+
+          for f in "${FILES[@]}"; do
+            ok=0
+            for attempt in 1 2 3 4; do
+              echo "Uploading $f (attempt $attempt/4)..."
+              if gh release upload "$REL_TAG" "$f" -R "$REPO" --clobber; then
+                ok=1
+                break
+              fi
+              echo "Upload failed for $f; retrying in 5s..."
+              sleep 5
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "Failed to upload $f after 4 attempts."
+              exit 1
+            fi
+          done
 
       - name: Warn when the mirror token is missing
         if: env.RELEASE_TOKEN == '' && github.repository != 'applicationmanifester/Yogatik-releases'

@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '31.4.0'
+export const APP_VERSION = '32.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 31.4.0 — ActivityPanel Export Fix, Torrent Pop-Out Window & Live Swarm Sync'
+export const APP_CODENAME = 'Yogatik 32.0.0 — Major Stability, Torrent Window & Resilient Release Suite'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,42 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "32.0.0",
+    "title": "Yogatik 32.0.0: Major Stability, Torrent Window & Resilient Release Suite",
+    "date": "December 2, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Full Stability & Crash Fixes: Fixed App.jsx TDZ initialization, missing React/ReactDOM imports, and ActivityPanel named export so Thinking & actions opens cleanly",
+      "Torrent Dedicated Window & Live Sync: Fixed Electron tool-window registration, pop-out state forwarding, Base32 magnet matching, and instant swarm broadcasts",
+      "Direct Provider Execution & Cleaner UI: Removed client-side circuit breaker blocking, fixed clipped composer/sidebar controls, and streamlined the header",
+      "Resilient CI Release Uploads: Added per-asset retry logic in electron-release.yml to recover from transient GitHub upload connection drops",
+      "Multi-Platform 32.0.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "🚀 Release 32.0.0 Highlights",
+        "items": [
+          {
+            "title": "Crash-Free Startup & Panels",
+            "description": "Resolved TDZ, missing React imports, and ActivityPanel export mismatches across Web and Electron."
+          },
+          {
+            "title": "Native Torrent Pop-Out & Swarm Sync",
+            "description": "Dedicated Torrent Downloader window opens reliably with instant transfer updates."
+          },
+          {
+            "title": "Resilient Release Pipeline",
+            "description": "Added per-file retry logic to GitHub release asset uploads across Windows, macOS, and Linux."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "31.4.0",
     "title": "Yogatik 31.4.0: ActivityPanel Export Fix, Torrent Pop-Out Window & Live Swarm Sync",
     "date": "December 2, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Thinking & Actions Panel Fix: Restored named ActivityPanel export in ActivityPanel.jsx so opening the panel never crashes",
       "Dedicated Torrent Window Fix: Registered tool windows synchronously on startup, routed window popouts properly, and preserved entered magnet/folder params",
