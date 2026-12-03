@@ -14,6 +14,7 @@ import { routePrompt } from './llmRouter'
 import { getModelPricing } from './usageAnalytics'
 
 export const ORCHESTRATION_MODES = [
+  { id: 'specialists', label: 'Parallel Specialists', desc: 'Give each model a separate assignment. Run up to three per cloud provider and combine their work.' },
   { id: 'synthesize', label: 'Parallel + Synthesize', desc: 'Compare selected models and combine the successful answers.' },
   { id: 'best_of_n', label: 'Best-of-N Judge', desc: 'Race all selected LLMs and select/refine the strongest answer.' },
   { id: 'debate', label: 'Panel Debate', desc: 'Compare viewpoints across models and highlight consensus vs. trade-offs.' },
@@ -21,6 +22,52 @@ export const ORCHESTRATION_MODES = [
   { id: 'impeccable_audit', label: 'Impeccable UI Critique', desc: 'Audit & polish UI/frontend output against anti-AI-slop design standards.' },
   { id: 'build_your_own_x', label: 'Build-Your-Own-X Track', desc: 'Step-by-step systems engineering with checkpoint tests & visualizers.' },
 ]
+
+const SPECIALIST_ASSIGNMENTS = [
+  ['Primary approach', 'Propose the most direct way to satisfy the request. Work through the core problem and provide a concrete result.'],
+  ['Verification', 'Check the relevant claims, assumptions, and evidence. Identify what can be verified and what remains uncertain.'],
+  ['Alternatives', 'Develop a materially different approach and explain when it would work better.'],
+  ['Edge cases', 'Identify failure modes, boundary cases, and scenarios the primary approach should handle.'],
+  ['Implementation', 'Turn the request into practical implementation steps, identifying dependencies and decisions.'],
+  ['User experience', 'Review the result from the intended user’s point of view and identify actionable improvements.'],
+  ['Trade-offs', 'Compare options on cost, performance, and complexity using the constraints in the request.'],
+  ['Evaluation', 'Propose concrete checks and acceptance criteria for the requested outcome.'],
+  ['Coverage', 'Find important requirements or subtasks that an initial answer might miss.'],
+  ['Priorities', 'Identify the highest-impact decisions, work to do first, and work that can wait.'],
+  ['Communication', 'Explain the important findings and decisions clearly for the intended reader.'],
+]
+
+function specialistAssignment(index, tools) {
+  if (tools && index === 0) return ['Research · Tool lead', 'Gather evidence for the request with available tools. Report what you found and what you could not verify.']
+  const position = tools ? index - 1 : index
+  const assignment = SPECIALIST_ASSIGNMENTS[position]
+  if (assignment) return assignment
+  return ['Independent review ' + (position - SPECIALIST_ASSIGNMENTS.length + 1), 'Find a distinct issue or recommendation grounded in the request. Focus on concrete details instead of repeating a full answer.']
+}
+
+function createProviderScheduler(specialists) {
+  const lanes = new Map()
+  return async function schedule(provider, onQueued, work) {
+    const key = provider.toLowerCase()
+    const capacity = specialists && !["local", "ollama", "chromeai"].includes(key) ? 3 : 1
+    if (!lanes.has(key)) lanes.set(key, { running: 0, waiting: [] })
+    const lane = lanes.get(key)
+    if (lane.running < capacity) {
+      lane.running++
+    } else {
+      onQueued("Waiting for another model from this provider")
+      await new Promise(resolve => lane.waiting.push(resolve))
+    }
+    try {
+      onQueued("Waiting for a worker")
+      return await work()
+    } finally {
+      const next = lane.waiting.shift()
+      if (next) next()
+      else lane.running--
+    }
+  }
+}
 
 const activeRuns = new Map()
 
@@ -381,12 +428,16 @@ function buildSynthesisPrompt(mode, userPrompt, results) {
   const failed = results.filter((r) => !r.ok || !r.text)
 
   const responsesBlock = successful
-    .map((r, i) => `### Model ${i + 1}: ${r.provider} / ${r.model}\n${r.text}`)
+    .map((r, i) => `### Model ${i + 1}: ${r.provider} / ${r.model}${r.role ? " · " + r.role : ""}\n${r.text}`)
     .join('\n\n---\n\n')
 
   const failedNote = failed.length > 0
     ? `\n\n(Note: ${failed.map((f) => `${f.provider}/${f.model}: ${f.error || 'empty response'}`).join('; ')})`
     : ''
+
+  if (mode === 'specialists') {
+    return "The user asked:\n" + userPrompt + "\n\nCombine the specialists’ findings into one answer. Reconcile conflicts, cover the original request, and identify any important gaps.\n\n" + responsesBlock + failedNote
+  }
 
   if (mode === 'best_of_n') {
     return `You are an expert AI judge. The user asked:\n"${userPrompt}"\n\nHere are ${successful.length} candidate responses from different LLMs:\n\n${responsesBlock}${failedNote}\n\nEvaluate them for accuracy, completeness, and clarity. Present the best possible final answer.`
@@ -582,7 +633,8 @@ async function runOrchestration({
 
   let completedCount = 0
   const abortControllers = new Map()
-  const providerTails = new Map()
+  const specialists = mode === "specialists"
+  const scheduleProvider = createProviderScheduler(specialists)
   const providerErrors = new Map()
   const researchSources = new Map()
   const researchOutcomes = []
@@ -613,19 +665,29 @@ async function runOrchestration({
       const ctrl = new AbortController()
       abortControllers.set(index, ctrl)
       const channel = `orchestrate:${chatId || 'default'}:${orchestrationRunId}:m${index}`
-      const activity = activityFor(m, index, tools && index === 0 ? "Tool lead" : "Candidate answer")
-      const previous = providerTails.get(m.provider)
-      activity.update("queued", previous ? "Waiting for another model from this provider" : "Waiting for a worker")
-      const job = Promise.resolve(previous).then(async () => {
+      const [role, assignment] = specialists
+        ? specialistAssignment(index, tools)
+        : [tools && index === 0 ? "Tool lead" : "Candidate answer"]
+      const activity = activityFor(m, index, role)
+      const specialistContext = assignment
+        ? [systemPrompt, "Your assignment for this turn is " + role + ". " + assignment + " Work only on this assignment and return findings for the final synthesis."].filter(Boolean).join("\n\n")
+        : systemPrompt
+      return scheduleProvider(m.provider, detail => activity.update("queued", detail), async () => {
         if (runSignal?.aborted) return { ...m, ok: false, skipped: true }
         const blocked = providerErrors.get(m.provider)
-        if (blocked) return { ...m, ok: false, skipped: true, error: blocked }
-        return withSlot(() => runSingleModel({
+        if (blocked) {
+          const skipped = { ...m, role, ok: false, skipped: true, error: blocked }
+          finishActivity(activity, skipped)
+          completedCount++
+          onStatus?.(completedCount + "/" + uniqueModels.length + " models finished")
+          return skipped
+        }
+        const result = await withSlot(() => runSingleModel({
           provider: m.provider,
           model: m.model,
           prompt,
           messages: cloneMessages(messages),
-          systemPrompt,
+          systemPrompt: specialistContext,
           temperature,
           timeoutMs,
           // Only surface per-model partials when the caller asked for them.
@@ -656,18 +718,16 @@ async function runOrchestration({
           conversationId,
           disabledTools,
         }), `orchestrate-${m.provider}:${m.model}`)
-      }).then(result => {
-        finishActivity(activity, result)
+        const outcome = { ...result, role }
+        finishActivity(activity, outcome)
         if (/\b(?:401|429)\b|no api key|unauthorized|rate limit/i.test(result.error || "")) {
           providerErrors.set(m.provider, result.error)
         }
-        if (runSignal?.aborted) return result
+        if (runSignal?.aborted) return outcome
         completedCount++
         onStatus?.(`${completedCount}/${uniqueModels.length} models finished`)
-        return result
+        return outcome
       })
-      providerTails.set(m.provider, job)
-      return job
     }),
   )
   // Clean up controllers now that all calls have settled (success or failure).
@@ -691,7 +751,8 @@ async function runOrchestration({
   // If only one model succeeded, stream it directly.
   if (successful.length === 1) {
     const only = successful[0]
-    const header = `> **Multi-LLM (${only.provider} / ${only.model})**\n\n`
+    const scope = specialists ? "> Only the " + only.role + " assignment completed.\n\n" : ""
+    const header = scope + `> **Multi-LLM (${only.provider} / ${only.model})**\n\n`
     if (!streamPartials) {
       onToken?.(header + only.text)
     }
@@ -704,8 +765,10 @@ async function runOrchestration({
     return header + only.text
   }
 
-  const judge = successful.find(r => r.provider === activeProvider && r.model === activeModel)
-    || [...successful].sort((a, b) => a.latencyMs - b.latencyMs)[0]
+  const availableJudges = successful.filter(r => !providerErrors.has(r.provider))
+  const judgePool = availableJudges.length ? availableJudges : successful
+  const judge = judgePool.find(r => r.provider === activeProvider && r.model === activeModel)
+    || [...judgePool].sort((a, b) => a.latencyMs - b.latencyMs)[0]
   onStatus?.(`Combining ${successful.length} model responses…`)
   const judgeActivity = activityFor(judge, "synthesis", "Final answer")
   const researchContext = JSON.stringify({ outcomes: researchOutcomes.slice(-24), sources: [...researchSources.values()] })
@@ -725,7 +788,8 @@ async function runOrchestration({
   const fallback = researchSources.size && researchLead ? researchLead : judge
   if (synthesis.ok) finishActivity(judgeActivity, synthesis)
   else judgeActivity.update("error", "Could not combine answers. Using the candidate answer from " + fallback.model, synthesis.latencyMs)
-  const finalContent = synthesis.ok ? synthesis.text : fallback.text
+  const partialNote = specialists ? "> Synthesis failed. Only the " + fallback.role + " findings are shown below.\n\n" : ""
+  const finalContent = synthesis.ok ? synthesis.text : partialNote + fallback.text
   const confidence = computeConfidence(successful, finalContent, mode)
   onToken?.(finalContent)
   onDone?.(finalContent, {
