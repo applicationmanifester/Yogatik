@@ -618,10 +618,23 @@
         'linux-dl': ['Yogatik.AppImage', 'Yogatik.deb'],
       };
 
-      fetch('https://api.github.com/repos/' + repo + '/releases/latest', {
+      // The source tree can move ahead of the binary mirror. Prefer the
+      // current app version only when that tagged release has a Windows
+      // installer; otherwise fall back to GitHub's latest published release.
+      var currentVersion = '35.1.0';
+      var releaseApi = 'https://api.github.com/repos/' + repo + '/releases';
+      fetch(releaseApi + '/tags/v' + currentVersion, {
         headers: { Accept: 'application/vnd.github+json' },
       })
-        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (r) {
+          if (r.ok) return r.json();
+          return fetch(releaseApi + '/latest', {
+            headers: { Accept: 'application/vnd.github+json' },
+          }).then(function (latest) {
+            if (!latest.ok) throw new Error(latest.status);
+            return latest.json();
+          });
+        })
         .then(function (rel) {
           var have = {};
           (rel.assets || []).forEach(function (as) { have[as.name] = true; });
@@ -688,11 +701,22 @@
     (function () {
       var RELEASES = [
   {
+    "version": "35.1.0",
+    "title": "Yogatik 35.1.0: Platform Release",
+    "date": "December 3, 2026",
+    "codename": "Platform Release",
+    "isLatest": true,
+    "highlights": [
+      ["Platform Version Update", "Updated Yogatik web, desktop, browser, and mobile applications to version 35.1.0"],
+      ["Refreshed Builds", "Versioned release builds and platform metadata for the latest release"]
+    ]
+  },
+  {
     "version": "35.0.0",
     "title": "Yogatik 35.0.0: Multi-LLM Orchestration UX, Full Tool Access & Real-Time Synthesis",
     "date": "December 3, 2026",
     "codename": "Multi-LLM Orchestration UX, Full Tool Access & Real-Time Synthesis",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "Multi-LLM Orchestration UX",

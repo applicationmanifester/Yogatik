@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '35.0.0'
+export const APP_VERSION = '35.1.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 35.0.0 — Multi-LLM Orchestration UX, Full Tool Access & Real-Time Synthesis'
+export const APP_CODENAME = 'Yogatik 35.1.0 — Platform Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,21 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "35.1.0",
+    "title": "Yogatik 35.1.0: Platform Release",
+    "date": "December 3, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Updated Yogatik web, desktop, browser, and mobile applications to version 35.1.0",
+      "Refreshed platform release metadata and builds"
+    ],
+    "sections": []
+  },
+  {
     "version": "35.0.0",
     "title": "Yogatik 35.0.0: Multi-LLM Orchestration UX, Full Tool Access & Real-Time Synthesis",
     "date": "December 3, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Multi-LLM Orchestration UX: Real-time per-model progress chips, synthesis phase spinner, and streaming model attribution in chat",
       "Full Tool Access in Orchestration: spawn_agents, crew_orchestrator, web_search, code_execute, fs_*, terminal_run, browser_control all available per model",
