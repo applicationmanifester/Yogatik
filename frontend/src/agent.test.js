@@ -393,10 +393,11 @@ describe('system prompt', () => {
     expect(promptOf()).toContain('deep_research')
   })
 
-  it('states the web is off when disabled', async () => {
+  it('describes web access at the model-call level when disabled', async () => {
     scriptRounds([{ tokens: ['x'] }])
     await runAgent({ ...base, webEnabled: false, onDone: vi.fn() })
-    expect(promptOf()).toMatch(/Web access is currently disabled/)
+    expect(promptOf()).toContain('Live search tools are unavailable to this model call')
+    expect(promptOf()).not.toContain('Web access is currently disabled by the user')
   })
 
   it('appends the persona without dropping the tool rules', async () => {
