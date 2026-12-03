@@ -74,10 +74,15 @@ function runSingleModel({ provider, model, prompt, messages, systemPrompt, tempe
         model: model || undefined,
       },
       (token) => {
-        text += token
+        if (token) text += token
       },
       () => {},
-      () => finish(true),
+      (finalText) => {
+        if (!text.trim() && typeof finalText === 'string' && finalText.trim()) {
+          text = finalText
+        }
+        finish(true)
+      },
       (err) => finish(false, err?.message || String(err || 'Unknown error')),
     ).catch((err) => finish(false, err?.message || String(err || 'Stream failed')))
   })
