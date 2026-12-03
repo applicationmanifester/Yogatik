@@ -1590,6 +1590,7 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
             {result.engine ? ` · ${result.engine}` : ''}
           </span>
         </div>
+        {result.note && <p className="tool-detail">{safe(result.note)}</p>}
         <ol className="source-list">
           {items.map((item, i) => {
             let host = ''
@@ -1603,7 +1604,6 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
                   <span className="source-name">{item.title || host}</span>
                   <span className="source-host">{host} <ExternalLink size={10} /></span>
                 </a>
-        {result.note && <p className="tool-detail">{safe(result.note)}</p>}
               </li>
             )
           })}
