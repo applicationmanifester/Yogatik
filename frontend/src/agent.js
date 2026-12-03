@@ -696,10 +696,10 @@ export async function runAgent({
     : []
   let reflexTrack = null
 
-  const webAvailable = toolsEnabled && webEnabled &&
   if (!webEnabled) {
     disabledTools = [...new Set([...disabledTools, "web_search", "deep_research", "web_extract"])]
   }
+  const webAvailable = toolsEnabled && webEnabled &&
     !['deep_research', 'web_search'].every(t => disabledTools.includes(t))
 
   const planMode = resolveFeatures(chatPrefs)?.planMode === true
