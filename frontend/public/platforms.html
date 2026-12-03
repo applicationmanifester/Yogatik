@@ -359,7 +359,7 @@
                the page must fall back to the truth, not to a broken promise. -->
           <a class="dl dl-unavailable" id="mac-dl"
              aria-disabled="true"
-             data-href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.3.0/Yogatik.dmg"
+             data-href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.3.0/Yogatik-36.3.0-arm64.dmg"
              data-label="Download for macOS"
              data-note="Apple Silicon &amp; Intel universal build. Unsigned build — right-click the app and choose <b>Open</b> the first time.">Build coming soon</a>
           <div class="note">Not published yet — see the <a href="https://github.com/applicationmanifester/Yogatik-releases/releases" style="color:inherit">releases page</a>.</div>
@@ -612,28 +612,20 @@
       // static link hands those visitors a 404, which is the whole failure this
       // page exists to avoid. Driven by the live asset list, the cards light up
       // by themselves when the builds land; no edit here, nothing to forget.
+      var currentVersion = '36.3.0';
       var WANT = {
         'win-dl': ['Yogatik-Setup.exe'],
-        'mac-dl': ['Yogatik-arm64.dmg', 'Yogatik-x64.dmg', 'Yogatik.dmg', 'Yogatik-arm64.zip', 'Yogatik-x64.zip'],
+        'mac-dl': ['Yogatik-' + currentVersion + '-arm64.dmg', 'Yogatik-' + currentVersion + '-x64.dmg', 'Yogatik-arm64.dmg', 'Yogatik-x64.dmg', 'Yogatik.dmg'],
         'linux-dl': ['Yogatik.AppImage', 'Yogatik.deb'],
       };
 
-      // The source tree can move ahead of the binary mirror. Prefer the
-      // current app version only when that tagged release has a Windows
-      // installer; otherwise fall back to GitHub's latest published release.
-      var currentVersion = '36.3.0';
       var releaseApi = 'https://api.github.com/repos/' + repo + '/releases';
       fetch(releaseApi + '/tags/v' + currentVersion, {
         headers: { Accept: 'application/vnd.github+json' },
       })
         .then(function (r) {
-          if (r.ok) return r.json();
-          return fetch(releaseApi + '/latest', {
-            headers: { Accept: 'application/vnd.github+json' },
-          }).then(function (latest) {
-            if (!latest.ok) throw new Error(latest.status);
-            return latest.json();
-          });
+          if (!r.ok) throw new Error(r.status);
+          return r.json();
         })
         .then(function (rel) {
           var have = {};
@@ -661,17 +653,17 @@
           Object.keys(WANT).forEach(function (id) {
             var el = document.getElementById(id);
             if (!el) return;
-            var ready = WANT[id].some(function (n) { return have[n]; });
+            var assetName = WANT[id].find(function (n) { return have[n]; });
             var note = el.parentNode.querySelector('.note');
 
-            if (ready) {
+            if (assetName) {
+              el.href = "https://github.com/" + repo + "/releases/download/v" + currentVersion + "/" + encodeURIComponent(assetName);
               // Promote a pending card once its asset actually exists. This is
               // what makes the page self-maintaining: publish the mac/Linux
               // builds and they appear here with no edit to this file.
               if (!el.classList.contains('dl-unavailable')) return;
               el.classList.remove('dl-unavailable');
               el.removeAttribute('aria-disabled');
-              if (el.getAttribute('data-href')) el.setAttribute('href', el.getAttribute('data-href'));
               if (el.getAttribute('data-label')) el.textContent = el.getAttribute('data-label');
               if (note && el.getAttribute('data-note')) note.innerHTML = el.getAttribute('data-note');
               return;
