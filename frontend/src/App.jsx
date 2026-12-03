@@ -2432,6 +2432,11 @@ export default function App() {
     getModels().then(setModels).catch(() => {})
   }, [])
 
+  const refreshProviderCatalog = useCallback(async providerId => {
+    const catalog = await getModels({ providerId, force: true })
+    if (catalog[providerId]) setModels(previous => ({ ...previous, ...catalog }))
+  }, [])
+
   const refreshTemplates = useCallback(() => {
     getTemplates().then(setPromptTemplates).catch(() => {})
   }, [])
@@ -7114,6 +7119,7 @@ export default function App() {
               providerStatus={providerStatus}
               selectedLlms={selectedLlms}
               onChangeSelectedLlms={setSelectedLlms}
+              onRefreshCatalog={refreshProviderCatalog}
               orchestrationMode={orchestrationMode}
               onChangeMode={setOrchestrationMode}
               disabled={isStreamingHere}

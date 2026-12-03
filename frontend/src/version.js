@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '36.1.0'
+export const APP_VERSION = '36.2.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 36.1.0 — Live Search & Native Tool Reliability'
+export const APP_CODENAME = 'Yogatik 36.2.0 — Adaptive Orchestration & Model Catalogs'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,32 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "36.2.0",
+    "title": "Yogatik 36.2.0: Adaptive Orchestration & Model Catalogs",
+    "date": "December 3, 2026",
+    "codename": "Adaptive Orchestration & Model Catalogs",
+    "isLatest": true,
+    "highlights": [
+      [
+        "Provider Catalogs",
+        "Refresh individual provider catalogs, browse all returned Claude model pages, and see when provider credentials are needed."
+      ],
+      [
+        "Responsive Orchestration",
+        "Choose models in a dialog that fits narrow screens and see progress as models complete."
+      ],
+      [
+        "Adaptive Scheduling",
+        "Queue calls to the same provider, run different providers concurrently, and preserve completed answers when synthesis fails."
+      ]
+    ]
+  },
+  {
     "version": "36.1.0",
     "title": "Yogatik 36.1.0: Live Search & Native Tool Reliability",
     "date": "December 3, 2026",
     "codename": "Live Search & Native Tool Reliability",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "Live Search Reliability",

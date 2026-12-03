@@ -12,6 +12,7 @@ export default function MultiLlmPicker({
   providerStatus = {},
   selectedLlms = [],
   onChangeSelectedLlms,
+  onRefreshCatalog,
   orchestrationMode = 'synthesize',
   onChangeMode,
   disabled = false,
@@ -19,6 +20,8 @@ export default function MultiLlmPicker({
   const [open, setOpen] = useState(false)
   const [activePid, setActivePid] = useState(null)
   const [search, setSearch] = useState('')
+  const [refreshing, setRefreshing] = useState(null)
+  const [refreshError, setRefreshError] = useState(null)
   const dialogRef = useRef(null)
 
   useEffect(() => {
@@ -40,9 +43,12 @@ export default function MultiLlmPicker({
           name: def?.name || pid,
           models,
           isConnected,
+          needsKey: def?.needs_key && !def?.is_ollama,
+          publicModels: def?.public_models,
+          catalogSource: def?.catalog_source,
+          reason: def?.unavailable_reason,
         }
       })
-      .filter(entry => entry.models.length > 0)
       .sort((a, b) => {
         if (a.isConnected !== b.isConnected) return a.isConnected ? -1 : 1
         return a.name.localeCompare(b.name)
@@ -56,6 +62,20 @@ export default function MultiLlmPicker({
     }
     return providerEntries[0] || null
   }, [activePid, providerEntries])
+
+  async function refreshCatalog() {
+    if (!currentProvider || refreshing) return
+    const { pid } = currentProvider
+    setRefreshing(pid)
+    setRefreshError(null)
+    try {
+      await onRefreshCatalog?.(pid)
+    } catch {
+      setRefreshError(pid)
+    } finally {
+      setRefreshing(null)
+    }
+  }
 
   const countForModel = (provider, model) =>
     selectedLlms.filter(item => item.provider === provider && item.model === model).length
@@ -253,14 +273,27 @@ export default function MultiLlmPicker({
                     }}
                   />
                 </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className="ws-ghost-btn xs" onClick={refreshCatalog}
+                    disabled={Boolean(refreshing) || (currentProvider.needsKey && !currentProvider.publicModels)}>
+                    {refreshing === currentProvider.pid ? 'Refreshing…' : 'Refresh catalog'}
+                  </button>
+                  <small role="status">
+                    {refreshError === currentProvider.pid ? 'Catalog refresh failed'
+                      : currentProvider.needsKey ? 'Add an API key in Settings to use this provider'
+                      : currentProvider.catalogSource === 'cached' ? 'Saved catalog'
+                      : currentProvider.catalogSource === 'live' ? 'Live catalog'
+                      : currentProvider.reason || 'Provider catalog unavailable'}
+                  </small>
+                </div>
                 <div aria-live="polite" style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '10px', opacity: 0.65 }}>
-                  <span>{filteredModels.length === currentProvider.models.length ? 'All available models' : 'Matching models'}</span>
+                  <span>{filteredModels.length === currentProvider.models.length ? 'Catalog models' : 'Matching models'}</span>
                   <span>{filteredModels.length} of {currentProvider.models.length}</span>
                 </div>
                 <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '2px', flex: 1 }}>
                   {filteredModels.length === 0 ? (
                     <div style={{ fontSize: '12px', opacity: 0.6, padding: '8px 4px' }}>
-                      No matching models.
+                      {search.trim() ? 'No matching models.' : 'No models in this catalog yet.'}
                     </div>
                   ) : (
                     filteredModels.map(modelName => {
@@ -277,6 +310,7 @@ export default function MultiLlmPicker({
                               if (count > 0) onChangeSelectedLlms(selectedLlms.filter(item => item.provider !== currentProvider.pid || item.model !== modelName))
                               else addModelInstance(currentProvider.pid, modelName, currentProvider.name)
                             }}
+                            disabled={currentProvider.needsKey && count === 0}
                             aria-pressed={count > 0}
                             style={{
                               background: 'none',
@@ -316,7 +350,7 @@ export default function MultiLlmPicker({
                               type="button"
                               onClick={() => addModelInstance(currentProvider.pid, modelName, currentProvider.name)}
                               aria-label={`Add ${modelName}`}
-                              disabled={count > 0}
+                              disabled={count > 0 || currentProvider.needsKey}
                               style={{ width: '18px', height: '18px', borderRadius: '4px', border: '1px solid rgba(128,128,128,0.3)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: '12px', lineHeight: 1 }}
                             >
                               +

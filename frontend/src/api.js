@@ -1248,7 +1248,7 @@ const MODEL_TTL = 6 * 60 * 60 * 1000 // 6h for cloud providers
 const OLLAMA_TTL = 30 * 1000          // 30s — re-check daemon quickly after start
 
 /** Cached live-model lookup: serves cache instantly, refreshes in background. Merges any user-saved custom models. */
-async function cachedModels(id, key, fallback, allSettings = null) {
+async function cachedModels(id, key, fallback, allSettings = null, { force = false, onCatalogSource } = {}) {
   const providers = getLLMProviders()
   const prov = providers[id]
   const isKeyless = prov?.noKey || prov?.isOllama || prov?.isLocal
@@ -1266,16 +1266,19 @@ async function cachedModels(id, key, fallback, allSettings = null) {
     } catch { return [] }
   }
   let baseList
-  if (fresh) {
+  if (!force && fresh) {
+    onCatalogSource?.("cached")
     // Cache is fresh — use it
     baseList = cache.list
-  } else if (cache?.list?.length) {
+  } else if (!force && cache?.list?.length) {
+    onCatalogSource?.("cached")
     // Stale cache — use it immediately and revalidate in background
     refresh()
     baseList = cache.list
   } else {
     // No models yet: fetch live models from provider
     const fetched = await refresh()
+    onCatalogSource?.(fetched?.length ? "live" : cache?.list?.length ? "cached" : "unavailable")
     baseList = fetched?.length ? fetched : (cache?.list?.length ? cache.list : (fallback || []))
   }
   if (Array.isArray(customAdded) && customAdded.length > 0) {
@@ -1296,7 +1299,7 @@ export async function addCustomModelToProvider(providerId, modelName) {
   await setActiveModel(providerId, clean)
 }
 
-export async function getModels() {
+export async function getModels({ providerId, force = false } = {}) {
   const allSettings = await db.getAllSettings()
   const custom = allSettings['custom_providers'] || {}
   registerCustomProviders(custom)
@@ -1304,6 +1307,7 @@ export async function getModels() {
   const result = {}
   const desktop = isDesktop()
   const entries = Object.entries(providers).filter(([id, p]) => {
+    if (providerId && id !== providerId) return false
     if (id === 'chromeai') return false
     if (desktop && p.isLocal && !p.isOllama) return false
     return true
@@ -1314,6 +1318,8 @@ export async function getModels() {
     const hasKey = !!key || !!p.noKey
     let liveModels = (p.models || []).map(normalizeModelName).filter(Boolean)
     let ollamaReason = null
+    let catalogSource = null
+    const catalogOptions = { force, onCatalogSource: source => { catalogSource = source } }
     if (p.isChromeAI) {
       // No fetch, no cache: it is either the one model Chrome ships or it
       // is not there at all — reachability is reported by testProvider(),
@@ -1332,7 +1338,7 @@ export async function getModels() {
         else if (!st.models?.length) ollamaReason = 'Ollama is running but has no models yet. Pull one, e.g. `ollama pull llama3.2`.'
         liveModels = (st.models || []).map(m => normalizeModelName(m?.name || m)).filter(Boolean)
       } catch {
-        const cached = await cachedModels(id, key, liveModels, allSettings)
+        const cached = await cachedModels(id, key, liveModels, allSettings, catalogOptions)
         liveModels = (Array.isArray(cached) ? cached : []).map(normalizeModelName).filter(Boolean)
       }
       // If IPC didn't discover models or daemon was starting up, seamlessly query live endpoint
@@ -1347,7 +1353,7 @@ export async function getModels() {
         await db.setSetting(`models_${id}`, { ts: Date.now(), list: liveModels }).catch(() => {})
       }
     } else if (hasKey || p.publicModels || p.isOllama) {
-      const cached = await cachedModels(id, key, liveModels, allSettings)
+      const cached = await cachedModels(id, key, liveModels, allSettings, catalogOptions)
       liveModels = (Array.isArray(cached) ? cached : []).map(normalizeModelName).filter(Boolean)
       if (!liveModels.length && p.isOllama) {
         try {
@@ -1374,6 +1380,8 @@ export async function getModels() {
     result[id] = {
       name: p.name, type: 'openai_compatible',
       available, models: liveModels,
+      catalog_source: catalogSource,
+      public_models: Boolean(p.publicModels),
       default_model,
       needs_key: !hasKey,
       is_ollama: !!p.isOllama,

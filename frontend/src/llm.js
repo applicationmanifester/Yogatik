@@ -1370,7 +1370,7 @@ export async function fetchLiveModels(providerId, apiKey) {
   const isOllamaLike = providerId === 'ollama' || prov?.isOllama || (prov?.baseUrl && /:11434/i.test(prov.baseUrl)) || (prov?.name && /ollama/i.test(prov.name))
   const isKeyless = isOllamaLike || prov?.noKey || prov?.isLocal
   if (!prov) return []
-  if (!isKeyless && !apiKey) return []
+  if (!isKeyless && !prov.publicModels && !apiKey) return []
 
   // In Electron desktop app, probe the local daemon over IPC directly (fastest & bypasses browser networking)
   if (isOllamaLike && typeof window !== 'undefined' && window.__YOGATIK_OLLAMA__?.list) {
@@ -1456,8 +1456,19 @@ export async function fetchLiveModels(providerId, apiKey) {
       const contentType = resp.headers.get('content-type') || ''
       if (!contentType.includes('application/json')) return []
 
-      const data = await resp.json()
-      const modelList = data.data || data.models || []
+      let data = await resp.json()
+      const modelList = [...(data.data || data.models || [])]
+      const cursors = new Set()
+      const paginationSignal = AbortSignal.timeout(timeoutMs)
+      while (prov.isAnthropic && data.has_more && data.last_id && !cursors.has(data.last_id)) {
+        cursors.add(data.last_id)
+        const nextUrl = new URL(targetUrl)
+        nextUrl.searchParams.set('after_id', data.last_id)
+        const next = await smartFetch(nextUrl.toString(), { method: 'GET', headers, signal: paginationSignal }, prov)
+        if (!next.ok) return []
+        data = await next.json()
+        modelList.push(...(data.data || []))
+      }
       const ids = [...new Set(modelList.map(m => normalizeModelName(m?.id || m?.name || m?.model || m)).filter(id => id && id.length > 0 && id !== '[object Object]'))]
         .sort((a, b) => a.localeCompare(b))
       return ids

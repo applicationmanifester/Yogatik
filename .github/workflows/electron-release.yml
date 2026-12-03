@@ -75,18 +75,19 @@ jobs:
       # latest*.yml — the updater then reads the old version back and never
       # offers the upgrade. Fail loudly instead of producing that quietly.
       - name: Refuse to publish a build whose version does not match the tag
-        if: github.ref_type != 'tag' && inputs.tag != ''
         shell: bash
+        env:
+          RELEASE_REF: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
         run: |
-          pkg=$(node -p "require('./frontend/package.json').version")
-          want="${{ inputs.tag }}"
-          want="${want#v}"
-          if [ "$pkg" != "$want" ]; then
-            echo "::error::Refusing to publish into ${{ inputs.tag }}: this branch builds $pkg."
-            echo "Re-run the tag-triggered build, or bump package.json to $want first."
-            exit 1
-          fi
-          echo "package.json $pkg matches ${{ inputs.tag }}"
+          test -n "$RELEASE_REF" || exit 0
+          want="${RELEASE_REF#v}"
+          for package in frontend/package.json yogatik-browser/package.json; do
+            actual=$(node -p "require('./$package').version")
+            if [ "$actual" != "$want" ]; then
+              echo "::error::$package builds $actual, but the release requires $want."
+              exit 1
+            fi
+          done
 
       - name: Install dependencies
         working-directory: frontend
@@ -110,6 +111,20 @@ jobs:
         run: ${{ matrix.browser_build }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Verify Windows update manifests
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for dir in frontend/release-electron yogatik-browser/release; do
+            version=$(sed -n 's/^version: //p' "$dir/latest.yml" | tr -d '\r')
+            expected=$(node -p "require('./${dir%%/*}/package.json').version")
+            if [ "$version" != "$expected" ]; then
+              echo "::error::$dir/latest.yml contains $version, expected $expected."
+              exit 1
+            fi
+          done
 
       - name: Disambiguate Yogatik Browser update metadata
         shell: bash

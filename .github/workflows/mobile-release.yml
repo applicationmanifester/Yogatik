@@ -134,17 +134,17 @@ jobs:
         working-directory: frontend/ios/App
         run: xcodebuild -resolvePackageDependencies -scheme App -destination generic/platform=iOS
 
-      - name: Build unsigned IPA (simulator-compatible archive)
+      - name: Build unsigned iOS device archive
         working-directory: frontend/ios/App
         run: |
           xcodebuild archive \
             -scheme App \
-            -destination "generic/platform=iOS Simulator" \
+            -destination "generic/platform=iOS" \
             -archivePath ../../../Yogatik.xcarchive \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
-            -allowProvisioningUpdates | xcpretty || true
+            SKIP_INSTALL=NO
 
       - name: Package IPA from archive
         run: |
@@ -152,8 +152,12 @@ jobs:
           [ -z "$VER" ] && VER="dev"
           PAYLOAD_DIR="Payload"
           mkdir -p "$PAYLOAD_DIR"
-          APP=$(find Yogatik.xcarchive -name "*.app" | head -1)
-          cp -r "$APP" "$PAYLOAD_DIR/"
+          APP="Yogatik.xcarchive/Products/Applications/App.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::The iOS archive did not contain App.app."
+            exit 1
+          fi
+          cp -R "$APP" "$PAYLOAD_DIR/"
           zip -r "Yogatik-${VER}-ios.ipa" "$PAYLOAD_DIR"
           echo "IPA_PATH=Yogatik-${VER}-ios.ipa" >> $GITHUB_ENV
 
