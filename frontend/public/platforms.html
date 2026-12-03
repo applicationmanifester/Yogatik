@@ -320,20 +320,11 @@
     </header>
 
     <section class="hero">
-      <!-- No version here. This said v3.8 while the release was 3.9.2, because a
-           hardcoded number only stays right until the next release nobody
-           remembers to edit it for. The version now appears once, below, read
-           from the release actually being served. -->
       <span class="pill">Yogatik for Desktop</span>
       <h1>Your private AI, <span class="grad">running on your machine.</span></h1>
       <p>Download the desktop app to chat with local <strong>Ollama</strong> models, and let the agent read, edit and organise files in a folder you choose — plus every tool from the web app. No account, no cloud lock-in.</p>
 
-      <!-- Filled in from the same release lookup that drives the cards, so it
-           costs no extra request and can never disagree with what is actually
-           downloadable. Hidden until it has a real answer: a version number is
-           the one thing on this page nobody should have to doubt, and a stale
-           or guessed one is worse than none. -->
-      <div class="release-meta" id="release-meta" hidden></div>
+      <div class="release-meta" id="release-meta">Version <b>v36.3.0</b></div>
 
       <div class="platforms">
         <div class="card">
@@ -351,18 +342,11 @@
             <svg viewBox="0 0 384 512"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zM256.6 93.4c25.9-30.8 23.6-58.8 22.9-68.9-22.9 1.3-49.4 15.6-64.5 33.2-16.6 18.9-26.4 42.2-24.3 67.4 24.8 1.9 47.5-10.8 65.9-31.7z"/></svg>
             macOS
           </div>
-          <div class="sub">Universal (Apple Silicon &amp; Intel)</div>
-          <!-- Starts UNAVAILABLE and is enabled only once the release really
-               contains the .dmg. Defaulting to a live link promised a download
-               that 404s, and the failure mode matters: if the API call cannot
-               run (offline, or GitHub's 60/hr anonymous limit on a public page)
-               the page must fall back to the truth, not to a broken promise. -->
-          <a class="dl dl-unavailable" id="mac-dl"
-             aria-disabled="true"
-             data-href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.3.0/Yogatik-36.3.0-arm64.dmg"
-             data-label="Download for macOS"
-             data-note="Apple Silicon &amp; Intel universal build. Unsigned build — right-click the app and choose <b>Open</b> the first time.">Build coming soon</a>
-          <div class="note">Not published yet — see the <a href="https://github.com/applicationmanifester/Yogatik-releases/releases" style="color:inherit">releases page</a>.</div>
+          <div class="sub">Apple Silicon (arm64)</div>
+          <a class="dl" id="mac-dl"
+             href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.3.0/Yogatik-36.3.0-arm64.dmg"
+             data-label="Download for macOS">Download for macOS</a>
+          <div class="note">Download the Apple Silicon disk image.</div>
         </div>
 
         <div class="card">
