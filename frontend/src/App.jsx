@@ -7612,7 +7612,7 @@ export default function App() {
             )}
             {/* ── Permission Mode Selector ──────────────────────────────── */}
             <MultiLlmPicker
-              providerDefs={providerDefs}
+              providerDefs={models}
               providerStatus={providerStatus}
               selectedLlms={selectedLlms}
               onChangeSelectedLlms={setSelectedLlms}
