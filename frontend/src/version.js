@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '33.1.0'
+export const APP_VERSION = '33.2.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 33.1.0 — TCP Fast-Path Torrent Engine & Multi-Platform Release'
+export const APP_CODENAME = 'Yogatik 33.2.0 — Torrent Anti-Stall, Safe Peer Recycling & TCP+uTP Reachability'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,36 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "33.2.0",
+    "title": "Yogatik 33.2.0: Torrent Anti-Stall, Safe Peer Recycling & TCP+uTP Reachability",
+    "date": "December 3, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Safe Peer Recycling: Only drops choked 0 B/s wires when replacement peers are queued, preventing partial swarms (64%–80%) from shrinking to 0 peers",
+      "Tracker Rate-Limit Protection & TCP+uTP Reachability: Backed off background tracker re-announces to 5m and restored uTP+TCP fallback for NAT-restricted seeders",
+      "Multi-Platform 33.2.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+    ],
+    "sections": [
+      {
+        "category": "⚡ Torrent Completion & Swarm Stability",
+        "items": [
+          {
+            "title": "Queue-Guarded Peer Recycling",
+            "description": "Preserves live connections on small or partial swarms unless queued replacement peers are available."
+          },
+          {
+            "title": "Tracker Backoff & NAT Reachability",
+            "description": "Respects 5-minute tracker announce intervals and enables TCP+uTP fallback to reach firewalled seeders."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "33.1.0",
     "title": "Yogatik 33.1.0: TCP Fast-Path Torrent Engine & Multi-Platform Release",
     "date": "December 2, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "TCP Fast-Path BitTorrent Engine: Disabled uTP (utp: false) so WebTorrent connects directly over TCP without 5s UDP timeouts or LEDBAT throttling",
       "Aggressive Stalled-Peer Recycling & Swarm Capacity: Raised connection ceiling to 500, expanded upload reciprocation slots (10–16), and added 15s auto-recycling for choked and <1 KB/s trickling wires",

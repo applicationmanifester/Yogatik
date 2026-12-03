@@ -685,11 +685,32 @@
     (function () {
       var RELEASES = [
   {
+    "version": "33.2.0",
+    "title": "Yogatik 33.2.0: Torrent Anti-Stall, Safe Peer Recycling & TCP+uTP Reachability",
+    "date": "December 3, 2026",
+    "codename": "Torrent Anti-Stall, Safe Peer Recycling & TCP+uTP Reachability",
+    "isLatest": true,
+    "highlights": [
+      [
+        "Safe Queue-Guarded Peer Recycling",
+        "Stops dropping live peers when no replacement peers are queued, preventing partial swarms from stalling at 0 peers"
+      ],
+      [
+        "Tracker Backoff & TCP+uTP Reachability",
+        "Respects 5-minute background tracker cooldowns and enables TCP+uTP fallback for NAT-restricted seeders"
+      ],
+      [
+        "Multi-Platform 33.2.0 Synchronized Suite",
+        "Coordinated release binaries across Web, Windows (.exe), macOS (.dmg/.zip), Linux (.AppImage/.deb), Android (.apk), and iOS (.ipa)"
+      ]
+    ]
+  },
+  {
     "version": "33.1.0",
     "title": "Yogatik 33.1.0: TCP Fast-Path Torrent Engine & Multi-Platform Release",
     "date": "December 2, 2026",
     "codename": "TCP Fast-Path Torrent Engine & Multi-Platform Release",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "TCP Fast-Path BitTorrent Engine",

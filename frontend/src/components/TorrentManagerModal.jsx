@@ -902,7 +902,7 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                   {isAvailable ? (
                     <>
                       <Zap size={11} style={{ color: '#fbbf24' }} />
-                      <span>Turbo P2P Worker (500 Conns · TCP Fast-Path)</span>
+                      <span>Turbo P2P Worker (500 Conns · TCP+uTP)</span>
                     </>
                   ) : 'Web Version (Desktop Only)'}
                 </span>

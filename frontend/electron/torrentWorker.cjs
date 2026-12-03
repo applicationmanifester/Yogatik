@@ -76,9 +76,8 @@ async function getWebTorrentClient() {
     dht: true,
     tracker: true,
     lsd: true,
-    // Disable UDP uTP so WebTorrent connects directly via fast TCP instead of
-    // stalling under uTP LEDBAT throttling or waiting 5s on blocked UDP ports.
-    utp: false,
+    // Enable uTP + TCP fallback so NAT-restricted peers remain reachable.
+    utp: true,
     utPex: true,
     natUpnp: true,
     natPmp: true,
@@ -134,12 +133,6 @@ function setupTorrentOptimizations(torrent, record) {
       }
     } catch {}
 
-    try {
-      if (typeof wire.interested === 'function' && !wire.amInterested) {
-        wire.interested()
-      }
-    } catch {}
-
     const now = Date.now()
     wire._connectedAt = now
     wire._lastActiveTime = now
@@ -182,7 +175,9 @@ function boostSwarm(record, { forceAnnounce = true } = {}) {
   let dhtTriggered = false
   let recycledPeers = 0
 
-  if (forceAnnounce || now - (record._lastTrackerBoostAt || 0) >= 30000) {
+  // Avoid spamming public trackers faster than 5m on background maintenance
+  // (manual Boost still forces an immediate announce).
+  if (forceAnnounce || now - (record._lastTrackerBoostAt || 0) >= 300000) {
     record._lastTrackerBoostAt = now
     try {
       if (t.discovery && t.discovery.tracker) {
@@ -196,7 +191,7 @@ function boostSwarm(record, { forceAnnounce = true } = {}) {
     } catch {}
   }
 
-  if (forceAnnounce || now - (record._lastDhtBoostAt || 0) >= 20000) {
+  if (forceAnnounce || now - (record._lastDhtBoostAt || 0) >= 60000) {
     record._lastDhtBoostAt = now
     try {
       if (t.discovery) {
@@ -213,15 +208,15 @@ function boostSwarm(record, { forceAnnounce = true } = {}) {
   }
 
   try {
+    // Only recycle choked, zero-speed wires when replacement peers are queued
+    // so we never shrink a partial swarm down to 0 peers.
     const hasQueuedPeers = Boolean(t._queue && t._queue.length > 0)
-    if (Array.isArray(t.wires) && (hasQueuedPeers || t.wires.length > 10)) {
+    if (Array.isArray(t.wires) && hasQueuedPeers) {
       for (const wire of [...t.wires]) {
         const wireSpeed = typeof wire.downloadSpeed === 'function' ? wire.downloadSpeed() : 0
         const idleDuration = now - (wire._lastActiveTime || wire._connectedAt || now)
-        const connAge = now - (wire._connectedAt || now)
-        const isChokedStall = wire.peerChoking && wireSpeed === 0 && idleDuration > 15000
-        const isTricklingDead = connAge > 20000 && wireSpeed < 1024 && idleDuration > 15000
-        if (isChokedStall || isTricklingDead) {
+        const isChokedStall = wire.peerChoking && wireSpeed === 0 && idleDuration > 20000
+        if (isChokedStall) {
           try {
             wire.destroy()
             recycledPeers++
@@ -359,13 +354,13 @@ function startBroadcasting() {
 
     broadcastTick++
 
-    // Swarm auto-maintenance every 15 seconds for starved or slow downloads
-    if (broadcastTick % 15 === 0) {
+    // Swarm auto-maintenance every 30 seconds for starved or slow downloads
+    if (broadcastTick % 30 === 0) {
       for (const [, record] of activeTorrents.entries()) {
         if (record.torrent && !record.paused && !record.torrent.done) {
           const peers = record.torrent.numPeers || 0
           const speed = record.torrent.downloadSpeed || 0
-          if (peers < 15 || speed < 128 * 1024) {
+          if (peers < 10 || speed < 64 * 1024) {
             boostSwarm(record, { forceAnnounce: false })
           }
         }
