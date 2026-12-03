@@ -121,5 +121,15 @@ export function registerServiceWorker(onUpdateReady) {
     reloading = true
     location.reload()
   })
+
+  // Listen for explicit version update message from service worker
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'VERSION_UPDATE') {
+      if (import.meta.env.DEV) return
+      if (reloading) return
+      reloading = true
+      location.reload()
+    }
+  })
 }
 

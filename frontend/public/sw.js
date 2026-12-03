@@ -1,12 +1,25 @@
 // Yogatik Service Worker — cache-first static shell, network-first API,
 // lazy image hints, and aggressive cache versioning.
 // Bump CACHE_NAME on every release to invalidate old shells.
-const CACHE_NAME = 'yogatik-v7';
+const CACHE_NAME = 'yogatik-v8';
 const CACHE_PREFIX = 'yogatik-';
 // Shell assets cached on install (immutable hashed chunks handled by fetch handler).
 const STATIC_ASSETS = [
   '/',
   '/index.html',
+  '/platforms.html',
+  '/browser.html',
+  '/mobile.html',
+  '/guide.html',
+  '/tools.html',
+  '/how-it-works.html',
+  '/faq.html',
+  '/privacy.html',
+  '/terms.html',
+  '/settings.html',
+  '/pricing.html',
+  '/refunds.html',
+  '/checkout.html',
   '/icon-192.svg',
   '/icon-512.svg',
   '/manifest.json',
@@ -17,13 +30,9 @@ const STATIC_ASSETS = [
 const API_PREFIX = '/api/';
 
 self.addEventListener('install', (e) => {
-  // Defer activation until the page signals SKIP_WAITING so we never swap
-  // under a page still referencing the previous build's hashed chunks.
-  e.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)));
-});
-
-self.addEventListener('message', (e) => {
-  if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
+  // Skip waiting immediately so new version activates ASAP.
+  // Cache name bump (v8) already invalidates old shells.
+  e.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -63,11 +72,13 @@ self.addEventListener('fetch', (e) => {
         const resp = (await e.preloadResponse) || await fetch(req);
         if (resp && resp.ok) {
           const clone = resp.clone();
-          caches.open(CACHE_NAME).then((c) => c.put('/index.html', clone)).catch(() => {});
+          // Cache the actual HTML page requested, not just index.html
+          caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
         }
         return resp;
       } catch {
-        return (await caches.match('/index.html')) || Response.error();
+        // Try to serve the exact page from cache, fall back to index.html
+        return (await caches.match(req)) || (await caches.match('/index.html')) || Response.error();
       }
     })());
     return;
