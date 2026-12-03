@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '36.0.0'
+export const APP_VERSION = '36.1.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 36.0.0 — Chat Workspace & Orchestration Refresh'
+export const APP_CODENAME = 'Yogatik 36.1.0 — Live Search & Native Tool Reliability'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,32 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "36.1.0",
+    "title": "Yogatik 36.1.0: Live Search & Native Tool Reliability",
+    "date": "December 3, 2026",
+    "codename": "Live Search & Native Tool Reliability",
+    "isLatest": true,
+    "highlights": [
+      [
+        "Live Search Reliability",
+        "Route browser search through the proxy allowlist and remove rate-limited RSS and repository-search fallbacks from general tech news."
+      ],
+      [
+        "Visible Proxy Errors",
+        "Return CORS headers on proxy errors so authentication failures, blocked hosts, and upstream outages can be reported clearly."
+      ],
+      [
+        "Native NVIDIA Tool Calls",
+        "Enable native function calling for documented Nemotron 3.5 and Qwen 3.5 NIM model endpoints."
+      ]
+    ]
+  },
+  {
     "version": "36.0.0",
     "title": "Yogatik 36.0.0: Chat Workspace & Orchestration Refresh",
     "date": "December 3, 2026",
     "codename": "Chat Workspace & Orchestration Refresh",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "Chat Composer Layout",
@@ -1780,7 +1801,7 @@ export const APP_RELEASES = [
         ]
       }
     ],
-    "isLatest": true
+    "isLatest": false
   },
   {
     "version": "10.10.0",

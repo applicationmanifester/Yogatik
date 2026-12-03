@@ -621,7 +621,7 @@
       // The source tree can move ahead of the binary mirror. Prefer the
       // current app version only when that tagged release has a Windows
       // installer; otherwise fall back to GitHub's latest published release.
-      var currentVersion = '36.0.0';
+      var currentVersion = '36.1.0';
       var releaseApi = 'https://api.github.com/repos/' + repo + '/releases';
       fetch(releaseApi + '/tags/v' + currentVersion, {
         headers: { Accept: 'application/vnd.github+json' },
@@ -701,11 +701,32 @@
     (function () {
       var RELEASES = [
   {
+    "version": "36.1.0",
+    "title": "Yogatik 36.1.0: Live Search & Native Tool Reliability",
+    "date": "December 3, 2026",
+    "codename": "Live Search & Native Tool Reliability",
+    "isLatest": true,
+    "highlights": [
+      [
+        "Live Search Reliability",
+        "Route browser search through the proxy allowlist and remove rate-limited RSS and repository-search fallbacks from general tech news."
+      ],
+      [
+        "Visible Proxy Errors",
+        "Return CORS headers on proxy errors so authentication failures, blocked hosts, and upstream outages can be reported clearly."
+      ],
+      [
+        "Native NVIDIA Tool Calls",
+        "Enable native function calling for documented Nemotron 3.5 and Qwen 3.5 NIM model endpoints."
+      ]
+    ]
+  },
+  {
     "version": "36.0.0",
     "title": "Yogatik 36.0.0: Chat Workspace & Orchestration Refresh",
     "date": "December 3, 2026",
     "codename": "Chat Workspace & Orchestration Refresh",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "Chat Composer Layout",
@@ -730,7 +751,7 @@
     "title": "Yogatik 35.1.0: Platform Release",
     "date": "December 3, 2026",
     "codename": "Platform Release",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Platform Version Update", "Updated Yogatik web, desktop, browser, and mobile applications to version 35.1.0"],
       ["Refreshed Builds", "Versioned release builds and platform metadata for the latest release"]
