@@ -118,10 +118,12 @@ jobs:
         run: |
           set -euo pipefail
           for dir in frontend/release-electron yogatik-browser/release; do
-            version=$(sed -n 's/^version: //p' "$dir/latest.yml" | tr -d '\r')
+            manifest="$dir/latest.yml"
+            if [ "$dir" = "yogatik-browser/release" ] && [ -f "$dir/browser.yml" ]; then manifest="$dir/browser.yml"; fi
+            version=$(sed -n 's/^version: //p' "$manifest" | tr -d '\r')
             expected=$(node -p "require('./${dir%%/*}/package.json').version")
             if [ "$version" != "$expected" ]; then
-              echo "::error::$dir/latest.yml contains $version, expected $expected."
+              echo "::error::$manifest contains $version, expected $expected."
               exit 1
             fi
           done
