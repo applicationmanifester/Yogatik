@@ -77,6 +77,23 @@ function resolveCorsOrigin(requestOrigin, env) {
   return allowlist.includes(requestOrigin) ? requestOrigin : null;
 }
 
+function corsHeaders(corsOrigin, extra = {}) {
+  const headers = new Headers(extra);
+  if (corsOrigin) {
+    headers.set('Access-Control-Allow-Origin', corsOrigin);
+    headers.set('Access-Control-Expose-Headers', '*');
+    headers.set('Vary', 'Origin');
+  }
+  return headers;
+}
+
+function corsError(message, status, corsOrigin, extraHeaders = {}) {
+  return new Response(message, {
+    status,
+    headers: corsHeaders(corsOrigin, extraHeaders),
+  });
+}
+
 function checkRateLimit(origin, targetHostname) {
   const now = Date.now();
   let entry = rateLimitMap.get(origin);
@@ -122,18 +139,18 @@ export default {
     }
     
     if (!target) {
-      return new Response('Missing target parameter', { status: 400 });
+      return corsError('Missing target parameter', 400, corsOrigin);
     }
     
     let targetUrl;
     try {
       targetUrl = new URL(target);
     } catch {
-      return new Response('Invalid target URL', { status: 400 });
+      return corsError('Invalid target URL', 400, corsOrigin);
     }
 
     if (targetUrl.protocol !== 'https:') {
-      return new Response('Only HTTPS targets are allowed', { status: 403 });
+      return corsError('Only HTTPS targets are allowed', 403, corsOrigin);
     }
     
     const isAllowed = ALLOWED_HOSTS.has(targetUrl.hostname);
@@ -142,19 +159,15 @@ export default {
     // Enforce the host allowlist.
     if (!isAllowed) {
       console.log(`[Proxy] BLOCKED origin=${origin} target=${targetUrl.hostname}`);
-      return new Response(`Target host not allowed: ${targetUrl.hostname}`, { status: 403 });
+      return corsError(`Target host not allowed: ${targetUrl.hostname}`, 403, corsOrigin);
     }
     
     // Rate limiting: per-origin + per-origin-per-target
     const rateLimit = checkRateLimit(origin, targetUrl.hostname);
     if (!rateLimit.allowed) {
       const retryAfter = Math.ceil((rateLimit.windowStart + RATE_LIMIT_WINDOW_MS - rateLimit.now) / 1000);
-      return new Response('Rate limit exceeded', { 
-        status: 429,
-        headers: {
-          'Access-Control-Allow-Origin': corsOrigin,
-          'Retry-After': String(Math.max(1, retryAfter))
-        }
+      return corsError('Rate limit exceeded', 429, corsOrigin, {
+        'Retry-After': String(Math.max(1, retryAfter)),
       });
     }
     
@@ -199,16 +212,15 @@ export default {
       
       // Return with CORS headers
       const responseHeaders = new Headers(response.headers);
-      responseHeaders.set('Access-Control-Allow-Origin', corsOrigin);
-      responseHeaders.set('Access-Control-Expose-Headers', '*');
+      const corsResponseHeaders = corsHeaders(corsOrigin, responseHeaders);
       
       return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,
-        headers: responseHeaders
+        headers: corsResponseHeaders
       });
     } catch (err) {
-      return new Response(`Upstream error: ${err.message}`, { status: 502 });
+      return corsError(`Upstream error: ${err.message}`, 502, corsOrigin);
     }
   }
 };
