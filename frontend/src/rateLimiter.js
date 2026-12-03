@@ -150,8 +150,8 @@ export async function acquireProviderSlot(providerId, { wait = false, timeoutMs 
  * @param {boolean} success — true if the call succeeded, false if it failed
  */
 export function releaseProviderSlot(providerId, success = true) {
-  if (success) {
-    recordSuccess(providerId)
+  if (success !== false) {
+    if (success) recordSuccess(providerId)
     // Return the acquired token to the bucket (up to burst)
     const b = getBucket(providerId)
     b.tokens = Math.min(b.burst, b.tokens + 1)

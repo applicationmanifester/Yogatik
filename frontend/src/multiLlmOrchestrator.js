@@ -14,7 +14,7 @@ import { routePrompt } from './llmRouter'
 import { getModelPricing } from './usageAnalytics'
 
 export const ORCHESTRATION_MODES = [
-  { id: 'synthesize', label: 'Parallel + Synthesize', desc: 'Query all selected LLMs concurrently and merge the best insights.' },
+  { id: 'synthesize', label: 'Parallel + Synthesize', desc: 'Compare selected models and combine the successful answers.' },
   { id: 'best_of_n', label: 'Best-of-N Judge', desc: 'Race all selected LLMs and select/refine the strongest answer.' },
   { id: 'debate', label: 'Panel Debate', desc: 'Compare viewpoints across models and highlight consensus vs. trade-offs.' },
   { id: 'superpowers', label: 'Superpowers (Spec → TDD → Review)', desc: 'Enforce Spec, Plan, TDD, and Code Review checkpoints across models.' },
@@ -22,8 +22,30 @@ export const ORCHESTRATION_MODES = [
   { id: 'build_your_own_x', label: 'Build-Your-Own-X Track', desc: 'Step-by-step systems engineering with checkpoint tests & visualizers.' },
 ]
 
+const activeRuns = new Map()
+
+export function stopMultiLlm(chatId) {
+  activeRuns.get(chatId)?.abort()
+}
+
+export async function orchestrateMultiLlm(options = {}) {
+  const { chatId } = options
+  const controller = new AbortController()
+  if (chatId) {
+    stopMultiLlm(chatId)
+    activeRuns.set(chatId, controller)
+  }
+  try {
+    return await runOrchestration({ ...options, runSignal: controller.signal })
+  } catch (error) {
+    if (!controller.signal.aborted) throw error
+  } finally {
+    if (activeRuns.get(chatId) === controller) activeRuns.delete(chatId)
+  }
+}
+
 const DEFAULT_TIMEOUT_MS = 45000
-const MAX_RETRIES = 2
+const MAX_RETRIES = 1
 
 /** Deduplicate models by provider+model key; one response per unique model. */
 function deduplicateModels(models) {
@@ -117,8 +139,12 @@ async function runSingleModel({
   timeoutMs = DEFAULT_TIMEOUT_MS,
   onToken,
   onStatus,
+  onSources,
+  onToolsDetected,
+  onToolResult,
   channel,
   signal,
+  runSignal,
   // Tool calling is opt-in per orchestrated turn. Enabling it turns "one
   // completion per model" into "a full agent loop per model" (N × rounds of
   // paid calls), so it defaults OFF.
@@ -133,7 +159,8 @@ async function runSingleModel({
 }) {
   const start = Date.now()
   const controller = signal && typeof signal.abort === 'function' ? signal : null
-  const abortSignal = controller?.signal || signal
+  const modelSignal = controller?.signal || signal
+  const abortSignal = runSignal && modelSignal ? AbortSignal.any([runSignal, modelSignal]) : runSignal || modelSignal
   const telemetry = {
     provider,
     model,
@@ -151,7 +178,7 @@ async function runSingleModel({
   let result = null
 
   // Cache hit — skip the LLM call entirely for identical prompt+model.
-  const cached = cacheGet(provider, model, prompt)
+  const cached = !tools && !useWebSearch && !image && !visualContext && !messages?.length && cacheGet(provider, model, JSON.stringify([systemPrompt, temperature, prompt]))
   if (cached) {
     telemetry.ok = true
     telemetry.text = cached
@@ -166,30 +193,43 @@ async function runSingleModel({
   }
 
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    if (abortSignal?.aborted) break
     telemetry.attempts = attempt + 1
     let slotAcquired = false
 
     try {
       await acquireProviderSlot(provider, { wait: true, timeoutMs })
       slotAcquired = true
+      if (abortSignal?.aborted) {
+        releaseProviderSlot(provider, null)
+        break
+      }
 
       result = await new Promise((resolve) => {
         let text = ''
         let settled = false
-        const timer = setTimeout(() => {
+        const deadline = Date.now() + timeoutMs * 2
+        const expire = () => {
           // Abort the underlying stream so the provider call stops (and we
           // stop billing for it) instead of just resolving with an error
           // while the request keeps running in the background.
-          if (controller) controller.abort()
-          finish(false, `Timed out after ${Math.round(timeoutMs / 1000)}s`)
-        }, timeoutMs)
+          finish(false, `Timed out waiting for model progress`)
+          controller?.abort()
+        }
+        let timer = setTimeout(expire, timeoutMs)
+        const keepAlive = () => {
+          if (settled) return
+          clearTimeout(timer)
+          timer = setTimeout(expire, Math.max(0, Math.min(timeoutMs, deadline - Date.now())))
+        }
 
         const finish = (ok, errMsg = null) => {
           if (settled) return
           settled = true
           clearTimeout(timer)
+          abortSignal?.removeEventListener("abort", cancel)
           if (slotAcquired) {
-            releaseProviderSlot(provider, ok)
+            releaseProviderSlot(provider, errMsg === "Aborted" ? null : ok)
           }
 
           const latencyMs = Date.now() - start
@@ -210,8 +250,8 @@ async function runSingleModel({
           telemetry.costUsd = usageRecord.estimatedCost
 
           // Cache successful completions so identical prompt+model skips the LLM call next time.
-          if (ok && telemetry.text) {
-            cacheSet(provider, model, prompt, telemetry.text)
+          if (ok && telemetry.text && !tools && !useWebSearch && !image && !visualContext && !messages?.length) {
+            cacheSet(provider, model, JSON.stringify([systemPrompt, temperature, prompt]), telemetry.text)
           }
 
           resolve({ ...telemetry })
@@ -223,9 +263,13 @@ async function runSingleModel({
         const orchestrationDisabled = [
           ...disabledTools,
         ]
+        const cancel = () => finish(false, "Aborted")
+        abortSignal?.addEventListener("abort", cancel, { once: true })
         streamMessage(
           {
             message: prompt,
+            noFallback: true,
+            transportRetries: 0,
             messages,
             tools,
             use_tools: useTools,
@@ -243,17 +287,25 @@ async function runSingleModel({
             disabledTools: orchestrationDisabled,
           },
           (token) => {
-            if (token) text += token
+            if (settled) return
+            if (token) {
+              text += token
+              keepAlive()
+            }
             onToken?.(token)
           },
-          () => {},
+          onSources,
           (finalText) => {
             if (!text.trim() && typeof finalText === 'string' && finalText.trim()) {
               text = finalText
             }
-            finish(true)
+            finish(Boolean(text.trim()), text.trim() ? null : "Model returned no answer")
           },
           (err) => finish(false, err?.message || String(err || 'Unknown error')),
+          status => { if (!settled) onStatus?.(status) },
+          undefined,
+          (...args) => { keepAlive(); if (!settled) onToolsDetected?.(...args) },
+          (...args) => { keepAlive(); if (!settled) onToolResult?.(...args) },
         ).catch((err) => finish(false, err?.message || String(err || 'Stream failed')))
       })
 
@@ -263,7 +315,7 @@ async function runSingleModel({
       lastErr = result.error
       // slot already released by finish() with success = result.ok
       const transient = isTransientError({ message: lastErr })
-      if (!transient || attempt === MAX_RETRIES) break
+      if (!transient || attempt === MAX_RETRIES || abortSignal?.aborted || tools || result?.text || /429|rate limit/i.test(lastErr)) break
 
       const backoff = calculateBackoffWithJitter(attempt, { baseDelay: 1000, maxDelay: 15000 })
       onStatus?.(`${provider}/${model} transient error — retrying in ${Math.ceil(backoff / 1000)}s (${attempt + 1}/${MAX_RETRIES + 1})…`)
@@ -276,7 +328,7 @@ async function runSingleModel({
       }
 
       const transient = isTransientError({ message: lastErr })
-      if (!transient || attempt === MAX_RETRIES) break
+      if (!transient || attempt === MAX_RETRIES || abortSignal?.aborted || tools) break
 
       const backoff = calculateBackoffWithJitter(attempt, { baseDelay: 1000, maxDelay: 15000 })
       onStatus?.(`${provider}/${model} transient error — retrying in ${Math.ceil(backoff / 1000)}s (${attempt + 1}/${MAX_RETRIES + 1})…`)
@@ -376,7 +428,8 @@ function buildSynthesisPrompt(mode, userPrompt, results) {
  *   - crew_orchestrator (multi-agent workflows: hierarchical, map_reduce, best_of_n, etc.)
  *   - The shared agentPool budget protects providers from rate-limit storms.
  */
-export async function orchestrateMultiLlm({
+async function runOrchestration({
+  runSignal,
   prompt,
   messages,
   models,
@@ -389,6 +442,9 @@ export async function orchestrateMultiLlm({
   onStatus,
   onDone,
   onError,
+  onSources,
+  onToolsDetected,
+  onToolResult,
   streamPartials = false,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   chatId,
@@ -435,7 +491,7 @@ export async function orchestrateMultiLlm({
   }
 
   const labelList = uniqueModels.map((m) => `${m.model || m.provider}`).join(', ')
-  onStatus?.(`Orchestrating ${uniqueModels.length} LLMs in parallel (${labelList})…` + (taskType ? ` [auto-routed: ${taskType}]` : ''))
+  onStatus?.(`Running ${uniqueModels.length} models (${labelList})…` + (taskType ? ` [auto-routed: ${taskType}]` : ''))
 
   // If only one unique model, run it directly without synthesis.
   if (uniqueModels.length === 1) {
@@ -452,8 +508,12 @@ export async function orchestrateMultiLlm({
       timeoutMs,
       onToken,
       onStatus,
+      onSources,
+      onToolsDetected,
+      onToolResult,
       channel: `orchestrate:${chatId || 'default'}:${runId || Date.now()}:m0`,
       signal: abortCtrl,
+      runSignal,
       tools,
       useTools: tools,
       useWebSearch,
@@ -463,6 +523,7 @@ export async function orchestrateMultiLlm({
       conversationId,
       disabledTools,
     })
+    if (runSignal?.aborted) return
     if (!res.ok || !res.text) {
       const err = new Error(`Model ${only.provider}/${only.model} failed: ${res.error || 'no output'}`)
       onError?.(err)
@@ -480,13 +541,18 @@ export async function orchestrateMultiLlm({
   const orchestrationRunId = runId || Date.now()
   let completedCount = 0
   const abortControllers = new Map()
+  const providerTails = new Map()
+  const providerErrors = new Map()
   const results = await Promise.all(
     uniqueModels.map((m, index) => {
       const ctrl = new AbortController()
       abortControllers.set(index, ctrl)
       const channel = `orchestrate:${chatId || 'default'}:${orchestrationRunId}:m${index}`
-      return withSlot(async () => {
-        return runSingleModel({
+      const previous = providerTails.get(m.provider) || Promise.resolve()
+      const job = previous.then(async () => {
+        const blocked = providerErrors.get(m.provider)
+        if (blocked) return { ...m, ok: false, error: blocked }
+        return withSlot(() => runSingleModel({
           provider: m.provider,
           model: m.model,
           prompt,
@@ -502,9 +568,13 @@ export async function orchestrateMultiLlm({
                 if (token) onToken?.(`[${m.provider}/${m.model}] ${token}`)
               }
             : undefined,
-          onStatus,
+          onStatus: index === 0 ? onStatus : undefined,
+          onSources: index === 0 ? onSources : undefined,
+          onToolsDetected: index === 0 ? onToolsDetected : undefined,
+          onToolResult: index === 0 ? onToolResult : undefined,
           channel,
           signal: ctrl,
+          runSignal,
           // Tool-enabled agent loops can mutate the same workspace. Let only
           // one model execute tools during a parallel comparison to avoid
           // duplicate writes/actions from every selected model.
@@ -516,14 +586,25 @@ export async function orchestrateMultiLlm({
           projectId,
           conversationId,
           disabledTools,
-        })
-      }, `orchestrate-${m.provider}:${m.model}`)
+        }), `orchestrate-${m.provider}:${m.model}`)
+      }).then(result => {
+        if (/\b(?:401|429)\b|no api key|unauthorized|rate limit/i.test(result.error || "")) {
+          providerErrors.set(m.provider, result.error)
+        }
+        if (runSignal?.aborted) return result
+        completedCount++
+        onStatus?.(`${completedCount}/${uniqueModels.length} models finished`)
+        return result
+      })
+      providerTails.set(m.provider, job)
+      return job
     }),
   )
   // Clean up controllers now that all calls have settled (success or failure).
   abortControllers.forEach((ctrl) => ctrl.abort())
   abortControllers.clear()
 
+  if (runSignal?.aborted) return
   completedCount = results.length
   onStatus?.(`Orchestration complete: ${completedCount}/${uniqueModels.length} models finished`)
 
@@ -540,7 +621,7 @@ export async function orchestrateMultiLlm({
   // If only one model succeeded, stream it directly.
   if (successful.length === 1) {
     const only = successful[0]
-    const header = `> **Multi-LLM (${only.provider} / ${only.model}):\n\n`
+    const header = `> **Multi-LLM (${only.provider} / ${only.model})**\n\n`
     if (!streamPartials) {
       onToken?.(header + only.text)
     }
@@ -553,64 +634,24 @@ export async function orchestrateMultiLlm({
     return header + only.text
   }
 
-  const synthProvider = activeProvider || successful[0].provider
-  const synthModel = activeModel || successful[0].model
-  onStatus?.(`Synthesizing ${successful.length}/${uniqueModels.length} LLM responses with ${synthModel || synthProvider}…`)
-
-  const synthPrompt = buildSynthesisPrompt(mode, prompt, results)
-  let finalContent = ''
-
-  await streamMessage(
-    {
-      message: synthPrompt,
-      messages: [{ role: 'user', content: synthPrompt }],
-      tools: false,
-      use_tools: false,
-      use_web_search: false,
-      system_prompt: 'You are a master AI orchestrator. Synthesize multiple LLM outputs clearly and accurately.',
-      temperature,
-      provider: synthProvider,
-      model: synthModel || undefined,
-      channel: `orchestrate:${chatId || 'default'}:${orchestrationRunId}:synthesis`,
-      conversationId,
-      projectId,
-    },
-    (token) => {
-      finalContent += token
-      onToken?.(token)
-    },
-    () => {},
-      () => {
-      const confidence = computeConfidence(successful, finalContent, mode)
-      onDone?.(finalContent, {
-        orchestrated: true,
-        mode,
-        taskType,
-        routeScore,
-        models: results,
-        telemetry: results,
-        confidence,
-        lowConfidence: confidenceThreshold > 0 && confidence < confidenceThreshold,
-      })
-    },
-    (err) => {
-      onError?.(err)
-      // Fallback: return the best successful response if synthesis fails.
-      // Pick the FASTEST successful response (lowest latency), not the slowest.
-      // Sort a copy so we don't mutate the telemetry array in place.
-      const best = [...successful].sort((a, b) => a.latencyMs - b.latencyMs)[0]
-      onDone?.(`> Synthesis failed (${err?.message || err}). Returning best available response.\n\n${best.text}`, {
-        orchestrated: true,
-        mode: 'synthesis-fallback',
-        models: results,
-        telemetry: results,
-        taskType,
-        routeScore,
-        confidence: best ? 0.4 : 0,
-        lowConfidence: true,
-      })
-    },
-  )
+  const judge = successful.find(r => r.provider === activeProvider && r.model === activeModel)
+    || [...successful].sort((a, b) => a.latencyMs - b.latencyMs)[0]
+  onStatus?.(`Combining ${successful.length} model responses…`)
+  const synthesis = await runSingleModel({
+    provider: judge.provider, model: judge.model, prompt: buildSynthesisPrompt(mode, prompt, results),
+    temperature, timeoutMs, onStatus, conversationId, projectId, signal: new AbortController(), runSignal,
+    channel: `orchestrate:${chatId || "default"}:${orchestrationRunId}:synthesis`,
+  })
+  if (runSignal?.aborted) return
+  const finalContent = synthesis.ok ? synthesis.text : judge.text
+  const confidence = computeConfidence(successful, finalContent, mode)
+  onToken?.(finalContent)
+  onDone?.(finalContent, {
+    orchestrated: true, mode: synthesis.ok ? mode : "synthesis-fallback", taskType, routeScore,
+    models: results, telemetry: results, confidence,
+    lowConfidence: !synthesis.ok || (confidenceThreshold > 0 && confidence < confidenceThreshold),
+  })
+  return finalContent
 }
 
 /**

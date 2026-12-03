@@ -673,7 +673,7 @@ export async function streamChat({
   retriedWithoutTools = false, onToolsRejected = null, retriedFixedTemp = false, retriedOmitTemp = false,
   retriedContextTrim = false,
   providerOptions = null, responseFormat = null,
-  streamRetryCount = 0,
+  streamRetryCount = 0, transportRetries,
   dedupe = false,   // Set true to enable in-flight deduplication for identical requests
 }) {
   const prov = getProviders()[provider]
@@ -889,7 +889,7 @@ export async function streamChat({
       provider, apiKey, model: cleanModel, messages, tools,
       temperature, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
       retriedWithoutTools, onToolsRejected, retriedFixedTemp, retriedOmitTemp,
-      retriedContextTrim, providerOptions, responseFormat, streamRetryCount,
+      retriedContextTrim, providerOptions, responseFormat, transportRetries, streamRetryCount,
       dedupe: false, // prevent infinite dedup loop
     })
     _INFLIGHT_STREAMS.set(dedupeKey, streamPromise)
@@ -904,7 +904,7 @@ export async function streamChat({
   try {
     const resp = await fetchWithRetry(endpoint, {
       method: 'POST', headers, body: JSON.stringify(body), signal,
-    }, prov, { onStatus })
+    }, prov, { onStatus, retries: transportRetries })
 
     if (!resp.ok) {
       const err = await resp.text()
@@ -934,7 +934,7 @@ export async function streamChat({
           temperature, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
           retriedWithoutTools: true,
           retriedFixedTemp, retriedOmitTemp, retriedContextTrim,
-          providerOptions, responseFormat,
+          providerOptions, responseFormat, transportRetries,
         })
       }
       // 1. Certain models or provider routes strictly forbid the temperature parameter
@@ -947,7 +947,7 @@ export async function streamChat({
           retriedWithoutTools, onToolsRejected,
           retriedFixedTemp,
           retriedOmitTemp: true,
-          retriedContextTrim, providerOptions, responseFormat,
+          retriedContextTrim, providerOptions, responseFormat, transportRetries,
         })
       }
 
@@ -959,7 +959,7 @@ export async function streamChat({
           temperature: 1.0, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
           retriedWithoutTools, onToolsRejected,
           retriedFixedTemp: true,
-          retriedOmitTemp, retriedContextTrim, providerOptions, responseFormat,
+          retriedOmitTemp, retriedContextTrim, providerOptions, responseFormat, transportRetries,
         })
       }
 
@@ -989,7 +989,7 @@ export async function streamChat({
           retriedOmitTemp,
           retriedContextTrim: true,
           maxTokens: reducedMaxTokens,
-          providerOptions, responseFormat,
+          providerOptions, responseFormat, transportRetries,
         })
       }
 
@@ -1019,7 +1019,7 @@ export async function streamChat({
         ))
         return
       }
-      onError?.(new Error(parseProviderError(resp.status, err)))
+      onError?.(new Error("HTTP " + resp.status + ": " + parseProviderError(resp.status, err)))
       return
     }
 
@@ -1218,14 +1218,14 @@ export async function streamChat({
 
     onDone?.(telemetry)
   } catch (err) {
-    if (err.name === 'TimeoutError' && streamRetryCount < 2 && !signal?.aborted) {
+    if (err.name === 'TimeoutError' && transportRetries !== 0 && streamRetryCount < 2 && !signal?.aborted) {
       const nextRetry = streamRetryCount + 1
       onStatus?.(`⏳ Model stream delayed (timeout) — auto-reconnecting and retrying (${nextRetry}/2)…`)
       return streamChat({
         provider, apiKey, model: cleanModel, messages, tools,
         temperature, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
         retriedWithoutTools, onToolsRejected, retriedFixedTemp, retriedOmitTemp,
-        retriedContextTrim, providerOptions, responseFormat,
+        retriedContextTrim, providerOptions, responseFormat, transportRetries,
         streamRetryCount: nextRetry,
       })
     }

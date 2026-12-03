@@ -19,18 +19,12 @@ export default function MultiLlmPicker({
   const [open, setOpen] = useState(false)
   const [activePid, setActivePid] = useState(null)
   const [search, setSearch] = useState('')
-  const [allowRepeatedModels, setAllowRepeatedModels] = useState(false)
-  const containerRef = useRef(null)
+  const dialogRef = useRef(null)
 
   useEffect(() => {
     if (!open) return
-    const handleClickOutside = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
+    const dialog = dialogRef.current
+    if (dialog && !dialog.open) dialog.showModal()
   }, [open])
 
   const providerEntries = useMemo(() => {
@@ -67,6 +61,7 @@ export default function MultiLlmPicker({
     selectedLlms.filter(item => item.provider === provider && item.model === model).length
 
   const addModelInstance = (provider, model, providerName) => {
+    if (countForModel(provider, model)) return
     const instanceId = `${provider}:${model}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`
     onChangeSelectedLlms([
       ...selectedLlms,
@@ -98,24 +93,16 @@ export default function MultiLlmPicker({
     return currentProvider.models.filter(m => m.toLowerCase().includes(q))
   }, [currentProvider, search])
 
-  const activeCount = selectedLlms.length
+  const activeCount = new Set(selectedLlms.map(({ provider, model }) => JSON.stringify([provider, model]))).size
   const providerCount = new Set(selectedLlms.map(m => m.provider)).size
   const activeMode = ORCHESTRATION_MODES.find(mode => mode.id === orchestrationMode)
 
   return (
-    <div ref={containerRef} style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
       {open && (
-        <div
-          className="perm-mode-popover multi-llm-popover"
-          role="dialog"
-          aria-label="Multi-LLM Orchestration"
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px',
-          }}
-        >
-          {/* Header: Title + Strategy + Clear */}
+        <dialog ref={dialogRef} className="multi-llm-dialog" aria-label="Multi-LLM Orchestration" onClose={() => setOpen(false)}>
+          <div className="multi-llm-layout">
+          <button type="button" className="multi-llm-close" aria-label="Close orchestration" onClick={() => dialogRef.current?.close()}><X size={18} /></button>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ fontWeight: 700, fontSize: '13px' }}>Multi-LLM Orchestration</span>
@@ -193,10 +180,6 @@ export default function MultiLlmPicker({
             </div>
           )}
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', opacity: 0.75 }}>
-            <input type="checkbox" checked={allowRepeatedModels} onChange={e => setAllowRepeatedModels(e.target.checked)} />
-            Allow repeated model runs
-          </label>
 
           {/* Two-Column Provider + Model Picker */}
           {providerEntries.length === 0 ? (
@@ -204,9 +187,9 @@ export default function MultiLlmPicker({
               No providers with models found. Configure a provider in Settings.
             </div>
           ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(112px, 175px) minmax(0, 1fr)', gap: '10px', height: 'min(270px, 36vh)', minHeight: '150px', borderTop: '1px solid rgba(128,128,128,0.18)', paddingTop: '8px' }}>
+              <div className="multi-llm-grid">
               {/* Left Column: Providers */}
-              <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '3px', borderRight: '1px solid rgba(128,128,128,0.15)', paddingRight: '6px' }}>
+              <div className="multi-llm-providers">
                 {providerEntries.map(p => {
                   const countForProvider = selectedLlms.filter(m => m.provider === p.pid).length
                   const isCurrent = currentProvider?.pid === p.pid
@@ -250,7 +233,7 @@ export default function MultiLlmPicker({
               </div>
 
               {/* Right Column: Search + Models for selected provider */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0, minHeight: 0 }}>
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                   <Search size={12} style={{ position: 'absolute', left: '8px', opacity: 0.55 }} />
                   <input
@@ -291,7 +274,7 @@ export default function MultiLlmPicker({
                           <button
                             type="button"
                             onClick={() => {
-                              if (!allowRepeatedModels && count > 0) removeOneModelInstance(currentProvider.pid, modelName)
+                              if (count > 0) onChangeSelectedLlms(selectedLlms.filter(item => item.provider !== currentProvider.pid || item.model !== modelName))
                               else addModelInstance(currentProvider.pid, modelName, currentProvider.name)
                             }}
                             aria-pressed={count > 0}
@@ -309,9 +292,9 @@ export default function MultiLlmPicker({
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
                             }}
-                            title={count > 0 && !allowRepeatedModels ? `Remove ${modelName} from this run` : `Add ${modelName} instance`}
+                            title={count > 0 ? `Remove ${modelName} from this run` : `Add ${modelName} instance`}
                           >
-                            {count > 0 && !allowRepeatedModels ? '✓ ' : ''}{modelName}
+                            {count > 0 ? '✓ ' : ''}{modelName}
                           </button>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
                             {count > 0 && (
@@ -333,6 +316,7 @@ export default function MultiLlmPicker({
                               type="button"
                               onClick={() => addModelInstance(currentProvider.pid, modelName, currentProvider.name)}
                               aria-label={`Add ${modelName}`}
+                              disabled={count > 0}
                               style={{ width: '18px', height: '18px', borderRadius: '4px', border: '1px solid rgba(128,128,128,0.3)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: '12px', lineHeight: 1 }}
                             >
                               +
@@ -346,7 +330,8 @@ export default function MultiLlmPicker({
               </div>
             </div>
           )}
-        </div>
+          </div>
+        </dialog>
       )}
 
       <button

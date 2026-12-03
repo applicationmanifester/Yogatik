@@ -590,6 +590,7 @@ export async function runAgent({
   onCheckpoint = null,
   skipCritique = false,
   nudgeRetryStepMs = 5000,
+  transportRetries,
 }) {
   const executionCtx = { conversationId: conversationId || null, projectId: projectId || null }
   // Multimodal callers (e.g. Live Cascade with camera/screen frames) pass an
@@ -1224,7 +1225,7 @@ function safelyParseToolArgs(raw) {
 
       streamChat({
         provider, apiKey, model, messages, tools, temperature, maxTokens, signal,
-        providerOptions, responseFormat,
+        providerOptions, responseFormat, transportRetries,
         // In prompted mode the reply may BE a tool call, so it is buffered and
         // only shown once we know it is prose. Even in native mode, models like Nemotron/Qwen
         // may emit raw XML tool calls, so we avoid streaming raw tool tags into the user's bubble.
@@ -1288,7 +1289,7 @@ function safelyParseToolArgs(raw) {
         onError: async (e) => {
           const errStr = typeof e === 'string' ? e : e?.message || ''
           const isAbort = e?.name === 'AbortError' || signal?.aborted || /abort|cancel/i.test(errStr)
-          if (!isAbort && transientAttempt < maxTransientRetries && isRetryableError(errStr)) {
+          if (transportRetries !== 0 && !isAbort && transientAttempt < maxTransientRetries && isRetryableError(errStr)) {
             transientAttempt++
             const delay = retryDelay(transientAttempt - 1)
             onStatus?.(`⚠️ Model API overloaded/unavailable — reconnecting in ${Math.round(delay / 1000)}s (${transientAttempt}/${maxTransientRetries})…`)

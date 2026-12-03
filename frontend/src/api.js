@@ -496,6 +496,7 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
         maxTokens: body.maxTokens ?? body.max_tokens ?? null,
         // Provider-specific options
         providerOptions: qualityParams.providerOptions,
+        transportRetries: body.transportRetries,
         // JSON mode if requested
         responseFormat: qualityParams.responseFormat,
         signal,
@@ -519,7 +520,7 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
         },
       })
 
-      if (failure && !produced && !controller.signal.aborted && isProviderFailure(failure)) {
+      if (!body.noFallback && failure && !produced && !signal.aborted && isProviderFailure(failure)) {
         try {
           const fallbackMdl = await autoPickModel(pid)
           if (fallbackMdl && fallbackMdl !== mdl) {

@@ -2140,34 +2140,52 @@ label,
   outline-offset: 2px;
 }
 
-.multi-llm-popover {
-  width: min(600px, calc(100vw - 32px));
-  max-height: min(720px, calc(100dvh - 32px));
-  overflow: auto;
-  padding: var(--space-4, 16px);
-  gap: var(--space-3, 12px);
-  border-radius: var(--radius-xl, 16px);
-  box-shadow: var(--shadow-3, 0 18px 48px rgba(0, 0, 0, .4));
+
+.multi-llm-dialog {
+  box-sizing: border-box;
+  width: min(720px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg, Canvas);
+  color: var(--text, CanvasText);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 25%);
   overscroll-behavior: contain;
 }
-
-.multi-llm-popover :where(input, select, button) {
-  min-height: 32px;
+.multi-llm-dialog::backdrop { background: rgb(0 0 0 / 32%); }
+.multi-llm-layout { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.multi-llm-close {
+  align-self: flex-end;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
 }
-
-.multi-llm-popover :where(button, input, select) {
-  transition: background-color var(--dur-fast, 150ms) ease,
-    border-color var(--dur-fast, 150ms) ease,
-    color var(--dur-fast, 150ms) ease;
+.multi-llm-grid {
+  display: grid;
+  grid-template-columns: minmax(112px, 175px) minmax(0, 1fr);
+  gap: 10px;
+  height: clamp(145px, 42dvh, 360px);
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
 }
-
-@media (max-width: 640px) {
-  .multi-llm-popover {
-    width: calc(100vw - 24px);
-    max-width: calc(100vw - 24px);
-    max-height: calc(100dvh - 24px);
-    padding: var(--space-3, 12px);
+.multi-llm-providers { display: flex; flex-direction: column; gap: 4px; overflow: auto; }
+.multi-llm-grid :where(button, input) { min-height: 32px; }
+@media (max-width: 540px) {
+  .multi-llm-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: clamp(190px, 48dvh, 360px);
   }
+  .multi-llm-providers { flex-direction: row; padding-bottom: 4px; }
+  .multi-llm-providers > button { width: auto; flex: 0 0 auto; }
 }
 
 /* Shared panel rhythm: dashboards, settings, agents, billing and diagnostics. */
@@ -2229,9 +2247,4 @@ label,
 .input-wrapper > .send-btn,
 .input-wrapper > .stop-btn {
   flex: 0 0 auto;
-}
-.composer-top-bar .multi-llm-popover {
-  right: 0;
-  left: auto;
-  z-index: 300;
 }

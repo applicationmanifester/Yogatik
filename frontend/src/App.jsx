@@ -93,7 +93,7 @@ import { AdSenseBanner } from './components/AdSenseBanner'
 import { TagModal } from './components/TagModal'
 import { FolderModal } from './components/FolderModal'
 import MultiLlmPicker from './components/MultiLlmPicker'
-import { orchestrateMultiLlm } from './multiLlmOrchestrator'
+import { orchestrateMultiLlm, stopMultiLlm } from './multiLlmOrchestrator'
 import { getImpeccableSystemPrompt } from './impeccableContext'
 import { safeLazy } from './utils/safeLazy'
 import { prewarmToolsFromInput } from './tools/toolPrewarm'
@@ -3264,6 +3264,7 @@ export default function App() {
         'This chat is currently generating a response. Stop generation and delete?',
         async () => {
           await stopGeneration(cClientId).catch(() => {})
+          stopMultiLlm(cClientId)
           stopGenerationMatching(`orchestrate:${cClientId}:`)
           forceSettleAll('Stopped by user.')
           endActivityTurn(cClientId)
@@ -3304,6 +3305,7 @@ export default function App() {
     const activeClientId = conv?.clientId
     if (activeClientId) {
       await stopGeneration(activeClientId).catch(() => {})
+      stopMultiLlm(activeClientId)
       stopGenerationMatching(`orchestrate:${activeClientId}:`)
       forceSettleAll('Stopped by user.')
       endActivityTurn(activeClientId)
@@ -4002,40 +4004,344 @@ export default function App() {
         streamPrompt = continuationText
       }
 
-      if (selectedLlms.length >= 2 && attempt === 0) {
-        await orchestrateMultiLlm({
-          prompt: streamPrompt,
-          messages: streamMessages,
-          models: selectedLlms,
-          mode: orchestrationMode,
-          chatId: targetClientId,
-          systemPrompt: getSystemPrompt(finalText, targetConv.systemPrompt, usePersona),
-          temperature: useTemp,
-          activeProvider: useProvider,
-          activeModel: useModel,
-          tools: useTools,
-          useWebSearch: useWeb,
-          projectId: activeProject?.id || null,
-          conversationId: convId || targetClientId,
-          image: sentImage?.dataUrl || null,
-          visualContext: sentImage?.visualContext || null,
-          onStatus: (statusText) => setStatusMap(prev => ({ ...prev, [targetClientId]: statusText })),
-          onToken: (token) => {
-            _latTurn.firstToken()
-            content += token
-            pushStreamContent(content)
-            ensureStreamStart()
-            publishStream(content, targetClientId)
-            setStatusMap(prev => (prev[targetClientId] === '' ? prev : { ...prev, [targetClientId]: '' }))
-            if (window.__YOGATIK_HEADLESS__) window.dispatchEvent(new CustomEvent('yogatik:stream-token', { detail: token }))
-          },
-          onDone: () => {
-            _latTurn.done()
-          },
-          onError: (err) => {
-            throw err
-          },
+      const orchestrating = selectedLlms.length >= 2 && attempt === 0
+      const handleDone = (_final, meta) => {
+        // Tell the user their answer arrived if they looked away. The desktop
+        // shell has supported rich notifications since v3.13 and nothing ever
+        // called them, so a long question answered into an unfocused window
+        // produced no signal at all. hasReply puts an inline box on the
+        // notification, so they can carry on without switching back.
+        try {
+          const notify = shouldNotifyTurn({
+            isDesktop: isDesktop(),
+            hidden: typeof document !== 'undefined' && document.hidden,
+            focused: typeof document !== 'undefined' && document.hasFocus(),
+            aborted: !!meta?.aborted,
+            error: meta?.error,
+            hasText: !!content.trim(),
+          })
+          if (notify) playCue(meta?.error ? 'error' : 'reply')
+          if (notify && typeof window.__YOGATIK_NOTIFY__ === 'function') {
+            window.__YOGATIK_NOTIFY__({
+              title: notificationTitle(conversationsRef.current?.[activeIdxRef.current]?.title),
+              body: notificationBody(content),
+              hasReply: true,
+            })
+          }
+        } catch { /* notifications are a courtesy; never break a finished turn */ }
+
+        // Auto-retry once on silent empty dropouts (model stopped without output)
+        if (!content.trim() && !meta?.aborted && attempt < 2) {
+          logWatchdogEvent('retry', 'Model returned empty response on completion — auto-retrying turn', {
+            attempt: attempt + 1,
+            provider: useProvider,
+            model: useModel,
+          })
+          setStatusMap(prev => ({ ...prev, [targetClientId]: `🔄 Retrying empty response (${attempt + 1}/2)…` }))
+          content = ''
+          sources = []
+          setTimeout(() => {
+            executeStream(attempt + 1).catch(() => {})
+          }, retryDelay(attempt))
+          return
+        }
+
+        if (!content.trim() && _final && typeof _final === 'string' && _final.trim()) {
+          content = _final
+        }
+
+        if (!content.trim() && meta?.aborted) {
+          _latTurn.done()
+          endActivityTurn(targetClientId)
+          setStatusMap(prev => (prev[targetClientId] === '' ? prev : { ...prev, [targetClientId]: '' }))
+          setStreamIdMap(prev => (prev[targetClientId] == null ? prev : { ...prev, [targetClientId]: null }))
+          setLoadingMap(prev => (!prev[targetClientId] ? prev : (() => { const n = { ...prev }; delete n[targetClientId]; return n })()))
+          const runData = toolRunMapRef.current[targetClientId] || { results: {}, used: [] }
+          const hasActions = (runData.used && runData.used.length > 0) || (Object.keys(runData.results || {}).length > 0) || (meta?.trace?.length > 0)
+          if (hasActions) {
+            const gathered = summariseToolResults(runData.results || meta?.toolResults || {})
+            content = gathered
+              ? `### Executed Actions (interrupted)\n\n${gathered}\n\n_[stopped]_`
+              : '_[stopped]_'
+          } else {
+            setStreamText(targetClientId, '')
+            setActiveToolsMap(prev => { const n = { ...prev }; delete n[targetClientId]; return n })
+            setPendingToolResultsMap(prev => { const n = { ...prev }; delete n[targetClientId]; return n })
+            delete toolRunMapRef.current[targetClientId]
+            delete traceMapRef.current[targetClientId]
+            return
+          }
+        }
+
+        // Quality watchdog assessment & auto-continuation/regeneration
+        if (!meta?.aborted && content.trim()) {
+          try {
+            const watchdogVerdict = assessResponse(content, {
+              userMessage: finalText,
+              provider: useProvider,
+              model: useModel,
+              continuations: attempt,
+              regenerations: attempt,
+            })
+            if (watchdogVerdict.action !== 'accept' && watchdogVerdict.action !== 'accept_partial') {
+              logWatchdogEvent(watchdogVerdict.action, watchdogVerdict.reason, {
+                check: watchdogVerdict.check,
+                quality: watchdogVerdict.quality,
+                provider: useProvider,
+                model: useModel,
+                attempt,
+              })
+            }
+            if (meta?.watchdogEscalate) {
+              logWatchdogEvent('escalate', 'Response quality watchdog recommended escalation', {
+                provider: useProvider,
+                model: useModel,
+              })
+            }
+
+            // Auto-continue truncated responses (unclosed code fences, mid-thought cuts, etc.)
+            if (watchdogVerdict.action === 'continue' && attempt < 2) {
+              setStatusMap(prev => ({ ...prev, [targetClientId]: `⚡ Output incomplete — continuing response in main window (${attempt + 1}/2)…` }))
+              const promptContinuation = continuationPrompt(content)
+              // Append the continuation prompt and continue streaming in the main window
+              setTimeout(() => {
+                executeStream(attempt + 1, promptContinuation).catch(() => {})
+              }, 400)
+              return
+            }
+          } catch { /* watchdog telemetry never breaks the turn */ }
+        }
+
+        // Turn is genuinely finished: clean up streaming indicators
+        _latTurn.done()
+        endActivityTurn(targetClientId)
+        setStatusMap(prev => (prev[targetClientId] === '' ? prev : { ...prev, [targetClientId]: '' }))
+        setStreamIdMap(prev => (prev[targetClientId] == null ? prev : { ...prev, [targetClientId]: null }))
+        setLoadingMap(prev => (!prev[targetClientId] ? prev : (() => { const n = { ...prev }; delete n[targetClientId]; return n })()))
+        if (window.__YOGATIK_HEADLESS__) window.dispatchEvent(new CustomEvent('yogatik:stream-done', { detail: { content, meta } }))
+
+        const runData = toolRunMapRef.current[targetClientId] || { results: {}, used: [] }
+        const channelTrace = traceMapRef.current[targetClientId] || []
+        const finalTrace = (meta?.trace?.length ? meta.trace : channelTrace)
+        const assistantMsg = {
+          createdAt: Date.now(),
+          role: 'assistant',
+          content: meta?.aborted ? content + '\n\n_[stopped]_' : content,
+          sources,
+          toolResults: { ...runData.results },
+          toolsUsed: [...runData.used],
+          trace: finalTrace.length ? [...finalTrace] : undefined,
+          provider: meta?.provider || useProvider,
+          model: meta?.model || useModel || (useProvider === 'local' ? DEFAULT_LOCAL_MODEL : undefined),
+          telemetry: meta?.telemetry || undefined,
+        }
+        saveMessage(convId, assistantMsg).catch(e => console.error('Failed to persist reply', e))
+        // Implicit procedural adaptation — learn interaction preferences from
+        // behaviour (message length, tools leaned on, active style/persona).
+        try {
+          recordTurn({
+            userLen: typeof finalText === 'string' ? finalText.length : 0,
+            tool: (runData.used && runData.used[0]) || undefined,
+            personaName: (activeTemplate && activeTemplate !== 'default') ? activeTemplate : undefined,
+          })
+        } catch { /* never break the turn */ }
+        setConversations(prev => {
+          const next = prev.map(c =>
+            (c.clientId === targetClientId || (convId && c.id === convId)) ? { ...c, id: convId, messages: [...(c.messages || []), assistantMsg] } : c
+          )
+          conversationsRef.current = next
+          return next
         })
+        setStreamText(targetClientId, '')
+        setActiveToolsMap(prev => { const n = { ...prev }; delete n[targetClientId]; return n })
+        setPendingToolResultsMap(prev => { const n = { ...prev }; delete n[targetClientId]; return n })
+        delete toolRunMapRef.current[targetClientId]
+        delete traceMapRef.current[targetClientId]
+        delete checkpointMapRef.current[targetClientId]
+        getTodayUsage().then(setUsage).catch(() => {})
+        // Name the chat: switching away mid-turn would otherwise end the turn
+        // on whichever conversation the user is now looking at.
+        endActivityTurn(targetClientId)
+        triggerNextQueued(targetClientId)
+      }
+      const handleError = (err, errMeta) => {
+        const errMsg = typeof err === 'string' ? err : err?.message || ''
+        const isAbort = errMsg.toLowerCase().includes('abort') || errMsg.toLowerCase().includes('cancel')
+        // Auto-retry transient provider failures (rate limits, 503, model overloaded) up to 2 times
+        if (!orchestrating && !isAbort && attempt < 2 && isRetryableError(errMsg)) {
+          const delay = retryDelay(attempt)
+          logWatchdogEvent('retry', `Auto-retrying turn after transient failure: ${errMsg}`, {
+            attempt: attempt + 1,
+            provider: useProvider,
+            model: useModel,
+            delay,
+          })
+          setStatusMap(prev => ({
+            ...prev,
+            [targetClientId]: `🔄 Model API overloaded/unavailable — retrying (${attempt + 1}/2)…`
+          }))
+          // If we had no partial content, clear; if we had partial content, we retry the whole turn cleanly
+          content = ''
+          sources = []
+          setTimeout(() => {
+            executeStream(attempt + 1).catch(() => {})
+          }, delay)
+          return
+        }
+
+        try { announceAssertive(typeof err === 'string' ? err : err?.message || 'Error occurred') } catch {}
+        endActivityTurn(targetClientId)
+        setStatusMap(prev => ({ ...prev, [targetClientId]: '' }))
+        setStreamIdMap(prev => ({ ...prev, [targetClientId]: null }))
+        setLoadingMap(prev => { const n = { ...prev }; delete n[targetClientId]; return n })
+        const runData = toolRunMapRef.current[targetClientId] || { results: {}, used: [] }
+        const activeTrace = traceMapRef.current[targetClientId] || []
+        // Prefer the agent's own saved checkpoint (has proper tool_use/tool_result format)
+        // over a fallback built from display messages (which lack internal tool structure).
+        const cp = checkpointMapRef.current[targetClientId] || errMeta?.checkpoint || (
+          Object.keys(runData.results || {}).length > 0 ? {
+            messages: [],   // empty — agent will rebuild from conversation history
+            toolResults: { ...runData.results },
+            trace: [...activeTrace],
+            actionCount: Object.keys(runData.results).length,
+            timestamp: Date.now(),
+          } : null
+        )
+        delete toolRunMapRef.current[targetClientId]
+        delete traceMapRef.current[targetClientId]
+        if (isRetiredModelError(err)) {
+          pruneRetiredModel(useProvider, useModel).then(() => {
+            setModel('')
+            refreshModels()
+            getAllProviderStatus().then(setProviderStatus)
+          })
+        }
+        const errObj = {
+          createdAt: Date.now(),
+          role: 'assistant',
+          provider: useProvider,
+          model: useModel || (useProvider === 'local' ? DEFAULT_LOCAL_MODEL : undefined),
+          error: String(err),
+          content: content.trim(),
+          checkpoint: cp,
+          toolResults: { ...runData.results },
+          toolsUsed: [...runData.used],
+          trace: activeTrace.length ? [...activeTrace] : undefined,
+        }
+        if (convId) saveMessage(convId, errObj).catch(() => {})
+        setConversations(prev => {
+          const next = prev.map(c =>
+            (c.clientId === targetClientId || (convId && c.id === convId))
+              ? { ...c, id: convId, messages: [...(c.messages || []), errObj] }
+              : c
+          )
+          conversationsRef.current = next
+          return next
+        })
+        setStreamText(targetClientId, '')
+        triggerNextQueued(targetClientId)
+      }
+
+      const handleToolsDetected = (detectedTools, args) => {
+        setActiveToolsMap(prev => (prev[targetClientId] === detectedTools ? prev : { ...prev, [targetClientId]: detectedTools }))
+        const runData = toolRunMapRef.current[targetClientId] || { results: {}, used: [] }
+        for (const t of detectedTools) {
+          if (!runData.used.includes(t)) runData.used.push(t)
+          const trace = traceMapRef.current[targetClientId] || []
+          trace.push({ tool: t, args: args || undefined, status: 'running', startedAt: Date.now() })
+          traceMapRef.current[targetClientId] = trace
+          // Same data, live: keyed by position so the settle below replaces it.
+          publishStep({
+            id: `${targetClientId}:${trace.length - 1}`,
+            name: t,
+            status: 'running',
+            startedAt: Date.now(),
+            detail: args ? String(JSON.stringify(args)).slice(0, 160) : undefined,
+          }, targetClientId)
+        }
+        toolRunMapRef.current[targetClientId] = runData
+      }
+      const handleToolResult = (toolName, toolResult) => {
+        const runData = toolRunMapRef.current[targetClientId] || { results: {}, used: [] }
+        /* [citations] Hybrid-RAG inline citations: doc_search numbers its
+           result blocks [1..k] for the model to cite. When the model calls
+           doc_search more than once in a turn, the outer runData is keyed by
+           tool name, so a naive overwrite restarts at [1] — colliding with
+           numbers already cited — and drops the earlier call's passages
+           from the UI strip. Renumber IN PLACE (agent.js serialises this
+           same object into the model's tool message, synchronously after
+           this callback) so call 2 reads [k+1]…, and store an ACCUMULATED
+           passages list so every number the model cites keeps its row. */
+        if (toolName === 'doc_search') {
+          const prevDoc = runData.results.doc_search
+          const rows = Array.isArray(toolResult?.passages) ? toolResult.passages : []
+          if (Array.isArray(prevDoc?.passages) && prevDoc.passages.length && rows.length) {
+            const offset = prevDoc.passages.length
+            rows.forEach((p, i) => { p.n = offset + i + 1 })
+            toolResult = {
+              ...toolResult,
+              passages: [...prevDoc.passages, ...rows],
+            }
+          }
+        }
+        runData.results[toolName] = toolResult
+        toolRunMapRef.current[targetClientId] = runData
+        setPendingToolResultsMap(prev => ({ ...prev, [targetClientId]: { ...(prev[targetClientId] || {}), [toolName]: toolResult } }))
+        // The docked browser only exists while something is in it.
+        if (toolResult?.tool === 'browser_control') {
+          if (toolResult.mode === 'panel') setBrowserPanel({ url: toolResult.url || '' })
+          else if (toolResult.mode === 'window') setBrowserPanel(null)
+        }
+        const trace = traceMapRef.current[targetClientId] || []
+        const idx = [...trace].reverse().findIndex(s => s.tool === toolName && s.status === 'running')
+        const step = idx === -1 ? null : trace[trace.length - 1 - idx]
+        if (step) step.status = toolResult?.success === false ? 'error' : 'done'
+        if (step) {
+          publishStep({
+            id: `${targetClientId}:${trace.length - 1 - idx}`,
+            status: step.status,
+            ms: step.startedAt ? Date.now() - step.startedAt : undefined,
+            detail: toolResult?.error ? String(toolResult.error).slice(0, 200) : undefined,
+          }, targetClientId)
+        }
+      }
+
+      if (orchestrating) {
+        try {
+          await orchestrateMultiLlm({
+            prompt: streamPrompt,
+            messages: streamMessages,
+            models: selectedLlms,
+            mode: orchestrationMode,
+            chatId: targetClientId,
+            systemPrompt: getSystemPrompt(finalText, targetConv.systemPrompt, usePersona),
+            temperature: useTemp,
+            activeProvider: useProvider,
+            activeModel: useModel,
+            tools: useTools,
+            useWebSearch: useWeb,
+            projectId: activeProject?.id || null,
+            conversationId: convId || targetClientId,
+            image: sentImage?.dataUrl || null,
+            visualContext: sentImage?.visualContext || null,
+            onStatus: (statusText) => setStatusMap(prev => ({ ...prev, [targetClientId]: statusText })),
+            onToken: (token) => {
+              _latTurn.firstToken()
+              content += token
+              pushStreamContent(content)
+              ensureStreamStart()
+              publishStream(content, targetClientId)
+              setStatusMap(prev => (prev[targetClientId] === '' ? prev : { ...prev, [targetClientId]: '' }))
+              if (window.__YOGATIK_HEADLESS__) window.dispatchEvent(new CustomEvent('yogatik:stream-token', { detail: token }))
+            },
+            onDone: handleDone,
+            onSources: value => { sources = value },
+            onToolsDetected: handleToolsDetected,
+            onToolResult: handleToolResult,
+          })
+        } catch (err) {
+          handleError(err)
+        }
       } else {
         await streamMessage(
         {
@@ -4062,307 +4368,12 @@ export default function App() {
         },
         (token) => { _latTurn.firstToken(); content += token; pushStreamContent(content); ensureStreamStart(); publishStream(content, targetClientId); setStatusMap(prev => (prev[targetClientId] === '' ? prev : { ...prev, [targetClientId]: '' })); if (window.__YOGATIK_HEADLESS__) window.dispatchEvent(new CustomEvent('yogatik:stream-token', { detail: token })) },
         (s) => { sources = s },
-        (_final, meta) => {
-          // Tell the user their answer arrived if they looked away. The desktop
-          // shell has supported rich notifications since v3.13 and nothing ever
-          // called them, so a long question answered into an unfocused window
-          // produced no signal at all. hasReply puts an inline box on the
-          // notification, so they can carry on without switching back.
-          try {
-            const notify = shouldNotifyTurn({
-              isDesktop: isDesktop(),
-              hidden: typeof document !== 'undefined' && document.hidden,
-              focused: typeof document !== 'undefined' && document.hasFocus(),
-              aborted: !!meta?.aborted,
-              error: meta?.error,
-              hasText: !!content.trim(),
-            })
-            if (notify) playCue(meta?.error ? 'error' : 'reply')
-            if (notify && typeof window.__YOGATIK_NOTIFY__ === 'function') {
-              window.__YOGATIK_NOTIFY__({
-                title: notificationTitle(conversationsRef.current?.[activeIdxRef.current]?.title),
-                body: notificationBody(content),
-                hasReply: true,
-              })
-            }
-          } catch { /* notifications are a courtesy; never break a finished turn */ }
-
-          // Auto-retry once on silent empty dropouts (model stopped without output)
-          if (!content.trim() && !meta?.aborted && attempt < 2) {
-            logWatchdogEvent('retry', 'Model returned empty response on completion — auto-retrying turn', {
-              attempt: attempt + 1,
-              provider: useProvider,
-              model: useModel,
-            })
-            setStatusMap(prev => ({ ...prev, [targetClientId]: `🔄 Retrying empty response (${attempt + 1}/2)…` }))
-            content = ''
-            sources = []
-            setTimeout(() => {
-              executeStream(attempt + 1).catch(() => {})
-            }, retryDelay(attempt))
-            return
-          }
-
-          if (!content.trim() && _final && typeof _final === 'string' && _final.trim()) {
-            content = _final
-          }
-
-          if (!content.trim() && meta?.aborted) {
-            _latTurn.done()
-            endActivityTurn(targetClientId)
-            setStatusMap(prev => (prev[targetClientId] === '' ? prev : { ...prev, [targetClientId]: '' }))
-            setStreamIdMap(prev => (prev[targetClientId] == null ? prev : { ...prev, [targetClientId]: null }))
-            setLoadingMap(prev => (!prev[targetClientId] ? prev : (() => { const n = { ...prev }; delete n[targetClientId]; return n })()))
-            const runData = toolRunMapRef.current[targetClientId] || { results: {}, used: [] }
-            const hasActions = (runData.used && runData.used.length > 0) || (Object.keys(runData.results || {}).length > 0) || (meta?.trace?.length > 0)
-            if (hasActions) {
-              const gathered = summariseToolResults(runData.results || meta?.toolResults || {})
-              content = gathered
-                ? `### Executed Actions (interrupted)\n\n${gathered}\n\n_[stopped]_`
-                : '_[stopped]_'
-            } else {
-              setStreamText(targetClientId, '')
-              setActiveToolsMap(prev => { const n = { ...prev }; delete n[targetClientId]; return n })
-              setPendingToolResultsMap(prev => { const n = { ...prev }; delete n[targetClientId]; return n })
-              delete toolRunMapRef.current[targetClientId]
-              delete traceMapRef.current[targetClientId]
-              return
-            }
-          }
-
-          // Quality watchdog assessment & auto-continuation/regeneration
-          if (!meta?.aborted && content.trim()) {
-            try {
-              const watchdogVerdict = assessResponse(content, {
-                userMessage: finalText,
-                provider: useProvider,
-                model: useModel,
-                continuations: attempt,
-                regenerations: attempt,
-              })
-              if (watchdogVerdict.action !== 'accept' && watchdogVerdict.action !== 'accept_partial') {
-                logWatchdogEvent(watchdogVerdict.action, watchdogVerdict.reason, {
-                  check: watchdogVerdict.check,
-                  quality: watchdogVerdict.quality,
-                  provider: useProvider,
-                  model: useModel,
-                  attempt,
-                })
-              }
-              if (meta?.watchdogEscalate) {
-                logWatchdogEvent('escalate', 'Response quality watchdog recommended escalation', {
-                  provider: useProvider,
-                  model: useModel,
-                })
-              }
-
-              // Auto-continue truncated responses (unclosed code fences, mid-thought cuts, etc.)
-              if (watchdogVerdict.action === 'continue' && attempt < 2) {
-                setStatusMap(prev => ({ ...prev, [targetClientId]: `⚡ Output incomplete — continuing response in main window (${attempt + 1}/2)…` }))
-                const promptContinuation = continuationPrompt(content)
-                // Append the continuation prompt and continue streaming in the main window
-                setTimeout(() => {
-                  executeStream(attempt + 1, promptContinuation).catch(() => {})
-                }, 400)
-                return
-              }
-            } catch { /* watchdog telemetry never breaks the turn */ }
-          }
-
-          // Turn is genuinely finished: clean up streaming indicators
-          _latTurn.done()
-          endActivityTurn(targetClientId)
-          setStatusMap(prev => (prev[targetClientId] === '' ? prev : { ...prev, [targetClientId]: '' }))
-          setStreamIdMap(prev => (prev[targetClientId] == null ? prev : { ...prev, [targetClientId]: null }))
-          setLoadingMap(prev => (!prev[targetClientId] ? prev : (() => { const n = { ...prev }; delete n[targetClientId]; return n })()))
-          if (window.__YOGATIK_HEADLESS__) window.dispatchEvent(new CustomEvent('yogatik:stream-done', { detail: { content, meta } }))
-
-          const runData = toolRunMapRef.current[targetClientId] || { results: {}, used: [] }
-          const channelTrace = traceMapRef.current[targetClientId] || []
-          const finalTrace = (meta?.trace?.length ? meta.trace : channelTrace)
-          const assistantMsg = {
-            createdAt: Date.now(),
-            role: 'assistant',
-            content: meta?.aborted ? content + '\n\n_[stopped]_' : content,
-            sources,
-            toolResults: { ...runData.results },
-            toolsUsed: [...runData.used],
-            trace: finalTrace.length ? [...finalTrace] : undefined,
-            provider: meta?.provider || useProvider,
-            model: meta?.model || useModel || (useProvider === 'local' ? DEFAULT_LOCAL_MODEL : undefined),
-            telemetry: meta?.telemetry || undefined,
-          }
-          saveMessage(convId, assistantMsg).catch(e => console.error('Failed to persist reply', e))
-          // Implicit procedural adaptation — learn interaction preferences from
-          // behaviour (message length, tools leaned on, active style/persona).
-          try {
-            recordTurn({
-              userLen: typeof finalText === 'string' ? finalText.length : 0,
-              tool: (runData.used && runData.used[0]) || undefined,
-              personaName: (activeTemplate && activeTemplate !== 'default') ? activeTemplate : undefined,
-            })
-          } catch { /* never break the turn */ }
-          setConversations(prev => {
-            const next = prev.map(c =>
-              (c.clientId === targetClientId || (convId && c.id === convId)) ? { ...c, id: convId, messages: [...(c.messages || []), assistantMsg] } : c
-            )
-            conversationsRef.current = next
-            return next
-          })
-          setStreamText(targetClientId, '')
-          setActiveToolsMap(prev => { const n = { ...prev }; delete n[targetClientId]; return n })
-          setPendingToolResultsMap(prev => { const n = { ...prev }; delete n[targetClientId]; return n })
-          delete toolRunMapRef.current[targetClientId]
-          delete traceMapRef.current[targetClientId]
-          delete checkpointMapRef.current[targetClientId]
-          getTodayUsage().then(setUsage).catch(() => {})
-          // Name the chat: switching away mid-turn would otherwise end the turn
-          // on whichever conversation the user is now looking at.
-          endActivityTurn(targetClientId)
-          triggerNextQueued(targetClientId)
-        },
-        (err, errMeta) => {
-          const errMsg = typeof err === 'string' ? err : err?.message || ''
-          const isAbort = errMsg.toLowerCase().includes('abort') || errMsg.toLowerCase().includes('cancel')
-          // Auto-retry transient provider failures (rate limits, 503, model overloaded) up to 2 times
-          if (!isAbort && attempt < 2 && isRetryableError(errMsg)) {
-            const delay = retryDelay(attempt)
-            logWatchdogEvent('retry', `Auto-retrying turn after transient failure: ${errMsg}`, {
-              attempt: attempt + 1,
-              provider: useProvider,
-              model: useModel,
-              delay,
-            })
-            setStatusMap(prev => ({
-              ...prev,
-              [targetClientId]: `🔄 Model API overloaded/unavailable — retrying (${attempt + 1}/2)…`
-            }))
-            // If we had no partial content, clear; if we had partial content, we retry the whole turn cleanly
-            content = ''
-            sources = []
-            setTimeout(() => {
-              executeStream(attempt + 1).catch(() => {})
-            }, delay)
-            return
-          }
-
-          try { announceAssertive(typeof err === 'string' ? err : err?.message || 'Error occurred') } catch {}
-          endActivityTurn(targetClientId)
-          setStatusMap(prev => ({ ...prev, [targetClientId]: '' }))
-          setStreamIdMap(prev => ({ ...prev, [targetClientId]: null }))
-          setLoadingMap(prev => { const n = { ...prev }; delete n[targetClientId]; return n })
-          const runData = toolRunMapRef.current[targetClientId] || { results: {}, used: [] }
-          const activeTrace = traceMapRef.current[targetClientId] || []
-          // Prefer the agent's own saved checkpoint (has proper tool_use/tool_result format)
-          // over a fallback built from display messages (which lack internal tool structure).
-          const cp = checkpointMapRef.current[targetClientId] || errMeta?.checkpoint || (
-            Object.keys(runData.results || {}).length > 0 ? {
-              messages: [],   // empty — agent will rebuild from conversation history
-              toolResults: { ...runData.results },
-              trace: [...activeTrace],
-              actionCount: Object.keys(runData.results).length,
-              timestamp: Date.now(),
-            } : null
-          )
-          delete toolRunMapRef.current[targetClientId]
-          delete traceMapRef.current[targetClientId]
-          if (isRetiredModelError(err)) {
-            pruneRetiredModel(useProvider, useModel).then(() => {
-              setModel('')
-              refreshModels()
-              getAllProviderStatus().then(setProviderStatus)
-            })
-          }
-          const errObj = {
-            createdAt: Date.now(),
-            role: 'assistant',
-            provider: useProvider,
-            model: useModel || (useProvider === 'local' ? DEFAULT_LOCAL_MODEL : undefined),
-            error: String(err),
-            content: content.trim(),
-            checkpoint: cp,
-            toolResults: { ...runData.results },
-            toolsUsed: [...runData.used],
-            trace: activeTrace.length ? [...activeTrace] : undefined,
-          }
-          if (convId) saveMessage(convId, errObj).catch(() => {})
-          setConversations(prev => {
-            const next = prev.map(c =>
-              (c.clientId === targetClientId || (convId && c.id === convId))
-                ? { ...c, id: convId, messages: [...(c.messages || []), errObj] }
-                : c
-            )
-            conversationsRef.current = next
-            return next
-          })
-          setStreamText(targetClientId, '')
-          triggerNextQueued(targetClientId)
-        },
+        handleDone,
+        handleError,
         (status) => { setStatusMap(prev => (prev[targetClientId] === status ? prev : { ...prev, [targetClientId]: status })) },
         (streamId) => { setStreamIdMap(prev => (prev[targetClientId] === streamId ? prev : { ...prev, [targetClientId]: streamId })) },
-        (detectedTools, args) => {
-          setActiveToolsMap(prev => (prev[targetClientId] === detectedTools ? prev : { ...prev, [targetClientId]: detectedTools }))
-          const runData = toolRunMapRef.current[targetClientId] || { results: {}, used: [] }
-          for (const t of detectedTools) {
-            if (!runData.used.includes(t)) runData.used.push(t)
-            const trace = traceMapRef.current[targetClientId] || []
-            trace.push({ tool: t, args: args || undefined, status: 'running', startedAt: Date.now() })
-            traceMapRef.current[targetClientId] = trace
-            // Same data, live: keyed by position so the settle below replaces it.
-            publishStep({
-              id: `${targetClientId}:${trace.length - 1}`,
-              name: t,
-              status: 'running',
-              startedAt: Date.now(),
-              detail: args ? String(JSON.stringify(args)).slice(0, 160) : undefined,
-            }, targetClientId)
-          }
-          toolRunMapRef.current[targetClientId] = runData
-        },
-        (toolName, toolResult) => {
-          const runData = toolRunMapRef.current[targetClientId] || { results: {}, used: [] }
-          /* [citations] Hybrid-RAG inline citations: doc_search numbers its
-             result blocks [1..k] for the model to cite. When the model calls
-             doc_search more than once in a turn, the outer runData is keyed by
-             tool name, so a naive overwrite restarts at [1] — colliding with
-             numbers already cited — and drops the earlier call's passages
-             from the UI strip. Renumber IN PLACE (agent.js serialises this
-             same object into the model's tool message, synchronously after
-             this callback) so call 2 reads [k+1]…, and store an ACCUMULATED
-             passages list so every number the model cites keeps its row. */
-          if (toolName === 'doc_search') {
-            const prevDoc = runData.results.doc_search
-            const rows = Array.isArray(toolResult?.passages) ? toolResult.passages : []
-            if (Array.isArray(prevDoc?.passages) && prevDoc.passages.length && rows.length) {
-              const offset = prevDoc.passages.length
-              rows.forEach((p, i) => { p.n = offset + i + 1 })
-              toolResult = {
-                ...toolResult,
-                passages: [...prevDoc.passages, ...rows],
-              }
-            }
-          }
-          runData.results[toolName] = toolResult
-          toolRunMapRef.current[targetClientId] = runData
-          setPendingToolResultsMap(prev => ({ ...prev, [targetClientId]: { ...(prev[targetClientId] || {}), [toolName]: toolResult } }))
-          // The docked browser only exists while something is in it.
-          if (toolResult?.tool === 'browser_control') {
-            if (toolResult.mode === 'panel') setBrowserPanel({ url: toolResult.url || '' })
-            else if (toolResult.mode === 'window') setBrowserPanel(null)
-          }
-          const trace = traceMapRef.current[targetClientId] || []
-          const idx = [...trace].reverse().findIndex(s => s.tool === toolName && s.status === 'running')
-          const step = idx === -1 ? null : trace[trace.length - 1 - idx]
-          if (step) step.status = toolResult?.success === false ? 'error' : 'done'
-          if (step) {
-            publishStep({
-              id: `${targetClientId}:${trace.length - 1 - idx}`,
-              status: step.status,
-              ms: step.startedAt ? Date.now() - step.startedAt : undefined,
-              detail: toolResult?.error ? String(toolResult.error).slice(0, 200) : undefined,
-            }, targetClientId)
-          }
-        }
+        handleToolsDetected,
+        handleToolResult,
       )
       }
     }
