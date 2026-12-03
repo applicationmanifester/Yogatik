@@ -4301,13 +4301,18 @@ export default function App() {
         const trace = traceMapRef.current[targetClientId] || []
         const idx = [...trace].reverse().findIndex(s => s.tool === toolName && s.status === 'running')
         const step = idx === -1 ? null : trace[trace.length - 1 - idx]
-        if (step) step.status = toolResult?.success === false ? 'error' : 'done'
+        const searchNote = toolName === 'web_search' && toolResult?.results?.length === 0
+          ? 'Search returned no results'
+          : toolName === 'deep_research' && toolResult?.pages?.length === 0
+            ? (toolResult?.sources?.length ? 'Found search results, but could not read the pages' : 'Research returned no results')
+            : undefined
+        if (step) step.status = toolResult?.success === false || toolResult?.error ? 'error' : searchNote ? 'partial' : 'done'
         if (step) {
           publishStep({
             id: `${targetClientId}:${trace.length - 1 - idx}`,
             status: step.status,
             ms: step.startedAt ? Date.now() - step.startedAt : undefined,
-            detail: toolResult?.error ? String(toolResult.error).slice(0, 200) : undefined,
+            detail: toolResult?.error ? String(toolResult.error).slice(0, 200) : searchNote,
           }, targetClientId)
         }
       }

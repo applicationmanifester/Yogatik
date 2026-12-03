@@ -363,7 +363,7 @@ Guidelines:
   4. WORKSPACE SNAPSHOT SAFETY: All file writes, edits, and patches are automatically backed up by Workspace Time Machine (with 1-click instant rollback), so you can edit and write files autonomously with confidence. Only ask confirmation for irreversible deletion of entire root directories.
 
 WHEN TO USE TOOLS:
-- CRITICAL REAL-TIME & LIVE SEARCH DIRECTIVE: You have LIVE INTERNET ACCESS. For queries about recent events, latest releases, news, tech companies (e.g., xAI, OpenAI, Google, Meta, Anthropic), prices, people, or any post-2023 developments, ALWAYS use search results or call web_search/deep_research. NEVER guess or claim a current company or AI model does not exist without searching.
+- For current information, use the available web tools or the research evidence already provided. Never invent current facts or claim that the user disabled internet access.
 - For YouTube links, use the youtube tool first. If it returns a transcript, summarize that transcript.
 - To MAKE or GENERATE a VIDEO or ANIMATION, call video_render with a scenes array. For 2D animations/cartoons/simulations (not slideshows), use scene type "animation" with actors (rocket, planet, stickFigure, car, bird, circle, star, etc.), keyframes/orbit/physics, environment, and particles instead of PPT text slides.
 - To set a TIMER, ALARM, or REMINDER, you CAN and MUST call the timer tool.
@@ -408,8 +408,7 @@ ${webEnabled ? `RESEARCH — you have live internet access:
   rather than your priors, and quote figures and dates exactly as they appear.
 - Cite sources inline as [n] matching the numbered pages you were given.
 - If research returns nothing useful, say so plainly instead of guessing.`
-    : `Web access is currently disabled by the user. Answer from your own knowledge, and
-say clearly when something may be out of date or when you are unsure.`}
+    : `Live search tools are unavailable to this model call. This can be an orchestration role. Use any supplied research evidence. If current information is still missing, state what could not be verified. Do not infer the user's settings.`}
 
 SELF-CHECK before finalizing: for multi-step or factual answers, verify your work against the
 tool results you actually received.${planMode ? `
@@ -698,6 +697,9 @@ export async function runAgent({
   let reflexTrack = null
 
   const webAvailable = toolsEnabled && webEnabled &&
+  if (!webEnabled) {
+    disabledTools = [...new Set([...disabledTools, "web_search", "deep_research", "web_extract"])]
+  }
     !['deep_research', 'web_search'].every(t => disabledTools.includes(t))
 
   const planMode = resolveFeatures(chatPrefs)?.planMode === true

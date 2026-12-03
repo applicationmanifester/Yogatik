@@ -41,7 +41,7 @@ const ActivityPanelInner = ({ conversationId, onClose }) => {
   }
 
   const icon = (status) => {
-    if (status === 'error') return <AlertTriangle size={13} className="act-ico err" />
+    if (status === 'error' || status === 'partial') return <AlertTriangle size={13} className="act-ico err" />
     if (status === 'queued') return <Clock3 size={13} />
     if (status === 'stopped' || status === 'skipped') return <Minus size={13} />
     if (status === 'done') return <Check size={13} className="act-ico ok" />

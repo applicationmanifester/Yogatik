@@ -24,7 +24,10 @@ import { TradeConfirmationCard } from './TradeConfirmationCard'
 function ToolErrorCard({ Icon, tool, error }) {
   const [open, setOpen] = React.useState(false)
   const raw = typeof error === 'string' ? error : (error ? String(error) : 'Unknown error')
-  const d = diagnoseError(raw)
+  const diagnosed = diagnoseError(raw)
+  const d = diagnosed.type === "general" && /^(web_extract|web_search|deep_research)$/.test(tool)
+    ? { category: "Web tool", title: tool === "web_extract" ? "Page could not be read" : "Search could not finish", suggestion: raw.slice(0, 240) }
+    : diagnosed
   return (
     <div className="tool-result-card error" role="alert">
       <div className="tool-result-header"><Icon size={14} /> {tool} — {d.category || 'Failed'}</div>
@@ -682,7 +685,7 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
       return <RenderedAudio result={result} title={title} />
     }
     const Icon = TOOL_ICONS[tool] || Wrench
-    if (!result || result.success === false) {
+    if (!result || result.success === false || (result.error && /^(web_extract|web_search|deep_research)$/.test(tool))) {
       return <ToolErrorCard Icon={Icon} tool={tool} error={result?.error} />
     }
 
@@ -1576,14 +1579,14 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
   const researchItems = Array.isArray(result?.pages) ? result.pages
     : (Array.isArray(result?.results) ? result.results : null)
   if ((tool === 'deep_research' || tool === 'web_search') && researchItems) {
-    const items = researchItems
+    const items = researchItems.length ? researchItems : (Array.isArray(result.sources) ? result.sources : [])
     return (
       <div className="tool-result-card">
         <div className="tool-result-header">
           {tool === 'deep_research' ? <Telescope size={14} /> : <Search size={14} />}
           {tool === 'deep_research' ? 'Researched' : 'Searched'} "{result.query}"
           <span className="tool-result-meta">
-            {items.length} {tool === 'deep_research' ? 'pages read' : 'results'}
+            {researchItems.length} {tool === 'deep_research' ? 'pages read' : 'results'}
             {result.engine ? ` · ${result.engine}` : ''}
           </span>
         </div>
@@ -1600,6 +1603,7 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
                   <span className="source-name">{item.title || host}</span>
                   <span className="source-host">{host} <ExternalLink size={10} /></span>
                 </a>
+        {result.note && <p className="tool-detail">{safe(result.note)}</p>}
               </li>
             )
           })}
