@@ -202,3 +202,83 @@ export const localVideoGenTool = {
     }
   },
 }
+
+/**
+ * comfy_workflow — Execute an arbitrary ComfyUI workflow JSON.
+ * This exposes the full power of ComfyUI (ControlNet, LoRA, HiresFix, ADetailer,
+ * custom nodes, etc.) by accepting a raw workflow and optional input overrides.
+ * The workflow must be a valid ComfyUI prompt JSON (as returned by /queue or saved from the UI).
+ */
+export const comfyWorkflowTool = {
+  schema: {
+    description:
+      'Execute a raw ComfyUI workflow JSON for maximum control over local diffusion. ' +
+      'Use this for ControlNet, LoRA stacks, HiresFix, ADetailer, inpainting, outpainting, ' +
+      'img2img, custom samplers, or any workflow the user has built in ComfyUI. ' +
+      'The workflow is a JSON object matching ComfyUI\'s /prompt format. ' +
+      'Optional `inputs` object can override specific node inputs (e.g. prompt text, seed, image). ' +
+      'Desktop app only, requires ComfyUI running.',
+    parameters: {
+      type: 'object',
+      properties: {
+        workflow: {
+          type: 'object',
+          description: 'Full ComfyUI workflow/prompt JSON (as exported from ComfyUI UI or /queue). Required.',
+        },
+        inputs: {
+          type: 'object',
+          description: 'Key-value overrides for specific node inputs. Keys are node IDs, values are input objects. Example: { "6": { "text": "a cat" }, "3": { "seed": 12345 } }',
+        },
+        client_id: { type: 'string', description: 'Optional client ID for tracking (auto-generated if omitted).' },
+      },
+      required: ['workflow'],
+    },
+  },
+  async execute({ workflow, inputs, client_id } = {}) {
+    if (!isDesktopWithComfy()) return DESKTOP_ONLY
+    if (!workflow || typeof workflow !== 'object') return { success: false, error: 'workflow (ComfyUI prompt JSON) is required' }
+
+    const status = await comfyStatus()
+    if (!status.running) {
+      return {
+        success: false,
+        error: status.installed
+          ? 'ComfyUI is installed but not running. Start it from the Local generation panel.'
+          : 'ComfyUI is not set up yet. Open Settings → Personalise → Local generation.',
+      }
+    }
+
+    // Import the low-level ComfyUI executor
+    const { executeComfyWorkflow } = await import('../comfy')
+
+    try {
+      const res = await executeComfyWorkflow({ workflow, inputs, client_id })
+      if (!res.success) return { success: false, error: res.error || 'Workflow execution failed.' }
+
+      // Save all output images
+      const mediaIds = []
+      const displayUrls = []
+      for (const output of res.outputs || []) {
+        if (output.type === 'image' && output.data) {
+          const blob = base64ToBlob(output.data, output.mime || 'image/png')
+          let mediaId = null
+          try { mediaId = await saveMedia({ blob, mime: output.mime || 'image/png', filename: output.filename || `comfy_${Date.now()}.png` }) } catch {}
+          mediaIds.push(mediaId)
+          displayUrls.push(URL.createObjectURL(blob))
+        }
+      }
+
+      return {
+        success: true,
+        tool: 'comfy_workflow',
+        media_ids: mediaIds,
+        display_urls: displayUrls,
+        outputs: res.outputs,
+        prompt_id: res.prompt_id,
+        note: `Executed ComfyUI workflow (${res.outputs?.length || 0} outputs). Full ControlNet/LoRA/HiresFix/ADetailer support via raw workflow JSON.`,
+      }
+    } catch (e) {
+      return { success: false, error: `ComfyUI workflow error: ${e?.message || e}` }
+    }
+  },
+}

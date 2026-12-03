@@ -72,3 +72,34 @@ export function onComfyProgress(cb) {
   if (!b) return () => {}
   return b.onProgress(cb)
 }
+
+/**
+ * Execute an arbitrary ComfyUI workflow JSON (raw /prompt format).
+ * @param {object} workflow - Full ComfyUI prompt JSON
+ * @param {object} inputs - Optional node ID -> input overrides
+ * @param {string} client_id - Optional client ID for tracking
+ * @returns {Promise<{success: boolean, outputs: Array, prompt_id: string, error?: string}>}
+ */
+export async function executeComfyWorkflow({ workflow, inputs, client_id }) {
+  const b = bridge()
+  if (!b) return { success: false, error: 'Local workflow execution runs only in the Yogatik desktop app, with ComfyUI installed.' }
+  try {
+    // Apply input overrides to the workflow before sending
+    const finalWorkflow = inputs ? applyWorkflowInputs(workflow, inputs) : workflow
+    return await b.executeWorkflow({ workflow: finalWorkflow, client_id })
+  } catch (e) {
+    return { success: false, error: e?.message || String(e) }
+  }
+}
+
+/** Deep-merge input overrides into workflow nodes. */
+function applyWorkflowInputs(workflow, inputs) {
+  const cloned = JSON.parse(JSON.stringify(workflow))
+  for (const [nodeId, nodeInputs] of Object.entries(inputs)) {
+    const node = cloned[nodeId]
+    if (node && node.inputs) {
+      Object.assign(node.inputs, nodeInputs)
+    }
+  }
+  return cloned
+}

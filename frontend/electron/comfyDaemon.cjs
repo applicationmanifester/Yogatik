@@ -415,6 +415,62 @@ function registerComfyIpc(getWindow) {
     return { presets: ANIME_PRESETS }
   })
 
+  /* ── arbitrary workflow execution ─────────────────────────────────────── */
+
+  ipcMain.handle('comfy:execute-workflow', async (_e, { workflow, client_id } = {}) => {
+    const win = getWindow?.()
+    try {
+      if (!await probeHttp()) throw new Error('ComfyUI is not running. Call comfy:start first, or start it yourself.')
+      if (!workflow || typeof workflow !== 'object') throw new Error('workflow (ComfyUI prompt JSON) is required')
+
+      safeSend(win, 'comfy:progress', { phase: 'queued', kind: 'workflow' })
+      const submitted = await httpJson('POST', '/prompt', { prompt: workflow, client_id: client_id || 'yogatik-workflow' })
+      const promptId = submitted?.prompt_id
+      if (!promptId) throw new Error('ComfyUI accepted no prompt_id — the workflow was likely rejected.')
+
+      // Wait for completion
+      const deadline = Date.now() + 10 * 60 * 1000 // 10 min max for arbitrary workflows
+      let outputs = []
+      while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, POLL_INTERVAL_MS))
+        let history
+        try { history = await httpJson('GET', `/history/${promptId}`) } catch { continue }
+        const entry = history?.[promptId]
+        if (!entry) continue
+        if (entry.outputs) {
+          outputs = Object.values(entry.outputs).flatMap(o => (o.images || o.gifs || o.videos || []))
+          break
+        }
+        if (entry.status?.status_str === 'error') {
+          throw new Error('ComfyUI reported an error. Open the ComfyUI window/log for details.')
+        }
+      }
+      if (!outputs.length) throw new Error('Workflow completed but produced no outputs.')
+
+      // Fetch all output files
+      const fetched = []
+      for (const file of outputs) {
+        try {
+          const { buffer, contentType, filename } = await fetchOutputBytes(file)
+          fetched.push({
+            type: file.type || 'image',
+            data: buffer.toString('base64'),
+            mime: contentType,
+            filename,
+            subfolder: file.subfolder,
+          })
+        } catch (e) {
+          console.warn('[comfy] failed to fetch output:', e?.message)
+        }
+      }
+
+      safeSend(win, 'comfy:progress', { phase: 'fetching', kind: 'workflow' })
+      return { success: true, outputs: fetched, prompt_id: promptId }
+    } catch (e) {
+      return { success: false, error: e?.message || String(e) }
+    }
+  })
+
   log('IPC registered')
 }
 

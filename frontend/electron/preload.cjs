@@ -513,6 +513,7 @@ contextBridge.exposeInMainWorld('__YOGATIK_COMFY__', {
   generateImage: (args) => ipcRenderer.invoke('comfy:generate-image', args || {}),
   /** img2vid (Stable Video Diffusion). Returns { success, bytes (base64 WEBP), mime, filename, seed, fps, frames } */
   generateVideo: (args) => ipcRenderer.invoke('comfy:generate-video', args || {}),
+  executeWorkflow: (args) => ipcRenderer.invoke('comfy:execute-workflow', args || {}),
   /** Best-effort interrupt of whatever ComfyUI is currently running. */
   cancel: () => ipcRenderer.invoke('comfy:cancel'),
   onProgress: (cb) => {
