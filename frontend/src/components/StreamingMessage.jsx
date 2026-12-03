@@ -54,6 +54,8 @@ export const StreamingMessage = forwardRef(function StreamingMessage(
     typewriterSpeed = 0,
     typewriterEnabled = false,
     onActionClick,
+    // Multi-LLM orchestration UX
+    orchestrationMeta = null,
   }, ref,
 ) {
   const [text, setText] = useState(() => initialText)
@@ -186,6 +188,92 @@ export const StreamingMessage = forwardRef(function StreamingMessage(
           ))}
         </div>
       )}
+      {/* Multi-LLM Orchestration Progress Indicator */}
+      {orchestrationMeta && orchestrationMeta.enabled && (
+        <div className="orchestration-progress" style={{
+          marginBottom: '12px',
+          padding: '10px 12px',
+          borderRadius: '10px',
+          background: 'rgba(168, 85, 247, 0.1)',
+          border: '1px solid rgba(168, 85, 247, 0.25)',
+          fontSize: '12px',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+            <span style={{
+              width: '8px', height: '8px', borderRadius: '50%',
+              background: '#a855f7', boxShadow: '0 0 10px #a855f7',
+            }} />
+            <span style={{ fontWeight: 600, color: '#d8b4fe' }}>
+              Multi-LLM Orchestration ({orchestrationMeta.mode || 'synthesize'})
+            </span>
+            <span style={{ marginLeft: 'auto', fontSize: '11px', color: '#94a3b8' }}>
+              {orchestrationMeta.providerCount || 1} provider(s), {orchestrationMeta.modelCount || 1} model(s)
+            </span>
+          </div>
+          
+          {/* Per-model status chips */}
+          {orchestrationMeta.models && orchestrationMeta.models.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {orchestrationMeta.models.map((m, i) => (
+                <span
+                  key={`${m.provider}:${m.model}:${i}`}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '4px 8px',
+                    borderRadius: '6px',
+                    fontSize: '11px',
+                    fontWeight: 500,
+                    background: m.status === 'streaming' ? 'rgba(59, 130, 246, 0.15)'
+                      : m.status === 'done' ? 'rgba(52, 211, 153, 0.15)'
+                      : m.status === 'failed' ? 'rgba(239, 68, 68, 0.15)'
+                      : 'rgba(148, 163, 184, 0.15)',
+                    border: `1px solid ${m.status === 'streaming' ? 'rgba(59, 130, 246, 0.3)'
+                      : m.status === 'done' ? 'rgba(52, 211, 153, 0.3)'
+                      : m.status === 'failed' ? 'rgba(239, 68, 68, 0.3)'
+                      : 'rgba(148, 163, 184, 0.3)'}`,
+                    color: m.status === 'streaming' ? '#60a5fa'
+                      : m.status === 'done' ? '#34d399'
+                      : m.status === 'failed' ? '#f87171'
+                      : '#94a3b8',
+                  }}
+                >
+                  {m.status === 'streaming' && (
+                    <span style={{
+                      width: '6px', height: '6px', borderRadius: '50%',
+                      background: '#3b82f6', animation: 'pulse 1.5s ease-in-out infinite',
+                    }} />
+                  )}
+                  {m.status === 'done' && <span style={{ color: '#34d399' }}>✓</span>}
+                  {m.status === 'failed' && <span style={{ color: '#f87171' }}>✕</span>}
+                  <span style={{ maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {m.model}
+                  </span>
+                  {m.latencyMs && m.status === 'done' && (
+                    <span style={{ fontSize: '10px', opacity: 0.8, marginLeft: '4px' }}>
+                      {m.latencyMs}ms
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
+          
+          {/* Synthesis phase indicator */}
+          {orchestrationMeta.phase === 'synthesizing' && (
+            <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '8px', color: '#a855f7', fontSize: '11.5px' }}>
+              <span style={{
+                width: '12px', height: '12px', borderRadius: '50%',
+                border: '2px solid #a855f7', borderTopColor: 'transparent',
+                animation: 'spin 1s linear infinite',
+              }} />
+              <span>Synthesizing {orchestrationMeta.completedCount || 0}/{orchestrationMeta.modelCount || 1} model responses…</span>
+            </div>
+          )}
+        </div>
+      )}
+      
       {activeAction && (
         activeAction.steps && Array.isArray(activeAction.steps) ? (
           <div className="streaming-steps-tree" style={{

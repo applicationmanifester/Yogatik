@@ -685,11 +685,36 @@
     (function () {
       var RELEASES = [
   {
+    "version": "35.0.0",
+    "title": "Yogatik 35.0.0: Multi-LLM Orchestration UX, Full Tool Access & Real-Time Synthesis",
+    "date": "December 3, 2026",
+    "codename": "Multi-LLM Orchestration UX, Full Tool Access & Real-Time Synthesis",
+    "isLatest": true,
+    "highlights": [
+      [
+        "Multi-LLM Orchestration UX",
+        "Real-time per-model progress chips, synthesis phase spinner, and streaming model attribution in chat"
+      ],
+      [
+        "Full Tool Access in Orchestration",
+        "spawn_agents, crew_orchestrator, web_search, code_execute, fs_*, terminal_run, browser_control all available per model"
+      ],
+      [
+        "No Forced Limits",
+        "Removed forced disable of spawn_agents/crew_orchestrator — shared agentPool budget protects providers instead"
+      ],
+      [
+        "Real-Time Synthesis",
+        "Streaming model attribution with per-token model labels, synthesis phase indicator, per-model latency display"
+      ]
+    ]
+  },
+  {
     "version": "34.3.0",
     "title": "Yogatik 34.3.0: Torrent Anti-Stall, Safe Peer Recycling & TCP+uTP Reachability",
     "date": "December 3, 2026",
     "codename": "Torrent Anti-Stall, Safe Peer Recycling & TCP+uTP Reachability",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "Safe Queue-Guarded Peer Recycling",
@@ -705,6 +730,8 @@
       ]
     ]
   },
+  {
+    "version": "33.1.0",},
   {
     "version": "33.1.0",
     "title": "Yogatik 33.1.0: TCP Fast-Path Torrent Engine & Multi-Platform Release",

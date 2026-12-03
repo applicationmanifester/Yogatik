@@ -95,12 +95,13 @@ function drainQueue(providerId) {
 /**
  * Acquire a token for `providerId` before making an LLM call.
  * Resolves when a token is available (may wait for refill).
- * Rejects if the circuit breaker is open and cooldown hasn't elapsed.
+ * Rejects if the circuit breaker is open and cooldown hasn't elapsed,
+ * or if `timeoutMs` elapses while queued.
  *
  * Callers MUST call `releaseProviderSlot(providerId, success)` when the call
  * completes so failures trip the circuit breaker.
  */
-export async function acquireProviderSlot(providerId, { wait = false } = {}) {
+export async function acquireProviderSlot(providerId, { wait = false, timeoutMs } = {}) {
   const b = getBucket(providerId)
   const c = getCircuit(providerId)
 
@@ -122,11 +123,25 @@ export async function acquireProviderSlot(providerId, { wait = false } = {}) {
     throw new Error(`Rate limit exceeded for provider ${providerId}; bucket empty.`)
   }
 
-  // Bucket empty and waiting requested — queue up and wait for refill
+  // Bucket empty and waiting requested — queue up and wait for refill.
+  // Each queued entry owns a timer so a circuit opening mid-wait, or a
+  // timeout, cannot strand the caller forever.
   return new Promise((resolve, reject) => {
+    let timer = null
+    if (timeoutMs != null && timeoutMs > 0) {
+      timer = setTimeout(() => {
+        const q = _queues.get(providerId)
+        if (q) {
+          const idx = q.indexOf(entry)
+          if (idx >= 0) q.splice(idx, 1)
+        }
+        reject(new Error(`Rate limit wait timed out for provider ${providerId} after ${timeoutMs}ms.`))
+      }, timeoutMs)
+    }
+    const entry = { resolve, reject, timer }
     const q = _queues.get(providerId) || []
     _queues.set(providerId, q)
-    q.push({ resolve, reject })
+    q.push(entry)
   })
 }
 
@@ -145,7 +160,11 @@ export function releaseProviderSlot(providerId, success = true) {
     recordFailure(providerId)
     refill(getBucket(providerId))
   }
-  refill(getBucket(providerId))
+  // NOTE: refill() is intentionally NOT called a second time here — the
+  // success branch already returned the token to the bucket, and the
+  // failure branch refilled once. A second unconditional refill removed
+  // the rate limit entirely by topping the bucket back to burst on every
+  // release.
   drainQueue(providerId)
 }
 

@@ -91,6 +91,15 @@ import { analyzeVoiceProsody, summarizeVoiceEmotion, createAdaptiveNoiseGate } f
 import { webSearchTool } from '../tools/webSearch'
 import { summariseToolResults } from '../toolSummary'
 import { cleanForSpeech } from '../video/speech'
+// [live-step] Step-by-step mode state machine (Horizon-2 item 8).
+import {
+  extractPlan, recognizeStepCommand, createPlanState, dispatchStep,
+  buildStepPrompt, stepLabel, MAX_STEPS,
+} from './stepMode'
+// [live-memory] Session object memory for "the one on the left" references.
+import {
+  recordDetections,
+} from '../vision/sessionObjectMemory'
 
 // ─── Adaptive Tool Gating (ATG) ────────────────────────────────────────────
 // The #1 latency killer in Live mode: sending 18+ tool schemas (~32k tokens)
@@ -408,6 +417,10 @@ export function createCascadeSession({
   let clearPendingSpeech = () => {}
   let lastReply = ''      // for the "repeat that" voice command
   const history = []
+
+  // [live-step] Step-by-step mode state machine.
+  let planState = null   // { index, total } — null when no plan is active
+  let planSteps = []     // the extracted step text, for plan-aware prompts
 
   const emit = (e) => { if (!closed) onEvent(e) }
 
@@ -814,6 +827,30 @@ export function createCascadeSession({
   function handleUtterance(raw, confidence = 0) {
     const text = String(raw || '').trim()
     if (!text) return
+
+    // [live-step] Intercept step commands when a plan is active — never send
+    // "next" / "done" / "back" / "repeat" / "remaining" to the model.
+    if (planState) {
+      const stepCmd = recognizeStepCommand(text)
+      if (stepCmd) {
+        const result = dispatchStep(planState, stepCmd)
+        emit({ type: 'step', ...result, step: planSteps[result.index] || null })
+        if (result.action === 'complete') {
+          planState = null
+          planSteps = []
+          speak(`All ${result.total} steps complete. Great job!`)
+        } else if (result.action === 'advance' || result.action === 'back') {
+          speak(`Step ${stepLabel(result.index + 1, result.total)}: ${planSteps[result.index]}`)
+        } else if (result.action === 'repeat') {
+          speak(`Step ${stepLabel(result.index + 1, result.total)}: ${planSteps[result.index]}`)
+        } else if (result.action === 'remaining') {
+          const left = result.total - result.index
+          speak(`${left} steps left. You're on ${stepLabel(result.index + 1, result.total)}.`)
+        }
+        return
+      }
+      // Out-of-plan speech flows to the model with plan-aware context.
+    }
     if (voiceCommands) {
       const cmd = parseVoiceCommand(text)
       if (cmd) { handleCommand(cmd); return }
@@ -1315,7 +1352,20 @@ ${modeInstruction}
             metrics.markTurnEnd()
             if (thinking) { thinking = false; emit({ type: 'thinking', value: false, elapsedMs: turnElapsedMs }) }
             emit({ type: 'status', text: `✅ Response complete (${(turnElapsedMs / 1000).toFixed(1)}s${needsTools ? ', tools enabled' : ', fast mode'})` })
-            if (effectiveAnswer) { history.push({ role: 'assistant', content: effectiveAnswer }); lastReply = effectiveAnswer }
+            if (effectiveAnswer) {
+              history.push({ role: 'assistant', content: effectiveAnswer }); lastReply = effectiveAnswer
+              // [live-step] Extract a numbered plan from the assistant's reply and activate step mode.
+              // The user can then say "next" / "done" / "back" / "repeat" / "what's left".
+              if (!planState) {
+                const extracted = extractPlan(effectiveAnswer)
+                if (extracted && extracted.count >= 2) {
+                  planSteps = extracted.steps
+                  planState = createPlanState(extracted)
+                  emit({ type: 'stepPlan', steps: planSteps, total: planState.total })
+                  speak(`I've broken that into ${planState.total} steps. Say "next" to begin, or "what's left" for a progress check.`)
+                }
+              }
+            }
           }
           abort = null
           onFinish?.()

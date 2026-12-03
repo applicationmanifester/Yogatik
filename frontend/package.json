@@ -1,7 +1,7 @@
 {
   "name": "yogatik",
   "private": true,
-  "version": "34.3.0",
+  "version": "35.0.0",
   "description": "Yogatik — AI Desktop & Web Application",
   "homepage": "https://yogatik.web.app",
   "desktopName": "yogatik",
@@ -74,6 +74,7 @@
     "firebase": "^12.17.1",
     "jspdf": "^4.2.1",
     "jszip": "^3.10.2",
+    "lamejs": "^1.2.1",
     "lucide-react": "^0.460.0",
     "mailparser": "^3.15.0",
     "mp4-muxer": "^5.2.2",

@@ -433,6 +433,12 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
   const channel = body.channel || body.conversationId || 'chat'
   aborters.get(channel)?.abort()
   const controller = new AbortController()
+  // Combine the internal controller with any caller-supplied signal (e.g.
+  // a per-model timeout abort in the multi-LLM orchestrator) so aborting
+  // either one cancels the stream.
+  const signal = body.signal
+    ? AbortSignal.any([controller.signal, body.signal])
+    : controller.signal
   aborters.set(channel, controller)
   onStreamId?.(channel)
 
@@ -492,7 +498,7 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
         providerOptions: qualityParams.providerOptions,
         // JSON mode if requested
         responseFormat: qualityParams.responseFormat,
-        signal: controller.signal,
+        signal,
         onToken: (t) => { produced = true; onToken?.(t) },
         onStatus,
         onSources,
@@ -552,7 +558,7 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
               maxTokens: body.maxTokens ?? body.max_tokens ?? null,
               providerOptions: qualityParams.providerOptions,
               responseFormat: qualityParams.responseFormat,
-              signal: controller.signal,
+              signal,
               onToken: (t) => { produced = true; onToken?.(t) },
               onStatus,
               onSources,
@@ -602,6 +608,21 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
 export async function stopGeneration(channel = 'chat') {
   aborters.get(channel)?.abort()
   aborters.delete(channel)
+}
+
+/**
+ * Abort every in-flight stream whose channel starts with `prefix`.
+ * Used by the multi-LLM orchestrator's stop handler so cancelling one
+ * orchestrated turn doesn't abort unrelated chats sharing the 'chat'
+ * channel.
+ */
+export function stopGenerationMatching(prefix) {
+  for (const [channel, controller] of aborters) {
+    if (channel.startsWith(prefix)) {
+      controller.abort()
+      aborters.delete(channel)
+    }
+  }
 }
 
 /**

@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '34.3.0'
+export const APP_VERSION = '35.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 34.3.0 — Torrent Anti-Stall, Safe Peer Recycling & TCP+uTP Reachability'
+export const APP_CODENAME = 'Yogatik 35.0.0 — Multi-LLM Orchestration UX, Full Tool Access & Real-Time Synthesis'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,50 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "35.0.0",
+    "title": "Yogatik 35.0.0: Multi-LLM Orchestration UX, Full Tool Access & Real-Time Synthesis",
+    "date": "December 3, 2026",
+    "isLatest": true,
+    "highlights": [
+      "Multi-LLM Orchestration UX: Real-time per-model progress chips, synthesis phase spinner, and streaming model attribution in chat",
+      "Full Tool Access in Orchestration: spawn_agents, crew_orchestrator, web_search, code_execute, fs_*, terminal_run, browser_control all available per model",
+      "No Forced Limits: Removed forced disable of spawn_agents/crew_orchestrator — shared agentPool budget protects providers instead",
+      "Real-Time Synthesis: Streaming model attribution with per-token model labels, synthesis phase indicator, per-model latency display"
+    ],
+    "sections": [
+      {
+        "category": "🧠 Multi-LLM Orchestration",
+        "items": [
+          {
+            "title": "Per-Model Progress Chips",
+            "description": "Live status per model: streaming (animated pulse), done (with latency), failed, pending — all visible during orchestration."
+          },
+          {
+            "title": "Synthesis Phase Indicator",
+            "description": "Animated spinner with completed/total count shows when judge model merges responses."
+          }
+        ]
+      },
+      {
+        "category": "🛠️ Full Tool Access",
+        "items": [
+          {
+            "title": "spawn_agents & crew_orchestrator Unlocked",
+            "description": "Removed forced disable. Each orchestrated model can delegate to specialist sub-agents and run multi-agent workflows."
+          },
+          {
+            "title": "Shared agentPool Budget",
+            "description": "Global concurrency ceiling (default 16) protects providers from rate-limit storms across all models and sub-agents."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "34.3.0",
     "title": "Yogatik 34.3.0: Torrent Anti-Stall, Safe Peer Recycling & TCP+uTP Reachability",
     "date": "December 3, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Safe Peer Recycling: Only drops choked 0 B/s wires when replacement peers are queued, preventing partial swarms (64%–80%) from shrinking to 0 peers",
       "Tracker Rate-Limit Protection & TCP+uTP Reachability: Backed off background tracker re-announces to 5m and restored uTP+TCP fallback for NAT-restricted seeders",

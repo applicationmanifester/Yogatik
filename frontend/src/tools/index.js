@@ -57,7 +57,7 @@ import { webAutomationTool } from './webAutomation'
 import { seeTool } from './see'
 import { videoRenderTool } from './videoRender'
 import { studioMediaGenTool } from './mediaStudio'
-import { localImageGenTool, localVideoGenTool } from './localGen'
+import { localImageGenTool, localVideoGenTool, comfyWorkflowTool } from './localGen'
 import { castToTvTool } from './tvCast'
 import {
   diagramRenderTool, codeFormatTool, textAnalyticsTool, dataStatsTool,
@@ -355,6 +355,7 @@ const ALL_TOOLS = {
   // Local on-device generation via a user-installed ComfyUI. Desktop only.
   local_image_generate: localImageGenTool,
   local_video_generate: localVideoGenTool,
+  comfy_workflow: comfyWorkflowTool,
   // Cast this app's own generated media to a TV over UPnP/DLNA. Desktop only.
   cast_to_tv: castToTvTool,
   diagram_render: diagramRenderTool,
