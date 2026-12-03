@@ -151,31 +151,6 @@ async function googleNewsSearch(query, count) {
       results = []
     }
 
-    // 3. If direct proxy returned empty/failed and rss2json is not in 429 cooldown:
-    if (!results.length && Date.now() > rss2jsonCooldownUntil) {
-      try {
-        const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`
-        const res = await fetch(apiUrl, { signal: AbortSignal.timeout(4000) })
-        if (res.status === 429) {
-          // Rate limited: back off for 15 minutes to stop console errors
-          rss2jsonCooldownUntil = Date.now() + 15 * 60_000
-        } else if (res.ok) {
-          const resp = await res.json()
-          if (resp?.items?.length) {
-            results = resp.items.slice(0, count).map(item => ({
-              title: (item.title || '').trim(),
-              url: (item.link || '').trim(),
-              snippet: (item.description || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 250),
-              published: item.pubDate || undefined,
-              engine: 'google_news',
-            })).filter(r => r.url && r.title)
-          }
-        }
-      } catch {
-        /* skip */
-      }
-    }
-
     if (results.length) {
       if (NEWS_CACHE.size > 50) {
         const firstKey = NEWS_CACHE.keys().next().value
@@ -622,7 +597,6 @@ export const webSearchTool = {
         tasks.push(withFastTimeout(wikipediaSearch(query, 2), fast ? 900 : 1500))
       } else if (intent === 'tech') {
         tasks.push(withFastTimeout(hackerNewsSearch(query, 3), defaultTimeout))
-        tasks.push(withFastTimeout(githubSearch(query, 3), defaultTimeout))
         tasks.push(withFastTimeout(googleNewsSearch(query, 3), fast ? 1100 : 2200))
         tasks.push(withFastTimeout(stackOverflowSearch(query, 2), defaultTimeout))
         tasks.push(withFastTimeout(wikipediaSearch(query, 2), fast ? 900 : 1500))
