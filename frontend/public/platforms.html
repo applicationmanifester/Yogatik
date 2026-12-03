@@ -342,7 +342,7 @@
             Windows
           </div>
           <div class="sub">Windows 10 &amp; 11 · 64-bit installer (.exe)</div>
-          <a class="dl" id="win-dl" data-repo="applicationmanifester/Yogatik-releases" href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.2.0/Yogatik-Setup.exe">Download for Windows</a>
+          <a class="dl" id="win-dl" data-repo="applicationmanifester/Yogatik-releases" href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.3.0/Yogatik-Setup.exe">Download for Windows</a>
           <div class="note">Run Yogatik-Setup.exe to install. Auto-updates built in.</div>
         </div>
 
@@ -359,7 +359,7 @@
                the page must fall back to the truth, not to a broken promise. -->
           <a class="dl dl-unavailable" id="mac-dl"
              aria-disabled="true"
-             data-href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.2.0/Yogatik.dmg"
+             data-href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.3.0/Yogatik.dmg"
              data-label="Download for macOS"
              data-note="Apple Silicon &amp; Intel universal build. Unsigned build — right-click the app and choose <b>Open</b> the first time.">Build coming soon</a>
           <div class="note">Not published yet — see the <a href="https://github.com/applicationmanifester/Yogatik-releases/releases" style="color:inherit">releases page</a>.</div>
@@ -373,9 +373,9 @@
           <div class="sub">AppImage &amp; .deb</div>
           <a class="dl dl-unavailable" id="linux-dl"
              aria-disabled="true"
-             data-href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.2.0/Yogatik.AppImage"
+             data-href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.3.0/Yogatik.AppImage"
              data-label="Download for Linux"
-             data-note="Runs anywhere: <code>chmod +x Yogatik.AppImage</code> then run it. Debian/Ubuntu? Get the <a href=&quot;https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.2.0/Yogatik.deb&quot; style=&quot;color:inherit&quot;>.deb</a> instead.">Build coming soon</a>
+             data-note="Runs anywhere: <code>chmod +x Yogatik.AppImage</code> then run it. Debian/Ubuntu? Get the <a href=&quot;https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.3.0/Yogatik.deb&quot; style=&quot;color:inherit&quot;>.deb</a> instead.">Build coming soon</a>
           <div class="note">Not published yet — see the <a href="https://github.com/applicationmanifester/Yogatik-releases/releases" style="color:inherit">releases page</a>.</div>
         </div>
 
@@ -603,7 +603,7 @@
       if (!repo || repo === 'OWNER/REPO') return;
       // Direct-download the auto-published NSIS installer (stable filename via
       // nsis.artifactName).
-      var exe = 'https://github.com/' + repo + '/releases/download/v36.2.0/Yogatik-Setup.exe';
+      var exe = 'https://github.com/' + repo + '/releases/download/v36.3.0/Yogatik-Setup.exe';
       b.setAttribute('href', exe);
 
       // Ask the release what it ACTUALLY contains before offering anything.
@@ -621,7 +621,7 @@
       // The source tree can move ahead of the binary mirror. Prefer the
       // current app version only when that tagged release has a Windows
       // installer; otherwise fall back to GitHub's latest published release.
-      var currentVersion = '36.2.0';
+      var currentVersion = '36.3.0';
       var releaseApi = 'https://api.github.com/repos/' + repo + '/releases';
       fetch(releaseApi + '/tags/v' + currentVersion, {
         headers: { Accept: 'application/vnd.github+json' },
@@ -701,11 +701,32 @@
     (function () {
       var RELEASES = [
   {
+    "version": "36.3.0",
+    "title": "Yogatik 36.3.0: Model Activity & Research",
+    "date": "December 3, 2026",
+    "codename": "Model Activity & Research",
+    "isLatest": true,
+    "highlights": [
+      [
+        "Live Model Runs",
+        "See each model’s role, status and tool calls in Thinking & actions."
+      ],
+      [
+        "Search Evidence",
+        "Carry search outcomes and source excerpts through synthesis, with separate messages for empty searches and unreadable pages."
+      ],
+      [
+        "Responsive Queues",
+        "Resume queued calls when provider capacity becomes available and cancel queued waits when the turn stops."
+      ]
+    ]
+  },
+  {
     "version": "36.2.0",
     "title": "Yogatik 36.2.0: Adaptive Orchestration & Model Catalogs",
     "date": "December 3, 2026",
     "codename": "Adaptive Orchestration & Model Catalogs",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "Provider Catalogs",

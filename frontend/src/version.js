@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '36.2.0'
+export const APP_VERSION = '36.3.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 36.2.0 — Adaptive Orchestration & Model Catalogs'
+export const APP_CODENAME = 'Yogatik 36.3.0 — Model Activity & Research'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,32 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "36.3.0",
+    "title": "Yogatik 36.3.0: Model Activity & Research",
+    "date": "December 3, 2026",
+    "codename": "Model Activity & Research",
+    "isLatest": true,
+    "highlights": [
+      [
+        "Live Model Runs",
+        "See each model’s role, status and tool calls in Thinking & actions."
+      ],
+      [
+        "Search Evidence",
+        "Carry search outcomes and source excerpts through synthesis, with separate messages for empty searches and unreadable pages."
+      ],
+      [
+        "Responsive Queues",
+        "Resume queued calls when provider capacity becomes available and cancel queued waits when the turn stops."
+      ]
+    ]
+  },
+  {
     "version": "36.2.0",
     "title": "Yogatik 36.2.0: Adaptive Orchestration & Model Catalogs",
     "date": "December 3, 2026",
     "codename": "Adaptive Orchestration & Model Catalogs",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "Provider Catalogs",
