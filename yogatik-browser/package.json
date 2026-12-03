@@ -1,7 +1,7 @@
 {
   "name": "yogatik-browser",
   "private": true,
-  "version": "35.1.0",
+  "version": "36.0.0",
   "description": "Yogatik Browser — AI-first privacy browser that thinks with you, not about you.",
   "homepage": "https://yogatik.web.app/browser",
   "desktopName": "yogatik-browser",
@@ -104,6 +104,5 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/applicationmanifester/Yogatik.git"
-  },
-  "author": "applicationmanifester"
+  }
 }

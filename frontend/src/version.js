@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '35.1.0'
+export const APP_VERSION = '36.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 35.1.0 — Platform Release'
+export const APP_CODENAME = 'Yogatik 36.0.0 — Chat Workspace & Orchestration Refresh'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,10 +23,35 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "36.0.0",
+    "title": "Yogatik 36.0.0: Chat Workspace & Orchestration Refresh",
+    "date": "December 3, 2026",
+    "codename": "Chat Workspace & Orchestration Refresh",
+    "isLatest": true,
+    "highlights": [
+      [
+        "Chat Composer Layout",
+        "Moved orchestration controls into the composer toolbar and clarified the writing and send area."
+      ],
+      [
+        "Safer Multi-Model Tools",
+        "Passes tool, search, image, and workspace context through orchestration while limiting parallel tool execution to one model."
+      ],
+      [
+        "Responsive Modules",
+        "Improved picker and shared panel spacing across chat, settings, agents, billing, and diagnostics."
+      ],
+      [
+        "Desktop, Browser & Mobile",
+        "Aligned app metadata and release pages at version 36.0.0."
+      ]
+    ]
+  },
+  {
     "version": "35.1.0",
     "title": "Yogatik 35.1.0: Platform Release",
     "date": "December 3, 2026",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       "Updated Yogatik web, desktop, browser, and mobile applications to version 35.1.0",
       "Refreshed platform release metadata and builds"

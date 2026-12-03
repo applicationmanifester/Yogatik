@@ -2124,3 +2124,114 @@ label,
 
 
 
+
+/* ═══ 10. CROSS-MODULE SPACING & SURFACE POLISH ═══════════════════════ */
+:where(.card, .module-card, .tool-result-card, .settings-section, .workspace-section) {
+  border-radius: var(--radius-lg, 12px);
+}
+
+:where(.card, .module-card, .tool-result-card, .settings-section, .workspace-section) :where(h2, h3, .section-title) {
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+:where(button, input, select, textarea, [role="button"]):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent, #ff6b35) 72%, white);
+  outline-offset: 2px;
+}
+
+.multi-llm-popover {
+  width: min(600px, calc(100vw - 32px));
+  max-height: min(720px, calc(100dvh - 32px));
+  overflow: auto;
+  padding: var(--space-4, 16px);
+  gap: var(--space-3, 12px);
+  border-radius: var(--radius-xl, 16px);
+  box-shadow: var(--shadow-3, 0 18px 48px rgba(0, 0, 0, .4));
+  overscroll-behavior: contain;
+}
+
+.multi-llm-popover :where(input, select, button) {
+  min-height: 32px;
+}
+
+.multi-llm-popover :where(button, input, select) {
+  transition: background-color var(--dur-fast, 150ms) ease,
+    border-color var(--dur-fast, 150ms) ease,
+    color var(--dur-fast, 150ms) ease;
+}
+
+@media (max-width: 640px) {
+  .multi-llm-popover {
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+    padding: var(--space-3, 12px);
+  }
+}
+
+/* Shared panel rhythm: dashboards, settings, agents, billing and diagnostics. */
+.yg-panel-body {
+  gap: var(--space-3, 12px);
+  padding-block: var(--space-4, 16px);
+}
+.yg-panel-card {
+  padding: var(--space-3, 12px) var(--space-4, 16px);
+  border-radius: var(--radius-md, 8px);
+}
+.yg-panel-tabs {
+  gap: var(--space-1, 4px);
+  padding-inline: var(--space-2, 8px);
+}
+.yg-panel-tab {
+  min-height: var(--control-h-md, 36px);
+  padding-inline: var(--space-3, 12px);
+}
+.yg-panel-footer {
+  gap: var(--space-3, 12px);
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .yg-panel-header,
+  .yg-panel-body,
+  .yg-panel-footer {
+    padding-inline: var(--space-3, 12px);
+  }
+}
+
+/* Keep strategy/context controls in the toolbar; reserve the input row for text. */
+.composer-top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
+.composer-top-bar > :last-child {
+  margin-left: auto;
+}
+.composer-top-bar .perm-mode-btn {
+  min-height: var(--control-h-sm, 32px);
+}
+.input-wrapper {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+}
+.input-wrapper > .composer-textarea {
+  flex: 1 1 320px;
+  min-width: min(100%, 240px);
+}
+.input-wrapper > .enhance-prompt-btn,
+.input-wrapper > .perm-mode-btn,
+.input-wrapper > .icon-btn,
+.input-wrapper > .voice-dictation-btn,
+.input-wrapper > .send-btn,
+.input-wrapper > .stop-btn {
+  flex: 0 0 auto;
+}
+.composer-top-bar .multi-llm-popover {
+  right: 0;
+  left: auto;
+  z-index: 300;
+}

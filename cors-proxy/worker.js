@@ -5,6 +5,7 @@ const ALLOWED_HOSTS = new Set([
   'openrouter.ai',
   'generativelanguage.googleapis.com',
   'api.anthropic.com',
+  'integrate.api.nvidia.com',
   'api.elevenlabs.io',
   'api.github.com',
   'raw.githubusercontent.com',
@@ -19,6 +20,7 @@ const CREDENTIAL_ALLOWLIST = new Set([
   'openrouter.ai',
   'generativelanguage.googleapis.com',
   'api.anthropic.com',
+  'integrate.api.nvidia.com',
   'api.elevenlabs.io',
   'api.kite.trade',
   'kite.zerodha.com'
@@ -26,8 +28,8 @@ const CREDENTIAL_ALLOWLIST = new Set([
 
 // Rate limiting
 const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX_REQUESTS = 60;          // per-origin per window
-const RATE_LIMIT_MAX_PER_TARGET = 20;        // per-origin per-target per window
+const RATE_LIMIT_MAX_REQUESTS = 180;         // per-origin per window; orchestration fans out to several providers
+const RATE_LIMIT_MAX_PER_TARGET = 60;        // per-origin per-target per window
 const RATE_LIMIT_MAP_MAX_ENTRIES = 2_000;    // cap before eviction
 const RATE_LIMIT_EVICT_COUNT = 500;          // how many to evict when over cap
 

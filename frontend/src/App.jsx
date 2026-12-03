@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, useDeferredValue, startTransition } from 'react'
 import ReactDOM from 'react-dom'
 import { Send, Plus, Sun, Moon, Upload, Menu, X, Trash2, Plug, LogIn, LogOut, User, Square, Download, DownloadCloud, Share2, Sparkles, Mic, MicOff, Wrench, Smartphone, AlertTriangle, Globe, FileText, Film, Search, Pencil, RefreshCw, ChevronDown, Key, Cloud, CloudOff, Zap, GitCompare, Radio, Sliders, Cpu, Folder, Star, Tag, Filter, Clock, Bell, Monitor, Activity, Bot, ListPlus, Edit2, PanelLeft, TerminalSquare, Compass, FileCode, Wand2, CheckCircle2, PlayCircle, ShieldCheck, Shield, ShieldAlert, ShieldOff, Brain, Play, DollarSign, LayoutDashboard, ExternalLink, Camera, TrendingUp, Package, Lock, Archive, GitBranch } from 'lucide-react'
-import { streamMessage, stopGeneration, enhancePromptText, uploadDocument, getModels, removeProvider, testProvider, saveProviderApiKey, logout, getMe, getConversations, getConversation, deleteConversation, getTemplates, requestTTS, stopTTS, listDocuments, removeDocument, createConversation, saveMessage, renameConversation, updateConversationFolder, updateConversationTags, updateConversationModel, trimConversationFrom, getActiveProvider, setActiveProvider, getActiveModel, setActiveModel, getAllProviderStatus, ensureTested, autoPickModel, getTools, setToolEnabled, setToolsEnabledBulk, getPrefs, setPref, getTodayUsage, getProjects, createProject, deleteProject, getActiveProject, setActiveProject, hasAcceptedTerms, acceptTerms, downloadBackup, restoreBackup, getMeasuredModels, isRetiredModelError, pruneRetiredModel, getAllKeyInfo, forgetApiKey, getLiveConfig, checkGoogleRedirect, authRedirectPending, hasAnyProviderKey, getStoredProvider, getVisionStatus, syncCloudKeys, createTemplate, updateTemplate, deleteTemplate, addCustomModelToProvider } from './api'
+import { streamMessage, stopGeneration, stopGenerationMatching, enhancePromptText, uploadDocument, getModels, removeProvider, testProvider, saveProviderApiKey, logout, getMe, getConversations, getConversation, deleteConversation, getTemplates, requestTTS, stopTTS, listDocuments, removeDocument, createConversation, saveMessage, renameConversation, updateConversationFolder, updateConversationTags, updateConversationModel, trimConversationFrom, getActiveProvider, setActiveProvider, getActiveModel, setActiveModel, getAllProviderStatus, ensureTested, autoPickModel, getTools, setToolEnabled, setToolsEnabledBulk, getPrefs, setPref, getTodayUsage, getProjects, createProject, deleteProject, getActiveProject, setActiveProject, hasAcceptedTerms, acceptTerms, downloadBackup, restoreBackup, getMeasuredModels, isRetiredModelError, pruneRetiredModel, getAllKeyInfo, forgetApiKey, getLiveConfig, checkGoogleRedirect, authRedirectPending, hasAnyProviderKey, getStoredProvider, getVisionStatus, syncCloudKeys, createTemplate, updateTemplate, deleteTemplate, addCustomModelToProvider } from './api'
 import { isDesktop, addRoot, listRoots, removeRoot, setPrimaryRoot, rebindChatRoots, unbindChatRoots, setWorkspaceContext } from './tools/localFs'
 import { getFavoriteLocations, addFavoriteLocation, removeFavoriteLocation, isFavoriteLocation, toggleFavoriteLocation, getRecentLocations, recordRecentLocation } from './tools/favoriteLocations'
 import { setUserQuestionHandler } from './tools/askUser'
@@ -3264,6 +3264,7 @@ export default function App() {
         'This chat is currently generating a response. Stop generation and delete?',
         async () => {
           await stopGeneration(cClientId).catch(() => {})
+          stopGenerationMatching(`orchestrate:${cClientId}:`)
           forceSettleAll('Stopped by user.')
           endActivityTurn(cClientId)
           setLoadingMap(prev => { const n = { ...prev }; delete n[cClientId]; return n })
@@ -3303,6 +3304,7 @@ export default function App() {
     const activeClientId = conv?.clientId
     if (activeClientId) {
       await stopGeneration(activeClientId).catch(() => {})
+      stopGenerationMatching(`orchestrate:${activeClientId}:`)
       forceSettleAll('Stopped by user.')
       endActivityTurn(activeClientId)
       setLoadingMap(prev => { const n = { ...prev }; delete n[activeClientId]; return n })
@@ -4006,10 +4008,17 @@ export default function App() {
           messages: streamMessages,
           models: selectedLlms,
           mode: orchestrationMode,
+          chatId: targetClientId,
           systemPrompt: getSystemPrompt(finalText, targetConv.systemPrompt, usePersona),
           temperature: useTemp,
           activeProvider: useProvider,
           activeModel: useModel,
+          tools: useTools,
+          useWebSearch: useWeb,
+          projectId: activeProject?.id || null,
+          conversationId: convId || targetClientId,
+          image: sentImage?.dataUrl || null,
+          visualContext: sentImage?.visualContext || null,
           onStatus: (statusText) => setStatusMap(prev => ({ ...prev, [targetClientId]: statusText })),
           onToken: (token) => {
             _latTurn.firstToken()
@@ -4021,7 +4030,7 @@ export default function App() {
             if (window.__YOGATIK_HEADLESS__) window.dispatchEvent(new CustomEvent('yogatik:stream-token', { detail: token }))
           },
           onDone: () => {
-            _latTurn.end()
+            _latTurn.done()
           },
           onError: (err) => {
             throw err
@@ -7089,6 +7098,15 @@ export default function App() {
             >
               <FileText size={11} /> {docs.length > 0 ? `${docs.length} RAG` : 'RAG'}
             </button>
+            <MultiLlmPicker
+              providerDefs={models}
+              providerStatus={providerStatus}
+              selectedLlms={selectedLlms}
+              onChangeSelectedLlms={setSelectedLlms}
+              orchestrationMode={orchestrationMode}
+              onChangeMode={setOrchestrationMode}
+              disabled={isStreamingHere}
+            />
           </div>
           <div className="upload-area">
             {/* Active AI Provider Switcher Dropdown */}
@@ -7611,15 +7629,6 @@ export default function App() {
               </button>
             )}
             {/* ── Permission Mode Selector ──────────────────────────────── */}
-            <MultiLlmPicker
-              providerDefs={models}
-              providerStatus={providerStatus}
-              selectedLlms={selectedLlms}
-              onChangeSelectedLlms={setSelectedLlms}
-              orchestrationMode={orchestrationMode}
-              onChangeMode={setOrchestrationMode}
-              disabled={isStreamingHere}
-            />
             <div ref={permModeRef} style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               {showPermModeMenu && (
                 <div className="perm-mode-popover" role="menu">

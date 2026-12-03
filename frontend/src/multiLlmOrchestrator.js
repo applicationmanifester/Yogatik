@@ -25,14 +25,12 @@ export const ORCHESTRATION_MODES = [
 const DEFAULT_TIMEOUT_MS = 45000
 const MAX_RETRIES = 2
 
-/** Deduplicate models by provider+model key; keeps first occurrence.
- *  Falls back to m.id when present so the same model selected twice with
- *  different per-instance ids is NOT collapsed into a single call. */
+/** Deduplicate models by provider+model key; one response per unique model. */
 function deduplicateModels(models) {
   const seen = new Set()
   return models.filter((m) => {
     if (!m) return false
-    const key = m.id || `${String(m.provider || '')}:${String(m.model || '')}`
+    const key = `${String(m.provider || '').trim().toLowerCase()}:${String(m.model || '').trim().toLowerCase()}`
     if (seen.has(key)) return false
     seen.add(key)
     return true
@@ -42,6 +40,16 @@ function deduplicateModels(models) {
 /** Rough token estimate when provider does not return counts (4 chars ≈ 1 token). */
 function estimateTokens(text = '') {
   return Math.max(1, Math.ceil(String(text).length / 4))
+}
+
+// runAgent appends tool exchanges and may enrich the latest user message with
+// research results. Parallel model calls must not share that mutable history.
+function cloneMessages(messages) {
+  if (!Array.isArray(messages)) return messages
+  return messages.map((message) => ({
+    ...message,
+    ...(Array.isArray(message?.content) ? { content: message.content.map(part => ({ ...part })) } : {}),
+  }))
 }
 
 // ─── Response cache: identical prompt + model → reuse previous text, skip the LLM call ───
@@ -117,12 +125,15 @@ async function runSingleModel({
   tools = false,
   useTools = false,
   useWebSearch = false,
+  conversationId = null,
   image = null,
   visualContext = null,
   projectId = null,
   disabledTools = [],
 }) {
   const start = Date.now()
+  const controller = signal && typeof signal.abort === 'function' ? signal : null
+  const abortSignal = controller?.signal || signal
   const telemetry = {
     provider,
     model,
@@ -169,7 +180,7 @@ async function runSingleModel({
           // Abort the underlying stream so the provider call stops (and we
           // stop billing for it) instead of just resolving with an error
           // while the request keeps running in the background.
-          if (signal && typeof signal.abort === 'function') signal.abort()
+          if (controller) controller.abort()
           finish(false, `Timed out after ${Math.round(timeoutMs / 1000)}s`)
         }, timeoutMs)
 
@@ -224,10 +235,11 @@ async function runSingleModel({
             provider,
             model: model || undefined,
             channel,
-            signal,
+            signal: abortSignal,
             image,
             visualContext,
             projectId,
+            conversationId,
             disabledTools: orchestrationDisabled,
           },
           (token) => {
@@ -383,6 +395,7 @@ export async function orchestrateMultiLlm({
   runId,
   tools = false,
   useWebSearch = false,
+  conversationId = null,
   image = null,
   visualContext = null,
   projectId = null,
@@ -433,20 +446,21 @@ export async function orchestrateMultiLlm({
       provider: only.provider,
       model: only.model,
       prompt,
-      messages,
+      messages: cloneMessages(messages),
       systemPrompt,
       temperature,
       timeoutMs,
       onToken,
       onStatus,
       channel: `orchestrate:${chatId || 'default'}:${runId || Date.now()}:m0`,
-      signal: abortCtrl.signal,
+      signal: abortCtrl,
       tools,
       useTools: tools,
       useWebSearch,
       image,
       visualContext,
       projectId,
+      conversationId,
       disabledTools,
     })
     if (!res.ok || !res.text) {
@@ -476,7 +490,7 @@ export async function orchestrateMultiLlm({
           provider: m.provider,
           model: m.model,
           prompt,
-          messages,
+          messages: cloneMessages(messages),
           systemPrompt,
           temperature,
           timeoutMs,
@@ -490,13 +504,17 @@ export async function orchestrateMultiLlm({
             : undefined,
           onStatus,
           channel,
-          signal: ctrl.signal,
-          tools,
-          useTools: tools,
+          signal: ctrl,
+          // Tool-enabled agent loops can mutate the same workspace. Let only
+          // one model execute tools during a parallel comparison to avoid
+          // duplicate writes/actions from every selected model.
+          tools: tools && index === 0,
+          useTools: tools && index === 0,
           useWebSearch,
           image,
           visualContext,
           projectId,
+          conversationId,
           disabledTools,
         })
       }, `orchestrate-${m.provider}:${m.model}`)
@@ -553,6 +571,9 @@ export async function orchestrateMultiLlm({
       temperature,
       provider: synthProvider,
       model: synthModel || undefined,
+      channel: `orchestrate:${chatId || 'default'}:${orchestrationRunId}:synthesis`,
+      conversationId,
+      projectId,
     },
     (token) => {
       finalContent += token

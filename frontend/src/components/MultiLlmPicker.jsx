@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Layers, ChevronDown, Check, X, Search } from 'lucide-react'
+import { Layers, ChevronDown, X, Search } from 'lucide-react'
 import { ORCHESTRATION_MODES } from '../multiLlmOrchestrator'
 
 /**
@@ -19,6 +19,7 @@ export default function MultiLlmPicker({
   const [open, setOpen] = useState(false)
   const [activePid, setActivePid] = useState(null)
   const [search, setSearch] = useState('')
+  const [allowRepeatedModels, setAllowRepeatedModels] = useState(false)
   const containerRef = useRef(null)
 
   useEffect(() => {
@@ -99,18 +100,16 @@ export default function MultiLlmPicker({
 
   const activeCount = selectedLlms.length
   const providerCount = new Set(selectedLlms.map(m => m.provider)).size
+  const activeMode = ORCHESTRATION_MODES.find(mode => mode.id === orchestrationMode)
 
   return (
     <div ref={containerRef} style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
       {open && (
         <div
-          className="perm-mode-popover"
+          className="perm-mode-popover multi-llm-popover"
           role="dialog"
           aria-label="Multi-LLM Orchestration"
           style={{
-            width: '560px',
-            maxWidth: '92vw',
-            padding: '12px',
             display: 'flex',
             flexDirection: 'column',
             gap: '10px',
@@ -157,6 +156,10 @@ export default function MultiLlmPicker({
             </div>
           </div>
 
+          <div style={{ fontSize: '11px', lineHeight: 1.45, opacity: 0.72 }}>
+            {activeMode?.desc || 'Choose models to compare answers, then combine the strongest result.'}
+          </div>
+
           {/* Selected Chips */}
           {activeCount > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', maxHeight: '64px', overflowY: 'auto' }}>
@@ -190,13 +193,18 @@ export default function MultiLlmPicker({
             </div>
           )}
 
+          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', opacity: 0.75 }}>
+            <input type="checkbox" checked={allowRepeatedModels} onChange={e => setAllowRepeatedModels(e.target.checked)} />
+            Allow repeated model runs
+          </label>
+
           {/* Two-Column Provider + Model Picker */}
           {providerEntries.length === 0 ? (
             <div style={{ fontSize: '12px', opacity: 0.7, padding: '12px 4px' }}>
               No providers with models found. Configure a provider in Settings.
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: '175px 1fr', gap: '10px', height: '270px', borderTop: '1px solid rgba(128,128,128,0.18)', paddingTop: '8px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(112px, 175px) minmax(0, 1fr)', gap: '10px', height: 'min(270px, 36vh)', minHeight: '150px', borderTop: '1px solid rgba(128,128,128,0.18)', paddingTop: '8px' }}>
               {/* Left Column: Providers */}
               <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '3px', borderRight: '1px solid rgba(128,128,128,0.15)', paddingRight: '6px' }}>
                 {providerEntries.map(p => {
@@ -249,7 +257,7 @@ export default function MultiLlmPicker({
                     type="text"
                     value={search}
                     onChange={e => setSearch(e.target.value)}
-                    placeholder={`Search ${currentProvider?.name || 'provider'} models…`}
+                    placeholder={`Search ${currentProvider?.name || 'provider'} models (${currentProvider?.models.length || 0})…`}
                     style={{
                       width: '100%',
                       fontSize: '12px',
@@ -261,6 +269,10 @@ export default function MultiLlmPicker({
                       outline: 'none',
                     }}
                   />
+                </div>
+                <div aria-live="polite" style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '10px', opacity: 0.65 }}>
+                  <span>{filteredModels.length === currentProvider.models.length ? 'All available models' : 'Matching models'}</span>
+                  <span>{filteredModels.length} of {currentProvider.models.length}</span>
                 </div>
                 <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '2px', flex: 1 }}>
                   {filteredModels.length === 0 ? (
@@ -278,7 +290,11 @@ export default function MultiLlmPicker({
                         >
                           <button
                             type="button"
-                            onClick={() => addModelInstance(currentProvider.pid, modelName, currentProvider.name)}
+                            onClick={() => {
+                              if (!allowRepeatedModels && count > 0) removeOneModelInstance(currentProvider.pid, modelName)
+                              else addModelInstance(currentProvider.pid, modelName, currentProvider.name)
+                            }}
+                            aria-pressed={count > 0}
                             style={{
                               background: 'none',
                               border: 'none',
@@ -293,9 +309,9 @@ export default function MultiLlmPicker({
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
                             }}
-                            title={`Add ${modelName} instance`}
+                            title={count > 0 && !allowRepeatedModels ? `Remove ${modelName} from this run` : `Add ${modelName} instance`}
                           >
-                            {modelName}
+                            {count > 0 && !allowRepeatedModels ? '✓ ' : ''}{modelName}
                           </button>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
                             {count > 0 && (
@@ -341,7 +357,7 @@ export default function MultiLlmPicker({
         title={activeCount >= 2
           ? `Multi-LLM active (${providerCount} providers): ${selectedLlms.map(m => m.model).join(', ')}`
           : 'Select multiple providers & LLMs to harness & orchestrate'}
-        aria-label="Multi-LLM Orchestration"
+        aria-label={activeCount > 0 ? `Multi-LLM Orchestration, ${activeCount} selected` : 'Multi-LLM Orchestration'}
         aria-haspopup="dialog"
         aria-expanded={open}
       >
