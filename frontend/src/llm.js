@@ -299,7 +299,13 @@ const PROVIDER_CAPABILITIES = {
   chromeai:    { tools: false, vision: false, streaming: true,  promptCaching: false },
 }
 
-export function getProviderCapabilities(providerId) {
+export function getProviderCapabilities(providerId, modelId = '') {
+  // NVIDIA NIM is a mixed catalog: some endpoints support native OpenAI
+  // function tools while others do not. Keep the provider default conservative,
+  // then opt in for models whose NIM reference explicitly exposes `tools`.
+  if (providerId === 'nvidia' && /(?:nemotron-3\.5-(?:super(?:-vl)?-120b-a12b|lightning-30b-a3b|bolt-e4b)|qwen3\.5-122b-a10b)/i.test(String(modelId))) {
+    return { ...PROVIDER_CAPABILITIES.nvidia, tools: true }
+  }
   return PROVIDER_CAPABILITIES[providerId] || { tools: true, vision: false, streaming: true, promptCaching: false }
 }
 
@@ -842,15 +848,15 @@ export async function streamChat({
     body.messages = anthropicMessages.length ? anthropicMessages : [{ role: 'user', content: 'hello' }]
   }
 
+  const caps = getProviderCapabilities(provider, cleanModel)
   if (tools && tools.length > 0) {
     body.tools = tools
-    // NVIDIA (needsProxy) rejects the tool_choice field with a 400.
-    // All other providers accept "auto" fine, so only send it for those.
-    if (!prov.needsProxy && !prov.isAnthropic) body.tool_choice = 'auto'
+    // NVIDIA NIM has mixed per-model tool support; use native tool choice only
+    // for the model endpoints whose NIM schema advertises it.
+    if ((!prov.needsProxy || caps.tools) && !prov.isAnthropic) body.tool_choice = 'auto'
   }
 
   // ── Suppress unsupported tool calls for providers that don't support them
-  const caps = getProviderCapabilities(provider)
   if (!caps.tools && body.tools) {
     delete body.tools
     delete body.tool_choice
@@ -1288,7 +1294,7 @@ export async function chatComplete({ provider, apiKey, model, messages, tools, t
     if (provider === 'openai' || isReasoningModel) body.max_completion_tokens = resolvedMax
   }
   // Suppress tools for providers that don't support them natively
-  const caps2 = getProviderCapabilities(provider)
+  const caps2 = getProviderCapabilities(provider, cleanModel)
   if (caps2.tools && tools?.length) { body.tools = tools; body.tool_choice = 'auto' }
 
   if (prov?.isAnthropic) {

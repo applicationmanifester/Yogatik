@@ -1129,7 +1129,7 @@ export async function runAgent({
     || /gpt-4|claude|gemini|o1|o3/i.test(String(model || ''))
   const isLocalOrSmall = ['ollama', 'local', 'chromeai', 'webllm'].includes(String(provider || '').toLowerCase())
     || /(:11434|:1234|1b|2b|3b|7b|8b|mini|nano)/i.test(String(model || ''))
-  const providerCaps = typeof getProviderCapabilities === 'function' ? (getProviderCapabilities(provider) || {}) : {}
+  const providerCaps = typeof getProviderCapabilities === 'function' ? (getProviderCapabilities(provider, model) || {}) : {}
   let toolMode = toolsEnabled ? (initialToolMode || (providerCaps.tools === false ? 'prompted' : 'native')) : 'off'
   const optimalToolLimit = (isLocalOrSmall || toolMode === 'prompted') ? 14 : (isHighCapModel ? 36 : 28)
   const activeWorkspaceMode = chatPrefs?.workspace_mode || chatPrefs?.workspaceMode || 'omni'
