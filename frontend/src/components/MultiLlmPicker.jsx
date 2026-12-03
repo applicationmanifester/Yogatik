@@ -62,18 +62,32 @@ export default function MultiLlmPicker({
     return providerEntries[0] || null
   }, [activePid, providerEntries])
 
-  const isSelected = (provider, model) =>
-    selectedLlms.some(item => item.provider === provider && item.model === model)
+  const countForModel = (provider, model) =>
+    selectedLlms.filter(item => item.provider === provider && item.model === model).length
 
-  const toggleModel = (provider, model, providerName) => {
-    if (isSelected(provider, model)) {
-      onChangeSelectedLlms(selectedLlms.filter(item => !(item.provider === provider && item.model === model)))
-    } else {
-      onChangeSelectedLlms([
-        ...selectedLlms,
-        { provider, model, label: `${providerName || provider}: ${model}` },
-      ])
-    }
+  const addModelInstance = (provider, model, providerName) => {
+    const instanceId = `${provider}:${model}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`
+    onChangeSelectedLlms([
+      ...selectedLlms,
+      { id: instanceId, provider, model, label: `${providerName || provider}: ${model}` },
+    ])
+  }
+
+  const removeOneModelInstance = (provider, model) => {
+    const idx = selectedLlms.findLastIndex
+      ? selectedLlms.findLastIndex(item => item.provider === provider && item.model === model)
+      : (() => {
+          for (let i = selectedLlms.length - 1; i >= 0; i--) {
+            if (selectedLlms[i].provider === provider && selectedLlms[i].model === model) return i
+          }
+          return -1
+        })()
+    if (idx === -1) return
+    onChangeSelectedLlms([...selectedLlms.slice(0, idx), ...selectedLlms.slice(idx + 1)])
+  }
+
+  const removeChipAt = (index) => {
+    onChangeSelectedLlms([...selectedLlms.slice(0, index), ...selectedLlms.slice(index + 1)])
   }
 
   const filteredModels = useMemo(() => {
@@ -146,9 +160,9 @@ export default function MultiLlmPicker({
           {/* Selected Chips */}
           {activeCount > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', maxHeight: '64px', overflowY: 'auto' }}>
-              {selectedLlms.map(item => (
+              {selectedLlms.map((item, idx) => (
                 <span
-                  key={`${item.provider}:${item.model}`}
+                  key={item.id || `${item.provider}:${item.model}:${idx}`}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -165,7 +179,7 @@ export default function MultiLlmPicker({
                   </span>
                   <button
                     type="button"
-                    onClick={() => toggleModel(item.provider, item.model)}
+                    onClick={() => removeChipAt(idx)}
                     aria-label={`Remove ${item.model}`}
                     style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', color: 'inherit', opacity: 0.75 }}
                   >
@@ -255,20 +269,60 @@ export default function MultiLlmPicker({
                     </div>
                   ) : (
                     filteredModels.map(modelName => {
-                      const checked = isSelected(currentProvider.pid, modelName)
+                      const count = countForModel(currentProvider.pid, modelName)
                       return (
-                        <button
+                        <div
                           key={`${currentProvider.pid}:${modelName}`}
-                          type="button"
-                          onClick={() => toggleModel(currentProvider.pid, modelName, currentProvider.name)}
-                          className={`perm-mode-item${checked ? ' active' : ''}`}
-                          style={{ padding: '5px 8px', justifyContent: 'space-between' }}
+                          className={`perm-mode-item${count > 0 ? ' active' : ''}`}
+                          style={{ padding: '4px 8px', justifyContent: 'space-between', display: 'flex', alignItems: 'center', gap: '6px' }}
                         >
-                          <span style={{ fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => addModelInstance(currentProvider.pid, modelName, currentProvider.name)}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: 'inherit',
+                              textAlign: 'left',
+                              cursor: 'pointer',
+                              flex: 1,
+                              minWidth: 0,
+                              padding: '2px 0',
+                              fontSize: '12px',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                            title={`Add ${modelName} instance`}
+                          >
                             {modelName}
-                          </span>
-                          {checked && <Check size={13} style={{ flexShrink: 0 }} />}
-                        </button>
+                          </button>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                            {count > 0 && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => removeOneModelInstance(currentProvider.pid, modelName)}
+                                  aria-label={`Remove one ${modelName}`}
+                                  style={{ width: '18px', height: '18px', borderRadius: '4px', border: '1px solid rgba(128,128,128,0.3)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: '12px', lineHeight: 1 }}
+                                >
+                                  −
+                                </button>
+                                <span style={{ fontSize: '11px', fontWeight: 700, minWidth: '16px', textAlign: 'center' }}>
+                                  ×{count}
+                                </span>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => addModelInstance(currentProvider.pid, modelName, currentProvider.name)}
+                              aria-label={`Add ${modelName}`}
+                              style={{ width: '18px', height: '18px', borderRadius: '4px', border: '1px solid rgba(128,128,128,0.3)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: '12px', lineHeight: 1 }}
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
                       )
                     })
                   )}
