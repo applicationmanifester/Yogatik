@@ -92,6 +92,8 @@ import { APP_VERSION, hasSeenCurrentVersion } from './version'
 import { AdSenseBanner } from './components/AdSenseBanner'
 import { TagModal } from './components/TagModal'
 import { FolderModal } from './components/FolderModal'
+import MultiLlmPicker from './components/MultiLlmPicker'
+import { orchestrateMultiLlm } from './multiLlmOrchestrator'
 import { safeLazy } from './utils/safeLazy'
 import { prewarmToolsFromInput } from './tools/toolPrewarm'
 import { initDeviceClass } from './deviceClass'
@@ -358,6 +360,8 @@ export default function App() {
   const [prefs, setPrefsState] = useState({})
   const [permissionMode, setPermissionModeState] = useState('review')
   const [showPermModeMenu, setShowPermModeMenu] = useState(false)
+  const [selectedLlms, setSelectedLlms] = useState([])
+  const [orchestrationMode, setOrchestrationMode] = useState('synthesize')
   const permModeRef = useRef(null)
   const [showPersonalise, setShowPersonalise] = useState(false)
   // Account/Providers/Privacy split off the one catch-all "Settings" page —
@@ -3995,7 +3999,35 @@ export default function App() {
         streamPrompt = continuationText
       }
 
-      await streamMessage(
+      if (selectedLlms.length >= 2 && attempt === 0) {
+        await orchestrateMultiLlm({
+          prompt: streamPrompt,
+          messages: streamMessages,
+          models: selectedLlms,
+          mode: orchestrationMode,
+          systemPrompt: getSystemPrompt(finalText, targetConv.systemPrompt, usePersona),
+          temperature: useTemp,
+          activeProvider: useProvider,
+          activeModel: useModel,
+          onStatus: (statusText) => setStatusMap(prev => ({ ...prev, [targetClientId]: statusText })),
+          onToken: (token) => {
+            _latTurn.firstToken()
+            content += token
+            pushStreamContent(content)
+            ensureStreamStart()
+            publishStream(content, targetClientId)
+            setStatusMap(prev => (prev[targetClientId] === '' ? prev : { ...prev, [targetClientId]: '' }))
+            if (window.__YOGATIK_HEADLESS__) window.dispatchEvent(new CustomEvent('yogatik:stream-token', { detail: token }))
+          },
+          onDone: () => {
+            _latTurn.end()
+          },
+          onError: (err) => {
+            throw err
+          },
+        })
+      } else {
+        await streamMessage(
         {
           message: streamPrompt,
           messages: streamMessages,
@@ -4322,6 +4354,7 @@ export default function App() {
           }
         }
       )
+      }
     }
 
     await executeStream(0)
@@ -7577,6 +7610,15 @@ export default function App() {
               </button>
             )}
             {/* ── Permission Mode Selector ──────────────────────────────── */}
+            <MultiLlmPicker
+              providerDefs={providerDefs}
+              providerStatus={providerStatus}
+              selectedLlms={selectedLlms}
+              onChangeSelectedLlms={setSelectedLlms}
+              orchestrationMode={orchestrationMode}
+              onChangeMode={setOrchestrationMode}
+              disabled={isStreamingHere}
+            />
             <div ref={permModeRef} style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               {showPermModeMenu && (
                 <div className="perm-mode-popover" role="menu">
