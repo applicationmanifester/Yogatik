@@ -10,6 +10,7 @@
 import { streamMessage } from './api'
 import { IMPECCABLE_UI_AUDIT_PROMPT } from './impeccableContext'
 import { getSuperpowersSystemPrompt } from './superpowersWorkflow'
+import { getBuildYourOwnXPrompt } from './buildYourOwnX'
 
 export const ORCHESTRATION_MODES = [
   {
@@ -36,6 +37,11 @@ export const ORCHESTRATION_MODES = [
     id: 'impeccable_audit',
     label: 'Impeccable UI Critique',
     desc: 'Audit & polish UI/frontend output against anti-AI-slop design standards.',
+  },
+  {
+    id: 'build_your_own_x',
+    label: 'Build-Your-Own-X Track',
+    desc: 'Step-by-step systems engineering with checkpoint tests & visualizers.',
   },
 ]
 
@@ -103,6 +109,10 @@ function buildSynthesisPrompt(mode, userPrompt, results) {
 
   if (mode === 'impeccable_audit') {
     return `${IMPECCABLE_UI_AUDIT_PROMPT}\n\nThe user asked:\n"${userPrompt}"\n\nHere are ${successful.length} UI/design proposals:\n\n${responsesBlock}${failedNote}\n\nCritique each against the Impeccable checklist, eliminate any AI slop, and output the polished, production-grade result.`
+  }
+
+  if (mode === 'build_your_own_x') {
+    return `${getBuildYourOwnXPrompt()}\n\nThe user asked:\n"${userPrompt}"\n\nHere are ${successful.length} model implementations:\n\n${responsesBlock}${failedNote}\n\nSynthesize the cleanest, idiomatic implementation with a runnable checkpoint test, an under-the-hood visualizer, and a brief reference comparison.`
   }
 
   // Default: 'synthesize'
