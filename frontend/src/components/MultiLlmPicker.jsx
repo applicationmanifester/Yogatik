@@ -120,7 +120,9 @@ export default function MultiLlmPicker({
   return (
     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
       {open && (
-        <dialog ref={dialogRef} className="multi-llm-dialog" aria-label="Multi-LLM Orchestration" onClose={() => setOpen(false)}>
+        <dialog ref={dialogRef} className="multi-llm-dialog" aria-label="Multi-LLM Orchestration"
+          onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close() }}
+          onClose={() => setOpen(false)}>
           <div className="multi-llm-layout">
           <button type="button" className="multi-llm-close" aria-label="Close orchestration" onClick={() => dialogRef.current?.close()}><X size={18} /></button>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>

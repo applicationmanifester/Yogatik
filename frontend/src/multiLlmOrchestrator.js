@@ -139,6 +139,7 @@ async function runSingleModel({
   timeoutMs = DEFAULT_TIMEOUT_MS,
   onToken,
   onStatus,
+  onPhase,
   onSources,
   onToolsDetected,
   onToolResult,
@@ -198,13 +199,15 @@ async function runSingleModel({
     let slotAcquired = false
 
     try {
-      await acquireProviderSlot(provider, { wait: true, timeoutMs })
+      onPhase?.("queued", "Waiting for a provider slot")
+      await acquireProviderSlot(provider, { wait: true, timeoutMs: Math.min(timeoutMs, 8000), signal: abortSignal })
       slotAcquired = true
       if (abortSignal?.aborted) {
         releaseProviderSlot(provider, null)
         break
       }
 
+      onPhase?.("running", "Waiting for model output")
       result = await new Promise((resolve) => {
         let text = ''
         let settled = false
@@ -289,12 +292,13 @@ async function runSingleModel({
           (token) => {
             if (settled) return
             if (token) {
+              if (!text) onPhase?.('running', 'Receiving model output')
               text += token
               keepAlive()
             }
             onToken?.(token)
           },
-          onSources,
+          sources => { if (!settled) onSources?.(sources) },
           (finalText) => {
             if (!text.trim() && typeof finalText === 'string' && finalText.trim()) {
               text = finalText
@@ -304,9 +308,21 @@ async function runSingleModel({
           (err) => finish(false, err?.message || String(err || 'Unknown error')),
           status => { if (!settled) onStatus?.(status) },
           undefined,
-          (...args) => { keepAlive(); if (!settled) onToolsDetected?.(...args) },
-          (...args) => { keepAlive(); if (!settled) onToolResult?.(...args) },
-        ).catch((err) => finish(false, err?.message || String(err || 'Stream failed')))
+          (names, args) => {
+            if (settled) return
+            keepAlive()
+            onPhase?.("running", "Using " + names.join(", "))
+            onToolsDetected?.(names, args)
+          },
+          (...args) => {
+            if (settled) return
+            keepAlive()
+            onPhase?.("running", "Processing tool results")
+            onToolResult?.(...args)
+          },
+        ).then(() => finish(false, 'Stream ended without an answer'), err => {
+          finish(false, err?.message || String(err || 'Stream failed'))
+        })
       })
 
       // A successful result with real text ends the retry loop.
@@ -319,6 +335,7 @@ async function runSingleModel({
 
       const backoff = calculateBackoffWithJitter(attempt, { baseDelay: 1000, maxDelay: 15000 })
       onStatus?.(`${provider}/${model} transient error — retrying in ${Math.ceil(backoff / 1000)}s (${attempt + 1}/${MAX_RETRIES + 1})…`)
+      onPhase?.("queued", "Retrying in " + Math.ceil(backoff / 1000) + "s")
       await new Promise((r) => setTimeout(r, backoff))
 
     } catch (err) {
@@ -328,10 +345,11 @@ async function runSingleModel({
       }
 
       const transient = isTransientError({ message: lastErr })
-      if (!transient || attempt === MAX_RETRIES || abortSignal?.aborted || tools) break
+      if (!transient || attempt === MAX_RETRIES || abortSignal?.aborted || tools || /rate limit/i.test(lastErr)) break
 
       const backoff = calculateBackoffWithJitter(attempt, { baseDelay: 1000, maxDelay: 15000 })
       onStatus?.(`${provider}/${model} transient error — retrying in ${Math.ceil(backoff / 1000)}s (${attempt + 1}/${MAX_RETRIES + 1})…`)
+      onPhase?.("queued", "Retrying in " + Math.ceil(backoff / 1000) + "s")
       await new Promise((r) => setTimeout(r, backoff))
     }
   }
@@ -445,6 +463,7 @@ async function runOrchestration({
   onSources,
   onToolsDetected,
   onToolResult,
+  onModelActivity,
   streamPartials = false,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   chatId,
@@ -493,11 +512,32 @@ async function runOrchestration({
   const labelList = uniqueModels.map((m) => `${m.model || m.provider}`).join(', ')
   onStatus?.(`Running ${uniqueModels.length} models (${labelList})…` + (taskType ? ` [auto-routed: ${taskType}]` : ''))
 
+  const orchestrationRunId = runId || Date.now()
+  const activityFor = (candidate, index, role) => {
+    const actor = { provider: candidate.provider, model: candidate.model }
+    const id = "model:" + orchestrationRunId + ":" + index
+    return {
+      actor,
+      update: (status, detail, ms) => {
+        if (!runSignal?.aborted) onModelActivity?.({
+          id, kind: "model", name: actor.model || actor.provider,
+          ...actor, role, status, detail, ms,
+        })
+      },
+    }
+  }
+  const finishActivity = (activity, result) => activity.update(
+    result.ok ? "done" : result.skipped ? "skipped" : "error",
+    result.ok ? (result.cacheHit ? "Reused a saved answer" : "Answer ready") : result.error?.slice(0, 240),
+    result.latencyMs,
+  )
+
   // If only one unique model, run it directly without synthesis.
   if (uniqueModels.length === 1) {
     const only = uniqueModels[0]
     onStatus?.(`Running single model ${only.provider}/${only.model}…`)
     const abortCtrl = new AbortController()
+    const activity = activityFor(only, 0, tools ? "Tool lead" : "Answer")
     const res = await runSingleModel({
       provider: only.provider,
       model: only.model,
@@ -508,8 +548,9 @@ async function runOrchestration({
       timeoutMs,
       onToken,
       onStatus,
+      onPhase: activity.update,
       onSources,
-      onToolsDetected,
+      onToolsDetected: (names, args) => onToolsDetected?.(names, args, activity.actor),
       onToolResult,
       channel: `orchestrate:${chatId || 'default'}:${runId || Date.now()}:m0`,
       signal: abortCtrl,
@@ -524,6 +565,7 @@ async function runOrchestration({
       disabledTools,
     })
     if (runSignal?.aborted) return
+    finishActivity(activity, res)
     if (!res.ok || !res.text) {
       const err = new Error(`Model ${only.provider}/${only.model} failed: ${res.error || 'no output'}`)
       onError?.(err)
@@ -538,7 +580,6 @@ async function runOrchestration({
     return res.text
   }
 
-  const orchestrationRunId = runId || Date.now()
   let completedCount = 0
   const abortControllers = new Map()
   const providerTails = new Map()
@@ -548,10 +589,13 @@ async function runOrchestration({
       const ctrl = new AbortController()
       abortControllers.set(index, ctrl)
       const channel = `orchestrate:${chatId || 'default'}:${orchestrationRunId}:m${index}`
-      const previous = providerTails.get(m.provider) || Promise.resolve()
-      const job = previous.then(async () => {
+      const activity = activityFor(m, index, tools && index === 0 ? "Tool lead" : "Candidate answer")
+      const previous = providerTails.get(m.provider)
+      activity.update("queued", previous ? "Waiting for another model from this provider" : "Waiting for a worker")
+      const job = Promise.resolve(previous).then(async () => {
+        if (runSignal?.aborted) return { ...m, ok: false, skipped: true }
         const blocked = providerErrors.get(m.provider)
-        if (blocked) return { ...m, ok: false, error: blocked }
+        if (blocked) return { ...m, ok: false, skipped: true, error: blocked }
         return withSlot(() => runSingleModel({
           provider: m.provider,
           model: m.model,
@@ -569,8 +613,9 @@ async function runOrchestration({
               }
             : undefined,
           onStatus: index === 0 ? onStatus : undefined,
+          onPhase: activity.update,
           onSources: index === 0 ? onSources : undefined,
-          onToolsDetected: index === 0 ? onToolsDetected : undefined,
+          onToolsDetected: index === 0 ? (names, args) => onToolsDetected?.(names, args, activity.actor) : undefined,
           onToolResult: index === 0 ? onToolResult : undefined,
           channel,
           signal: ctrl,
@@ -588,6 +633,7 @@ async function runOrchestration({
           disabledTools,
         }), `orchestrate-${m.provider}:${m.model}`)
       }).then(result => {
+        finishActivity(activity, result)
         if (/\b(?:401|429)\b|no api key|unauthorized|rate limit/i.test(result.error || "")) {
           providerErrors.set(m.provider, result.error)
         }
@@ -637,12 +683,16 @@ async function runOrchestration({
   const judge = successful.find(r => r.provider === activeProvider && r.model === activeModel)
     || [...successful].sort((a, b) => a.latencyMs - b.latencyMs)[0]
   onStatus?.(`Combining ${successful.length} model responses…`)
+  const judgeActivity = activityFor(judge, "synthesis", "Final answer")
   const synthesis = await runSingleModel({
+    onPhase: judgeActivity.update,
     provider: judge.provider, model: judge.model, prompt: buildSynthesisPrompt(mode, prompt, results),
     temperature, timeoutMs, onStatus, conversationId, projectId, signal: new AbortController(), runSignal,
     channel: `orchestrate:${chatId || "default"}:${orchestrationRunId}:synthesis`,
   })
   if (runSignal?.aborted) return
+  if (synthesis.ok) finishActivity(judgeActivity, synthesis)
+  else judgeActivity.update("error", "Could not combine answers. Using this model’s candidate answer.", synthesis.latencyMs)
   const finalContent = synthesis.ok ? synthesis.text : judge.text
   const confidence = computeConfidence(successful, finalContent, mode)
   onToken?.(finalContent)

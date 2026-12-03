@@ -4247,7 +4247,7 @@ export default function App() {
         triggerNextQueued(targetClientId)
       }
 
-      const handleToolsDetected = (detectedTools, args) => {
+      const handleToolsDetected = (detectedTools, args, actor) => {
         setActiveToolsMap(prev => (prev[targetClientId] === detectedTools ? prev : { ...prev, [targetClientId]: detectedTools }))
         const runData = toolRunMapRef.current[targetClientId] || { results: {}, used: [] }
         for (const t of detectedTools) {
@@ -4259,6 +4259,7 @@ export default function App() {
           publishStep({
             id: `${targetClientId}:${trace.length - 1}`,
             name: t,
+            ...actor,
             status: 'running',
             startedAt: Date.now(),
             detail: args ? String(JSON.stringify(args)).slice(0, 160) : undefined,
@@ -4340,6 +4341,7 @@ export default function App() {
               if (window.__YOGATIK_HEADLESS__) window.dispatchEvent(new CustomEvent('yogatik:stream-token', { detail: token }))
             },
             onDone: handleDone,
+            onModelActivity: step => publishStep(step, targetClientId),
             onSources: value => { sources = value },
             onToolsDetected: handleToolsDetected,
             onToolResult: handleToolResult,

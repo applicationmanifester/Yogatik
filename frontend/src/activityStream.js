@@ -125,6 +125,9 @@ export function endActivityTurn(convId = activeConvId) {
   const key = String(convId || activeConvId || 'default')
   const st = getConvState(key)
   st.running = false
+  st.steps = st.steps.map(step => ["queued", "running"].includes(step.status)
+    ? { ...step, status: "stopped" }
+    : step)
   schedule()
 }
 

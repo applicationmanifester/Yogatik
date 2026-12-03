@@ -19,6 +19,7 @@ const COOLDOWN_MS = 60_000         // 60s cooldown before half-open probe
 // Per-provider state
 const _buckets = new Map()  // providerId -> { tokens, lastRefill, ratePerMin, burst }
 const _circuits = new Map() // providerId -> { failures, openedAt, state: 'closed'|'open'|'half-open' }
+const _refillTimers = new Map()
 const _queues = new Map()   // providerId -> Array of { resolve, reject }
 
 function now() { return Date.now() }
@@ -81,15 +82,27 @@ function canAcquire(b, c) {
 }
 
 function drainQueue(providerId) {
-  const q = _queues.get(providerId)
-  if (!q || q.length === 0) return
-  const b = getBucket(providerId)
-  const c = getCircuit(providerId)
-  while (q.length > 0 && canAcquire(b, c)) {
-    const { resolve } = q.shift()
-    b.tokens -= 1
-    resolve()
+  clearTimeout(_refillTimers.get(providerId))
+  _refillTimers.delete(providerId)
+  const queue = _queues.get(providerId)
+  if (!queue?.length) return
+  const bucket = getBucket(providerId)
+  const circuit = getCircuit(providerId)
+  refill(bucket)
+  while (queue.length && canAcquire(bucket, circuit)) {
+    bucket.tokens -= 1
+    queue.shift().finish()
   }
+  if (!queue.length) {
+    _queues.delete(providerId)
+    return
+  }
+  const untilToken = bucket.tokens >= 1 ? 0 : bucket.burst >= 1 && bucket.ratePerMin > 0
+    ? (1 - bucket.tokens) * 60_000 / bucket.ratePerMin
+    : Infinity
+  const untilCircuit = circuit.state === "open" ? COOLDOWN_MS - (now() - circuit.openedAt) : 0
+  const delay = Math.max(1, Math.ceil(untilToken), untilCircuit)
+  if (Number.isFinite(delay)) _refillTimers.set(providerId, setTimeout(() => drainQueue(providerId), delay))
 }
 
 /**
@@ -101,7 +114,8 @@ function drainQueue(providerId) {
  * Callers MUST call `releaseProviderSlot(providerId, success)` when the call
  * completes so failures trip the circuit breaker.
  */
-export async function acquireProviderSlot(providerId, { wait = false, timeoutMs } = {}) {
+export async function acquireProviderSlot(providerId, { wait = false, timeoutMs, signal } = {}) {
+  signal?.throwIfAborted()
   const b = getBucket(providerId)
   const c = getCircuit(providerId)
 
@@ -114,7 +128,7 @@ export async function acquireProviderSlot(providerId, { wait = false, timeoutMs 
   }
 
   refill(b)
-  if (b.tokens >= 1) {
+  if (b.tokens >= 1 && !_queues.get(providerId)?.length) {
     b.tokens -= 1
     return
   }
@@ -123,25 +137,29 @@ export async function acquireProviderSlot(providerId, { wait = false, timeoutMs 
     throw new Error(`Rate limit exceeded for provider ${providerId}; bucket empty.`)
   }
 
-  // Bucket empty and waiting requested — queue up and wait for refill.
-  // Each queued entry owns a timer so a circuit opening mid-wait, or a
-  // timeout, cannot strand the caller forever.
   return new Promise((resolve, reject) => {
-    let timer = null
-    if (timeoutMs != null && timeoutMs > 0) {
-      timer = setTimeout(() => {
-        const q = _queues.get(providerId)
-        if (q) {
-          const idx = q.indexOf(entry)
-          if (idx >= 0) q.splice(idx, 1)
-        }
-        reject(new Error(`Rate limit wait timed out for provider ${providerId} after ${timeoutMs}ms.`))
-      }, timeoutMs)
+    const queue = _queues.get(providerId) || []
+    const remove = error => {
+      const index = queue.indexOf(entry)
+      if (index < 0) return
+      queue.splice(index, 1)
+      entry.finish(error)
+      drainQueue(providerId)
     }
-    const entry = { resolve, reject, timer }
-    const q = _queues.get(providerId) || []
-    _queues.set(providerId, q)
-    q.push(entry)
+    const abort = () => remove(signal.reason || new DOMException("Aborted", "AbortError"))
+    const timer = timeoutMs > 0 ? setTimeout(() => {
+      remove(new Error("Rate limit wait timed out for " + providerId + " after " + timeoutMs + "ms."))
+    }, timeoutMs) : null
+    const entry = { finish(error) {
+      clearTimeout(timer)
+      signal?.removeEventListener("abort", abort)
+      if (error) reject(error)
+      else resolve()
+    } }
+    queue.push(entry)
+    _queues.set(providerId, queue)
+    signal?.addEventListener("abort", abort, { once: true })
+    drainQueue(providerId)
   })
 }
 
@@ -196,6 +214,7 @@ export function configureProvider(providerId, { ratePerMin, burst } = {}) {
   const b = getBucket(providerId)
   if (ratePerMin != null) b.ratePerMin = ratePerMin
   if (burst != null) b.burst = burst
+  if (_queues.get(providerId)?.length) drainQueue(providerId)
 }
 
 /**

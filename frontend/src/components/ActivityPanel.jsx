@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react'
-import { Activity, X, Check, AlertTriangle, Loader, Lightbulb } from 'lucide-react'
+import { Activity, X, Check, AlertTriangle, Loader, Lightbulb, Clock3, Minus } from 'lucide-react'
 import { subscribeActivity } from '../activityStream'
 
 /**
@@ -42,10 +42,15 @@ const ActivityPanelInner = ({ conversationId, onClose }) => {
 
   const icon = (status) => {
     if (status === 'error') return <AlertTriangle size={13} className="act-ico err" />
+    if (status === 'queued') return <Clock3 size={13} />
+    if (status === 'stopped' || status === 'skipped') return <Minus size={13} />
     if (status === 'done') return <Check size={13} className="act-ico ok" />
     return <Loader size={13} className="act-ico run" />
   }
 
+  const modelSteps = act.steps.filter(step => step.kind === "model")
+  const toolSteps = act.steps.filter(step => step.kind !== "model")
+  const statusLabel = { queued: "Queued", running: "Running", done: "Done", error: "Failed", skipped: "Skipped", stopped: "Stopped" }
   const nothingYet = !act.reasoning && !act.steps.length && !act.running
 
   return (
@@ -67,17 +72,40 @@ const ActivityPanelInner = ({ conversationId, onClose }) => {
           </p>
         )}
 
-        {!!act.steps.length && (
-          <section className="activity-section">
-            <h5>Actions <span className="activity-count">{act.steps.length}</span></h5>
+        {!!modelSteps.length && (
+          <section className="activity-section" aria-label="Model runs">
+            <h5>Model runs</h5>
             <ol className="activity-steps">
-              {act.steps.map((s) => (
+              {modelSteps.map(step => (
+                <li key={step.id} className="activity-step">
+                  <div className="activity-model-head">
+                    {icon(step.status)}
+                    <span className="activity-model-name">{step.name}</span>
+                    <span className="activity-model-status">{statusLabel[step.status]}</span>
+                  </div>
+                  <div className="activity-step-detail">
+                    {step.provider} · {step.role}
+                    {typeof step.ms === "number" && <> · {(step.ms / 1000).toFixed(1)}s</>}
+                  </div>
+                  {step.status !== "stopped" && step.detail && <div className="activity-step-detail">{step.detail}</div>}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+
+        {!!toolSteps.length && (
+          <section className="activity-section">
+            <h5>Actions <span className="activity-count">{toolSteps.length}</span></h5>
+            <ol className="activity-steps">
+              {toolSteps.map((s) => (
                 <li key={s.id} className={`activity-step ${s.status || 'running'}`}>
                   <div className="activity-step-head">
                     {icon(s.status)}
                     <code>{s.name}</code>
                     {typeof s.ms === 'number' && <span className="activity-ms">{(s.ms / 1000).toFixed(1)}s</span>}
                   </div>
+                  {s.model && <div className="activity-step-detail">{s.provider} · {s.model}</div>}
                   {s.detail && <div className="activity-step-detail">{s.detail}</div>}
                 </li>
               ))}
