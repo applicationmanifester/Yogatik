@@ -127,6 +127,17 @@ function checkRateLimit(origin, targetHostname) {
   return { allowed: true };
 }
 
+function preflightResponse(corsOrigin) {
+  return new Response(null, {
+    status: 204,
+    headers: corsHeaders(corsOrigin, {
+      "Access-Control-Allow-Methods": "GET, HEAD, POST, PUT, DELETE, OPTIONS",
+      "Access-Control-Allow-Headers": "*, Content-Type, Authorization, X-API-Key, X-Target-URL, X-Kite-Version",
+      "Access-Control-Max-Age": "86400",
+    }),
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -138,6 +149,11 @@ export default {
       return new Response('Origin not allowed', { status: 403 });
     }
     
+    const isPreflight = request.method === "OPTIONS" && request.headers.has("Access-Control-Request-Method");
+    // A browser preflight advertises the X-Target-URL header but omits its value.
+    // Validate the destination on the actual request before forwarding it.
+    if (isPreflight && !target) return preflightResponse(corsOrigin);
+
     if (!target) {
       return corsError('Missing target parameter', 400, corsOrigin);
     }
@@ -154,7 +170,6 @@ export default {
     }
     
     const isAllowed = ALLOWED_HOSTS.has(targetUrl.hostname);
-    const isPreflight = request.method === 'OPTIONS';
 
     // Enforce the host allowlist.
     if (!isAllowed) {
@@ -162,6 +177,8 @@ export default {
       return corsError(`Target host not allowed: ${targetUrl.hostname}`, 403, corsOrigin);
     }
     
+    if (isPreflight) return preflightResponse(corsOrigin);
+
     // Rate limiting: per-origin + per-origin-per-target
     const rateLimit = checkRateLimit(origin, targetUrl.hostname);
     if (!rateLimit.allowed) {
@@ -176,27 +193,14 @@ export default {
     
     const headers = new Headers(request.headers);
     
-    // Strip sensitive headers for non-allowlisted hosts OR preflight
+    // Strip sensitive headers unless the target is allowed to receive credentials.
     const canReceiveCredentials = CREDENTIAL_ALLOWLIST.has(targetUrl.hostname);
-    if (!canReceiveCredentials || isPreflight) {
+    if (!canReceiveCredentials) {
       for (const h of SENSITIVE_HEADERS) {
         headers.delete(h);
       }
       headers.delete('authorization');
       headers.delete('x-api-key');
-    }
-    
-    // CORS headers for preflight
-    if (isPreflight) {
-      return new Response(null, {
-        status: 204,
-        headers: {
-          'Access-Control-Allow-Origin': corsOrigin,
-          'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-          'Access-Control-Allow-Headers': '*, Content-Type, Authorization, X-API-Key, X-Target-URL, X-Kite-Version',
-          'Access-Control-Max-Age': '86400'
-        }
-      });
     }
     
     // Forward request
