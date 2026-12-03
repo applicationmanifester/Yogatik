@@ -48,7 +48,7 @@ export function newTab(winId: number, url?: string): BrowserTab {
     isActive: true,
     isPinned: false,
     createdAt: Date.now(),
-    lastAccessed: Date.now(),
+    lastActiveAt: Date.now(),
     zoomLevel: 1,
     historyIndex: 0,
     historyLength: 1,
@@ -166,6 +166,8 @@ export function listDownloads(sessionKey?: string): DownloadRecord[] {
   const all = Array.from(downloadRegistry.values())
   if (!sessionKey) return all
   return all.filter(d => d.sessionKey === sessionKey)
+}
+
 export function cancelDownload(downloadId: string): boolean {
   const dl = downloadRegistry.get(downloadId)
   if (!dl) return false

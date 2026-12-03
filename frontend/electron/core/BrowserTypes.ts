@@ -4,23 +4,27 @@
 
 export interface BrowserTab {
   id: string
-  view: Electron.WebContentsView
+  webContentsId: number
+  view?: Electron.WebContentsView
+  windowId: number
   url: string
   title: string
   favicon?: string
   active: boolean
-  audible: boolean
-  muted: boolean
-  loading: boolean
+  audible?: boolean
+  muted?: boolean
+  loading?: boolean
   suspended: boolean
   suspendedData?: TabSuspendedData
-  epoch: number // For ref staleness detection
+  epoch?: number // For ref staleness detection
   history: string[]
   historyIndex: number
+  historyLength?: number
   zoomFactor: number
-  bounds: Electron.Rectangle
+  bounds?: Electron.Rectangle
   createdAt: number
   lastActiveAt: number
+  isPinned?: boolean
 }
 
 export interface TabSuspendedData {

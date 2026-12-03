@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '34.0.0'
+export const APP_VERSION = '34.1.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 34.0.0 — Torrent Anti-Stall, Safe Peer Recycling & TCP+uTP Reachability'
+export const APP_CODENAME = 'Yogatik 34.1.0 — Torrent Anti-Stall, Safe Peer Recycling & TCP+uTP Reachability'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,14 +23,14 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
-    "version": "34.0.0",
-    "title": "Yogatik 34.0.0: Torrent Anti-Stall, Safe Peer Recycling & TCP+uTP Reachability",
+    "version": "34.1.0",
+    "title": "Yogatik 34.1.0: Torrent Anti-Stall, Safe Peer Recycling & TCP+uTP Reachability",
     "date": "December 3, 2026",
     "isLatest": true,
     "highlights": [
       "Safe Peer Recycling: Only drops choked 0 B/s wires when replacement peers are queued, preventing partial swarms (64%–80%) from shrinking to 0 peers",
       "Tracker Rate-Limit Protection & TCP+uTP Reachability: Backed off background tracker re-announces to 5m and restored uTP+TCP fallback for NAT-restricted seeders",
-      "Multi-Platform 34.0.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
+      "Multi-Platform 34.1.0 Release: Synchronized builds across Web, Desktop (Windows/macOS/Linux), Yogatik Browser, and Mobile (Android/iOS)"
     ],
     "sections": [
       {
