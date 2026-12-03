@@ -8,6 +8,8 @@
  */
 
 import { streamMessage } from './api'
+import { IMPECCABLE_UI_AUDIT_PROMPT } from './impeccableContext'
+import { getSuperpowersSystemPrompt } from './superpowersWorkflow'
 
 export const ORCHESTRATION_MODES = [
   {
@@ -24,6 +26,16 @@ export const ORCHESTRATION_MODES = [
     id: 'debate',
     label: 'Panel Debate',
     desc: 'Compare viewpoints across models and highlight consensus vs. trade-offs.',
+  },
+  {
+    id: 'superpowers',
+    label: 'Superpowers (Spec → TDD → Review)',
+    desc: 'Enforce Spec, Plan, TDD, and Code Review checkpoints across models.',
+  },
+  {
+    id: 'impeccable_audit',
+    label: 'Impeccable UI Critique',
+    desc: 'Audit & polish UI/frontend output against anti-AI-slop design standards.',
   },
 ]
 
@@ -83,6 +95,14 @@ function buildSynthesisPrompt(mode, userPrompt, results) {
 
   if (mode === 'debate') {
     return `You are moderating a multi-LLM panel discussion. The user asked:\n"${userPrompt}"\n\nHere are the perspectives from ${successful.length} different LLMs:\n\n${responsesBlock}${failedNote}\n\nSynthesize a structured response that:\n1. Summarizes the **Consensus** across the models.\n2. Highlights **Key Differences / Trade-offs** where models diverged.\n3. Gives a clear **Final Recommendation**.`
+  }
+
+  if (mode === 'superpowers') {
+    return `${getSuperpowersSystemPrompt('spec_plan_tdd_review')}\n\nThe user asked:\n"${userPrompt}"\n\nHere are ${successful.length} model proposals:\n\n${responsesBlock}${failedNote}\n\nSynthesize these into a single, disciplined response following the 4 Superpowers stages (Spec, Plan, TDD, Review).`
+  }
+
+  if (mode === 'impeccable_audit') {
+    return `${IMPECCABLE_UI_AUDIT_PROMPT}\n\nThe user asked:\n"${userPrompt}"\n\nHere are ${successful.length} UI/design proposals:\n\n${responsesBlock}${failedNote}\n\nCritique each against the Impeccable checklist, eliminate any AI slop, and output the polished, production-grade result.`
   }
 
   // Default: 'synthesize'

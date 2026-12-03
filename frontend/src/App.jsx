@@ -94,6 +94,7 @@ import { TagModal } from './components/TagModal'
 import { FolderModal } from './components/FolderModal'
 import MultiLlmPicker from './components/MultiLlmPicker'
 import { orchestrateMultiLlm } from './multiLlmOrchestrator'
+import { getImpeccableSystemPrompt } from './impeccableContext'
 import { safeLazy } from './utils/safeLazy'
 import { prewarmToolsFromInput } from './tools/toolPrewarm'
 import { initDeviceClass } from './deviceClass'
@@ -4034,7 +4035,7 @@ export default function App() {
           tools: useTools,
           use_tools: useTools,
           use_web_search: useWeb,
-          system_prompt: getSystemPrompt(finalText, targetConv.systemPrompt, usePersona),
+          system_prompt: [getSystemPrompt(finalText, targetConv.systemPrompt, usePersona), getImpeccableSystemPrompt(finalText)].filter(Boolean).join('\n\n'),
           temperature: useTemp,
           provider: useProvider,
           model: useModel || undefined,
