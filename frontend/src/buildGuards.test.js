@@ -133,6 +133,10 @@ describe('reachability', () => {
       metafile: true,
       format: 'esm',
       platform: 'browser',
+      // Reachability is what this guard checks. Node built-ins are provided
+      // only by Electron's main process and must stay external to this browser
+      // graph, just as Vite externalizes them during the real production build.
+      external: ['node:*'],
       logLevel: 'silent',
       loader: { '.js': 'jsx' },
       define: { 'process.env.NODE_ENV': '"production"' },

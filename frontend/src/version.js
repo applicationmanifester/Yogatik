@@ -1878,8 +1878,7 @@ export const APP_RELEASES = [
           }
         ]
       }
-    ],
-    "isLatest": false
+    ]
   },
   {
     "version": "10.10.0",
@@ -1910,8 +1909,7 @@ export const APP_RELEASES = [
           }
         ]
       }
-    ],
-    "isLatest": false
+    ]
   },
   {
     "version": "10.9.6",
@@ -1951,8 +1949,7 @@ export const APP_RELEASES = [
           }
         ]
       }
-    ],
-    "isLatest": false
+    ]
   },
   {
     "version": "10.9.5",
@@ -1991,8 +1988,7 @@ export const APP_RELEASES = [
           }
         ]
       }
-    ],
-    "isLatest": false
+    ]
   }
 ]
 

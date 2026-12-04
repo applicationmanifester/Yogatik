@@ -5,6 +5,7 @@ import { unitConvertTool } from './unitConvert'
 import { dataConvertTool } from './dataConvert'
 import { regexTool } from './regex'
 import { keywordExtractTool, entityExtractTool, queryRefineTool } from './independentTools'
+import { executeTool } from './index'
 
 describe('calculator', () => {
   const val = async (expression) => (await calculatorTool.execute({ expression })).result
@@ -194,7 +195,6 @@ describe('tts robustness', () => {
 
 describe('executeTool alias resolution', () => {
   it('resolves common LLM tool aliases seamlessly', async () => {
-    const { executeTool } = await import('./index')
     const rSchedule = await executeTool('schedule', { duration: '5m', label: 'Meeting' })
     expect(rSchedule.success).toBe(true)
 

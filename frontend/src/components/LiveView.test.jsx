@@ -5,16 +5,12 @@ import { LiveView } from './LiveView'
 
 // Mock dependencies that require full browser APIs
 const mockSendText = vi.fn()
-vi.mock('../live/session', () => ({
-  createLiveSession: vi.fn().mockReturnValue({
+vi.mock('../live/cascade', () => ({
+  createCascadeSession: vi.fn().mockReturnValue({
     start: vi.fn().mockReturnValue(Promise.resolve()),
     stop: vi.fn(),
-    setMuted: vi.fn(),
     sendText: (...args) => mockSendText(...args),
   }),
-}))
-vi.mock('../live/cascade', () => ({
-  createCascadeSession: vi.fn().mockReturnValue({ start: vi.fn().mockReturnValue(Promise.resolve()), stop: vi.fn() }),
 }))
 vi.mock('../live/devices', () => ({
   enumerate: vi.fn().mockResolvedValue({ cameras: [], mics: [] }),

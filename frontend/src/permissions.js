@@ -201,13 +201,15 @@ function auditHow(reason = '') {
 export async function requestPermission(tool, args, ctx = {}) {
   const decision = await _requestPermission(tool, args, ctx)
   try {
-    const { record } = await import('./auditTrail')
-    await record('tool_permission_roll', {
+    // Audit persistence is best-effort. Do not put IndexedDB latency on the
+    // tool-call critical path; a slow or blocked audit write must not stall an
+    // otherwise-approved tool execution.
+    import('./auditTrail').then(({ record }) => record('tool_permission_roll', {
       tool: String(tool || ''),
       allowed: !!(decision && decision.allowed),
       how: auditHow(decision && decision.reason),
-    })
-  } catch { /* [audit] a failing trail never breaks the broker */ }
+    })).catch(() => {})
+  } catch { /* [audit] a failing trail never breaks or delays the broker */ }
   return decision
 }
 

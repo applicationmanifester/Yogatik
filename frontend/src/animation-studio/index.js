@@ -21,9 +21,10 @@ export {
 } from './PathAnimator.js';
 export { default as ParticleSystem } from './ParticleSystem.js';
 export { createParticle, PARTICLE_PRESETS } from './ParticleSystem.js';
-export { default as Camera } from './CameraControls.js';
+export { Camera } from './CameraControls.js';
 export { CAMERA_PRESETS } from './CameraControls.js';
 export { default as LLMAnimator } from './LLMAnimator.js';
 export { parseAnimationPrompt, normalizeEasing } from './LLMAnimator.js';
 export { default as PhysicsEngine } from './PhysicsEngine.js';
 export { createBody } from './PhysicsEngine.js';
+export { default } from './AnimationStudio.jsx';

@@ -14,7 +14,7 @@ describe('OpenMausBot integration: CLI Drivers Core', () => {
     expect(cliCore.buildCliArgs('codex', { prompt: 'fix tests', autoApprove: true }))
       .toEqual(['exec', '--json', '--full-auto', 'fix tests'])
     expect(cliCore.buildCliArgs('grok', { prompt: 'summarize' }))
-      .toEqual(['--prompt', 'summarize', '--json'])
+      .toEqual(['acp'])
     expect(() => cliCore.buildCliArgs('unknown', { prompt: 'x' })).toThrow()
   })
 

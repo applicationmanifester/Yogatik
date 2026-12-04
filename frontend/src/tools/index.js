@@ -70,17 +70,6 @@ import { requestSecretTool } from './requestSecret'
 import { conceptGraphTool } from './conceptGraphTool'
 import { driveCycleTool } from './driveCycleTool'
 import { calibrationTool } from './calibrationTool'
-import { gmailTool } from './gmailTool'
-import { googleCalendarTool } from './googleCalendarTool'
-import { postgresTool } from './postgresTool'
-import { whatsappTool } from './whatsappTool'
-import { slackTool } from './slackTool'
-import { mongodbTool } from './mongodbTool'
-import { redisTool } from './redisTool'
-import { githubTool } from './githubTool'
-import { discordTool } from './discordTool'
-import { stripeTool } from './stripeTool'
-import { twilioTool } from './twilioTool'
 import { fsPatchTool } from './fsPatch'
 import { codeOutlineTool } from './codeOutline'
 import { codeValidateTool } from './codeValidate'
@@ -98,6 +87,7 @@ import {
 } from './toolObservability'
 import { wrapExecuteWithResilience } from './toolResilience'
 import { wrapExecuteWithCache } from './toolCache'
+export { composeTools, pipeTwo, CompositionError } from './toolComposition'
 // Agent-level tool permission matrix
 import { isToolAllowedForAgent } from '../agentToolPermissions'
 import { getMcpSchemas, isMcpTool, callMcpTool } from '../mcp'
@@ -594,33 +584,6 @@ const ALL_TOOLS = {
   drive_cycle: driveCycleTool,
   // Meta-Cognition & Calibration
   calibration: calibrationTool,
-  // Google Workspace & Communication (OAuth)
-  gmail: gmailTool,
-  gmail_send: gmailTool,
-  google_calendar: googleCalendarTool,
-  google_calendar_create: googleCalendarTool,
-  google_calendar_list: googleCalendarTool,
-  postgres: postgresTool,
-  postgres_query: postgresTool,
-  whatsapp: whatsappTool,
-  whatsapp_send: whatsappTool,
-  slack: slackTool,
-  slack_message: slackTool,
-  mongodb: mongodbTool,
-  mongodb_query: mongodbTool,
-  redis: redisTool,
-  redis_set: redisTool,
-  redis_get: redisTool,
-  redis_command: redisTool,
-  github: githubTool,
-  github_prs: githubTool,
-  github_api: githubTool,
-  discord: discordTool,
-  discord_message: discordTool,
-  stripe: stripeTool,
-  stripe_payment: stripeTool,
-  twilio: twilioTool,
-  twilio_message: twilioTool,
 }
 
 /** Common LLM hallucinated tool names mapped to their canonical Yogatik tool */
