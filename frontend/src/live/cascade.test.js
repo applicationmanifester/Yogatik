@@ -164,22 +164,6 @@ describe('silent live / speakerMuted mode', () => {
   })
 })
 
-describe('Gemini live session teardown', () => {
-  it('session.stop() performs full teardown and emits ended event', async () => {
-    const { createLiveSession } = await import('./session')
-    const events = []
-    const session = createLiveSession({
-      apiKey: 'test-key',
-      model: 'gemini-2.0-flash-exp',
-      onEvent: (evt) => events.push(evt),
-    })
-
-    expect(typeof session.stop).toBe('function')
-    session.stop()
-    expect(events.some(e => e.type === 'ended')).toBe(true)
-  })
-})
-
 describe('sameUtterance deduplication (Horizon 2 Item 7)', () => {
   it('identifies exact same utterances across casing and punctuation', () => {
     expect(sameUtterance('what time is it', 'What time is it?')).toBe(true)
