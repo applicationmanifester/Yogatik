@@ -354,6 +354,13 @@ contextBridge.exposeInMainWorld('__YOGATIK_BROWSER__', {
     ipcRenderer.on('browser:open-find', handler)
     return () => ipcRenderer.removeListener('browser:open-find', handler)
   },
+  // Ctrl/Cmd+L inside a WebContentsView never reaches the panel's React
+  // address bar. Main pushes this event the same way it pushes open-find.
+  onFocusAddress: (cb) => {
+    const handler = (_e, payload) => { try { cb(payload) } catch { /* ignore */ } }
+    ipcRenderer.on('browser:focus-address', handler)
+    return () => ipcRenderer.removeListener('browser:focus-address', handler)
+  },
   downloads: (p) => ipcRenderer.invoke('browser:downloads', p || {}),
   cancelDownload: (p) => ipcRenderer.invoke('browser:cancel-download', p || {}),
   openDownload: (p) => ipcRenderer.invoke('browser:open-download', p || {}),
@@ -513,6 +520,8 @@ contextBridge.exposeInMainWorld('__YOGATIK_COMFY__', {
   generateImage: (args) => ipcRenderer.invoke('comfy:generate-image', args || {}),
   /** img2vid (Stable Video Diffusion). Returns { success, bytes (base64 WEBP), mime, filename, seed, fps, frames } */
   generateVideo: (args) => ipcRenderer.invoke('comfy:generate-video', args || {}),
+  /** Hunyuan text-to-video. Returns an MP4 clip plus generation settings. */
+  generateVideoFromText: (args) => ipcRenderer.invoke('comfy:generate-video-from-text', args || {}),
   executeWorkflow: (args) => ipcRenderer.invoke('comfy:execute-workflow', args || {}),
   /** Best-effort interrupt of whatever ComfyUI is currently running. */
   cancel: () => ipcRenderer.invoke('comfy:cancel'),

@@ -93,13 +93,32 @@ export function createLiveSession({
   let reconnects = 0
   let closed = false
   let ready = false
-  const pending = []           // messages queued before setupComplete
+  const pending = []           // small number of semantic messages during setup
+  const pendingAudio = []      // at most 256ms of mic audio during setup
+  let pendingVideo = null      // only the newest visual frame is useful
 
   const emit = (e) => { if (!closed) onEvent(e) }
 
   const send = (obj) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return
-    if (!ready && !obj.setup) { pending.push(obj); return }
+    if (!ready && !obj.setup) {
+      const input = obj.realtimeInput
+      if (input?.audio?.data) {
+        pendingAudio.push(obj)
+        if (pendingAudio.length > 8) pendingAudio.shift()
+        return
+      }
+      if (input?.video?.data) {
+        pendingVideo = obj
+        return
+      }
+      // Keep the setup handshake from turning into an unbounded queue if a
+      // provider stalls. The newest user intent is more useful than stale
+      // control messages.
+      if (pending.length >= 16) pending.shift()
+      pending.push(obj)
+      return
+    }
     ws.send(JSON.stringify(obj))
   }
 
@@ -140,6 +159,9 @@ You can see them through their camera and hear them through their microphone. Be
           ready = true
           reconnects = 0
           while (pending.length) ws.send(JSON.stringify(pending.shift()))
+          while (pendingAudio.length) ws.send(JSON.stringify(pendingAudio.shift()))
+          if (pendingVideo) ws.send(JSON.stringify(pendingVideo))
+          pendingVideo = null
           emit({ type: 'ready' })
           break
         case 'audio':
@@ -170,6 +192,10 @@ You can see them through their camera and hear them through their microphone. Be
 
   function open() {
     ready = false
+    // Never replay speech or frames captured for an older socket after a
+    // reconnect. The bounded startup buffer is only for this handshake.
+    pendingAudio.length = 0
+    pendingVideo = null
     // Restore resume handle from localStorage if not already set (e.g. after page refresh)
     if (!resumeHandle) {
       try { resumeHandle = localStorage.getItem('yogatik_live_resume') } catch {}
@@ -366,6 +392,9 @@ You can see them through their camera and hear them through their microphone. Be
   function stop() {
     if (closed) return
     closed = true
+    pending.length = 0
+    pendingAudio.length = 0
+    pendingVideo = null
     if (micLevelTimer) { clearInterval(micLevelTimer); micLevelTimer = null }
     cam?.offFrame()
     screen?.offFrame()

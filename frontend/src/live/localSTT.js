@@ -97,14 +97,14 @@ export function filterHallucination(text) {
  *          onError?:(e:Error)=>void}} opts
  * @returns {Promise<{stop:()=>void}>}
  */
-export async function createLocalRecognizer({ lang, onFinal, onStatus, onError, isSpeaking, isMuted, deviceId }) {
+export async function createLocalRecognizer({ lang, onFinal, onStatus, onError, isSpeaking, isMuted, deviceId, exactDevice = false }) {
   if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     throw new Error('This browser cannot record audio for on-device speech.')
   }
 
   onStatus?.('Starting on-device speech…')
   const audioConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-  if (deviceId) audioConstraints.deviceId = { ideal: deviceId }
+  if (deviceId) audioConstraints.deviceId = exactDevice ? { exact: deviceId } : { ideal: deviceId }
   const stream = await navigator.mediaDevices.getUserMedia({
     // Echo cancellation is mandatory here for the same reason as Web Speech:
     // without it the recognizer hears the assistant's own voice.

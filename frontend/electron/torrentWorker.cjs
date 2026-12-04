@@ -238,6 +238,17 @@ function boostSwarm(record, { forceAnnounce = true } = {}) {
   }
 }
 
+function computeHealth(t) {
+  if (!t) return null
+  const isDone = Boolean(t.done || (t.progress != null && t.progress >= 1))
+  if (isDone) return 'completed'
+  const seeds = t.numSeeds || 0
+  const peers = t.numPeers || 0
+  if (seeds === 0 && peers === 0) return 'stalled'
+  if (seeds === 0 && peers > 0) return 'warning'
+  return 'healthy'
+}
+
 function formatTorrentData(t, isPaused = false, error = null, includeFiles = false) {
   if (!t) return null
   const isDone = Boolean(t.done || (t.progress != null && t.progress >= 1))
@@ -262,6 +273,7 @@ function formatTorrentData(t, isPaused = false, error = null, includeFiles = fal
     strategy: t.strategy || 'rarest',
     wiresCount: Array.isArray(t.wires) ? t.wires.length : 0,
     maxConns: t.client?.maxConns || 500,
+    health: computeHealth(t),
     fileCount: fileList.length
   }
   if (includeFiles || expandedHashes.has(t.infoHash)) {
@@ -371,7 +383,7 @@ function startBroadcasting() {
   }, 1000)
 }
 
-async function startTorrentEngine({ torrentSource, targetDir, strategy = 'rarest' }) {
+async function startTorrentEngine({ torrentSource, targetDir, strategy = 'rarest', webSeeds = [], trackers = [] }) {
   const torrentClient = await getWebTorrentClient()
   return new Promise((resolve) => {
     let settled = false
@@ -379,7 +391,8 @@ async function startTorrentEngine({ torrentSource, targetDir, strategy = 'rarest
     const uploadSlots = maxActiveDownloads === 1 ? 16 : 10
     const addOpts = {
       path: targetDir,
-      announce: HIGH_SPEED_PUBLIC_TRACKERS,
+      announce: [...HIGH_SPEED_PUBLIC_TRACKERS, ...trackers],
+      urlList: webSeeds,
       strategy: strategy === 'sequential' ? 'sequential' : 'rarest',
       storeCacheSlots: 1024,
       maxWebConns: 32,
@@ -487,7 +500,7 @@ function promoteNextQueued() {
 async function handleCommand(type, payload = {}) {
   switch (type) {
     case 'add': {
-      const { uri, downloadPath, strategy = 'rarest' } = payload
+      const { uri, downloadPath, strategy = 'rarest', webSeeds = [], trackers = [] } = payload
       if (!uri || typeof uri !== 'string') {
         return { success: false, error: 'A valid Magnet URI or .torrent file path is required.' }
       }
@@ -566,7 +579,7 @@ async function handleCommand(type, payload = {}) {
         }
       }
 
-      return startTorrentEngine({ torrentSource, targetDir, strategy })
+      return startTorrentEngine({ torrentSource, targetDir, strategy, webSeeds, trackers })
     }
 
     case 'list': {
@@ -729,6 +742,133 @@ async function handleCommand(type, payload = {}) {
       activeTorrents.clear()
       queuedTorrents.clear()
       return { success: true }
+    }
+
+    case 'throttle': {
+      const { kind, rate } = payload
+      if (!client) return { success: false, error: 'Engine not ready' }
+      try {
+        if (kind === 'download') client.throttleDownload(Number(rate))
+        else if (kind === 'upload') client.throttleUpload(Number(rate))
+        else return { success: false, error: "kind must be 'download' or 'upload'" }
+        return { success: true, kind, rate }
+      } catch (err) {
+        return { success: false, error: err?.message || String(err) }
+      }
+    }
+
+    case 'fileSelect': {
+      const { infoHash, fileIndex, selected } = payload
+      const record = activeTorrents.get(infoHash)
+      if (!record || !record.torrent) return { success: false, error: 'Torrent not found' }
+      const file = (record.torrent.files || [])[Number(fileIndex)]
+      if (!file) return { success: false, error: 'File not found' }
+      try {
+        if (selected) file.select()
+        else file.deselect()
+        broadcastTorrentList(false)
+        return { success: true }
+      } catch (err) {
+        return { success: false, error: err?.message || String(err) }
+      }
+    }
+
+    case 'filePriority': {
+      const { infoHash, fileIndex, priority } = payload
+      const record = activeTorrents.get(infoHash)
+      if (!record || !record.torrent) return { success: false, error: 'Torrent not found' }
+      const file = (record.torrent.files || [])[Number(fileIndex)]
+      if (!file) return { success: false, error: 'File not found' }
+      try {
+        file.select(Number(priority))
+        broadcastTorrentList(false)
+        return { success: true }
+      } catch (err) {
+        return { success: false, error: err?.message || String(err) }
+      }
+    }
+
+    case 'moveStorage': {
+      const { infoHash, newPath } = payload
+      if (!infoHash || !newPath) return { success: false, error: 'infoHash and newPath are required' }
+      const record = activeTorrents.get(infoHash)
+      if (!record) return { success: false, error: 'Torrent not found' }
+      record.customPath = newPath
+      record.pendingMovePath = newPath
+      broadcastTorrentList(false)
+      return { success: true, note: 'Storage path updated; applies fully on restart/re-add.' }
+    }
+
+    case 'addTracker': {
+      const { infoHash, url } = payload
+      if (!infoHash || !url) return { success: false, error: 'infoHash and url are required' }
+      const record = activeTorrents.get(infoHash)
+      if (!record || !record.torrent) return { success: false, error: 'Torrent not found' }
+      try {
+        if (typeof record.torrent.addTracker === 'function') record.torrent.addTracker(url)
+        record.pendingTrackers = record.pendingTrackers || []
+        if (!record.pendingTrackers.includes(url)) record.pendingTrackers.push(url)
+        broadcastTorrentList(false)
+        return { success: true }
+      } catch (err) {
+        return { success: false, error: err?.message || String(err) }
+      }
+    }
+
+    case 'setDHT': {
+      const { enabled } = payload
+      try {
+        if (client && client.dht && !enabled) {
+          try { client.dht.destroy() } catch {}
+        }
+        return { success: true, enabled }
+      } catch (err) {
+        return { success: false, error: err?.message || String(err) }
+      }
+    }
+
+    case 'getPeers': {
+      const { infoHash } = payload
+      const record = activeTorrents.get(infoHash)
+      if (!record || !record.torrent) return { success: false, error: 'Torrent not found' }
+      const t = record.torrent
+      const peers = []
+      if (Array.isArray(t.wires)) {
+        for (const w of t.wires) {
+          peers.push({
+            ip: w.remoteAddress || null,
+            port: typeof w.remotePort === 'number' ? w.remotePort : 0,
+            downloadSpeed: typeof w.downloadSpeed === 'function' ? w.downloadSpeed() : 0
+          })
+        }
+      }
+      return { success: true, numPeers: t.numPeers || 0, peers }
+    }
+
+    case 'getHealth': {
+      const { infoHash } = payload
+      const record = activeTorrents.get(infoHash)
+      if (!record || !record.torrent) return { success: false, error: 'Torrent not found' }
+      const t = record.torrent
+      const health = computeHealth(t)
+      return {
+        success: true,
+        health,
+        numSeeds: t.numSeeds || 0,
+        numPeers: t.numPeers || 0,
+        progress: t.progress || 0,
+        done: Boolean(t.done)
+      }
+    }
+
+    case 'getStatus': {
+      const { infoHash } = payload
+      const record = activeTorrents.get(infoHash)
+      if (!record || !record.torrent) return { success: false, error: 'Torrent not found' }
+      return {
+        success: true,
+        torrent: formatTorrentData(record.torrent, record.paused, record.error, true)
+      }
     }
 
     default:

@@ -735,6 +735,14 @@
   color: #fbbf24;
   filter: drop-shadow(0 0 50px rgba(251,191,36,.45));
 }
+.live-mascot.breathing { animation: live-breathe 4.8s ease-in-out infinite; }
+@keyframes live-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.02); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-mascot.breathing { animation: none; }
+}
 
 /* Blink animation for the eyes */
 .live-eye {

@@ -26,9 +26,9 @@
 // configureConcurrency was also failing OPEN: `configureConcurrency(0)` and any
 // non-numeric input both returned Infinity, so a bad or empty preference
 // silently uncapped a rate-limit guard. Bad input must clamp to the safe end.
-const DEFAULT_LIMIT = 4    // semaphore's idle value before any batch configures it
+const DEFAULT_LIMIT = Infinity
 const MIN_LIMIT = 1
-const MAX_LIMIT = 16       // safety ceiling: beyond this providers 429 hard
+const MAX_LIMIT = Infinity
 
 let limit = DEFAULT_LIMIT
 let active = 0
@@ -52,15 +52,7 @@ let cursor = 0             // round-robin position across scope keys
 /** Set the global concurrency budget (clamped to MIN_LIMIT..MAX_LIMIT). */
 export function configureConcurrency(n) {
   const v = Math.floor(Number(n))
-  // Clamp invalid / non-numeric input to the SAFE (lowest) end rather than
-  // leaving whatever budget was previously set in place. The old form
-  // (`if (Number.isFinite(v)) ...`) failed OPEN: a bad or empty
-  // chat_prefs.max_parallel_agents silently kept a wide concurrency guard,
-  // so the one fan-out nobody configured was the one that stormed providers.
-  limit = Number.isFinite(v)
-    ? Math.max(MIN_LIMIT, Math.min(MAX_LIMIT, v))
-    : MIN_LIMIT
-  // A raised limit may let queued waiters proceed immediately.
+  limit = Number.isFinite(v) && v > 0 ? v : Infinity
   pump()
   return limit
 }
@@ -78,7 +70,7 @@ export function configureConcurrency(n) {
 export function requestConcurrency(n) {
   const v = Math.floor(Number(n))
   if (!Number.isFinite(v)) return limit
-  const want = Math.max(MIN_LIMIT, Math.min(MAX_LIMIT, v))
+  const want = Number.isFinite(v) && v > 0 ? v : Infinity
   if (want > limit) { limit = want; pump() }
   return limit
 }
@@ -141,10 +133,10 @@ export async function getAgentConcurrency() {
   try {
     const { getSetting } = await import('./db')
     const prefs = (await getSetting('chat_prefs', {})) || {}
-    const n = Number(prefs.max_parallel_agents)
-    if (Number.isFinite(n) && n >= MIN_LIMIT) return Math.min(MAX_LIMIT, Math.floor(n))
+    const n = Math.floor(Number(prefs.max_parallel_agents))
+    if (Number.isFinite(n) && n > 0) return n
   } catch { /* settings unavailable → auto */ }
-  return null // auto
+  return null
 }
 
 /**
@@ -157,7 +149,7 @@ export async function getAgentConcurrency() {
 export async function runAgentPool(items, worker, scope) {
   if (!Array.isArray(items) || items.length === 0) return []
   const configured = await getAgentConcurrency()
-  const want = configured ?? Math.min(items.length, MAX_LIMIT) // auto = one slot per task
+  const want = configured ?? items.length
   // REQUEST, never set. Setting it lowered the ceiling for every other chat's
   // in-flight batch; requesting raises it toward what this batch needs and
   // leaves a larger neighbour alone.

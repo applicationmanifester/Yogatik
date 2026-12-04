@@ -77,10 +77,12 @@ export async function blobToPcm(blob) {
 
 let queuePromise = Promise.resolve()
 
-/** Transcribe an audio Blob to text, entirely on-device. */
-export function transcribe(blob, { lang, onProgress } = {}) {
+/** Transcribe already-resampled 16 kHz mono PCM, entirely on-device. */
+export function transcribePcm(pcm, { lang, onProgress } = {}) {
+  if (!(pcm instanceof Float32Array) || pcm.length === 0) {
+    return Promise.reject(new Error('Speech audio must be non-empty 16 kHz mono PCM.'))
+  }
   const task = async () => {
-    const pcm = await blobToPcm(blob)
     const opts = {
       chunk_length_s: 30,
       stride_length_s: 5,
@@ -104,4 +106,20 @@ export function transcribe(blob, { lang, onProgress } = {}) {
   const next = queuePromise.then(task, task)
   queuePromise = next.catch(() => {})
   return next
+}
+
+/** Transcribe an audio Blob to text, entirely on-device. */
+export async function transcribe(blob, options = {}) {
+  const pcm = await blobToPcm(blob)
+  return transcribePcm(pcm, options)
+}
+
+/** Convert signed 16-bit transport frames to the recognizer's float PCM input. */
+export function transcribePcm16(pcm16, options = {}) {
+  if (!(pcm16 instanceof Int16Array) || pcm16.length === 0) {
+    return Promise.reject(new Error('Speech audio must be non-empty 16 kHz mono PCM16.'))
+  }
+  const pcm = new Float32Array(pcm16.length)
+  for (let i = 0; i < pcm16.length; i++) pcm[i] = pcm16[i] / 32768
+  return transcribePcm(pcm, options)
 }

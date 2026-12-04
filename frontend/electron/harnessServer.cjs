@@ -11,6 +11,7 @@ const os = require('os')
 const path = require('path')
 const { execFile } = require('child_process')
 const { ipcMain, app } = require('electron')
+const { safeSend } = require('./safeWindow.cjs')
 const {
   generatePairingToken,
   generatePairingCode,
@@ -360,7 +361,7 @@ async function handleHttpMcp(msg) {
       result: {
         protocolVersion: params?.protocolVersion || '2024-11-05',
         capabilities: { tools: {} },
-        serverInfo: { name: 'yogatik-remote', version: app?.getVersion?.() || '36.3.0' },
+        serverInfo: { name: 'yogatik-remote', version: app?.getVersion?.() || '37.0.0' },
       },
     }
   }
@@ -511,7 +512,7 @@ function startHarnessServer({ port = 8799, host = '127.0.0.1', publicUrl = '' } 
           if (guestRequests.length > 100) guestRequests.pop()
           const win = typeof getWindow === 'function' ? getWindow() : null
           if (win && !win.isDestroyed()) {
-            win.webContents.send('harness:inbound', { type: 'guest_request', ...reqEntry })
+            safeSend(win, 'harness:inbound', { type: 'guest_request', ...reqEntry })
           }
           return sendJson(res, 202, { accepted: true, request: reqEntry })
         }
@@ -596,7 +597,7 @@ function startHarnessServer({ port = 8799, host = '127.0.0.1', publicUrl = '' } 
             const args = body?.params?.arguments || {}
             const win = typeof getWindow === 'function' ? getWindow() : null
             if (win && !win.isDestroyed() && args.text) {
-              win.webContents.send('harness:inbound', { type: 'message', botId: args.botId || 'agent_yogatik', text: String(args.text) })
+              safeSend(win, 'harness:inbound', { type: 'message', botId: args.botId || 'agent_yogatik', text: String(args.text) })
             }
             return sendJson(res, 200, {
               jsonrpc: '2.0',
@@ -636,7 +637,7 @@ function startHarnessServer({ port = 8799, host = '127.0.0.1', publicUrl = '' } 
           broadcastEvent('bot_event', { type: 'inbound_message', botId, text }, { threadId: botId })
           const win = typeof getWindow === 'function' ? getWindow() : null
           if (win && !win.isDestroyed()) {
-            win.webContents.send('harness:inbound', { type: 'message', botId, text })
+            safeSend(win, 'harness:inbound', { type: 'message', botId, text })
           }
           return sendJson(res, 202, { accepted: true, botId })
         }
@@ -649,7 +650,7 @@ function startHarnessServer({ port = 8799, host = '127.0.0.1', publicUrl = '' } 
           broadcastEvent('bot_event', { type: 'approval_decision', approvalId, decision })
           const win = typeof getWindow === 'function' ? getWindow() : null
           if (win && !win.isDestroyed()) {
-            win.webContents.send('harness:inbound', { type: 'approval', approvalId, allow: !!body.allow })
+            safeSend(win, 'harness:inbound', { type: 'approval', approvalId, allow: !!body.allow })
           }
           return sendJson(res, 200, { ok: true, approvalId, decision })
         }
@@ -704,12 +705,12 @@ function startHarnessServer({ port = 8799, host = '127.0.0.1', publicUrl = '' } 
                   broadcastEvent('bot_event', { type: 'inbound_message', botId, text: String(msg.text) }, { threadId: botId })
                   const win = typeof getWindow === 'function' ? getWindow() : null
                   if (win && !win.isDestroyed()) {
-                    win.webContents.send('harness:inbound', { type: 'message', botId, text: String(msg.text) })
+                    safeSend(win, 'harness:inbound', { type: 'message', botId, text: String(msg.text) })
                   }
                 } else if (msg?.type === 'approval' && msg.approvalId) {
                   const win = typeof getWindow === 'function' ? getWindow() : null
                   if (win && !win.isDestroyed()) {
-                    win.webContents.send('harness:inbound', { type: 'approval', approvalId: msg.approvalId, allow: !!msg.allow })
+                    safeSend(win, 'harness:inbound', { type: 'approval', approvalId: msg.approvalId, allow: !!msg.allow })
                   }
                 }
               } catch { /* ignore bad json */ }

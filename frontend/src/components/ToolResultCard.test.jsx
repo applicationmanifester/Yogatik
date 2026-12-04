@@ -74,6 +74,22 @@ describe('ToolResultCard crash containment', () => {
 })
 
 describe('ToolResultCard normal rendering', () => {
+  it('shows visual-quality limits for a rendered animation', () => {
+    renderCard('video_render', {
+      success: true, video_url: 'blob:animation', duration_sec: 3, resolution: '256x256', fps: 12,
+      visual_quality_note: 'Generated backdrops add location detail; character motion remains stylized.',
+    })
+    expect(host.textContent).toContain('character motion remains stylized')
+  })
+
+  it('shows visual-quality limits for a long-form animation', () => {
+    renderCard('video_render', {
+      success: true, long_form: true, duration_sec: 7200, part_count: 60, total_parts: 60, parts: [],
+      visual_quality_note: 'Generated footage quality depends on installed temporal models.',
+    })
+    expect(host.textContent).toContain('installed temporal models')
+  })
+
   it('renders a diff with formatted hunks and an unscaled percentage', () => {
     renderCard('diff', {
       success: true,

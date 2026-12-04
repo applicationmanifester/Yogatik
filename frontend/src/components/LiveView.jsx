@@ -14,7 +14,6 @@ import remarkGfm from 'remark-gfm'
 import { cleanForSpeech } from '../video/speech'
 import { autoPickModel } from '../api'
 import { runAgent } from '../agent'
-import { createLiveSession } from '../live/session'
 import { createCascadeSession } from '../live/cascade'
 import { formatLiveSessionRecap } from '../live/sessionHandoff'
 import { captureProfile, describeWithoutModel, getSharedVisualSource, needsMotion } from '../vision/source'
@@ -22,6 +21,8 @@ import { findVisionCandidate, looksVisionCapable } from '../vision/capability'
 import { detectObjects, smoothDetections } from '../vision/detect'
 import { estimateEmotionFromRoi, smoothEmotion } from '../vision/emotionDetect'
 import { temporalVideoBuffer } from '../vision/temporalBuffer'
+// [live-memory] Session object memory for "the one on the left" references.
+import { recordDetections, createSessionObjectMemory } from '../vision/sessionObjectMemory'
 import { buzz, isEnabled } from '../features'
 import { VisionModal } from './VisionModal'
 import { LiveTranscriptPanel } from './LiveTranscriptPanel'
@@ -108,7 +109,7 @@ function formatRollingCaption(fullText) {
  * - Mobile-optimized layout
  */
 export function LiveView({
-  engine = 'gemini', provider, apiKey, model, voice, voiceEngine, fallbacks,
+  engine = 'cascade', provider, apiKey, model, voice, voiceEngine, fallbacks,
   persona, disabledTools, modelCanSee, onEnd, onTranscript, features = {},
   availableModels = [], onModelChange,
   allProviders = {}, onProviderChange, keyInfo = {},
@@ -198,7 +199,6 @@ export function LiveView({
     connectionState: 'connecting', // connecting | negotiating | ready | reconnecting | failed
     userLevel: 0,
     assistantLevel: 0,
-    breathingPhase: 0,
   })
 
   // Destructure for convenience in render and early hooks
@@ -206,7 +206,7 @@ export function LiveView({
     state, error, muted, speakerMuted, camOn, screenOn, visionMode, speaking, thinking, tool,
     liveStatusText, reasoningText, showReasoning,
     lines, transcript, showTranscript, copiedIdx, frameSent, liveVoice,
-    activeProvider, connectionState, userLevel, assistantLevel, breathingPhase,
+    activeProvider, connectionState, userLevel, assistantLevel,
   } = uiState
 
   // Vision Modal State
@@ -270,7 +270,7 @@ export function LiveView({
       sessionRef.current.setVoiceEngine(next)
     }
     getSetting('chat_prefs', {}).then(p => setSetting('chat_prefs', { ...p, live_voice_engine: next })).catch(() => {})
-    showHudNotice(next === 'system' ? '⚡ Fast Voice (0ms instant speech)' : '🧠 Neural HD Voice (Kokoro on-device)')
+    showHudNotice(next === 'system' ? '⚡ Fast system voice' : '🧠 Neural voice, processed on this device')
   }, [liveEngine, showHudNotice])
 
   // Extract latest assistant reply for active on-screen display
@@ -548,13 +548,14 @@ export function LiveView({
 
   const videoRef = useRef(null)
   const sessionRef = useRef(null)
+  const providerSnapshotRef = useRef({ provider, apiKey })
   const turnRef = useRef({ role: null, text: '' })
   const transcriptEndRef = useRef(null)
   const frameTimerRef = useRef(null)
 
 
 
-  const curProvider = activeProvider?.provider || provider || 'gemini'
+  const curProvider = activeProvider?.provider || provider || 'default'
   const isCurProviderReady = isProviderReady(curProvider, allProviders?.[curProvider])
   const currentModels = (allProviders[curProvider]?.models && allProviders[curProvider].models.length > 0)
     ? allProviders[curProvider].models
@@ -575,18 +576,16 @@ export function LiveView({
   }))
 
   useEffect(() => {
-    const PROVIDER_ORIGINS = {
-      groq: 'https://api.groq.com',
-      gemini: 'https://generativelanguage.googleapis.com',
-      openai: 'https://api.openai.com',
-      openrouter: 'https://openrouter.ai',
-      nvidia: 'https://integrate.api.nvidia.com',
+    const preconnect = (providerId) => {
+      const config = allProviders?.[providerId]
+      const endpoint = config?.baseUrl || config?.baseURL || config?.endpoint
+      if (endpoint) preconnectProvider(endpoint)
     }
-    if (PROVIDER_ORIGINS[provider]) preconnectProvider(PROVIDER_ORIGINS[provider])
+    preconnect(provider)
     for (const fb of (fallbacks || [])) {
-      if (fb?.provider && PROVIDER_ORIGINS[fb.provider]) preconnectProvider(PROVIDER_ORIGINS[fb.provider])
+      if (fb?.provider) preconnect(fb.provider)
     }
-  }, [provider, fallbacks])
+  }, [provider, fallbacks, allProviders])
 
   /**
    * Transcript deltas arrive fragmented; merge into the current speaker's line.
@@ -609,8 +608,7 @@ export function LiveView({
   // machine takes over: every "next"/"done"/"back"/"repeat"/"what's left"
   // utterance is intercepted, the plan index advances, and the step prompt
   // block is injected into EVERY cascade turn so the model holds the current
-  // step. The realtime engine (gemini) cannot be intercepted the same way —
-  // the sheaf strip's buttons drive the same events instead.
+  // step. The sheaf strip's buttons drive the same events instead.
   const maybeExtractPlan = useCallback((text) => {
     if (stepPlan) return // already have a plan
     const plan = extractPlan(text)
@@ -664,7 +662,7 @@ export function LiveView({
     }
   }, [stepModeActive, stepPlan, stepState, maybeExtractPlan, showHudNotice])
 
-  const pushDelta = useCallback((role, text) => {
+  const pushDelta = useCallback((role, text, final = true) => {
     const now = Date.now()
     const newTurn = now - lastDeltaAtRef.current > TURN_GAP_MS
     lastDeltaAtRef.current = now
@@ -742,7 +740,12 @@ export function LiveView({
     // [live-step] Handle step commands/plan extraction on FINAL transcript
     // entries (not streaming deltas). Called after the state commits so
     // the transcript array already has the new entry.
-    setTimeout(() => handleTranscriptForStep(role, text), 0)
+    // Interim speech recognition events are refreshed repeatedly as the user
+    // speaks. Running command detection for each revision can advance a step
+    // more than once before the final transcript arrives.
+    if (role !== 'user' || final) {
+      setTimeout(() => handleTranscriptForStep(role, text), 0)
+    }
   }, [onTranscript, handleTranscriptForStep])
 
   const handleModelChange = useCallback((newModel) => {
@@ -810,6 +813,20 @@ export function LiveView({
     }
   }, [activeProvider.provider, provider, allProviders, keyInfo, isProviderReady, onProviderChange, showHudNotice])
 
+  const openLivePicker = useCallback((kind) => {
+    setSheafOpen(true)
+    setProviderDropdownOpen(kind === 'provider')
+    setModelDropdownOpen(kind === 'model')
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const setup = sheafPanelRef.current?.querySelector('[aria-label="Call setup"]')
+          setup?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+        })
+      })
+    }
+  }, [])
+
   const handlePickModelFromSearch = useCallback((targetProvider, targetModel) => {
     if (!targetModel) return
     const isDiffProv = targetProvider && targetProvider !== (activeProvider.provider || provider)
@@ -876,7 +893,7 @@ export function LiveView({
     } finally {
       setIsAutoPickingFastest(false)
     }
-  }, [isAutoPickingFastest, curProvider, allProviders, availableModels, modelCanSee, onModelChange, handleModelChange, showHudNotice])
+  }, [engine, isAutoPickingFastest, curProvider, allProviders, availableModels, modelCanSee, onModelChange, handleModelChange, showHudNotice])
 
   /**
    * Horizon-1's last open item (LIVE_ROADMAP 4a): the camera guard does not
@@ -922,6 +939,15 @@ export function LiveView({
       }))
     }
   }, [model, modelCanSee])
+
+  // Apply provider and key changes in place so selection does not drop the mic
+  // or add avoidable setup latency by rebuilding the Live session.
+  useEffect(() => {
+    const previous = providerSnapshotRef.current
+    if (previous.provider === provider && previous.apiKey === apiKey) return
+    providerSnapshotRef.current = { provider, apiKey }
+    if (provider) sessionRef.current?.setProvider?.(provider, apiKey, model, modelCanSee)
+  }, [provider, apiKey, model, modelCanSee])
 
   // Keyboard handling for vision modal
   useEffect(() => {
@@ -980,14 +1006,6 @@ export function LiveView({
     return () => { alive = false; clearInterval(id) }
   }, [])
 
-  // Breathing animation when idle
-  useEffect(() => {
-    if (!speaking && !thinking && state === 'live') {
-      const id = setInterval(() => setState({ breathingPhase: (prev => (prev + 0.02) % (Math.PI * 2)) }), 50)
-      return () => clearInterval(id)
-    }
-  }, [speaking, thinking, state])
-
   useEffect(() => {
     setState({
       state: 'connecting',
@@ -1042,8 +1060,7 @@ export function LiveView({
     // never content: those are the numbers that decide what to build next and
     // the ones that carry no privacy cost.
     liveMetrics.startSession({ engine, provider, modelCanSee })
-    const make = engine === 'gemini' ? createLiveSession : createCascadeSession
-    const session = make({
+    const session = createCascadeSession({
       provider: effProvider, apiKey: effApiKey, model: effModel, voice: effVoice, voiceEngine: effVoiceEngine, fallbacks: effFallbacks,
       persona: effPersona, disabledTools: effDisabledTools, modelCanSee, camera: false, noiseSuppression,
       conversationId, projectId,
@@ -1138,7 +1155,7 @@ export function LiveView({
               }
             })
             break
-          case 'transcript': pushDelta(e.role, e.text); break
+          case 'transcript': pushDelta(e.role, e.text, e.final !== false); break
           case 'tools':
             // Use functional form so we always append to the *current* transcript,
             // not the stale snapshot captured when the effect was created.
@@ -1241,7 +1258,7 @@ export function LiveView({
       } catch {}
       try { temporalVideoBuffer.clear() } catch {}
     }
-  }, [provider, apiKey, voice, voiceEngine, engine])
+  }, [voice, voiceEngine])
 
   // Auto-scroll transcript
   useEffect(() => {
@@ -1345,6 +1362,11 @@ export function LiveView({
             detections: smoothDetections(v.detections, enriched),
             detectError: '',
           }))
+          // [live-memory] Feed detections into session object memory so
+          // "the one on the left" resolves spatially across turns.
+          try {
+            recordDetections(memory, enriched)
+          } catch { /* memory is local — never breaks the HUD */ }
         }
       } catch (err) {
         // Most likely: the user turned this on without also turning on
@@ -1947,7 +1969,6 @@ export function LiveView({
   const orbScale = useMemo(() => 1 + (speaking ? assistantLevel * 0.45 : 0), [speaking, assistantLevel])
   const ring2Scale = useMemo(() => 1 + (speaking ? assistantLevel * 0.3 : 0), [speaking, assistantLevel])
   const ring3Scale = useMemo(() => 1 + (speaking ? assistantLevel * 0.18 : 0), [speaking, assistantLevel])
-  const breathingScale = useMemo(() => 1 + Math.sin(breathingPhase) * 0.02, [breathingPhase])
 
   const telestrationTargets = useMemo(() => {
     const mirrorCamera = camOn && !screenOn
@@ -2240,7 +2261,7 @@ export function LiveView({
         onPick={pickDevice}
         currentCameraId={deviceIds.cameraId}
         currentMicId={deviceIds.micId}
-        micSwitchable={engine === 'gemini'}
+        micSwitchable
       />
 
       {/* [live-redesign] Cockpit chrome: a thin STATUS STRIP (stage stays the
@@ -2249,7 +2270,15 @@ export function LiveView({
           artifacts rail. Handlers below are moved verbatim from the retired
           badges row / controls dock. */}
       <div className="live-cockpit-top" aria-label="Live status">
-        <span className="live-ck-pill provider" title="AI provider">
+        <button
+          type="button"
+          className="live-ck-pill provider live-ck-pill-btn"
+          onClick={() => openLivePicker('provider')}
+          title="Select the provider for this Live call"
+          aria-label={`Select provider. Current provider: ${allProviders[curProvider]?.name || curProvider}`}
+          aria-haspopup="listbox"
+          aria-expanded={providerDropdownOpen}
+        >
           <span
             className="live-ready-indicator"
             aria-hidden="true"
@@ -2257,14 +2286,19 @@ export function LiveView({
             title={isCurProviderReady ? 'API Key updated & ready' : 'Needs API Key'}
           />
           <span>{allProviders[curProvider]?.name || curProvider}</span>
-        </span>
+          <ChevronDown size={12} aria-hidden="true" />
+        </button>
         <button
           type="button"
           className="live-ck-pill model live-ck-pill-btn"
-          onClick={() => setShowSettings(true)}
-          title="Active model — click to open Live settings"
+          onClick={() => openLivePicker('model')}
+          title="Select the LLM for this Live call"
+          aria-label={`Select model. Current model: ${(activeProvider.model || model || '').split('/').pop() || 'not selected'}`}
+          aria-haspopup="listbox"
+          aria-expanded={modelDropdownOpen}
         >
           {(activeProvider.model || model || '').split('/').pop()}
+          <ChevronDown size={12} aria-hidden="true" />
         </button>
 
         <button
@@ -2631,19 +2665,17 @@ export function LiveView({
                   <Captions size={16} />
                   <span>Captions</span>
                 </button>
-                {curProvider !== 'gemini' && (
-                  <button
+                <button
                     type="button"
                     className="live-cockpit-row"
                     onClick={handleVoiceEngineToggle}
                     title={liveEngine === 'system'
-                      ? 'Voice: Fast System (0ms instant speech). Tap to switch to Neural HD.'
-                      : 'Voice: Neural HD (Kokoro 82M on-device). Tap to switch to Fast System (0ms instant).'}
+                      ? 'Voice: Fast System. Tap to switch to Neural HD.'
+                      : 'Voice: Neural HD, processed on this device. Tap to switch to Fast System.'}
                   >
                     {liveEngine === 'system' ? <Zap size={16} /> : <Sparkles size={16} />}
-                    <span>{liveEngine === 'system' ? 'Fast Voice (0ms)' : 'Neural HD'}</span>
-                  </button>
-                )}
+                    <span>{liveEngine === 'system' ? 'Fast Voice' : 'Neural HD'}</span>
+                </button>
               </section>
 
               <section className="live-cockpit-sheaf-section" aria-label="Call setup">
@@ -3097,7 +3129,7 @@ export function LiveView({
               />
               <div
                 className={`live-mascot ${speaking ? 'speaking' : ''} ${state === 'connecting' ? 'pending' : ''} ${thinking ? 'thinking' : ''} ${!speaking && !thinking && state === 'live' ? 'breathing' : ''}`}
-                style={{ transform: `scale(${speaking ? orbScale : breathingScale})` }}
+                style={{ transform: `scale(${speaking ? orbScale : 1})` }}
               >
                 <svg viewBox="0 0 512 512" className="live-mascot-svg" aria-hidden="true">
                   {/* Head */}
@@ -3205,7 +3237,7 @@ export function LiveView({
                 <div className="live-center-response-title">
                   <span className="live-center-response-badge">
                     <Bot size={13} />
-                    <strong>{curProvider === 'gemini' ? 'Gemini Live' : (activeProvider?.model ? String(activeProvider.model).split('/').pop() : 'AI Response')}</strong>
+                    <strong>{activeProvider?.model ? String(activeProvider.model).split('/').pop() : 'Yogatik Live'}</strong>
                   </span>
                   {speaking && (
                     <span className="live-center-speaking-tag">

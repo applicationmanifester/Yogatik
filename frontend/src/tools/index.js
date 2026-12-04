@@ -57,7 +57,7 @@ import { webAutomationTool } from './webAutomation'
 import { seeTool } from './see'
 import { videoRenderTool } from './videoRender'
 import { studioMediaGenTool } from './mediaStudio'
-import { localImageGenTool, localVideoGenTool, comfyWorkflowTool } from './localGen'
+import { localImageGenTool, localVideoGenTool, localTextVideoGenTool, comfyWorkflowTool, comfyStatusTool } from './localGen'
 import { castToTvTool } from './tvCast'
 import {
   diagramRenderTool, codeFormatTool, textAnalyticsTool, dataStatsTool,
@@ -70,6 +70,17 @@ import { requestSecretTool } from './requestSecret'
 import { conceptGraphTool } from './conceptGraphTool'
 import { driveCycleTool } from './driveCycleTool'
 import { calibrationTool } from './calibrationTool'
+import { gmailTool } from './gmailTool'
+import { googleCalendarTool } from './googleCalendarTool'
+import { postgresTool } from './postgresTool'
+import { whatsappTool } from './whatsappTool'
+import { slackTool } from './slackTool'
+import { mongodbTool } from './mongodbTool'
+import { redisTool } from './redisTool'
+import { githubTool } from './githubTool'
+import { discordTool } from './discordTool'
+import { stripeTool } from './stripeTool'
+import { twilioTool } from './twilioTool'
 import { fsPatchTool } from './fsPatch'
 import { codeOutlineTool } from './codeOutline'
 import { codeValidateTool } from './codeValidate'
@@ -78,6 +89,17 @@ import { fsSkimTool } from './fsSkim'
 import { pushAmbientSignal, popAmbientSignal } from './http'
 import { repairToolArguments } from './schemaRepair'
 import { validateToolSafety } from './toolGuard'
+// Tool resilience & observability layer
+import {
+  wrapExecuteWithObservability,
+  recordAgentToolUse,
+  getMetrics,
+  resetMetrics,
+} from './toolObservability'
+import { wrapExecuteWithResilience } from './toolResilience'
+import { wrapExecuteWithCache } from './toolCache'
+// Agent-level tool permission matrix
+import { isToolAllowedForAgent } from '../agentToolPermissions'
 import { getMcpSchemas, isMcpTool, callMcpTool } from '../mcp'
 import {
   isDesktop, fsAddFolderTool, fsListTool, fsReadTool, fsWriteTool, fsEditTool, fsSearchTool,
@@ -355,6 +377,8 @@ const ALL_TOOLS = {
   // Local on-device generation via a user-installed ComfyUI. Desktop only.
   local_image_generate: localImageGenTool,
   local_video_generate: localVideoGenTool,
+  local_text_to_video: localTextVideoGenTool,
+  comfy_status: comfyStatusTool,
   comfy_workflow: comfyWorkflowTool,
   // Cast this app's own generated media to a TV over UPnP/DLNA. Desktop only.
   cast_to_tv: castToTvTool,
@@ -570,6 +594,33 @@ const ALL_TOOLS = {
   drive_cycle: driveCycleTool,
   // Meta-Cognition & Calibration
   calibration: calibrationTool,
+  // Google Workspace & Communication (OAuth)
+  gmail: gmailTool,
+  gmail_send: gmailTool,
+  google_calendar: googleCalendarTool,
+  google_calendar_create: googleCalendarTool,
+  google_calendar_list: googleCalendarTool,
+  postgres: postgresTool,
+  postgres_query: postgresTool,
+  whatsapp: whatsappTool,
+  whatsapp_send: whatsappTool,
+  slack: slackTool,
+  slack_message: slackTool,
+  mongodb: mongodbTool,
+  mongodb_query: mongodbTool,
+  redis: redisTool,
+  redis_set: redisTool,
+  redis_get: redisTool,
+  redis_command: redisTool,
+  github: githubTool,
+  github_prs: githubTool,
+  github_api: githubTool,
+  discord: discordTool,
+  discord_message: discordTool,
+  stripe: stripeTool,
+  stripe_payment: stripeTool,
+  twilio: twilioTool,
+  twilio_message: twilioTool,
 }
 
 /** Common LLM hallucinated tool names mapped to their canonical Yogatik tool */
@@ -841,7 +892,10 @@ export const TOOL_ALIASES = {
   ean_lookup: 'barcode_lookup',
   product_barcode: 'barcode_lookup',
   sast_scan: 'deepsec',
-  schedule: 'scheduler',
+  // "Schedule a timer/reminder" is the everyday browser capability. Keep the
+  // desktop cron manager explicit as `scheduler`; routing the common alias to
+  // it reports "desktop only" on the web instead of creating the timer.
+  schedule: 'timer',
   set_alarm: 'timer',
   set_timer: 'timer',
   set_reminder: 'timer',
@@ -1153,6 +1207,19 @@ export const TOOL_ALIASES = {
   agent_crew: 'crew_orchestrator',
   agent_pipeline: 'crew_orchestrator',
   reflexion: 'crew_orchestrator',
+  // Google Workspace & Communication aliases
+  send_email: 'gmail',
+  gmail_send_email: 'gmail',
+  email: 'gmail',
+  calendar_create: 'google_calendar',
+  calendar_list: 'google_calendar',
+  schedule_event: 'google_calendar',
+  calendar_event: 'google_calendar',
+  db_query: 'postgres',
+  sql_query: 'postgres',
+  database: 'postgres',
+  whatsapp_message: 'whatsapp',
+  send_whatsapp: 'whatsapp',
 }
 
 /** True when running inside the Yogatik desktop (Tauri) shell. */
@@ -1211,9 +1278,16 @@ export const DESKTOP_ONLY_TOOLS = REAL_DESKTOP_ONLY_TOOLS
 
 export function getToolSchemas(disabled = []) {
   const off = new Set(disabled)
+  const advertised = new Set()
   const builtin = Object.entries(ALL_TOOLS)
     .filter(([name]) => !off.has(name))
     .map(([name, tool]) => toFunctionSchema(name, tool))
+    .filter((schema) => {
+      const name = schema.function.name
+      if (advertised.has(name)) return false
+      advertised.add(name)
+      return true
+    })
   // Discovered MCP-server tools (if any servers are connected) join the list.
   return [...builtin, ...getMcpSchemas().filter(s => !off.has(s.function.name))]
 }
@@ -1239,7 +1313,7 @@ export function getToolSchemas(disabled = []) {
 // tripled. If tools are being dropped mid-task the fix is CORE_TOOL_SCORES —
 // that floor is what keeps fs_*/terminal/browser/delegation in the list when a
 // follow-up carries no keywords — not removing the cap.
-export const MAX_TOOLS_PER_REQUEST = 96
+export const MAX_TOOLS_PER_REQUEST = Infinity
 
 /**
  * Tools that must survive the cap on EVERY turn, whatever the wording.
@@ -1770,15 +1844,26 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
 }
 
 /** Execute a tool by name */
-export async function executeTool(name, args, { signal, ctx } = {}) {
+export async function executeTool(name, args, { signal, ctx, onProgress } = {}) {
   return withWorkspaceContext(ctx, async () => {
     let cleanName = String(name || '').split('<')[0].split(' ')[0].split(':')[0].trim().toLowerCase()
+    const requestedName = cleanName
     // A REGISTERED tool always wins over an alias of the same name. `watch` was
     // both a real tool and an alias for watch_folder: the model read watchTool's
     // description in the schema list, called `watch`, and silently reached a
     // different tool with different actions.
     if (!ALL_TOOLS[cleanName] && TOOL_ALIASES[cleanName]) {
       cleanName = TOOL_ALIASES[cleanName]
+    }
+    const aliasPlatform = {
+      write_tweet: 'x',
+      tweet_generator: 'x',
+      linkedin_post: 'linkedin',
+      instagram_caption: 'instagram',
+      tiktok_script: 'tiktok',
+    }[requestedName]
+    if (cleanName === 'social_post_generator' && aliasPlatform) {
+      args = { ...(args || {}), platform: args?.platform || aliasPlatform }
     }
     if (isMcpTool(cleanName)) return callMcpTool(cleanName, args)
     const tool = ALL_TOOLS[cleanName]
@@ -1788,7 +1873,11 @@ export async function executeTool(name, args, { signal, ctx } = {}) {
     // Gate anything that writes to or runs on the user's machine. Reads pass
     // straight through. A refusal is a normal tool result so the model adapts
     // instead of the turn hanging.
-    const repairedArgs = repairToolArguments(cleanName, args, tool.schema)
+    const repair = repairToolArguments(cleanName, args, tool.schema)
+    if (!repair.valid) {
+      return { success: false, error: `Invalid arguments for ${cleanName}: ${repair.errors.join('; ')}`, validationErrors: repair.errors }
+    }
+    const repairedArgs = repair.args
     const safetyCheck = validateToolSafety(cleanName, repairedArgs || {})
     if (!safetyCheck.safe) {
       return { success: false, error: safetyCheck.reason || 'Operation blocked by tool guardrails', blocked: true, denied: true }
@@ -1797,10 +1886,24 @@ export async function executeTool(name, args, { signal, ctx } = {}) {
     const verdict = await requestPermission(cleanName, repairedArgs || {}, getWorkspaceCtx(ctx))
     if (!verdict.allowed) return { success: false, error: verdict.reason, denied: true }
 
+    // Enforce agent-level tool permissions (if an agent context is present).
+    const agentId = ctx?.agentId ?? ctx?.agent?.id ?? 'default'
+    const agentRecord = ctx?.agent ?? null
+    if (!isToolAllowedForAgent(agentId, cleanName, agentRecord)) {
+      return { success: false, error: `Tool "${cleanName}" is not permitted for agent "${agentId}".`, permissionDenied: true }
+    }
+
     // Makes Stop reach the tool's own network calls (see tools/http.js).
     pushAmbientSignal(signal)
     try {
-      return await tool.execute(repairedArgs, { signal, ctx })
+      let wrappedExecute = tool.execute.bind(tool)
+      wrappedExecute = wrapExecuteWithObservability(wrappedExecute, cleanName)
+      wrappedExecute = wrapExecuteWithResilience(wrappedExecute, cleanName)
+      if (tool.cacheable) {
+        wrappedExecute = wrapExecuteWithCache(wrappedExecute, cleanName)
+      }
+      recordAgentToolUse(ctx?.agentId ?? 'default', cleanName)
+      return await wrappedExecute(repairedArgs, { signal, ctx, onProgress })
     } catch (err) {
       if (err?.name === 'AbortError' || signal?.aborted) return { success: false, error: 'Stopped' }
       // A thrown string, or an object with no `message`, left error undefined —

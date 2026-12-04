@@ -10,7 +10,6 @@ import { isDesktop, DESKTOP_ONLY_TOOLS } from './tools/localFs'
 import { getScoped, setScoped } from './chatScope'
 import { chunkText } from './retrieval'
 import { invalidateDocIndex } from './tools/documents'
-import { LIVE_MODELS } from './live/protocol'
 import { getCachedVision, looksVisionCapable, probeVision } from './vision/capability'
 import { getSharedSpeaker, stopSharedSpeaker } from './live/voice'
 import { DEFAULT_VOICE } from './video/speech'
@@ -406,15 +405,20 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
     if (routingReason) onStatus?.(`🎯 ${routingReason}`)
   }
   
-  const apiKey = await db.getSetting(`apikey_${provider}`)
-  model = normalizeModelName(model) || normalizeModelName(await db.getSetting(`model_${provider}`, ''))
+  // These IndexedDB reads are independent once routing has chosen a provider.
+  // Fetch together so a cold chat does not pay one storage round-trip at a time.
+  const [apiKey, storedModel, prefs] = await Promise.all([
+    db.getSetting(`apikey_${provider}`),
+    model ? Promise.resolve('') : db.getSetting(`model_${provider}`, ''),
+    db.getSetting('chat_prefs', {}),
+  ])
+  model = normalizeModelName(model) || normalizeModelName(storedModel)
   if (!model) {
     const provDef = getLLMProviders()[provider]
     model = normalizeModelName(provDef?.default_model) || normalizeModelName(provDef?.default) || normalizeModelName(provDef?.preferred?.[0]) || normalizeModelName(provDef?.models?.[0]) || ''
   }
 
   // Auto-route: choose per message from models measured as working.
-  const prefs = await db.getSetting('chat_prefs', {})
   if (prefs.auto_route && !body.model) {
     const routed = await routeModel(provider, body.message || '')
     if (routed) {
@@ -442,8 +446,7 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
   aborters.set(channel, controller)
   onStreamId?.(channel)
 
-  const prefs2 = await db.getSetting('chat_prefs', {})
-  const chain = prefs2.fallback === false || body.noFallback
+  const chain = prefs.fallback === false || body.noFallback
     ? [provider]
     : await getFallbackChain(provider)
   let latestCheckpoint = body.resumeCheckpoint || null
@@ -453,16 +456,27 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
       const pid = chain[i]
       const pDef = getLLMProviders()[pid]
       const isKeylessProv = pDef?.isLocal || pDef?.noKey || pDef?.isOllama || pid === 'ollama' || pid === 'local'
-      const key = i === 0 ? (apiKey || (isKeylessProv ? 'keyless' : '')) : await db.getSetting(`apikey_${pid}`)
+      const [storedKey, mdl] = i === 0
+        ? [apiKey, model]
+        : await Promise.all([
+            db.getSetting(`apikey_${pid}`),
+            db.getSetting(`model_${pid}`, ''),
+          ])
+      const key = storedKey || (isKeylessProv ? 'keyless' : '')
       if (!key && !isKeylessProv) continue
-      const mdl = i === 0 ? model : await db.getSetting(`model_${pid}`, '')
       let activeMdl = mdl
       const isLocalProvider = pDef?.isLocal
 
       let failure = null
       let produced = false
 
-      const { runAgent } = await getAgentModule()
+      const conversationScope = body.conversationId || body.channel || null
+      const [agentModule, initialToolMode, chatDisabledTools] = await Promise.all([
+        getAgentModule(),
+        isLocalProvider ? Promise.resolve('prompted') : getToolMode(pid, mdl),
+        getDisabledTools(conversationScope),
+      ])
+      const { runAgent } = agentModule
       await runAgent({
         provider: pid, apiKey: key, model: mdl,
         history: body.messages || [],
@@ -480,11 +494,11 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
         // prompted mode (text JSON protocol) so streamLocal never sees a
         // native `tools` array that breaks the small WebLLM engine.
         toolsEnabled: body.tools !== false && body.use_tools !== false,
-        initialToolMode: isLocalProvider ? 'prompted' : await getToolMode(pid, mdl),
+        initialToolMode,
         webEnabled: body.use_web_search !== false,
         // A caller (e.g. a sub-agent) can scope tools further via body.disabledTools.
         disabledTools: [...new Set([
-          ...(await getDisabledTools(body.conversationId || body.channel || null)),
+          ...chatDisabledTools,
           ...(body.disabledTools || []),
           ...(!isDesktop() ? DESKTOP_ONLY_TOOLS : []),
         ])],
@@ -553,7 +567,7 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
               persona: body.system_prompt || null,
               skipCritique: Boolean(body.skip_critique || (typeof body.channel === 'string' && body.channel.startsWith('subagent-'))),
               modelCanSee: (await getCachedVision(pid, fallbackMdl)) ?? looksVisionCapable(fallbackMdl),
-              localVisionEnabled: prefs2.local_vision !== false,
+              localVisionEnabled: prefs.local_vision !== false,
               onToolModeChange: (mode) => { setToolMode(pid, fallbackMdl, mode).catch(() => {}) },
               temperature: qualityParams.temperature ?? body.temperature ?? 0.7,
               maxTokens: body.maxTokens ?? body.max_tokens ?? null,
@@ -763,8 +777,8 @@ export async function hasAcceptedTerms(version) {
 }
 
 // ─── Live (face-to-face) ───
-// Realtime voice+video runs on Gemini's Live API over a websocket, which is a
-// different protocol from chat — hence its own config path.
+// Live uses the same provider/model configuration as chat with a Yogatik-owned
+// speech, agent, and response lifecycle.
 
 /** Confirm (once, cached) whether a model really accepts images. */
 export async function checkVision(providerId, model) {
@@ -781,66 +795,54 @@ export async function getVisionStatus(providerId, model) {
   }
 }
 
-/**
- * Pick the live engine based on the user's active provider.
- * If the active provider is Gemini, use the native realtime socket (true duplex, ~0.8s);
- * otherwise use the cascade engine (recognition → agent → synthesis) which works
- * with every provider including on-device local models.
- */
-export async function getLiveConfig() {
-  const prefs = await db.getSetting('chat_prefs', {})
-  const disabledTools = await getDisabledTools()
+/** Build a provider-neutral Live configuration from the chat's active provider. */
+export async function getLiveConfig({ provider: requestedProvider, model: requestedModel } = {}) {
+  const [prefs, disabledTools, activeProvider] = await Promise.all([
+    db.getSetting('chat_prefs', {}),
+    getDisabledTools(),
+    getActiveProvider(),
+  ])
 
-  const provider = await getActiveProvider()
-  const apiKey = await db.getSetting(`apikey_${provider}`)
-  const model = await db.getSetting(`model_${provider}`, '')
+  const provider = requestedProvider || activeProvider
+  const [apiKey, storedModel] = await Promise.all([
+    db.getSetting(`apikey_${provider}`),
+    db.getSetting(`model_${provider}`, ''),
+  ])
+  const model = requestedModel || storedModel
   const isLocal = !!getLLMProviders()[provider]?.isLocal
 
   if (!apiKey && !isLocal) {
     return { available: false, reason: 'no-key' }
   }
 
-  // Gemini native realtime: only when the user has actively chosen Gemini.
-  if (provider === 'gemini' && apiKey && prefs.live_engine !== 'cascade') {
-    return {
-      available: true, engine: 'gemini', provider: 'gemini', apiKey,
-      model: prefs.live_model || LIVE_MODELS[0],
-      voice: prefs.live_voice || 'Puck',
-      modelCanSee: true, disabledTools,
-    }
-  }
-
-  // Universal cascade: works with Groq, NVIDIA, OpenRouter, OpenAI, on-device, and custom providers.
+  // Live always uses Yogatik's provider-neutral speech → agent → speech stack.
   // A call is long-lived, so it carries its own fallback chain: a 429 ten
   // minutes in should switch provider, not hang up.
-  const fallbacks = []
-  for (const pid of await getFallbackChain(provider)) {
-    if (pid === provider) continue
+  const fallbackProviders = (await getFallbackChain(provider)).filter(pid => pid !== provider)
+  const fallbacks = (await Promise.all(fallbackProviders.map(async (pid) => {
     const pDef = getLLMProviders()[pid]
     const isKeylessProv = pDef?.isLocal || pDef?.noKey || pDef?.isOllama || pid === 'ollama' || pid === 'local'
-    const key = await db.getSetting(`apikey_${pid}`)
-    if (!key && !isKeylessProv) continue
-    const mdl = await db.getSetting(`model_${pid}`, '')
-    fallbacks.push({
+    const [key, mdl] = await Promise.all([
+      db.getSetting(`apikey_${pid}`),
+      db.getSetting(`model_${pid}`, ''),
+    ])
+    if (!key && !isKeylessProv) return null
+    return {
       provider: pid, apiKey: key || (isKeylessProv ? 'keyless' : ''), model: mdl,
       modelCanSee: (await getCachedVision(pid, mdl)) ?? looksVisionCapable(mdl),
-    })
-  }
+    }
+  }))).filter(Boolean)
 
   return {
     available: true, engine: 'cascade', provider, apiKey, model,
-    // Distinct from `live_voice`: that one holds a Gemini voice name, and the
-    // two namespaces do not overlap.
     voice: prefs.live_voice_local || DEFAULT_VOICE,
-    // Default to 'system' for ultra-low latency (<50ms) speech start
+    // Default to the system voice for a fast speech start
     voiceEngine: prefs.live_voice_engine === 'neural' ? 'neural' : 'system',
     fallbacks,
     modelCanSee: (await getCachedVision(provider, model)) ?? looksVisionCapable(model),
     disabledTools,
   }
 }
-
-export const LIVE_VOICES = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Aoede', 'Leda', 'Orus', 'Zephyr']
 
 // ─── Tool-calling mode per model ───
 // Learned once: a model that rejects a tools array keeps using the text
@@ -1934,11 +1936,10 @@ export async function routeModel(providerId, message) {
 
   // Only consider models with a recent successful probe; an unmeasured model
   // could be the 5-minute one.
-  const measured = []
-  for (const m of all) {
+  const measured = (await Promise.all(all.map(async (m) => {
     const st = await db.getSetting(statusKey(providerId, m))
-    if (st?.success) measured.push({ model: m, latencyMs: st.latencyMs ?? 9e9 })
-  }
+    return st?.success ? { model: m, latencyMs: st.latencyMs ?? 9e9 } : null
+  }))).filter(Boolean)
   if (!measured.length) return null
 
   const { prefer } = ROUTE_PREFS[kind] || ROUTE_PREFS.quick

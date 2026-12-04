@@ -72,8 +72,10 @@ self.addEventListener('fetch', (e) => {
         const resp = (await e.preloadResponse) || await fetch(req);
         if (resp && resp.ok) {
           const clone = resp.clone();
-          // Cache the actual HTML page requested, not just index.html
-          caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
+          // Keep the app shell available to the generic offline fallback while
+          // also caching a specifically requested route under its own URL.
+          const cacheKey = url.pathname === '/' ? '/index.html' : req;
+          caches.open(CACHE_NAME).then((c) => c.put(cacheKey, clone)).catch(() => {});
         }
         return resp;
       } catch {

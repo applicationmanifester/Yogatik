@@ -6,12 +6,13 @@
 // branches worth pinning) lives here where a test can reach it directly.
 //
 // ── WHAT THESE COVER, AND WHAT THEY DO NOT ─────────────────────────────────
-// Two graphs only, both using nodes that ship in ComfyUI CORE (no custom-node
-// install required):
+// Built-in graphs use nodes that ship in ComfyUI CORE (no custom nodes required):
 //   txt2img  — CheckpointLoaderSimple → CLIPTextEncode(x2) → EmptyLatentImage
 //              → KSampler → VAEDecode → SaveImage
 //   img2vid  — ImageOnlyCheckpointLoader → SVD_img2vid_Conditioning → KSampler
 //              → VAEDecode → SaveAnimatedWEBP
+//   text2video — UNETLoader + dual text encoders → EmptyHunyuanLatentVideo
+//                → temporal sampler → CreateVideo → SaveVideo MP4
 // img2vid needs an SVD checkpoint (e.g. svd_xt.safetensors) already placed in
 // ComfyUI's checkpoints folder, and animates a STILL IMAGE — it is not
 // text-to-video. It also outputs an animated WEBP, not MP4: MP4 muxing in
@@ -29,8 +30,12 @@ const DEFAULTS = {
     steps: 20, cfg: 2.5, sampler: 'euler', scheduler: 'karras', minCfg: 1,
   },
   textToVideo: {
-    width: 1024, height: 576, videoFrames: 16, fps: 8, motionScale: 7,
-    steps: 25, cfg: 7.5, sampler: 'euler', scheduler: 'karras',
+    width: 848, height: 480, videoFrames: 73, fps: 24, shift: 7, guidance: 6,
+    steps: 20, sampler: 'euler', scheduler: 'simple',
+  },
+  hunyuan15: {
+    width: 1280, height: 720, videoFrames: 121, fps: 24, shift: 7, guidance: 6,
+    steps: 20, sampler: 'euler', scheduler: 'simple',
   },
   animeTxt2Img: {
     width: 832, height: 1216, steps: 30, cfg: 7, sampler: 'euler_ancestral', scheduler: 'karras',
@@ -162,90 +167,78 @@ function buildImg2VidGraph(opts = {}) {
   return { graph, outputNodeId: '6', seed, width, height, fps, videoFrames }
 }
 
-/**
- * Build a text-to-video API-format graph (AnimateDiff / HunyuanVideo style).
- * Requires a text-to-video capable checkpoint loaded in ComfyUI.
- *
- * Pipeline:
- *   CheckpointLoaderSimple → CLIPTextEncode(pos/neg) → EmptyLatentImage
- *   → [optional LoRA stack] → KSampler → VAEDecode → SaveAnimatedWEBP
- */
+/** Build a native HunyuanVideo text-to-video graph (not a batch of stills). */
 function buildTextToVideoGraph(opts = {}) {
-  const o = { ...DEFAULTS.textToVideo, ...opts }
-  if (!o.checkpoint) throw new Error('checkpoint is required — pick a text-to-video capable model')
+  const isHunyuan15 = /hunyuan.*(?:1[._]?5|15)/i.test(opts.diffusionModel || '')
+  const defaults = isHunyuan15 ? DEFAULTS.hunyuan15 : DEFAULTS.textToVideo
+  const o = { ...defaults, ...opts }
+  if (!o.diffusionModel || !o.clipL || !o.textEncoder || !o.vae) {
+    throw new Error('diffusionModel, clipL, textEncoder, and vae are required HunyuanVideo model files')
+  }
   if (!o.prompt || !String(o.prompt).trim()) throw new Error('prompt is required')
 
-  const width = Math.max(64, Math.min(1280, Math.round(Number(o.width) || DEFAULTS.textToVideo.width)))
-  const height = Math.max(64, Math.min(1280, Math.round(Number(o.height) || DEFAULTS.textToVideo.height)))
-  const videoFrames = Math.max(2, Math.min(120, Math.round(Number(o.videoFrames) || DEFAULTS.textToVideo.videoFrames)))
-  const fps = Math.max(1, Math.min(30, Math.round(Number(o.fps) || DEFAULTS.textToVideo.fps)))
-  const motionScale = Math.max(0, Math.min(100, Number(o.motionScale ?? DEFAULTS.textToVideo.motionScale)))
+  const width = Math.max(256, Math.min(1280, Math.round(Number(o.width) || defaults.width)))
+  const height = Math.max(256, Math.min(1280, Math.round(Number(o.height) || defaults.height)))
+  const videoFrames = Math.max(9, Math.min(129, Math.round(Number(o.videoFrames) || defaults.videoFrames)))
+  const fps = Math.max(1, Math.min(60, Math.round(Number(o.fps) || defaults.fps)))
+  const shift = Math.max(0, Math.min(20, Number(o.shift ?? DEFAULTS.textToVideo.shift)))
+  const guidance = Math.max(0, Math.min(20, Number(o.guidance ?? DEFAULTS.textToVideo.guidance)))
   const steps = Math.max(1, Math.min(100, Math.round(Number(o.steps) || DEFAULTS.textToVideo.steps)))
-  const cfg = Math.max(0, Math.min(30, Number(o.cfg) ?? DEFAULTS.textToVideo.cfg))
   const seed = Number.isFinite(o.seed) ? Math.max(0, Math.round(o.seed)) : randomSeed()
 
+  if (isHunyuan15) {
+    const cfg = Math.max(0, Math.min(20, Number(o.guidance ?? DEFAULTS.hunyuan15.guidance)))
+    const isImageToVideo = !!o.imageName
+    if (isImageToVideo && !o.clipVisionModel) throw new Error('clipVisionModel is required for Hunyuan Video 1.5 image-to-video')
+    const graph = {
+      '1': { class_type: 'UNETLoader', inputs: { unet_name: o.diffusionModel, weight_dtype: o.weightDtype || 'default' } },
+      '2': { class_type: 'DualCLIPLoader', inputs: { clip_name1: o.clipL, clip_name2: o.textEncoder, type: 'hunyuan_video_15', device: 'default' } },
+      '3': { class_type: 'VAELoader', inputs: { vae_name: o.vae } },
+      '4': { class_type: 'CLIPTextEncode', inputs: { text: String(o.prompt), clip: ['2', 0] } },
+      '5': { class_type: 'CLIPTextEncode', inputs: { text: String(o.negativePrompt || ''), clip: ['2', 0] } },
+      '6': { class_type: 'ModelSamplingSD3', inputs: { model: ['1', 0], shift } },
+      '7': { class_type: 'CFGGuider', inputs: { model: ['6', 0], positive: [isImageToVideo ? '10' : '4', 0], negative: [isImageToVideo ? '10' : '5', 1], cfg } },
+      '8': { class_type: 'RandomNoise', inputs: { noise_seed: seed } },
+      '9': { class_type: 'KSamplerSelect', inputs: { sampler_name: o.sampler || DEFAULTS.hunyuan15.sampler } },
+      '11': { class_type: 'BasicScheduler', inputs: { model: ['6', 0], scheduler: o.scheduler || DEFAULTS.hunyuan15.scheduler, steps, denoise: 1 } },
+      '12': { class_type: 'SamplerCustomAdvanced', inputs: { noise: ['8', 0], guider: ['7', 0], sampler: ['9', 0], sigmas: ['11', 0], latent_image: [isImageToVideo ? '10' : '13', isImageToVideo ? 2 : 0] } },
+      '14': { class_type: 'VAEDecode', inputs: { samples: ['12', 0], vae: ['3', 0] } },
+      '15': { class_type: 'CreateVideo', inputs: { images: ['14', 0], fps } },
+      '16': { class_type: 'SaveVideo', inputs: { video: ['15', 0], filename_prefix: 'yogatik_video', format: 'mp4', codec: 'h264' } },
+    }
+    if (isImageToVideo) {
+      graph['10'] = { class_type: 'HunyuanVideo15ImageToVideo', inputs: {
+        positive: ['4', 0], negative: ['5', 0], vae: ['3', 0], start_image: ['18', 0],
+        clip_vision_output: ['19', 0], width, height, length: videoFrames, batch_size: 1,
+      } }
+      graph['17'] = { class_type: 'CLIPVisionLoader', inputs: { clip_name: o.clipVisionModel } }
+      graph['18'] = { class_type: 'LoadImage', inputs: { image: o.imageName } }
+      graph['19'] = { class_type: 'CLIPVisionEncode', inputs: { clip_vision: ['17', 0], image: ['18', 0], crop: 'center' } }
+    } else {
+      graph['13'] = { class_type: 'EmptyHunyuanVideo15Latent', inputs: { width, height, length: videoFrames, batch_size: 1 } }
+    }
+    return { graph, outputNodeId: '16', seed, width, height, fps, videoFrames, referenceConditioned: isImageToVideo }
+  }
+
   const graph = {
-    '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: o.checkpoint } },
-    '2': { class_type: 'CLIPTextEncode', inputs: { text: String(o.prompt), clip: ['1', 1] } },
-    '3': { class_type: 'CLIPTextEncode', inputs: { text: String(o.negative || ''), clip: ['1', 1] } },
-    '4': { class_type: 'EmptyLatentImage', inputs: { width, height, batch_size: videoFrames } },
-    '5': {
-      class_type: 'KSampler',
-      inputs: {
-        seed,
-        steps,
-        cfg,
-        sampler_name: o.sampler || DEFAULTS.textToVideo.sampler,
-        scheduler: o.scheduler || DEFAULTS.textToVideo.scheduler,
-        denoise: o.denoise ?? DEFAULTS.txt2img.denoise,
-        model: ['1', 0], positive: ['2', 0], negative: ['3', 0], latent_image: ['4', 0],
-      },
-    },
-    '6': { class_type: 'VAEDecode', inputs: { samples: ['5', 0], vae: ['1', 2] } },
-    '7': {
-      class_type: 'SaveAnimatedWEBP',
-      inputs: { images: ['6', 0], filename_prefix: 'yogatik_video', fps,
-                lossless: false, quality: 90, method: 'default' },
-    },
+    '1': { class_type: 'UNETLoader', inputs: { unet_name: o.diffusionModel, weight_dtype: o.weightDtype || 'default' } },
+    '2': { class_type: 'DualCLIPLoader', inputs: { clip_name1: o.clipL, clip_name2: o.textEncoder, type: 'hunyuan_video', device: 'default' } },
+    '3': { class_type: 'VAELoader', inputs: { vae_name: o.vae } },
+    '4': { class_type: 'CLIPTextEncode', inputs: { text: String(o.prompt), clip: ['2', 0] } },
+    '5': { class_type: 'FluxGuidance', inputs: { conditioning: ['4', 0], guidance } },
+    '6': { class_type: 'ModelSamplingSD3', inputs: { model: ['1', 0], shift } },
+    '7': { class_type: 'BasicGuider', inputs: { model: ['6', 0], conditioning: ['5', 0] } },
+    '8': { class_type: 'RandomNoise', inputs: { noise_seed: seed } },
+    '9': { class_type: 'KSamplerSelect', inputs: { sampler_name: o.sampler || DEFAULTS.textToVideo.sampler } },
+    '10': { class_type: 'BasicScheduler', inputs: { model: ['6', 0], scheduler: o.scheduler || DEFAULTS.textToVideo.scheduler, steps, denoise: 1 } },
+    '11': { class_type: 'EmptyHunyuanLatentVideo', inputs: { width, height, length: videoFrames, batch_size: 1 } },
+    '12': { class_type: 'SamplerCustomAdvanced', inputs: { noise: ['8', 0], guider: ['7', 0], sampler: ['9', 0], sigmas: ['10', 0], latent_image: ['11', 0] } },
+    '13': { class_type: 'VAEDecodeTiled', inputs: { samples: ['12', 0], vae: ['3', 0], tile_size: 256, overlap: 64, temporal_size: 64, temporal_overlap: 8 } },
+    '14': { class_type: 'CreateVideo', inputs: { images: ['13', 0], fps } },
+    '15': { class_type: 'SaveVideo', inputs: { video: ['14', 0], filename_prefix: 'yogatik_video', format: 'mp4', codec: 'h264' } },
   }
 
-  // ── optional LoRA stack ──
-  // Each lora entry = { name, strength_model?, strength_clip? }
-  // Chained via ComfyUI core LoadLoRA nodes before KSampler.
-  if (Array.isArray(o.loras) && o.loras.length) {
-    let modelInput = ['1', 0]
-    let clipInput = ['1', 1]
-    let lastLoraNodeId = null
-    o.loras.forEach((lora, i) => {
-      const lid = String(50 + i)
-      graph[lid] = {
-        class_type: 'LoadLoRA',
-        inputs: {
-          lora_name: lora.name,
-          strength_model: Math.max(0, Math.min(1, lora.strength_model ?? o.loraStrength ?? 0.8)),
-          strength_clip: Math.max(0, Math.min(1, lora.strength_clip ?? o.loraStrength ?? 0.8)),
-          model: modelInput,
-          clip: clipInput,
-        },
-      }
-      modelInput = [lid, 0]
-      clipInput = [lid, 1]
-      lastLoraNodeId = lid
-    })
-    // Patch KSampler and CLIP encoders to use LoRA output
-    graph['5'].inputs.model = modelInput
-    graph['5'].inputs.positive = clipInput
-    graph['5'].inputs.negative = clipInput
-    // Save node reads from VAEDecode (unchanged)
-    graph['6'].inputs.samples = ['5', 0]
-    graph['7'].inputs.images = ['6', 0]
-    const outputNodeId = String(Number(lastLoraNodeId) + 1)
-    return { graph, outputNodeId,
-             seed, width, height, fps, videoFrames }
-  }
-
-  return { graph, outputNodeId: '7',
-           seed, width, height, fps, videoFrames }
+  return { graph, outputNodeId: '15', seed, width, height, fps, videoFrames }
 }
 
 /**
@@ -336,6 +329,19 @@ function parseObjectInfo(objectInfo) {
     // conflating the two would offer an SD checkpoint where an SVD one is
     // required, and img2vid would fail opaquely mid-run instead of up front.
     svdCheckpoints: enumAt('ImageOnlyCheckpointLoader', 'ckpt_name'),
+    videoModels: {
+      diffusionModels: enumAt('UNETLoader', 'unet_name'),
+      textEncoders1: enumAt('DualCLIPLoader', 'clip_name1'),
+      textEncoders2: enumAt('DualCLIPLoader', 'clip_name2'),
+      vaes: enumAt('VAELoader', 'vae_name'),
+      clipVisionModels: enumAt('CLIPVisionLoader', 'clip_name'),
+      hasHunyuanLatent: !!objectInfo?.EmptyHunyuanLatentVideo,
+      hasHunyuan15Latent: !!objectInfo?.EmptyHunyuanVideo15Latent,
+      hasHunyuan15ImageToVideo: !!objectInfo?.HunyuanVideo15ImageToVideo,
+      hasClipVisionEncode: !!objectInfo?.CLIPVisionEncode,
+      hasVideoSave: !!objectInfo?.SaveVideo,
+      hasCreateVideo: !!objectInfo?.CreateVideo,
+    },
     samplers: enumAt('KSampler', 'sampler_name'),
     schedulers: enumAt('KSampler', 'scheduler'),
   }

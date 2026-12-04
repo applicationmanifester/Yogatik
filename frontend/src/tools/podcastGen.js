@@ -10,6 +10,7 @@
 import { synthesizeElevenLabs, getElevenLabsApiKey, DEFAULT_ELEVENLABS_VOICE } from './elevenLabs'
 import { synthesize, cleanForSpeech, VOICES, DEFAULT_VOICE, SAMPLE_RATE } from '../video/speech'
 import { saveMedia, getSetting } from '../db'
+import { encodeWav, encodeMp3 } from './textToAudio'
 
 const DEFAULT_HOST_VOICE_ELEVEN = '21m00Tcm4TlvDq8ikWAM' // Rachel (Calm host)
 const DEFAULT_GUEST_VOICE_ELEVEN = 'pNInz6obpgDQGcFmaJgB' // Adam (Smooth co-host)
@@ -17,32 +18,13 @@ const DEFAULT_GUEST_VOICE_ELEVEN = 'pNInz6obpgDQGcFmaJgB' // Adam (Smooth co-hos
 const DEFAULT_HOST_VOICE_KOKORO = 'af_heart'
 const DEFAULT_GUEST_VOICE_KOKORO = 'am_adam'
 
-/** Float32 PCM → 16-bit mono WAV Blob */
-function encodeWav(pcm, sampleRate) {
-  const n = pcm.length
-  const buf = new ArrayBuffer(44 + n * 2)
-  const v = new DataView(buf)
-  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)) }
-  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ')
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true)
-  v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * 2, true)
-  v.setUint16(32, 2, true); v.setUint16(34, 16, true)
-  str(36, 'data'); v.setUint32(40, n * 2, true)
-  let o = 44
-  for (let i = 0; i < n; i++) {
-    const s = Math.max(-1, Math.min(1, pcm[i]))
-    v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true)
-    o += 2
-  }
-  return new Blob([buf], { type: 'audio/wav' })
-}
-
 export const podcastGenerateTool = {
   schema: {
     description:
       'Generate a multi-speaker audio podcast / conversational overview (Host & Guest discussion) ' +
       'from a topic or script using studio ElevenLabs voices or on-device neural voices. ' +
-      'Produces a complete playable and downloadable podcast audio file.',
+      'Produces a complete playable and downloadable podcast audio file. ' +
+      'ElevenLabs v3 supports emotion/style per speaker, voice cloning, and SSML.',
     parameters: {
       type: 'object',
       properties: {
@@ -54,17 +36,46 @@ export const podcastGenerateTool = {
             type: 'object',
             properties: {
               speaker: { type: 'string', enum: ['Host', 'Guest'], description: 'Speaker role: Host or Guest' },
-              text: { type: 'string', description: 'Spoken line' },
+              text: { type: 'string', description: 'Spoken line. Supports SSML when using ElevenLabs.' },
+              // Per-line ElevenLabs v3 overrides
+              voice_id: { type: 'string', description: 'ElevenLabs voice ID override for this line' },
+              emotion: { type: 'string', description: 'Emotion hint (happy, sad, angry, calm, excited, whisper)' },
+              stability: { type: 'number', minimum: 0, maximum: 1 },
+              similarity_boost: { type: 'number', minimum: 0, maximum: 1 },
+              style: { type: 'number', minimum: 0, maximum: 1 },
             },
             required: ['speaker', 'text'],
           },
         },
         engine: { type: 'string', enum: ['elevenlabs', 'kokoro', 'auto'], description: 'Speech engine preference' },
+        // Global ElevenLabs v3 settings
+        stability: { type: 'number', minimum: 0, maximum: 1, description: 'Global stability (default 0.5)' },
+        similarity_boost: { type: 'number', minimum: 0, maximum: 1, description: 'Global similarity boost (default 0.75)' },
+        style: { type: 'number', minimum: 0, maximum: 1, description: 'Global style exaggeration (default 0)' },
+        use_speaker_boost: { type: 'boolean', description: 'Global speaker boost (default true)' },
+        host_voice_id: { type: 'string', description: 'ElevenLabs voice ID for Host (overrides default)' },
+        guest_voice_id: { type: 'string', description: 'ElevenLabs voice ID for Guest (overrides default)' },
+        host_voice_clone_id: { type: 'string', description: 'ElevenLabs professional voice clone ID for Host' },
+        guest_voice_clone_id: { type: 'string', description: 'ElevenLabs professional voice clone ID for Guest' },
+        output_format: { type: 'string', enum: ['wav', 'mp3'], description: 'Output format (default mp3 for ElevenLabs, wav for Kokoro)' },
       },
       required: ['title', 'dialogue'],
     },
   },
-  async execute({ title, dialogue, engine = 'auto' }) {
+  async execute({
+    title,
+    dialogue,
+    engine = 'auto',
+    stability = 0.5,
+    similarity_boost = 0.75,
+    style = 0,
+    use_speaker_boost = true,
+    host_voice_id,
+    guest_voice_id,
+    host_voice_clone_id,
+    guest_voice_clone_id,
+    output_format,
+  }) {
     if (!Array.isArray(dialogue) || dialogue.length === 0) {
       return { success: false, error: 'Dialogue must be an array of speaker turns.' }
     }
@@ -75,27 +86,74 @@ export const podcastGenerateTool = {
     // ElevenLabs multi-speaker audio path
     if (useEleven) {
       try {
-        const hostVoice = (await getSetting('voice_elevenlabs_host_id')) || DEFAULT_HOST_VOICE_ELEVEN
-        const guestVoice = (await getSetting('voice_elevenlabs_guest_id')) || DEFAULT_GUEST_VOICE_ELEVEN
+        const defaultHostVoice = (await getSetting('voice_elevenlabs_host_id')) || DEFAULT_HOST_VOICE_ELEVEN
+        const defaultGuestVoice = (await getSetting('voice_elevenlabs_guest_id')) || DEFAULT_GUEST_VOICE_ELEVEN
 
         const audioBlobs = []
         for (const line of dialogue) {
-          const cleanText = cleanForSpeech(line.text)
+          const cleanText = line.ssml === true
+            ? String(line.text ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+            : cleanForSpeech(line.text)
           if (!cleanText) continue
-          const vId = line.speaker?.toLowerCase() === 'guest' ? guestVoice : hostVoice
+
+          const isGuest = line.speaker?.toLowerCase() === 'guest'
+          const voiceId = line.voice_id || (isGuest ? guest_voice_id || defaultGuestVoice : host_voice_id || defaultHostVoice)
+          const voiceCloneId = isGuest ? guest_voice_clone_id : host_voice_clone_id
+
           const res = await synthesizeElevenLabs({
             text: cleanText,
-            voiceId: vId,
+            voiceId,
             apiKey: elevenLabsKey,
+            stability: line.stability ?? stability,
+            similarityBoost: line.similarity_boost ?? similarity_boost,
+            style: line.style ?? style,
+            useSpeakerBoost: use_speaker_boost,
+            emotion: line.emotion,
+            voiceCloneId,
+            outputFormat: output_format,
+            ssml: line.ssml === true,
           })
           if (res?.blob) audioBlobs.push(res.blob)
         }
 
         if (audioBlobs.length > 0) {
-          const mergedBlob = new Blob(audioBlobs, { type: 'audio/mpeg' })
-          const filename = `podcast-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}.mp3`
+          // MP3 frames can be concatenated, but WAV files each contain a RIFF
+          // header. Joining WAV blobs makes only the first turn playable.
+          let mergedBlob
+          let mime
+          let ext
+          if (output_format === 'wav') {
+            const buffers = await Promise.all(audioBlobs.map(blob => blob.arrayBuffer()))
+            const decoded = await Promise.all(buffers.map(async data => {
+              const context = new (window.AudioContext || window.webkitAudioContext)()
+              try {
+                const audio = await context.decodeAudioData(data.slice(0))
+                const channel = audio.getChannelData(0)
+                return { channel: new Float32Array(channel), rate: audio.sampleRate }
+              } finally { await context.close() }
+            }))
+            const rate = decoded[0].rate
+            const resampled = decoded.map(({ channel, rate: sourceRate }) => {
+              if (sourceRate === rate) return channel
+              const length = Math.round(channel.length * rate / sourceRate)
+              const out = new Float32Array(length)
+              for (let i = 0; i < length; i++) out[i] = channel[Math.min(channel.length - 1, Math.round(i * sourceRate / rate))]
+              return out
+            })
+            const gap = new Float32Array(Math.round(rate * 0.22))
+            const total = resampled.reduce((n, part) => n + part.length, 0) + gap.length * Math.max(0, resampled.length - 1)
+            const pcm = new Float32Array(total)
+            let offset = 0
+            resampled.forEach((part, i) => { pcm.set(part, offset); offset += part.length; if (i < resampled.length - 1) { pcm.set(gap, offset); offset += gap.length } })
+            mergedBlob = encodeWav(pcm, rate)
+            mime = 'audio/wav'; ext = 'wav'
+          } else {
+            mime = 'audio/mpeg'; ext = 'mp3'
+            mergedBlob = new Blob(audioBlobs, { type: mime })
+          }
+          const filename = `podcast-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}.${ext}`
           let mediaId = null
-          try { mediaId = await saveMedia({ blob: mergedBlob, mime: 'audio/mpeg', filename }) } catch {}
+          try { mediaId = await saveMedia({ blob: mergedBlob, mime, filename }) } catch {}
 
           return {
             success: true,
@@ -105,7 +163,7 @@ export const podcastGenerateTool = {
             media_id: mediaId,
             audio_url: URL.createObjectURL(mergedBlob),
             filename,
-            mime: 'audio/mpeg',
+            mime,
             speaker_count: 2,
             turns: dialogue.length,
             bytes: mergedBlob.size,
@@ -122,19 +180,24 @@ export const podcastGenerateTool = {
       const hostVoice = DEFAULT_HOST_VOICE_KOKORO
       const guestVoice = DEFAULT_GUEST_VOICE_KOKORO
       let sampleRate = SAMPLE_RATE
+      let hasPreviousLine = false
       const pcmParts = []
-      const silence = new Float32Array(Math.round(sampleRate * 0.25)) // 250ms gap between speakers
 
       for (let i = 0; i < dialogue.length; i++) {
         const line = dialogue[i]
-        const cleanText = cleanForSpeech(line.text)
+        // SSML is an ElevenLabs-only format; local narration should still
+        // produce speech from its text nodes when that cloud path is absent.
+        const cleanText = line.ssml === true
+          ? String(line.text ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+          : cleanForSpeech(line.text)
         if (!cleanText) continue
         const vId = line.speaker?.toLowerCase() === 'guest' ? guestVoice : hostVoice
         const { pcm, sampleRate: sr } = await synthesize(cleanText, { voice: vId })
         if (pcm?.length) {
-          pcmParts.push(pcm)
-          if (i < dialogue.length - 1) pcmParts.push(silence)
           sampleRate = sr || sampleRate
+          if (hasPreviousLine) pcmParts.push(new Float32Array(Math.round(sampleRate * 0.25)))
+          pcmParts.push(pcm)
+          hasPreviousLine = true
         }
       }
 
@@ -147,10 +210,13 @@ export const podcastGenerateTool = {
       let off = 0
       for (const p of pcmParts) { merged.set(p, off); off += p.length }
 
-      const blob = encodeWav(merged, sampleRate)
-      const filename = `podcast-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}.wav`
+      const outFormat = output_format || 'wav'
+      const blob = outFormat === 'mp3' ? await encodeMp3(merged, sampleRate) : encodeWav(merged, sampleRate)
+      const ext = outFormat === 'mp3' ? 'mp3' : 'wav'
+      const mime = outFormat === 'mp3' ? 'audio/mpeg' : 'audio/wav'
+      const filename = `podcast-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}.${ext}`
       let mediaId = null
-      try { mediaId = await saveMedia({ blob, mime: 'audio/wav', filename }) } catch {}
+      try { mediaId = await saveMedia({ blob, mime, filename }) } catch {}
 
       return {
         success: true,
@@ -160,7 +226,7 @@ export const podcastGenerateTool = {
         media_id: mediaId,
         audio_url: URL.createObjectURL(blob),
         filename,
-        mime: 'audio/wav',
+        mime,
         duration_sec: Number((merged.length / sampleRate).toFixed(1)),
         speaker_count: 2,
         turns: dialogue.length,

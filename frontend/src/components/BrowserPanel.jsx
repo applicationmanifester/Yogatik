@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react'
 import {
   ExternalLink, X, ArrowLeft, ArrowRight, RotateCw, Plus,
   ZoomIn, ZoomOut, Search, Download, FolderOpen, Eye, Layers, Check, Sparkles, Compass, RefreshCw,
-  Crosshair, Smartphone,
+  Crosshair, Smartphone, Globe, Bookmark, History, Copy, Star, Pin, Volume2, VolumeX, Menu, ChevronDown,
 } from 'lucide-react'
 
 const sessionKeyFor = (conversationId) => conversationId || '__default__'
@@ -49,6 +49,8 @@ export function BrowserPanel({ conversationId, url, onPopOut, onClose, occluded 
   const addrRef = useRef(null)
   const findRef = useRef(null)
   const downloadsWrapRef = useRef(null)
+  const tabMenuRef = useRef(null)
+  const bookmarksWrapRef = useRef(null)
   const initialUrl = url || 'https://yogatik.web.app/browser'
   const [addrValue, setAddrValue] = useState(initialUrl)
   const [nav, setNav] = useState({
@@ -68,6 +70,21 @@ export function BrowserPanel({ conversationId, url, onPopOut, onClose, occluded 
   const [indexState, setIndexState] = useState(null) // null | 'indexing' | 'indexed' | 'error'
   const [pickingElement, setPickingElement] = useState(false)
   const [viewportPreset, setViewportPreset] = useState('fill')
+
+  // Tab context menu state
+  const [tabMenu, setTabMenu] = useState(null) // { tabId, x, y }
+
+  // Bookmarks & History state
+  const [bookmarksOpen, setBookmarksOpen] = useState(false)
+  const [bookmarksTab, setBookmarksTab] = useState('bookmarks') // 'bookmarks' | 'history'
+  const [bookmarks, setBookmarks] = useState([])
+  const [history, setHistory] = useState([])
+
+  // Session restore state
+  const [savedSession, setSavedSession] = useState(null)
+
+  // Favicon cache
+  const [favicons, setFavicons] = useState({})
 
   const handlePickElement = async () => {
     const b = br()
@@ -128,134 +145,31 @@ export function BrowserPanel({ conversationId, url, onPopOut, onClose, occluded 
     const requestId = ++inspectorRequestRef.current
     if (!b?.inspect) {
       setDomNodes([])
-      setInspectionError('Live page inspection is available in the Yogatik desktop browser.')
+      setInspectionError('Browser bridge not available (web build)')
       return
     }
     setInspectionLoading(true)
     setInspectionError('')
     try {
-      const result = await b.inspect({ conversationId, tabId: nav.activeTabId })
+      const res = await b.inspect({ conversationId, tabId: nav.activeTabId })
       if (requestId !== inspectorRequestRef.current) return
-      if (!result?.success) throw new Error(result?.error || 'Could not inspect this page.')
-      setDomNodes(result.nodes || [])
-      setInspectionError(result.truncated ? 'Showing the first 160 visible page elements.' : '')
-    } catch (error) {
-      if (requestId !== inspectorRequestRef.current) return
-      setDomNodes([])
-      setInspectionError(error?.message || 'Could not inspect this page.')
+      if (res?.success) {
+        setDomNodes(res.nodes || [])
+      } else {
+        setInspectionError(res?.error || 'Inspection failed')
+        setDomNodes([])
+      }
+    } catch (err) {
+      if (requestId === inspectorRequestRef.current) {
+        setInspectionError(err?.message || String(err))
+        setDomNodes([])
+      }
     } finally {
       if (requestId === inspectorRequestRef.current) setInspectionLoading(false)
     }
   }, [conversationId, nav.activeTabId])
 
-  useEffect(() => {
-    if (!inspectorOpen || inspectorTab !== 'tree' || nav.loading) return
-    inspectCurrentPage()
-    return () => { inspectorRequestRef.current++ }
-  }, [inspectorOpen, inspectorTab, nav.activeTabId, nav.url, nav.loading, inspectCurrentPage])
-
-  const report = useCallback(() => {
-    const b = br()
-    const el = holeRef.current
-    if (!b || !el) return
-    const r = el.getBoundingClientRect()
-    // setBounds takes DIPs and getBoundingClientRect is already in CSS px, which
-    // equal DIPs — so no scaling, only rounding.
-    b.setBounds({
-      conversationId,
-      x: Math.round(r.left),
-      y: Math.round(r.top),
-      width: Math.round(r.width),
-      height: Math.round(r.height),
-    })
-  }, [conversationId])
-
-  useEffect(() => {
-    report()
-    const ro = new ResizeObserver(report)
-    if (holeRef.current) ro.observe(holeRef.current)
-    window.addEventListener('resize', report)
-    return () => { ro.disconnect(); window.removeEventListener('resize', report) }
-  }, [report])
-
-  // Any overlay that should cover this panel would be painted UNDER the native
-  // view, so detach it while one is open.
-  useEffect(() => {
-    const b = br()
-    if (!b) return
-    b.setDetached({ conversationId, detached: !!occluded })
-  }, [occluded, conversationId])
-
-  // Unmounting leaves the session alive (the model may still be working), but the
-  // view must stop painting over an app that no longer shows a panel.
-  useEffect(() => {
-    return () => {
-      const b = br()
-      if (b) b.setDetached({ conversationId, detached: true })
-    }
-  }, [conversationId])
-
-  // Toolbar state: seeded once via a real pull (getNavState — window mode has
-  // its own chrome document main can push into directly with executeJavaScript;
-  // this panel IS the main renderer, so it gets one IPC event channel instead
-  // of polling), then kept live by subscribing to every push after.
-  useEffect(() => {
-    const b = br()
-    if (!b) return
-    let cancelled = false
-    b.getNavState?.({ conversationId }).then((res) => {
-      if (cancelled || !res) return
-      setNav(res)
-      if (document.activeElement !== addrRef.current) setAddrValue(res.url || '')
-    }).catch(() => {})
-    const unsub = b.onNavState?.((payload) => {
-      if (!payload || payload.conversationId !== conversationId) return
-      setNav(payload)
-      if (document.activeElement !== addrRef.current) setAddrValue(payload.url || '')
-    })
-    return () => { cancelled = true; unsub?.() }
-  }, [conversationId])
-
-  // Ctrl/Cmd+F inside the PAGE never reaches this component — the page is a
-  // separate top-level browsing context — so main intercepts it there and
-  // pushes this event to open OUR find bar.
-  useEffect(() => {
-    const b = br()
-    if (!b) return
-    const unsub = b.onOpenFind?.((payload) => {
-      if (!payload || payload.conversationId !== conversationId) return
-      setFindOpen(true)
-    })
-    return () => unsub?.()
-  }, [conversationId])
-
-  useEffect(() => {
-    if (findOpen) { setTimeout(() => findRef.current?.focus(), 0); return }
-    br()?.findStop({ conversationId })
-    setFindText('')
-    setFindResult({ matches: 0, activeMatchOrdinal: 0 })
-  }, [findOpen])
-
-  // Downloads: seeded via a pull, then kept live via push — same shape as nav
-  // state. Scoped by session key, since the record on the main-process side
-  // carries the RAW key ('__default__' for no conversation) rather than the
-  // null this component uses for the same case.
-  useEffect(() => {
-    const b = br()
-    if (!b) return
-    let cancelled = false
-    const key = sessionKeyFor(conversationId)
-    b.downloads?.({ conversationId }).then((res) => {
-      if (cancelled || !res?.success) return
-      setDownloads(res.downloads || [])
-    }).catch(() => {})
-    const unsub = b.onDownload?.((rec) => {
-      if (!rec || rec.sessionKey !== key) return
-      setDownloads((prev) => [rec, ...prev.filter((d) => d.id !== rec.id)].slice(0, 50))
-    })
-    return () => { cancelled = true; unsub?.() }
-  }, [conversationId])
-
+  // ── Navigation & Tab Management ──
   const goBack = () => br()?.history({ conversationId, direction: 'back' })
   const goForward = () => br()?.history({ conversationId, direction: 'forward' })
   const doReload = () => br()?.reload({ conversationId })
@@ -346,6 +260,21 @@ export function BrowserPanel({ conversationId, url, onPopOut, onClose, occluded 
     addrRef.current?.blur()
   }
 
+  // The in-app view is a WebContentsView with its own session. A link the user
+  // wants to keep, share or sign into elsewhere belongs in their REAL browser,
+  // not in this isolated tab — and there was no way to get it there except
+  // retyping the URL from the address bar.
+  const openInDefaultBrowser = () => {
+    const u = nav.url || url
+    if (!u || /^(about:|yogatik:)/.test(u)) return
+    const desktop = typeof window !== 'undefined' ? window.__YOGATIK_DESKTOP__ : null
+    if (desktop?.openExternal) {
+      try { Promise.resolve(desktop.openExternal(u)).catch(() => {}) } catch { /* bridge failed */ }
+      return
+    }
+    try { window.open(u, '_blank', 'noopener,noreferrer') } catch { /* popup blocked */ }
+  }
+
   const runFind = async (opts = {}) => {
     if (!findText.trim()) { setFindResult({ matches: 0, activeMatchOrdinal: 0 }); return }
     const res = await br()?.find({ conversationId, text: findText, forward: true, findNext: false, ...opts })
@@ -358,14 +287,338 @@ export function BrowserPanel({ conversationId, url, onPopOut, onClose, occluded 
     runFind({ findNext: true, forward: !e.shiftKey })
   }
 
+  // ── Tab context menu handlers ──
+  const openTabMenu = (e, tabId) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const rect = e.currentTarget.getBoundingClientRect()
+    setTabMenu({ tabId, x: e.clientX, y: e.clientY })
+  }
+
+  const closeTabMenu = () => setTabMenu(null)
+
+  const tabMenuAction = async (action, tabId) => {
+    const b = br()
+    if (!b) return
+    switch (action) {
+      case 'reload':
+        await b.reload({ conversationId, tabId })
+        break
+      case 'duplicate':
+        await b.newTab({ conversationId })
+        // The new tab will get the same URL via nav-state push
+        break
+      case 'pin':
+      case 'unpin':
+        // Pin/unpin is a visual state; main process doesn't track it yet
+        // Store locally and re-apply on nav-state updates
+        setNav(prev => ({
+          ...prev,
+          tabs: prev.tabs.map(t => t.tabId === tabId ? { ...t, pinned: action === 'pin' } : t)
+        }))
+        break
+      case 'group':
+      case 'ungroup':
+        // Grouping not yet implemented in main
+        break
+      case 'mute':
+      case 'unmute':
+        setNav(prev => ({
+          ...prev,
+          tabs: prev.tabs.map(t => t.tabId === tabId ? { ...t, muted: action === 'mute' } : t)
+        }))
+        break
+      case 'reopen-closed':
+        if (nav.closedTabs?.length) {
+          await b.newTab({ conversationId })
+        }
+        break
+      case 'close-others':
+        await Promise.all(
+          nav.tabs.filter(t => t.tabId !== tabId && !t.pinned).map(t =>
+            b.closeTab({ conversationId, tabId: t.tabId })
+          )
+        )
+        break
+      case 'close':
+        await b.closeTab({ conversationId, tabId })
+        break
+    }
+    closeTabMenu()
+  }
+
+  // ── Bookmarks & History ──
+  const toggleBookmarks = () => setBookmarksOpen(v => !v)
+
+  const addBookmark = async () => {
+    const u = nav.url
+    if (!u || /^(about:|yogatik:)/.test(u)) return
+    try {
+      const title = new URL(u).hostname.replace(/^www\./, '')
+      const newBm = { id: Date.now(), url: u, title, created: Date.now() }
+      setBookmarks(prev => [newBm, ...prev])
+      localStorage.setItem('yogatik-bookmarks', JSON.stringify([newBm, ...bookmarks]))
+    } catch {}
+  }
+
+  const removeBookmark = (id) => {
+    setBookmarks(prev => {
+      const next = prev.filter(b => b.id !== id)
+      localStorage.setItem('yogatik-bookmarks', JSON.stringify(next))
+      return next
+    })
+  }
+
+  const loadBookmarks = () => {
+    try {
+      const stored = JSON.parse(localStorage.getItem('yogatik-bookmarks') || '[]')
+      setBookmarks(stored)
+    } catch {}
+  }
+
+  const loadHistory = () => {
+    // History is loaded from nav-state pushes; we can also persist locally
+    try {
+      const stored = JSON.parse(localStorage.getItem('yogatik-history') || '[]')
+      setHistory(stored)
+    } catch {}
+  }
+
+  const addToHistory = (url, title) => {
+    if (!url || /^(about:|yogatik:)/.test(url)) return
+    const entry = { url, title, visited: Date.now() }
+    setHistory(prev => {
+      const filtered = prev.filter(h => h.url !== url)
+      const next = [entry, ...filtered].slice(0, 500)
+      localStorage.setItem('yogatik-history', JSON.stringify(next))
+      return next
+    })
+  }
+
+  const openBookmark = (url) => {
+    const b = br()
+    if (b) b.navigate({ conversationId, url })
+    else setNav(prev => ({ ...prev, url, activeTabId: prev.activeTabId }))
+    setBookmarksOpen(false)
+  }
+
+  const openHistory = (url) => openBookmark(url)
+
+  const clearHistory = () => {
+    setHistory([])
+    localStorage.removeItem('yogatik-history')
+  }
+
+  // ── Session restore ──
+  const loadSavedSession = async () => {
+    try {
+      const stored = JSON.parse(localStorage.getItem('yogatik-session') || 'null')
+      if (stored && Array.isArray(stored.tabs)) setSavedSession(stored)
+    } catch {}
+  }
+
+  const restoreSession = async () => {
+    if (!savedSession) return
+    const b = br()
+    if (!b) return
+    for (const t of savedSession.tabs) {
+      if (t.url && !/^(about:|yogatik:)/.test(t.url)) {
+        await b.newTab({ conversationId })
+        await new Promise(r => setTimeout(r, 50))
+        await b.navigate({ conversationId, url: t.url })
+      }
+    }
+    setSavedSession(null)
+    localStorage.removeItem('yogatik-session')
+  }
+
+  const saveCurrentSession = () => {
+    const session = {
+      tabs: nav.tabs.map(t => ({ url: t.url, title: t.title })),
+      saved: Date.now()
+    }
+    localStorage.setItem('yogatik-session', JSON.stringify(session))
+    setSavedSession(session)
+  }
+
+  // ── Favicon helpers ──
+  const getFavicon = (url) => {
+    if (!url || !/^https?:/.test(url)) return null
+    try {
+      const host = new URL(url).hostname
+      return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32`
+    } catch { return null }
+  }
+
+  // ── Keyboard shortcuts ──
   useEffect(() => {
-    if (!downloadsOpen) return
+    const handleKeyDown = (e) => {
+      // Don't intercept if typing in an input
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return
+      const mod = e.metaKey || e.ctrlKey
+      if (!mod) return
+
+      switch (e.key.toLowerCase()) {
+        case 't': // New tab
+          e.preventDefault()
+          newTab()
+          break
+        case 'w': // Close tab
+          e.preventDefault()
+          if (nav.tabs.length > 1) closeTab(e, nav.activeTabId)
+          break
+        case 'tab': // Cycle tabs
+          e.preventDefault()
+          cycleTab(e.shiftKey ? -1 : 1)
+          break
+        case 'l': // Focus address bar
+        case 'd':
+          if (e.altKey && e.key === 'd') { // Alt+D
+            e.preventDefault()
+            addrRef.current?.focus()
+            addrRef.current?.select()
+          } else if (e.key === 'l' && !e.altKey) { // Ctrl+L
+            e.preventDefault()
+            addrRef.current?.focus()
+            addrRef.current?.select()
+          }
+          break
+        case 'f': // Find in page
+          e.preventDefault()
+          setFindOpen(true)
+          break
+        case 'r': // Reload
+          e.preventDefault()
+          doReload()
+          break
+        case 'n': // New window (pop out)
+          e.preventDefault()
+          onPopOut()
+          break
+        case '1': case '2': case '3': case '4':
+        case '5': case '6': case '7': case '8': case '9': // Switch tab by index
+          e.preventDefault()
+          selectTabByIndex(Number(e.key))
+          break
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [conversationId, nav.tabs, nav.activeTabId])
+
+  // ── Click outside to close menus ──
+  useEffect(() => {
     const onDocClick = (e) => {
-      if (downloadsWrapRef.current && !downloadsWrapRef.current.contains(e.target)) setDownloadsOpen(false)
+      if (tabMenu && tabMenuRef.current && !tabMenuRef.current.contains(e.target)) closeTabMenu()
+      if (bookmarksOpen && bookmarksWrapRef.current && !bookmarksWrapRef.current.contains(e.target)) setBookmarksOpen(false)
+      if (downloadsOpen && downloadsWrapRef.current && !downloadsWrapRef.current.contains(e.target)) setDownloadsOpen(false)
     }
     document.addEventListener('mousedown', onDocClick)
     return () => document.removeEventListener('mousedown', onDocClick)
-  }, [downloadsOpen])
+  }, [tabMenu, bookmarksOpen, downloadsOpen])
+
+  // Load bookmarks/history/session on mount
+  useEffect(() => {
+    loadBookmarks()
+    loadHistory()
+    loadSavedSession()
+  }, [])
+
+  // Track history when URL changes
+  useEffect(() => {
+    if (nav.url && !/^(about:|yogatik:)/.test(nav.url)) {
+      addToHistory(nav.url, nav.tabs?.find(t => t.tabId === nav.activeTabId)?.title || '')
+    }
+  }, [nav.url, nav.activeTabId])
+
+  // Persist session on tab changes
+  useEffect(() => {
+    if (nav.tabs?.length) saveCurrentSession()
+  }, [nav.tabs])
+
+  // Cycle tabs (Ctrl+Tab / Ctrl+Shift+Tab)
+  const cycleTab = (direction) => {
+    if (!nav.tabs.length) return
+    const idx = nav.tabs.findIndex(t => t.tabId === nav.activeTabId)
+    const nextIdx = (idx + direction + nav.tabs.length) % nav.tabs.length
+    selectTab(nav.tabs[nextIdx].tabId)
+  }
+
+  // Select tab by index (Ctrl+1-9)
+  const selectTabByIndex = (index) => {
+    const tab = nav.tabs[index - 1]
+    if (tab) selectTab(tab.tabId)
+  }
+
+  // ── Nav state subscription ──
+  useEffect(() => {
+    const b = br()
+    if (!b) return
+    let cancelled = false
+    b.getNavState?.({ conversationId }).then((res) => {
+      if (cancelled || !res) return
+      setNav(res)
+      if (document.activeElement !== addrRef.current) setAddrValue(res.url || '')
+    }).catch(() => {})
+    const unsub = b.onNavState?.((payload) => {
+      if (!payload || payload.conversationId !== conversationId) return
+      setNav(payload)
+      if (document.activeElement !== addrRef.current) setAddrValue(payload.url || '')
+    })
+    return () => { cancelled = true; unsub?.() }
+  }, [conversationId])
+
+  // Ctrl/Cmd+F inside the PAGE never reaches this component — the page is a
+  // separate top-level browsing context — so main intercepts it there and
+  // pushes this event to open OUR find bar.
+  useEffect(() => {
+    const b = br()
+    if (!b) return
+    const unsub = b.onOpenFind?.((payload) => {
+      if (!payload || payload.conversationId !== conversationId) return
+      setFindOpen(true)
+    })
+    return () => unsub?.()
+  }, [conversationId])
+
+  useEffect(() => {
+    if (findOpen) { setTimeout(() => findRef.current?.focus(), 0); return }
+    br()?.findStop({ conversationId })
+    setFindText('')
+    setFindResult({ matches: 0, activeMatchOrdinal: 0 })
+  }, [findOpen])
+
+  // Downloads: seeded via a pull, then kept live via push — same shape as nav
+  // state. Scoped by session key, since the record on the main-process side
+  // carries the RAW key ('__default__' for no conversation) rather than the
+  // null this component uses for the same case.
+  useEffect(() => {
+    const b = br()
+    if (!b) return
+    let cancelled = false
+    const key = sessionKeyFor(conversationId)
+    b.downloads?.({ conversationId }).then((res) => {
+      if (cancelled || !res?.success) return
+      setDownloads(res.downloads || [])
+    }).catch(() => {})
+    const unsub = b.onDownload?.((rec) => {
+      if (!rec || rec.sessionKey !== key) return
+      setDownloads((prev) => [rec, ...prev.filter((d) => d.id !== rec.id)].slice(0, 50))
+    })
+    return () => { cancelled = true; unsub?.() }
+  }, [conversationId])
+
+  // Ctrl/Cmd+L pressed while focus is inside the WebContentsView never reaches
+  // this React chrome. Main pushes the same event it uses for Ctrl+F; without
+  // this, panel mode was the only browser surface with a dead address shortcut.
+  useEffect(() => {
+    const off = br()?.onFocusAddress?.((payload) => {
+      if (payload?.conversationId && payload.conversationId !== conversationId) return
+      addrRef.current?.focus()
+      addrRef.current?.select()
+    })
+    return () => { try { off?.() } catch { /* bridge torn down */ } }
+  }, [conversationId])
 
   const inProgressCount = downloads.filter((d) => d.state === 'progressing').length
 
@@ -396,6 +649,101 @@ export function BrowserPanel({ conversationId, url, onPopOut, onClose, occluded 
               title={url}
             />
           </form>
+          <button
+            className="artifact-btn"
+            onClick={openInDefaultBrowser}
+            disabled={!nav.url || /^(about:|yogatik:)/.test(nav.url)}
+            title="Open this page in your default browser"
+            aria-label="Open in default browser"
+          >
+            <Globe size={14} />
+          </button>
+          <button
+            className="artifact-btn"
+            onClick={addBookmark}
+            disabled={!nav.url || /^(about:|yogatik:)/.test(nav.url)}
+            title="Bookmark this page (Ctrl+D)"
+            aria-label="Bookmark this page"
+          >
+            <Bookmark size={14} />
+          </button>
+          <div className="browser-panel-bookmarks-wrap" ref={bookmarksWrapRef}>
+            <button
+              className="artifact-btn"
+              onClick={toggleBookmarks}
+              title="Bookmarks & History"
+              aria-label="Bookmarks & History"
+            >
+              <Menu size={14} />
+            </button>
+            {bookmarksOpen && (
+              <div className="browser-panel-bookmarks-menu">
+                <div className="browser-panel-bookmarks-tabs">
+                  <button
+                    className={bookmarksTab === 'bookmarks' ? 'active' : ''}
+                    onClick={() => setBookmarksTab('bookmarks')}
+                  >
+                    <Bookmark size={12} /> Bookmarks
+                  </button>
+                  <button
+                    className={bookmarksTab === 'history' ? 'active' : ''}
+                    onClick={() => setBookmarksTab('history')}
+                  >
+                    <History size={12} /> History
+                  </button>
+                </div>
+                <div className="browser-panel-bookmarks-header">
+                  <span>{bookmarksTab === 'bookmarks' ? 'Saved Bookmarks' : 'Browsing History'}</span>
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    {bookmarksTab === 'bookmarks' && (
+                      <button className="browser-panel-bookmarks-clear" onClick={() => { setBookmarks([]); localStorage.removeItem('yogatik-bookmarks'); }}>Clear All</button>
+                    )}
+                    {bookmarksTab === 'history' && (
+                      <button className="browser-panel-bookmarks-clear" onClick={clearHistory}>Clear History</button>
+                    )}
+                    {savedSession && (
+                      <button className="browser-panel-bookmarks-restore" onClick={restoreSession}>
+                        <RotateCw size={12} /> Restore Session
+                      </button>
+                    )}
+                    <button className="browser-panel-bookmarks-save" onClick={saveCurrentSession} title="Save current tabs as session">
+                      <Bookmark size={12} /> Save Session
+                    </button>
+                  </div>
+                </div>
+                <div className="browser-panel-bookmarks-list">
+                  {(bookmarksTab === 'bookmarks' ? bookmarks : history).length === 0 ? (
+                    <div className="browser-panel-bookmarks-empty">
+                      {bookmarksTab === 'bookmarks' ? 'No bookmarks yet. Click the star to save a page.' : 'No history yet.'}
+                    </div>
+                  ) : (
+                    (bookmarksTab === 'bookmarks' ? bookmarks : history).map((item) => (
+                      <div
+                        key={item.id || item.url}
+                        className="browser-panel-bookmark-row"
+                        onClick={() => openBookmark(item.url)}
+                      >
+                        <div className="browser-panel-bookmark-info">
+                          <span className="browser-panel-bookmark-title" title={item.title}>{item.title || item.url}</span>
+                          <span className="browser-panel-bookmark-url">{item.url}</span>
+                        </div>
+                        <div className="browser-panel-bookmark-actions">
+                          {bookmarksTab === 'bookmarks' && (
+                            <button onClick={(e) => { e.stopPropagation(); removeBookmark(item.id) }} title="Remove" aria-label="Remove">
+                              <X size={12} />
+                            </button>
+                          )}
+                          <button onClick={(e) => { e.stopPropagation(); navigator.clipboard.writeText(item.url) }} title="Copy URL" aria-label="Copy URL">
+                            <Copy size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
           <button className="artifact-btn" onClick={() => zoom('out')} title="Zoom out" aria-label="Zoom out">
             <ZoomOut size={14} />
           </button>
@@ -527,7 +875,7 @@ export function BrowserPanel({ conversationId, url, onPopOut, onClose, occluded 
               {nav.humanControl ? '🚗 Hand Back' : '⚠️ Take Wheel'}
             </button>
           )}
-          <button className="artifact-btn" onClick={newTab} title="New tab" aria-label="New tab">
+          <button className="artifact-btn" onClick={newTab} title="New tab (Ctrl+T)" aria-label="New tab">
             <Plus size={14} />
           </button>
         </div>
@@ -539,22 +887,51 @@ export function BrowserPanel({ conversationId, url, onPopOut, onClose, occluded 
         </button>
       </div>
       {showTabStrip && (
-        <div className="browser-panel-tabs">
-          {nav.tabs.map((t) => (
-            <div
-              key={t.tabId}
-              className={`browser-panel-tab${t.tabId === nav.activeTabId ? ' active' : ''}`}
-              onClick={() => selectTab(t.tabId)}
-              title={t.url}
-            >
-              <span>{t.title || t.url || 'New tab'}</span>
-              <button onClick={(e) => closeTab(e, t.tabId)} title="Close tab" aria-label="Close tab">×</button>
-            </div>
-          ))}
+        <div className="browser-panel-tabs" ref={tabMenuRef}>
+          {nav.tabs.map((t) => {
+            const favicon = t.favicon || getFavicon(t.url)
+            const isActive = t.tabId === nav.activeTabId
+            return (
+              <div
+                key={t.tabId}
+                ref={el => { if (isActive) el?.focus() }}
+                className={`browser-panel-tab${isActive ? ' active' : ''}${t.pinned ? ' pinned' : ''}${t.muted ? ' muted' : ''}`}
+                onClick={() => selectTab(t.tabId)}
+                onContextMenu={(e) => openTabMenu(e, t.tabId)}
+                onMouseDown={(e) => { if (e.button === 1) closeTab(e, t.tabId) }} // Middle-click to close
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectTab(t.tabId) }}}
+                tabIndex={0}
+                role="tab"
+                aria-selected={isActive}
+                aria-label={t.title || t.url || 'New tab'}
+                title={t.url}
+                style={{ borderTopColor: t.groupColor || 'transparent' }}
+              >
+                {favicon && <img src={favicon} alt="" className="browser-panel-tab-favicon" />}
+                {t.pinned && <span className="browser-panel-tab-pin" title="Pinned"><Pin size={10} /></span>}
+                <span className="browser-panel-tab-title">{t.title || t.url || 'New tab'}</span>
+                {(t.audible || t.muted) ? (
+                  <span className="browser-panel-tab-audio" title={t.muted ? 'Unmute tab' : 'Mute tab'}>
+                    {t.muted ? <VolumeX size={10} /> : <Volume2 size={10} />}
+                  </span>
+                ) : null}
+                {!t.pinned && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); closeTab(e, t.tabId) }}
+                    title="Close tab"
+                    aria-label="Close tab"
+                    className="browser-panel-tab-close"
+                  >
+                    <X size={10} />
+                  </button>
+                )}
+              </div>
+            )
+          })}
           <button
             className="browser-panel-tab-plus"
             onClick={newTab}
-            title="New tab"
+            title="New tab (Ctrl+T)"
             aria-label="New tab"
             style={{
               background: 'transparent',
@@ -570,6 +947,32 @@ export function BrowserPanel({ conversationId, url, onPopOut, onClose, occluded 
           >
             <Plus size={14} />
           </button>
+          {/* Tab context menu */}
+          {tabMenu && (
+            <div
+              className="browser-panel-tab-menu"
+              style={{ left: tabMenu.x, top: tabMenu.y }}
+              role="menu"
+            >
+              <button role="menuitem" onClick={() => tabMenuAction('reload', tabMenu.tabId)}>Reload Tab</button>
+              <button role="menuitem" onClick={() => tabMenuAction('duplicate', tabMenu.tabId)}>Duplicate Tab</button>
+              <button role="menuitem" onClick={() => tabMenuAction(nav.tabs.find(t => t.tabId === tabMenu.tabId)?.pinned ? 'unpin' : 'pin', tabMenu.tabId)}>
+                {nav.tabs.find(t => t.tabId === tabMenu.tabId)?.pinned ? 'Unpin Tab' : 'Pin Tab'}
+              </button>
+              <button role="menuitem" onClick={() => tabMenuAction(nav.tabs.find(t => t.tabId === tabMenu.tabId)?.groupId ? 'ungroup' : 'group', tabMenu.tabId)}>
+                {nav.tabs.find(t => t.tabId === tabMenu.tabId)?.groupId ? 'Remove from Group' : 'Add to New Group'}
+              </button>
+              <button role="menuitem" onClick={() => tabMenuAction(nav.tabs.find(t => t.tabId === tabMenu.tabId)?.muted ? 'unmute' : 'mute', tabMenu.tabId)}>
+                {nav.tabs.find(t => t.tabId === tabMenu.tabId)?.muted ? 'Unmute Tab' : 'Mute Tab'}
+              </button>
+              <hr className="browser-panel-menu-sep" />
+              <button role="menuitem" onClick={() => tabMenuAction('reopen-closed', tabMenu.tabId)} disabled={!nav.closedTabs?.length}>
+                Reopen Closed Tab
+              </button>
+              <button role="menuitem" onClick={() => tabMenuAction('close-others', tabMenu.tabId)}>Close Other Tabs</button>
+              <button role="menuitem" onClick={() => tabMenuAction('close', tabMenu.tabId)}>Close Tab</button>
+            </div>
+          )}
         </div>
       )}
       {findOpen && (
@@ -692,102 +1095,58 @@ export function BrowserPanel({ conversationId, url, onPopOut, onClose, occluded 
                         display: 'flex',
                         alignItems: 'flex-start',
                         gap: 8,
-                        padding: '3px 6px',
-                        background: 'rgba(255, 255, 255, 0.03)',
+                        padding: '6px 8px',
                         borderRadius: 4,
-                        marginLeft: `${Math.min(n.depth || 0, 10) * 8}px`,
+                        background: 'rgba(255,255,255,0.02)',
+                        border: '1px solid rgba(255,255,255,0.04)',
+                        cursor: 'pointer',
+                      }}
+                      onClick={() => {
+                        window.dispatchEvent(new CustomEvent('yogatik:add-context-chip', {
+                          detail: {
+                            type: 'browser-element',
+                            label: n.role || n.tag,
+                            selector: n.selector,
+                            url: n.url || nav.url,
+                            snippet: `<${n.tag}> "${n.name || ''}" role="${n.role}" rect=${JSON.stringify(n.rect || {})}`,
+                            imageDataUrl: null,
+                          },
+                        }))
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                        <span style={{
-                          fontSize: '9.5px',
-                          fontWeight: 700,
-                          background: 'rgba(56, 189, 248, 0.15)',
-                          color: '#38bdf8',
-                          padding: '1px 5px',
-                          borderRadius: 3,
-                          textTransform: 'uppercase',
-                        }}>
-                          {n.role}
-                        </span>
-                        <span style={{ color: '#f1f5f9', overflowWrap: 'anywhere' }}>{n.name}</span>
-                      </div>
+                      <span style={{ fontWeight: 600, color: '#818cf8', minWidth: 80 }}>{n.role || n.tag}</span>
+                      <span style={{ color: '#cbd5e1', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {n.name || (n.rect ? `${Math.round(n.rect.x)},${Math.round(n.rect.y)} ${Math.round(n.rect.width)}×${Math.round(n.rect.height)}` : '')}
+                      </span>
                     </div>
                   ))}
                 </div>
               ) : (
-                <div role="status" style={{ color: '#94a3b8', lineHeight: 1.5 }}>
-                  {inspectionLoading ? 'Inspecting visible page elements…' : inspectionError || 'No visible page elements were found.'}
+                <div style={{ color: '#64748b', fontSize: '11px', padding: '20px', textAlign: 'center' }}>
+                  {inspectionLoading ? 'Inspecting page…' : inspectionError || 'Click "Refresh" to inspect the current page'}
                 </div>
               )
             ) : (
-              <div role="status" style={{ color: '#94a3b8', lineHeight: 1.5 }}>
-                Browser actions are shown in Yogatik AI&apos;s chat activity. This panel does not invent a separate action history.
+              <div style={{ color: '#64748b', fontSize: '11px', padding: '20px', textAlign: 'center' }}>
+                AI activity log coming soon
               </div>
             )}
           </div>
         </div>
       )}
-      {!br() ? (
-        <div className="browser-panel-web-wrap">
-          <div className="browser-panel-web-banner">
-            <div className="browser-panel-web-banner-info">
-              <span className="browser-panel-web-pill">Web Preview Mode</span>
-              <span>Running in web companion. For hardware AdShield &amp; YouTube ad skipper, use Yogatik Standalone.</span>
-            </div>
-            <a href="/browser" target="_blank" rel="noopener noreferrer" className="browser-panel-web-btn">
-              Download Browser →
-            </a>
-          </div>
-          {nav.url && !nav.url.startsWith('about:') ? (
-            <iframe
-              title="Yogatik Browser Web View"
-              src={nav.url}
-              className="browser-panel-iframe"
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-            />
-          ) : (
-            <div className="browser-panel-web-empty">
-              <Compass size={44} color="var(--accent, #ff6b35)" />
-              <h3 style={{ fontSize: '15px', fontWeight: 700, margin: '8px 0 4px', color: 'var(--text-primary)' }}>Yogatik Browser Web Companion</h3>
-              <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', maxWidth: '340px', margin: '0 auto 16px', lineHeight: 1.5 }}>
-                Enter any address above to preview pages, or download the standalone desktop browser for full hardware AdShield and zero surveillance.
-              </p>
-              <div className="browser-panel-web-shortcuts">
-                <button type="button" onClick={() => {
-                  const target = 'https://news.ycombinator.com'
-                  setAddrValue(target)
-                  setNav((prev) => ({
-                    ...prev,
-                    url: target,
-                    tabs: (prev.tabs || []).map(t => t.tabId === prev.activeTabId ? { ...t, url: target, title: 'Hacker News' } : t)
-                  }))
-                }}>Hacker News</button>
-                <button type="button" onClick={() => {
-                  const target = 'https://en.wikipedia.org'
-                  setAddrValue(target)
-                  setNav((prev) => ({
-                    ...prev,
-                    url: target,
-                    tabs: (prev.tabs || []).map(t => t.tabId === prev.activeTabId ? { ...t, url: target, title: 'Wikipedia' } : t)
-                  }))
-                }}>Wikipedia</button>
-                <button type="button" onClick={() => {
-                  const target = 'https://github.com'
-                  setAddrValue(target)
-                  setNav((prev) => ({
-                    ...prev,
-                    url: target,
-                    tabs: (prev.tabs || []).map(t => t.tabId === prev.activeTabId ? { ...t, url: target, title: 'GitHub' } : t)
-                  }))
-                }}>GitHub</button>
-              </div>
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="browser-panel-hole" ref={holeRef} />
-      )}
+      <div
+        ref={holeRef}
+        className="browser-panel-hole"
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: '100%',
+          height: '100%',
+          pointerEvents: 'none',
+          zIndex: 1,
+        }}
+      />
     </div>
   )
 }

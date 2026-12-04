@@ -50,6 +50,28 @@ contextBridge.exposeInMainWorld('__backup', {
   import: (password) => ipcRenderer.invoke('browser:backup-import', { password }),
 })
 
+// Capture and diagnostics are explicit, narrow IPC capabilities. The browser
+// chrome never receives ipcRenderer itself, and page contents cannot call these.
+contextBridge.exposeInMainWorld('__screenCapture', {
+  saveImage: (dataUrl) => typeof dataUrl === 'string' && dataUrl.startsWith('data:image/png;base64,')
+    ? ipcRenderer.invoke('screen-capture-save', { dataUrl })
+    : Promise.resolve({ success: false, error: 'Invalid PNG image' }),
+  saveRecording: (bytes, mimeType) => {
+    const isBuffer = Object.prototype.toString.call(bytes) === '[object ArrayBuffer]' || ArrayBuffer.isView(bytes)
+    if (!isBuffer || bytes.byteLength === 0 || bytes.byteLength > 500 * 1024 * 1024) {
+      return Promise.resolve({ success: false, error: 'Recording is empty or too large' })
+    }
+    if (typeof mimeType !== 'string' || !/^video\/(webm|mp4)(;|$)/i.test(mimeType)) {
+      return Promise.resolve({ success: false, error: 'Unsupported recording format' })
+    }
+    return ipcRenderer.invoke('screen-record-save', { bytes, mimeType })
+  },
+})
+
+contextBridge.exposeInMainWorld('__performanceStats', {
+  get: () => ipcRenderer.invoke('performance-stats'),
+})
+
 // Download actions are whitelisted — never forward arbitrary action strings.
 const DOWNLOAD_ACTIONS = new Set(['cancel-download', 'open-download', 'show-download'])
 

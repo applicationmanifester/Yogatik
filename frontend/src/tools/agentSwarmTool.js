@@ -19,7 +19,7 @@ export const agentSwarmTool = {
         },
         concurrencyLimit: {
           type: 'number',
-          description: 'Maximum parallel worker tasks to run concurrently (1 to 8, default 2).',
+          description: 'Optional maximum parallel worker tasks. Omit to run all ready tasks concurrently.',
         },
         maxRetries: {
           type: 'number',
@@ -34,7 +34,7 @@ export const agentSwarmTool = {
     },
   },
 
-  async execute({ objective, concurrencyLimit = 2, maxRetries = 2, sessionId = 'default' }) {
+  async execute({ objective, concurrencyLimit, maxRetries = 2, sessionId = 'default' }) {
     if (!objective || typeof objective !== 'string') {
       return { success: false, error: 'objective is required' }
     }

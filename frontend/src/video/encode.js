@@ -42,7 +42,24 @@ async function loadMuxer() {
   }
 }
 
-// Ordered by quality; the first one the hardware admits to supporting wins.
+// Ordered by quality/compression; the first one the hardware admits to
+// supporting wins. AV1 is ~30% smaller than H.264 at the same quality, VP9 is
+// the middle ground, H.264 has the widest hardware support.
+//
+// These three lists MUST all be defined: `pickCodec` spreads all of them, and a
+// missing one throws a ReferenceError that the WebCodecs try/catch swallows —
+// silently dropping every render to the slow realtime MediaRecorder path.
+const AV1_CANDIDATES = [
+  'av01.0.08M.08',  // level 5.0, 8-bit — covers up to 4K
+  'av01.0.06M.08',  // level 4.0, 8-bit — 1080p
+  'av01.0.05M.08',  // level 3.1, 8-bit — 720p
+]
+const VP9_CANDIDATES = [
+  'vp09.00.50.08',  // level 5.0, 8-bit — up to 4K
+  'vp09.00.41.08',  // level 4.1, 8-bit — 1080p60
+  'vp09.00.31.08',  // level 3.1, 8-bit — 1080p30
+  'vp09.00.10.08',  // level 1.0, 8-bit — base fallback
+]
 const H264_CANDIDATES = ['avc1.640028', 'avc1.4D0028', 'avc1.42E01F', 'avc1.42001F']
 
 // AAC first: Opus-in-MP4 is legal but several players still refuse it.
@@ -135,8 +152,17 @@ async function encodeAudioChunks({ pcm, sampleRate, codec }) {
   }
 }
 
-async function pickCodec(config) {
-  for (const codec of H264_CANDIDATES) {
+function muxerCodecName(codec) {
+  if (/^av01/i.test(codec)) return 'av1'
+  if (/^vp09/i.test(codec)) return 'vp9'
+  if (/^avc/i.test(codec)) return 'avc'
+  return 'avc'
+}
+
+export async function pickCodec(config) {
+  // Try AV1 first (~30% better compression than H.264), then VP9,
+  // then H.264 (widest hardware support).
+  for (const codec of [...AV1_CANDIDATES, ...VP9_CANDIDATES, ...H264_CANDIDATES]) {
     try {
       const { supported } = await VideoEncoder.isConfigSupported({ ...config, codec })
       if (supported) return codec
@@ -179,7 +205,7 @@ async function encodeWithWebCodecs({ canvas, drawFrame, totalFrames, fps, audio,
     : bitrateFor(width, height, fps)
   const base = { width, height, framerate: fps, bitrate }
   const codec = await pickCodec(base)
-  if (!codec) throw new Error('No supported H.264 encoder configuration')
+  if (!codec) throw new Error('No supported video encoder configuration (tried AV1, VP9, H.264)')
 
   // Narration is encoded before the muxer exists, so its failure can only cost
   // the audio track — never the video.
@@ -197,17 +223,16 @@ async function encodeWithWebCodecs({ canvas, drawFrame, totalFrames, fps, audio,
   const target = new ArrayBufferTarget()
   const muxer = new Muxer({
     target,
-    video: { codec: 'avc', width, height, frameRate: fps },
+    video: { codec: muxerCodecName(codec), width, height, frameRate: fps },
     ...(audioCodec
       ? { audio: { codec: audioCodec.muxer, numberOfChannels: 1, sampleRate: audio.sampleRate } }
       : {}),
     fastStart: 'in-memory',   // the file must be seekable from a blob: URL
   })
-  for (const { chunk, meta } of audioChunks || []) muxer.addAudioChunk(chunk, meta)
-
+  const videoChunks = []
   let encodeError = null
   const encoder = new VideoEncoder({
-    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    output: (chunk, meta) => videoChunks.push({ chunk, meta }),
     error: (e) => { encodeError = e },
   })
   encoder.configure({ ...base, codec, latencyMode: 'quality' })
@@ -220,7 +245,7 @@ async function encodeWithWebCodecs({ canvas, drawFrame, totalFrames, fps, audio,
       if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' })
       if (encodeError) throw encodeError
 
-      drawFrame(i)
+      await drawFrame(i)
       const frame = new VideoFrame(canvas, { timestamp: Math.round(i * frameDur), duration: Math.round(frameDur) })
       encoder.encode(frame, { keyFrame: i % gop === 0 })
       frame.close()
@@ -232,6 +257,16 @@ async function encodeWithWebCodecs({ canvas, drawFrame, totalFrames, fps, audio,
 
     await encoder.flush()
     if (encodeError) throw encodeError
+    // B-frame codecs may report encoded chunks out of timestamp order. The
+    // MP4 muxer requires both tracks to arrive in media-time order.
+    const packets = [
+      ...(audioChunks || []).map((item) => ({ ...item, kind: 'audio' })),
+      ...videoChunks.map((item) => ({ ...item, kind: 'video' })),
+    ].sort((a, b) => a.chunk.timestamp - b.chunk.timestamp || (a.kind === 'audio' ? -1 : 1))
+    for (const { chunk, meta, kind } of packets) {
+      if (kind === 'audio') muxer.addAudioChunk(chunk, meta)
+      else muxer.addVideoChunk(chunk, meta)
+    }
     muxer.finalize()
     onProgress?.({ frame: totalFrames, total: totalFrames })
     return {
@@ -258,7 +293,7 @@ function attachNarration(stream, audio) {
   if (!audio?.pcm?.length) return null
   const AC = window.AudioContext || window.webkitAudioContext
   if (!AC) return null
-  const ctx = new AC({ sampleRate: audio.sampleRate })
+  const ctx = new AC()
   const buffer = ctx.createBuffer(1, audio.pcm.length, audio.sampleRate)
   buffer.copyToChannel(audio.pcm, 0)
   const src = ctx.createBufferSource()
@@ -281,7 +316,10 @@ async function encodeWithMediaRecorder({ canvas, drawFrame, totalFrames, fps, au
 
   const chunks = []
   rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
-  const finished = new Promise((resolve) => { rec.onstop = resolve })
+  const finished = new Promise((resolve, reject) => {
+    rec.onstop = resolve
+    rec.onerror = (event) => reject(event.error || new Error('MediaRecorder failed while encoding.'))
+  })
   rec.start()
   narration?.start()
 
@@ -292,7 +330,7 @@ async function encodeWithMediaRecorder({ canvas, drawFrame, totalFrames, fps, au
     const started = performance.now()
     for (let i = 0; i < totalFrames; i++) {
       if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' })
-      drawFrame(i)
+      await drawFrame(i)
       track.requestFrame?.()
       const due = started + (i + 1) * interval
       const wait = due - performance.now()
@@ -302,10 +340,12 @@ async function encodeWithMediaRecorder({ canvas, drawFrame, totalFrames, fps, au
   } finally {
     try { rec.state !== 'inactive' && rec.stop() } catch { /* nothing recorded */ }
     track.stop()
+    for (const track of stream.getTracks()) track.stop()
     narration?.ctx.close().catch(() => {})
   }
 
   await finished
+  if (!chunks.length) throw new Error('MediaRecorder produced an empty video.')
   onProgress?.({ frame: totalFrames, total: totalFrames })
   return {
     blob: new Blob(chunks, { type: mime }), mime, encoder: 'mediarecorder',

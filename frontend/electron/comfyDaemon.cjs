@@ -25,6 +25,8 @@
  *   comfy:generate-video   { imageBytes (base64), imageMime, checkpoint, width, height, videoFrames, fps,
  *                            motionBucketId, seed, steps, cfg }
  *                          → { success, bytes (base64 animated WEBP), mime, filename, seed, frames, fps }
+ *   comfy:generate-video-from-text { prompt, Hunyuan model files, width, height, videoFrames, fps, seed }
+ *                          → { success, bytes (base64 MP4), mime, filename, seed, frames, fps }
  *   comfy:cancel          → best-effort POST /interrupt
  */
 
@@ -220,7 +222,7 @@ async function submitAndWait(graph, outputNodeId, timeoutMs) {
     // Different save nodes use different output keys (SaveImage/SaveAnimatedWEBP
     // use "images"; some video-combine custom nodes use "gifs") — check both
     // rather than assume the one this build happens to use.
-    const files = outputs?.images || outputs?.gifs
+    const files = outputs?.images || outputs?.gifs || outputs?.videos
     if (Array.isArray(files) && files.length) return files[0]
     if (entry.status?.status_str === 'error') {
       throw new Error('ComfyUI reported an error while generating. Open the ComfyUI window/log for details.')
@@ -258,7 +260,7 @@ async function uploadImage(buffer, mime, filename) {
 
 async function buildStatus() {
   const running = await probeHttp()
-  let checkpoints = [], svdCheckpoints = [], samplers = [], schedulers = []
+  let checkpoints = [], svdCheckpoints = [], samplers = [], schedulers = [], videoModels = null
   if (running) {
     try {
       const info = await httpJson('GET', '/object_info')
@@ -267,12 +269,13 @@ async function buildStatus() {
       svdCheckpoints = parsed.svdCheckpoints
       samplers = parsed.samplers
       schedulers = parsed.schedulers
+      videoModels = parsed.videoModels
     } catch { /* server up but object_info failed — report running with empty lists */ }
   }
   const installed = running || !!(_config.root && await isRootValid(_config.root))
   return {
     installed, running, root: _config.root, port: port(),
-    checkpoints, svdCheckpoints, samplers, schedulers,
+    checkpoints, svdCheckpoints, samplers, schedulers, videoModels,
   }
 }
 
@@ -355,14 +358,21 @@ function registerComfyIpc(getWindow) {
     const win = getWindow?.()
     try {
       if (!await probeHttp()) throw new Error('ComfyUI is not running. Call comfy:start first, or start it yourself.')
-      const { graph, outputNodeId, seed, width, height, fps, videoFrames } = buildTextToVideoGraph(args)
+      let imageName = args.imageName
+      if (args.imageBytes) {
+        const imageBuffer = Buffer.from(args.imageBytes, 'base64')
+        const mime = args.imageMime || 'image/png'
+        const ext = /jpe?g/i.test(mime) ? 'jpg' : /webp/i.test(mime) ? 'webp' : 'png'
+        imageName = await uploadImage(imageBuffer, mime, `yogatik-hunyuan-reference-${Date.now()}.${ext}`)
+      }
+      const { graph, outputNodeId, seed, width, height, fps, videoFrames, referenceConditioned } = buildTextToVideoGraph({ ...args, imageName })
       safeSend(win, 'comfy:progress', { phase: 'queued', kind: 'video' })
       const file = await submitAndWait(graph, outputNodeId, VIDEO_TIMEOUT_MS)
       safeSend(win, 'comfy:progress', { phase: 'fetching', kind: 'video' })
       const { buffer, contentType } = await fetchOutputBytes(file)
       return {
-        success: true, bytes: buffer.toString('base64'), mime: contentType || 'image/webp',
-        filename: file.filename, seed, width, height, fps, frames: videoFrames,
+        success: true, bytes: buffer.toString('base64'), mime: contentType || 'video/mp4',
+        filename: file.filename, seed, width, height, fps, frames: videoFrames, reference_conditioned: !!referenceConditioned,
       }
     } catch (e) {
       return { success: false, error: e?.message || String(e) }

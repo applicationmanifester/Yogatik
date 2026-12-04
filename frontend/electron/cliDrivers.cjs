@@ -7,6 +7,7 @@
  */
 
 const { ipcMain, app } = require('electron')
+const { safeSend } = require('./safeWindow.cjs')
 const { spawn, execFileSync } = require('child_process')
 const fs = require('fs')
 const path = require('path')
@@ -119,7 +120,7 @@ function emitEvent(getWindow, payload) {
   try {
     const win = typeof getWindow === 'function' ? getWindow() : null
     if (win && !win.isDestroyed()) {
-      win.webContents.send('cli-drivers:event', payload)
+      safeSend(win, 'cli-drivers:event', payload)
     }
   } catch {
     // ignore closed window

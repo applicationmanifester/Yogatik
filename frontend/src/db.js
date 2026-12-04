@@ -118,6 +118,38 @@ db.version(10).stores({
   artifact_versions: '++id, artifactKey, createdAt',
   live_recordings: '++id, conversationId, startedAt',
 })
+// v11: retained animation parts survive regular media cleanup. The compound
+// index lets eviction find old unretained keys without reading large Blob rows.
+db.version(11).stores({
+  conversations: '++id, title, updatedAt, projectId',
+  messages: '++id, conversationId, role, createdAt, [conversationId+createdAt]',
+  settings: 'key',
+  documents: '++id, name, createdAt, projectId, hash',
+  projects: '++id, name, createdAt',
+  media: '++id, createdAt, retained, [retained+createdAt]',
+  memories: '++id, store, at',
+  traces: '++id, conversationId, tool, createdAt, [conversationId+createdAt]',
+  indexed_pages: '++id, url, domain, title, createdAt, [domain+createdAt]',
+  artifact_versions: '++id, artifactKey, createdAt',
+  live_recordings: '++id, conversationId, startedAt',
+}).upgrade(tx => tx.table('media').toCollection().modify(row => {
+  row.retained = row.meta?.retained ? 1 : 0
+}))
+// v12: index retained animation parts by project fingerprint and ordinal so a
+// stopped render can recover completed segments without scanning Blob records.
+db.version(12).stores({
+  conversations: '++id, title, updatedAt, projectId',
+  messages: '++id, conversationId, role, createdAt, [conversationId+createdAt]',
+  settings: 'key',
+  documents: '++id, name, createdAt, projectId, hash',
+  projects: '++id, name, createdAt',
+  media: '++id, createdAt, retained, [retained+createdAt], [projectFingerprint+partNumber]',
+  memories: '++id, store, at',
+  traces: '++id, conversationId, tool, createdAt, [conversationId+createdAt]',
+  indexed_pages: '++id, url, domain, title, createdAt, [domain+createdAt]',
+  artifact_versions: '++id, artifactKey, createdAt',
+  live_recordings: '++id, conversationId, startedAt',
+})
 
 // A backgrounded/hidden tab (mobile especially) can have IndexedDB closed out
 // from under us; the next Dexie call throws DatabaseClosedError / InvalidStateError
@@ -143,17 +175,29 @@ if (typeof document !== 'undefined') {
 }
 
 // ─── Media (rendered video) ───
-const MEDIA_KEEP = 10          // newest N kept; older renders are disposable
+const MEDIA_KEEP = 10          // newest disposable outputs; retained projects are exempt
 
 export async function saveMedia({ blob, mime, filename, meta = {} }) {
-  const id = await db.media.add({ blob, mime, filename, meta, createdAt: Date.now() })
+  const retained = meta.retained ? 1 : 0
+  const id = await db.media.add({
+    blob, mime, filename, meta, retained,
+    ...(meta.projectFingerprint && Number.isInteger(meta.partNumber)
+      ? { projectFingerprint: meta.projectFingerprint, partNumber: meta.partNumber }
+      : {}),
+    createdAt: Date.now(),
+  })
   // Videos are megabytes. Without a cap, IndexedDB fills up and every later
   // write starts failing with QuotaExceededError.
   // Keys-only query: never load blob payloads into memory just to compute
   // which old renders to evict.
-  const count = await db.media.count()
+  const disposable = db.media.where('retained').equals(0)
+  const count = await disposable.count()
   if (count > MEDIA_KEEP) {
-    const toDelete = await db.media.orderBy('createdAt').limit(count - MEDIA_KEEP).keys()
+    const toDelete = await db.media
+      .where('[retained+createdAt]')
+      .between([0, Dexie.minKey], [0, Dexie.maxKey])
+      .limit(count - MEDIA_KEEP)
+      .primaryKeys()
     if (toDelete.length > 0) await db.media.bulkDelete(toDelete)
   }
   return id
@@ -161,6 +205,11 @@ export async function saveMedia({ blob, mime, filename, meta = {} }) {
 
 export async function getMedia(id) {
   return db.media.get(Number(id))
+}
+
+export async function getRetainedAnimationPart(projectFingerprint, partNumber) {
+  if (!projectFingerprint || !Number.isInteger(partNumber)) return null
+  return db.media.where('[projectFingerprint+partNumber]').equals([projectFingerprint, partNumber]).first()
 }
 
 export async function deleteMedia(id) {

@@ -17,6 +17,7 @@ export function mixPcm(clips, sampleRate, durationSec) {
   for (const { pcm, startSec } of clips) {
     if (!pcm?.length) continue
     const start = Math.max(0, Math.round((startSec || 0) * sampleRate))
+    if (start >= total) continue
     const n = Math.min(pcm.length, total - start)
     for (let i = 0; i < n; i++) out[start + i] += pcm[i]
   }
@@ -29,6 +30,7 @@ export function mixPcm(clips, sampleRate, durationSec) {
 
 /** Short fades so a clip does not begin or end on a click. */
 export function applyEdgeFades(pcm, sampleRate, ms = 12) {
+  if (!pcm?.length || !(sampleRate > 0) || !(ms > 0)) return pcm
   const n = Math.min(Math.round((ms / 1000) * sampleRate), Math.floor(pcm.length / 2))
   for (let i = 0; i < n; i++) {
     const g = i / n
@@ -127,9 +129,12 @@ export function cueAt(cues, t) {
 }
 
 /**
- * Synthesize a lightweight procedural background music bed (pure Float32 PCM,
- * no Web Audio). Supports 'ambient' (warm harmonic pad) and 'march' (rhythmic
- * story-short pulse inspired by claude-animated-shorts).
+ * Synthesize a procedural background music bed (pure Float32 PCM, no Web Audio).
+ * Supports 'ambient' (warm detuned pad), 'march' (rhythmic story-short pulse)
+ * and 'upbeat' (brighter, with arpeggio + light percussion).
+ *
+ * Each chord note is two slightly detuned additive voices (fundamental + octave)
+ * plus a sub-bass root, which reads as "produced" rather than a bare test tone.
  */
 export function synthesizeBed(durationSec, sampleRate, { style = 'ambient', gain = 0.14 } = {}) {
   const total = Math.max(0, Math.ceil(durationSec * sampleRate))
@@ -140,6 +145,7 @@ export function synthesizeBed(durationSec, sampleRate, { style = 'ambient', gain
   const isUpbeat = style === 'upbeat'
   const bpm = isMarch ? 112 : isUpbeat ? 124 : 76
   const beatSec = 60 / bpm
+  const detune = 2 ** (7 / 1200)   // ~7 cents
   // C major / A minor warm triad progression (Hz)
   const chords = isMarch
     ? [[130.81, 196.0, 261.63], [146.83, 220.0, 293.66], [164.81, 246.94, 329.63], [130.81, 196.0, 261.63]]
@@ -147,45 +153,125 @@ export function synthesizeBed(durationSec, sampleRate, { style = 'ambient', gain
       ? [[130.81, 164.81, 196.0, 261.63], [174.61, 220.0, 261.63, 349.23], [196.0, 246.94, 293.66, 392.0], [164.81, 196.0, 246.94, 329.63]]
       : [[130.81, 164.81, 196.0], [110.0, 164.81, 220.0], [174.61, 220.0, 261.63], [196.0, 246.94, 293.66]]
 
+  const noise = makeNoise(0x9e3779b9)
   for (let i = 0; i < total; i++) {
     const t = i / sampleRate
     const barIdx = Math.floor(t / (beatSec * 4)) % chords.length
     const chord = chords[barIdx]
     let pad = 0
     for (let k = 0; k < chord.length; k++) {
-      pad += Math.sin(2 * Math.PI * chord[k] * t) * (k === 0 ? 0.45 : 0.22)
-      // Subtle 2nd harmonic warmth
-      pad += Math.sin(2 * Math.PI * chord[k] * 2 * t) * 0.06
+      const f = chord[k]
+      const amp = k === 0 ? 0.42 : 0.2
+      // Two detuned voices, fundamental + octave harmonic.
+      pad += (Math.sin(2 * Math.PI * f * t) + Math.sin(2 * Math.PI * f * detune * t)) * amp
+      pad += Math.sin(2 * Math.PI * f * 2 * t) * amp * 0.18
     }
+    // Sub-bass root for warmth.
+    pad += Math.sin(2 * Math.PI * (chord[0] / 2) * t) * 0.22
+
     const beatPhase = (t % beatSec) / beatSec
     if (isUpbeat) {
-      // Gentle arpeggiated pluck on eighth notes
+      // Gentle arpeggiated pluck on eighth notes.
       const eighthIdx = Math.floor((t % (beatSec * 2)) / (beatSec * 0.5)) % chord.length
       const eighthPhase = (t % (beatSec * 0.5)) / (beatSec * 0.5)
-      const pluck = Math.sin(2 * Math.PI * chord[eighthIdx] * 2 * t) * Math.exp(-eighthPhase * 5) * 0.35
-      pad = pad * 0.65 + pluck
+      const pluck = Math.sin(2 * Math.PI * chord[eighthIdx] * 2 * t) * Math.exp(-eighthPhase * 5) * 0.32
+      pad = pad * 0.62 + pluck
     }
     const pulse = isMarch
       ? Math.exp(-beatPhase * 7) * 0.45 + 0.55
       : isUpbeat
         ? Math.exp(-beatPhase * 4) * 0.3 + 0.7
         : 0.78 + 0.22 * Math.sin(2 * Math.PI * (t / (beatSec * 2)))
-    out[i] = pad * pulse * gain
+
+    let s = pad * pulse
+
+    // Percussion for the rhythmic styles.
+    if (isMarch || isUpbeat) {
+      // Kick: a fast downward pitch sweep with an exponential body.
+      const kickPhase = (t % beatSec) / beatSec
+      const kick = Math.sin(2 * Math.PI * (90 - 55 * kickPhase) * t) * Math.exp(-kickPhase * 9) * 0.5
+      s += kick
+      // Hat: a short filtered-noise tick on the off-beat.
+      const offPhase = ((t + beatSec / 2) % beatSec) / beatSec
+      s += noise() * Math.exp(-offPhase * 40) * (isUpbeat ? 0.08 : 0.05)
+    }
+    out[i] = s * gain
   }
   return applyEdgeFades(out, sampleRate, 250)
 }
 
+/** Deterministic LCG noise in [-1, 1] — keeps beds reproducible across renders. */
+function makeNoise(seed) {
+  let s = seed >>> 0
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return (s / 4294967296) * 2 - 1 }
+}
+
 /**
- * Synthesize a short, soft transition chime/whoosh for scene cuts.
+ * Cheap Schroeder reverb (4 parallel combs + 2 series allpass), pure Float32.
+ * Removes the "dry" studio feel from a synthesized bed at low cost.
  */
-export function synthesizeTransitionSfx(sampleRate, { durationSec = 0.24, gain = 0.16 } = {}) {
-  const n = Math.max(1, Math.round(durationSec * sampleRate))
+export function applyReverb(pcm, sampleRate, { mix = 0.25, decay = 0.6 } = {}) {
+  if (!pcm?.length || !(sampleRate > 0)) return pcm
+  const out = new Float32Array(pcm.length)
+  const combs = [0.0297, 0.0371, 0.0411, 0.0437].map((sec) => {
+    const n = Math.max(1, Math.round(sec * sampleRate))
+    return { buf: new Float32Array(n), idx: 0, feedback: Math.min(0.92, decay) }
+  })
+  const aps = [0.005, 0.0017].map((sec) => {
+    const n = Math.max(1, Math.round(sec * sampleRate))
+    return { buf: new Float32Array(n), idx: 0 }
+  })
+  for (let i = 0; i < pcm.length; i++) {
+    const x = pcm[i]
+    let wet = 0
+    for (const c of combs) {
+      const y = c.buf[c.idx]
+      c.buf[c.idx] = x + y * c.feedback
+      c.idx = (c.idx + 1) % c.buf.length
+      wet += y
+    }
+    wet *= 0.25
+    for (const a of aps) {
+      const y = a.buf[a.idx]
+      const outA = -wet + y
+      a.buf[a.idx] = wet + y * 0.5
+      a.idx = (a.idx + 1) % a.buf.length
+      wet = outA
+    }
+    out[i] = x * (1 - mix) + wet * mix
+  }
+  return out
+}
+
+/**
+ * Synthesize a short transition sound. `type` selects the character:
+ * 'chime' (default, a soft two-tone), 'whoosh' (filtered noise sweep),
+ * 'riser' (rising tone) or 'impact' (low thump). All keep faded edges.
+ */
+export function synthesizeTransitionSfx(sampleRate, { durationSec, gain = 0.16, type = 'chime' } = {}) {
+  const dur = durationSec ?? (type === 'whoosh' ? 0.35 : type === 'riser' ? 0.5 : 0.24)
+  const n = Math.max(1, Math.round(dur * sampleRate))
   const out = new Float32Array(n)
+  const noise = makeNoise(0x85ebca6b)
   for (let i = 0; i < n; i++) {
     const p = i / n
-    const env = Math.sin(Math.PI * p) * (1 - p * 0.4)
-    const freq = 520 + 260 * p
-    out[i] = Math.sin(2 * Math.PI * freq * (i / sampleRate)) * env * gain
+    let v = 0
+    if (type === 'whoosh') {
+      const env = Math.sin(Math.PI * p)
+      v = noise() * env * (0.5 + 0.5 * Math.sin(Math.PI * p * 2))
+    } else if (type === 'riser') {
+      const freq = 220 + 880 * p * p
+      v = Math.sin(2 * Math.PI * freq * (i / sampleRate)) * (p ** 1.5)
+    } else if (type === 'impact') {
+      const freq = 120 - 70 * p
+      v = Math.sin(2 * Math.PI * freq * (i / sampleRate)) * Math.exp(-p * 6)
+    } else {
+      // chime (default) — unchanged character.
+      const env = Math.sin(Math.PI * p) * (1 - p * 0.4)
+      const freq = 520 + 260 * p
+      v = Math.sin(2 * Math.PI * freq * (i / sampleRate)) * env
+    }
+    out[i] = v * gain
   }
   return applyEdgeFades(out, sampleRate, 15)
 }

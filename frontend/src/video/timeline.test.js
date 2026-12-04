@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalizeSpec, frameAt, wrapText, stagger, coverFit, LIMITS, THEMES, SCENE_TYPES } from './timeline'
+import { normalizeSpec, frameAt, wrapText, stagger, coverFit, splitLongVideoScenes, clipFrameAt, motionSegmentAt, LIMITS, THEMES, SCENE_TYPES } from './timeline'
 import { evalActorState, resolveCoord } from './animate'
 
 const spec = (over = {}) => normalizeSpec({
@@ -69,6 +69,57 @@ describe('normalizeSpec', () => {
   it('refuses a video longer than the cap', () => {
     const many = Array.from({ length: 20 }, () => ({ type: 'title', text: 'x', duration: 30 }))
     expect(() => normalizeSpec({ scenes: many })).toThrow(/longer than/i)
+  })
+})
+
+describe('long-form render batching', () => {
+  it('splits a two-hour 30-second scene plan into ordered encoder-safe parts', () => {
+    const scenes = Array.from({ length: 240 }, (_, index) => ({ id: index, duration: 30 }))
+    const batches = splitLongVideoScenes(scenes)
+    expect(batches).toHaveLength(60)
+    expect(batches.every(batch => batch.length === 4)).toBe(true)
+    expect(batches.flat().map(scene => scene.id)).toEqual(scenes.map(scene => scene.id))
+    expect(batches.every(batch => batch.reduce((sum, scene) => sum + scene.duration, 0) <= 120)).toBe(true)
+  })
+
+  it('honors the per-render scene count even when scenes are very short', () => {
+    const scenes = Array.from({ length: 85 }, (_, id) => ({ id, duration: 1 }))
+    const batches = splitLongVideoScenes(scenes)
+    expect(batches.map(batch => batch.length)).toEqual([40, 40, 5])
+  })
+})
+
+describe('motion clip frame timing', () => {
+  it('holds the final source frame when a shot outlasts its footage', () => {
+    expect(clipFrameAt(10, 6, 25, false)).toEqual({ time: 4, index: 24 })
+  })
+
+  it('loops only when requested and keeps timestamps inside the clip', () => {
+    const looped = clipFrameAt(4.5, 6, 25, true)
+    expect(looped.time).toBeCloseTo(1 / 3)
+    expect(looped.index).toBe(2)
+    expect(clipFrameAt(10, 6, 25, true).index).toBe(10)
+  })
+})
+
+describe('multi-clip motion scenes', () => {
+  const segments = [
+    { id: 'opening', duration_sec: 3, fps: 24 },
+    { id: 'continuation', duration_sec: 2, fps: 24 },
+  ]
+
+  it('moves from one generated motion clip to the next at the exact boundary', () => {
+    expect(motionSegmentAt(2.99, segments)).toMatchObject({ index: 0 })
+    expect(motionSegmentAt(2.99, segments).local_time).toBeCloseTo(3 - 1 / 24)
+    expect(motionSegmentAt(3, segments)).toMatchObject({ index: 1, local_time: 0 })
+    expect(motionSegmentAt(4.5, segments)).toMatchObject({ index: 1, local_time: 1.5 })
+  })
+
+  it('holds the last frame after incomplete motion and loops the whole sequence only when requested', () => {
+    expect(motionSegmentAt(20, segments)).toMatchObject({ index: 1 })
+    expect(motionSegmentAt(20, segments).local_time).toBeCloseTo(2 - 1 / 24)
+    expect(motionSegmentAt(5.5, segments, true)).toMatchObject({ index: 0, local_time: 0.5 })
+    expect(motionSegmentAt(0, [])).toBeNull()
   })
 })
 
@@ -173,6 +224,48 @@ describe('themes, new scene types, and cross-dissolve prev state', () => {
     const endState = evalActorState(s.scenes[0].actors[0], 1, 6, { W: 1000, H: 500, theme: THEMES.dark })
     expect(startState.x).toBeCloseTo(200, 1)
     expect(endState.x).toBeCloseTo(800, 1)
+  })
+
+  it('accepts a generated animated WebP as an animation footage plate', () => {
+    const s = normalizeSpec({ scenes: [{
+      type: 'animation',
+      duration: 4,
+      motion_clip_url: 'blob:generated-motion.webp',
+      motion_clip_fps: 6,
+      actors: [],
+    }] })
+    expect(s.scenes[0]).toMatchObject({
+      motion_clip_url: 'blob:generated-motion.webp',
+      motion_clip_fps: 6,
+    })
+    const persisted = normalizeSpec({ scenes: [{ type: 'animation', motion_clip_media_id: 'media-42' }] })
+    expect(persisted.scenes[0].motion_clip_media_id).toBe('media-42')
+  })
+
+  it('carries cast appearance into every referenced shot and rejects unknown cast IDs', () => {
+    const cast = [{
+      id: 'maya', shape: 'character', skinColor: '#9b6548', hairColor: '#24170f',
+      hairStyle: 'curly', clothingColor: '#e11d48', accessory: 'glasses', size: 180,
+    }]
+    const film = normalizeSpec({
+      characters: cast,
+      scenes: [
+        { type: 'animation', actors: [{ character_id: 'maya', x: 0.2, y: 0.75, pose: 'walk' }] },
+        { type: 'animation', actors: [{ character_id: 'maya', x: 0.8, y: 0.75, expression: 'worried' }] },
+      ],
+    })
+
+    expect(film.characters).toEqual(cast)
+    expect(film.scenes[0].actors[0]).toMatchObject({
+      id: 'maya', skinColor: '#9b6548', hairStyle: 'curly', clothingColor: '#e11d48', pose: 'walk',
+    })
+    expect(film.scenes[1].actors[0]).toMatchObject({
+      id: 'maya', skinColor: '#9b6548', accessory: 'glasses', expression: 'worried',
+    })
+    expect(() => normalizeSpec({
+      characters: cast,
+      scenes: [{ type: 'animation', actors: [{ character_id: 'unknown' }] }],
+    })).toThrow('Define it once in characters[]')
   })
 
   it('resolves aspect_ratio presets, expanded themes, styles, and transitions', () => {

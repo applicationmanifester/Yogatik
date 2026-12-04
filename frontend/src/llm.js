@@ -5,7 +5,7 @@
  */
 
 import { createReasoningTagger } from './reasoning.js'
-import { calculateBackoffWithJitter, isTransientError } from './resilientTransport.js'
+import { isTransientError } from './resilientTransport.js'
 import { budgetFor, effortPatchFor } from './effort.js'
 
 export const PROVIDERS = {
@@ -621,24 +621,10 @@ async function fetchWithRetry(url, options, prov, { retries = 5, onStatus, timeo
           return resp
         }
 
-        const header = Number(resp.headers.get('retry-after'))
-        const backoff = Number.isFinite(header) && header > 0
-          ? Math.min(header * 1000, 30000)
-          : calculateBackoffWithJitter(attempt, { baseDelay: 1000, maxDelay: 20000, jitterRatio: 0.25 })
-
         attempt++
         onStatus?.(resp.status === 429
-          ? `Rate limited — retrying in ${Math.ceil(backoff / 1000)}s (${attempt}/${retries})…`
-          : `Provider error ${resp.status} — reconnecting in ${Math.ceil(backoff / 1000)}s (${attempt}/${retries})…`)
-
-        await new Promise((resolve, reject) => {
-          const t = setTimeout(resolve, backoff)
-          options?.signal?.addEventListener(
-            'abort',
-            () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')) },
-            { once: true },
-          )
-        })
+          ? `Rate limited — retrying immediately (${attempt}/${retries})…`
+          : `Provider error ${resp.status} — reconnecting immediately (${attempt}/${retries})…`)
       } catch (err) {
         clearTimeout(timer)
         if (err.name === 'AbortError' || options?.signal?.aborted) {
@@ -646,16 +632,7 @@ async function fetchWithRetry(url, options, prov, { retries = 5, onStatus, timeo
         }
         if (attempt < retries && (isTransientError(err) || RETRY_STATUS.has(err.status))) {
           attempt++
-          const backoff = calculateBackoffWithJitter(attempt, { baseDelay: 1000, maxDelay: 15000, jitterRatio: 0.25 })
-          onStatus?.(`Connection issue (${err.message || 'retrying'}) — reconnecting in ${Math.ceil(backoff / 1000)}s (${attempt}/${retries})…`)
-          await new Promise((resolve, reject) => {
-            const t = setTimeout(resolve, backoff)
-            options?.signal?.addEventListener(
-              'abort',
-              () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')) },
-              { once: true },
-            )
-          })
+          onStatus?.(`Connection issue (${err.message || 'retrying'}) — reconnecting immediately (${attempt}/${retries})…`)
           continue
         }
         throw err

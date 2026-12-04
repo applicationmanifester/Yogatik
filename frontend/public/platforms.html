@@ -324,7 +324,7 @@
       <h1>Your private AI, <span class="grad">running on your machine.</span></h1>
       <p>Download the desktop app to chat with local <strong>Ollama</strong> models, and let the agent read, edit and organise files in a folder you choose — plus every tool from the web app. No account, no cloud lock-in.</p>
 
-      <div class="release-meta" id="release-meta">Version <b>v36.3.0</b></div>
+      <div class="release-meta" id="release-meta" hidden>Checking latest release…</div>
 
       <div class="platforms">
         <div class="card">
@@ -333,7 +333,7 @@
             Windows
           </div>
           <div class="sub">Windows 10 &amp; 11 · 64-bit installer (.exe)</div>
-          <a class="dl" id="win-dl" data-repo="applicationmanifester/Yogatik-releases" href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.3.0/Yogatik-Setup.exe">Download for Windows</a>
+          <a class="dl" id="win-dl" data-repo="applicationmanifester/Yogatik-releases" href="https://github.com/applicationmanifester/Yogatik-releases/releases/latest/download/Yogatik-Setup.exe">Download for Windows</a>
           <div class="note">Run Yogatik-Setup.exe to install. Auto-updates built in.</div>
         </div>
 
@@ -343,10 +343,10 @@
             macOS
           </div>
           <div class="sub">Apple Silicon (arm64)</div>
-          <a class="dl" id="mac-dl"
-             href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.3.0/Yogatik-36.3.0-arm64.dmg"
-             data-label="Download for macOS">Download for macOS</a>
-          <div class="note">Download the Apple Silicon disk image.</div>
+          <a class="dl dl-unavailable" id="mac-dl" aria-disabled="true"
+             data-label="Download for macOS"
+             data-note="Open the DMG and drag Yogatik to Applications. If macOS blocks the unsigned app, right-click it and choose Open.">Build coming soon</a>
+          <div class="note" data-note="Open the DMG and drag Yogatik to Applications. If macOS blocks the unsigned app, right-click it and choose Open.">Not published yet — see the releases page.</div>
         </div>
 
         <div class="card">
@@ -355,10 +355,9 @@
             Linux
           </div>
           <div class="sub">AppImage &amp; .deb</div>
-          <a class="dl" id="linux-dl"
-             href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.3.0/Yogatik.AppImage"
-             data-label="Download for Linux">Download for Linux</a>
-          <div class="note">AppImage or <a href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v36.3.0/Yogatik.deb">Debian package</a>.</div>
+          <a class="dl dl-unavailable" id="linux-dl" aria-disabled="true"
+             data-label="Download for Linux">Build coming soon</a>
+          <div class="note">Not published yet — see the releases page.</div>
         </div>
 
       </div>
@@ -585,7 +584,7 @@
       if (!repo || repo === 'OWNER/REPO') return;
       // Direct-download the auto-published NSIS installer (stable filename via
       // nsis.artifactName).
-      var exe = 'https://github.com/' + repo + '/releases/download/v36.3.0/Yogatik-Setup.exe';
+      var exe = 'https://github.com/' + repo + '/releases/latest/download/Yogatik-Setup.exe';
       b.setAttribute('href', exe);
 
       // Ask the release what it ACTUALLY contains before offering anything.
@@ -594,15 +593,14 @@
       // static link hands those visitors a 404, which is the whole failure this
       // page exists to avoid. Driven by the live asset list, the cards light up
       // by themselves when the builds land; no edit here, nothing to forget.
-      var currentVersion = '36.3.0';
       var WANT = {
         'win-dl': ['Yogatik-Setup.exe'],
-        'mac-dl': ['Yogatik-' + currentVersion + '-arm64.dmg', 'Yogatik-' + currentVersion + '-x64.dmg', 'Yogatik-arm64.dmg', 'Yogatik-x64.dmg', 'Yogatik.dmg'],
+        'mac-dl': [],
         'linux-dl': ['Yogatik.AppImage', 'Yogatik.deb'],
       };
 
       var releaseApi = 'https://api.github.com/repos/' + repo + '/releases';
-      fetch(releaseApi + '/tags/v' + currentVersion, {
+      fetch(releaseApi + '/latest', {
         headers: { Accept: 'application/vnd.github+json' },
       })
         .then(function (r) {
@@ -610,8 +608,7 @@
           return r.json();
         })
         .then(function (rel) {
-          var have = {};
-          (rel.assets || []).forEach(function (as) { have[as.name] = true; });
+          var assets = rel.assets || [];
 
           // Version, straight from the release that these buttons download.
           var meta = document.getElementById('release-meta');
@@ -635,11 +632,13 @@
           Object.keys(WANT).forEach(function (id) {
             var el = document.getElementById(id);
             if (!el) return;
-            var assetName = WANT[id].find(function (n) { return have[n]; });
+            var assetName = id === 'mac-dl'
+              ? (assets.find(function (as) { return /^Yogatik(?:-[0-9.]+)?-(?:arm64|x64)\.dmg$/.test(as.name); }) || assets.find(function (as) { return as.name === 'Yogatik.dmg'; }) || {}).name
+              : (assets.find(function (as) { return WANT[id].indexOf(as.name) >= 0; }) || {}).name;
             var note = el.parentNode.querySelector('.note');
 
             if (assetName) {
-              el.href = "https://github.com/" + repo + "/releases/download/v" + currentVersion + "/" + encodeURIComponent(assetName);
+              el.href = "https://github.com/" + repo + "/releases/download/" + encodeURIComponent(rel.tag_name) + "/" + encodeURIComponent(assetName);
               // Promote a pending card once its asset actually exists. This is
               // what makes the page self-maintaining: publish the mac/Linux
               // builds and they appear here with no edit to this file.
@@ -675,11 +674,32 @@
     (function () {
       var RELEASES = [
   {
+    "version": "37.0.0",
+    "title": "Yogatik 37.0.0: Animation Production & Flexible Model Runs",
+    "date": "December 4, 2026",
+    "codename": "Animation Production & Flexible Model Runs",
+    "isLatest": true,
+    "highlights": [
+      [
+        "Long-Form Animation",
+        "Render stories as ordered, resumable parts with recurring cast references, expressive action beats, and chained motion clips."
+      ],
+      [
+        "Flexible Motion Generation",
+        "Choose local ComfyUI or optionally use queued Fal Kling generation, with provider status, cancellation, and visible quality notes."
+      ],
+      [
+        "Coordinated Model Runs",
+        "Run selected models concurrently when provider capacity allows and retain completed answers while other runs finish."
+      ]
+    ]
+  },
+  {
     "version": "36.3.0",
     "title": "Yogatik 36.3.0: Model Activity & Research",
     "date": "December 3, 2026",
     "codename": "Model Activity & Research",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "Live Model Runs",

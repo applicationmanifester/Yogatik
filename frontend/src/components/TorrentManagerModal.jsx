@@ -48,7 +48,9 @@ import {
   subscribeTorrentUpdates,
   formatBytes,
   formatSpeed,
-  formatEta
+  formatEta,
+  parseMagnet,
+  isMagnet
 } from '../tools/torrentClient'
 
 export default function TorrentManagerModal({ isOpen, onClose, showToast, isStandalone = false }) {
@@ -112,6 +114,11 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
   const [filterStatus, setFilterStatus] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [maxActiveDownloads, setMaxActiveDownloads] = useState(2)
+  const [webSeedsInput, setWebSeedsInput] = useState('')
+  const [rateLimitDownload, setRateLimitDownload] = useState(-1) // -1 = unlimited
+  const [rateLimitUpload, setRateLimitUpload] = useState(-1)
+  const [dhtEnabled, setDhtEnabled] = useState(true)
+  const [magnetValidated, setMagnetValidated] = useState(null)
 
   // Persistent & draggable minibar position
   const [minibarPos, setMinibarPos] = useState(() => {
@@ -362,10 +369,12 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
 
     setLoading(true)
     try {
+      const webSeeds = webSeedsInput.split(',').map(s => s.trim()).filter(Boolean)
       const res = await addTorrent({
         uri: uriToAdd,
         downloadPath: targetPath,
-        strategy: downloadStrategy
+        strategy: downloadStrategy,
+        webSeeds
       })
       if (res.success) {
         showToast?.(downloadStrategy === 'rarest' ? '⚡ Torrent added with Turbo P2P acceleration' : 'Torrent added with sequential order')
@@ -1019,7 +1028,7 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                     type="text"
                     placeholder="Paste Magnet URI, .torrent URL, or drop a .torrent file"
                     value={magnetInput}
-                    onChange={(e) => setMagnetInput(e.target.value)}
+                    onChange={(e) => { const v = e.target.value; setMagnetInput(v); setMagnetValidated(parseMagnet(v)) }}
                     onKeyDown={(e) => { if (e.key === 'Enter') handleAddTorrent() }}
                     style={{
                       flex: 1,
@@ -1031,6 +1040,13 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                       fontSize: '13px'
                     }}
                   />
+                  {magnetValidated && magnetInput.trim() && (
+                    <div style={{ fontSize: '11px', paddingTop: '6px', color: magnetValidated.valid ? '#4ade80' : '#f87171', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      {magnetValidated.valid ? <CheckCircle2 size={13} style={{ color: '#4ade80' }} /> : <AlertCircle size={13} style={{ color: '#f87171' }} />}
+                      <span>{magnetValidated.valid ? `Valid magnet • ${magnetValidated.infoHash}` : 'Invalid magnet URI'}</span>
+                      {magnetValidated.name && <span style={{ opacity: 0.7 }}>• {magnetValidated.name}</span>}
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
@@ -1075,6 +1091,29 @@ export default function TorrentManagerModal({ isOpen, onClose, showToast, isStan
                     <Plus size={16} />
                     Add Torrent
                   </button>
+                </div>
+
+                {/* Web seeds (HTTP/FTP) */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                  <span style={{ color: 'var(--text-secondary, #9ca3af)', fontSize: '11px', whiteSpace: 'nowrap' }}>Web seeds:</span>
+                  <input
+                    type="text"
+                    placeholder="https://example.com/file1, https://..."
+                    value={webSeedsInput}
+                    onChange={(e) => setWebSeedsInput(e.target.value)}
+                    style={{
+                      flex: 1,
+                      minWidth: '220px',
+                      padding: '8px 10px',
+                      borderRadius: '6px',
+                      background: 'var(--bg-tertiary, rgba(255,255,255,0.06))',
+                      border: '1px solid var(--border-color, rgba(255,255,255,0.14))',
+                      color: 'var(--text-primary, #e5e7eb)',
+                      fontSize: '13px',
+                      outline: 'none'
+                    }}
+                  />
+                  <span style={{ fontSize: '10px', color: 'var(--text-muted, #6b7280)', marginLeft: '6px' }}>comma-separated URLs</span>
                 </div>
 
                 {/* Target folder & mode settings */}
@@ -1521,6 +1560,23 @@ const TorrentCard = memo(function TorrentCard({
   const isQueued = Boolean(t.queued)
   const isComplete = t.done || t.progress >= 1
   const pct = Math.round((t.progress || 0) * 100)
+
+  /* ------------------------------------------------------------------ */
+  /* Health badge logic                                                 */
+  /* ------------------------------------------------------------------ */
+  const getHealth = () => {
+    if (isComplete) return { label: 'Completed', color: '#10b981', dot: '#34d399' }
+    if (isQueued) return { label: 'Queued', color: '#f59e0b', dot: '#fbbf24' }
+    if (isPaused) return { label: 'Paused', color: '#eab308', dot: '#facc15' }
+    const now = Date.now()
+    const lastSeen = t.lastSeen || 0
+    const stalledMs = now - lastSeen
+    const hasPeers = (t.numPeers || 0) > 0 || (t.wiresCount || 0) > 0
+    if (stalledMs > 180000 && !hasPeers && pct > 0 && pct < 100) return { label: 'Stalled', color: '#ef4444', dot: '#f87171' }
+    if (!hasPeers && pct > 0 && pct < 100) return { label: 'Warning', color: '#f59e0b', dot: '#fbbf24' }
+    return { label: 'Healthy', color: '#22c55e', dot: '#34d399' }
+  }
+  const health = getHealth()
 
   return (
     <div

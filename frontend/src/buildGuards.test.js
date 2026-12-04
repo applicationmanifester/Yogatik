@@ -92,6 +92,12 @@ describe('reachability', () => {
       // are unaffected and still configure themselves via comfyStatus() if
       // ComfyUI is already running on its default port.
       path.join('components', 'ComfyPanel.jsx'),
+      // Standalone components with no consumer yet — kept, not deleted.
+      path.join('components', 'BotRosterSidebar.jsx'), // bot roster panel
+      path.join('components', 'MediaStudio.jsx'),      // standalone media studio
+      path.join('components', 'MessageList.jsx'),      // standalone message list
+      path.join('components', 'OAuthMarketplaceModal.jsx'), // standalone OAuth modal
+      path.join('components', 'PermissionBrokerCard.jsx'), // standalone permission card
       // McpModal.jsx, FileBrowser.jsx and FilePicker.jsx are gone (this sweep)
       // — the retired MCP wrapper and an unwired Next.js-styled duplicate of
       // the real workspace dock (WorkspacePanel.jsx hosts ExplorerPanel,
@@ -259,8 +265,26 @@ describe('reachability', () => {
       'src/tools/networkIntercept.js',      // browser test harness network interceptor & mock runner
       'src/tools/visualRegression.js',       // browser test harness visual screenshot comparison runner
       'src/mediaStore.js',                  // standalone media persistence — not yet wired into any consumer
-      'src/rateLimiter.js',                 // standalone rate-limiting utilities — no importer
       'src/rustAccel.js',                   // standalone Rust acceleration probe — no importer
+      // Video render pipeline — loaded dynamically inside renderWorker.js
+      // (OffscreenCanvas + WebCodecs worker), not statically from main.jsx.
+      'src/video/camera.js',                // virtual camera with keyframed pan/zoom/rotate
+      'src/video/renderWorker.js',          // off-main-thread video encode entry point
+      // lipSync.js was listed here while it had no importer; tools/videoRender.js
+      // now dynamic-imports it, so the entry is gone — an allowlist entry for a
+      // reachable file silently disables the guard for that name.
+      // Pre-existing dead modules (unrelated to this sweep): standalone
+      // utilities / features with no consumer yet — kept, not deleted.
+      'src/botRoster.js',                   // bot roster data — no importer yet
+      'src/gamedevSkills.js',               // game-dev skill catalog — no importer yet
+      'src/live/webrtc.js',                 // WebRTC helper — no importer yet
+      'src/oauthMarketplace.js',            // OAuth skill marketplace — no importer yet
+      'src/permissionBroker.js',            // permission mediation — no importer yet
+      'src/sandboxTier.js',                 // sandbox entitlement probe — no importer yet
+      'src/skillLoader.js',                 // dynamic skill loader — no importer yet
+      'src/components/BotRosterSidebar.jsx',// standalone roster panel — no consumer yet
+      'src/components/OAuthMarketplaceModal.jsx', // standalone OAuth modal — no consumer yet
+      'src/components/PermissionBrokerCard.jsx', // standalone permission card — no consumer yet
     ])
 
     expect(dead.filter(f => !allowed.has(f)).sort()).toEqual([])

@@ -58,6 +58,7 @@ const CONTRACTS = {
     blob: 'the bytes; a video card recovers from media_id after reload',
     mime: 'playback',
     filename: 'download name',
+    retained: 'long-form animation part cleanup policy',
   },
 }
 
@@ -138,5 +139,29 @@ describe('persisted row contracts', () => {
     // media_id round-trips through JSON in a tool result, so it arrives back as
     // a string; db.media.get(string) would miss a numeric key.
     expect(await db.getMedia(String(mediaId))).toBeTruthy()
+  })
+
+  it('automatic cleanup preserves every retained long-form part', async () => {
+    const ordinaryIds = []
+    const retainedIds = []
+    for (let i = 0; i < 12; i++) {
+      ordinaryIds.push(await db.saveMedia({
+        blob: new Blob([`ordinary-${i}`]), mime: 'video/mp4', filename: `ordinary-${i}.mp4`,
+      }))
+    }
+    for (let i = 0; i < 12; i++) {
+      retainedIds.push(await db.saveMedia({
+        blob: new Blob([`part-${i}`]), mime: 'video/mp4', filename: `part-${i}.mp4`,
+        meta: { retained: true, kind: 'long-form-animation-part', projectFingerprint: 'film-test', partNumber: i + 1 },
+      }))
+    }
+
+    expect(await db.getMedia(ordinaryIds[0])).toBeUndefined()
+    expect(await db.getMedia(ordinaryIds.at(-1))).toBeTruthy()
+    const savedParts = await Promise.all(retainedIds.map(id => db.getMedia(id)))
+    expect(savedParts.every(row => row?.retained === 1)).toBe(true)
+    expect(await db.getRetainedAnimationPart('film-test', 7)).toMatchObject({
+      id: retainedIds[6], projectFingerprint: 'film-test', partNumber: 7,
+    })
   })
 })

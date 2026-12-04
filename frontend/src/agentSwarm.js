@@ -33,7 +33,7 @@ export class AgentSwarm {
   constructor(options = {}) {
     this.sessionId = options.sessionId || `swarm-${Date.now()}`
     this.blackboard = options.blackboard || getSessionBlackboard(this.sessionId)
-    this.concurrencyLimit = Math.max(1, Math.min(8, options.concurrencyLimit || 2))
+    this.concurrencyLimit = options.concurrencyLimit > 0 ? Math.floor(options.concurrencyLimit) : Infinity
     this.maxRetries = Math.max(0, options.maxRetries ?? 2)
     this.retryDelayMs = Math.max(0, options.retryDelayMs ?? 0)
     this.signal = options.signal || null

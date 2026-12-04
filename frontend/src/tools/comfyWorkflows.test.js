@@ -4,6 +4,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'
+import { comfyStatusTool, comfyWorkflowTool, localTextVideoGenTool } from './localGen'
 
 const require_ = createRequire(import.meta.url)
 const wf = require_('../../electron/comfyWorkflows.cjs')
@@ -51,6 +52,25 @@ describe('buildTxt2ImgGraph', () => {
   })
 })
 
+describe('ComfyUI media tool discovery', () => {
+  it('reports the browser build as unavailable without throwing', async () => {
+    await expect(comfyStatusTool.execute()).resolves.toMatchObject({
+      success: true,
+      desktop: false,
+      running: false,
+    })
+  })
+
+  it('documents WebP workflow footage as reusable in the animation renderer', () => {
+    expect(comfyWorkflowTool.schema.description).toMatch(/animated WebP.*video_render/i)
+  })
+
+  it('documents native temporal text-to-video and its dependency on installed weights', () => {
+    expect(localTextVideoGenTool.schema.description).toMatch(/temporal video latent/i)
+    expect(localTextVideoGenTool.schema.parameters.required).toEqual(['prompt'])
+  })
+})
+
 describe('buildImg2VidGraph', () => {
   it('requires a checkpoint and an uploaded image name', () => {
     expect(() => wf.buildImg2VidGraph({ imageName: 'a.png' })).toThrow(/checkpoint/)
@@ -84,11 +104,66 @@ describe('buildImg2VidGraph', () => {
   })
 })
 
+describe('buildTextToVideoGraph', () => {
+  it('uses Hunyuan temporal video latents and native MP4 saving', () => {
+    expect(() => wf.buildTextToVideoGraph({ prompt: 'a fox runs' })).toThrow(/model files/)
+    const { graph, outputNodeId, videoFrames, fps } = wf.buildTextToVideoGraph({
+      diffusionModel: 'hunyuan_video_t2v_720p_bf16.safetensors',
+      clipL: 'clip_l.safetensors', textEncoder: 'llava_llama3_fp8_scaled.safetensors',
+      vae: 'hunyuan_video_vae_bf16.safetensors',
+      prompt: 'A red fox runs through a snowy forest, tracking shot', seed: 42,
+    })
+    expect(graph['1'].class_type).toBe('UNETLoader')
+    expect(graph['4'].class_type).toBe('CLIPTextEncode')
+    expect(graph['11'].class_type).toBe('EmptyHunyuanLatentVideo')
+    expect(graph['11'].inputs.length).toBe(videoFrames)
+    expect(graph['12'].inputs.latent_image).toEqual(['11', 0])
+    expect(graph['14']).toMatchObject({ class_type: 'CreateVideo', inputs: { fps } })
+    expect(graph['15']).toMatchObject({ class_type: 'SaveVideo', inputs: { format: 'mp4', codec: 'h264' } })
+    expect(outputNodeId).toBe('15')
+  })
+
+  it('builds the current Hunyuan Video 1.5 temporal graph', () => {
+    const { graph, outputNodeId, videoFrames, width, height } = wf.buildTextToVideoGraph({
+      diffusionModel: 'hunyuanvideo1.5_720p_t2v_fp16.safetensors',
+      clipL: 'qwen_2.5_vl_7b_fp8_scaled.safetensors',
+      textEncoder: 'byt5_small_glyphxl_fp16.safetensors',
+      vae: 'hunyuanvideo15_vae_fp16.safetensors', prompt: 'A fox runs through a forest',
+    })
+    expect(graph['2'].inputs.type).toBe('hunyuan_video_15')
+    expect(graph['7'].class_type).toBe('CFGGuider')
+    expect(graph['13'].class_type).toBe('EmptyHunyuanVideo15Latent')
+    expect(graph['13'].inputs).toMatchObject({ width: 1280, height: 720, length: 121 })
+    expect({ outputNodeId, videoFrames, width, height }).toEqual({ outputNodeId: '16', videoFrames: 121, width: 1280, height: 720 })
+  })
+
+  it('builds reference-conditioned Hunyuan Video 1.5 image-to-video', () => {
+    const { graph, referenceConditioned } = wf.buildTextToVideoGraph({
+      diffusionModel: 'hunyuanvideo1.5_720p_i2v_fp16.safetensors',
+      clipL: 'qwen_2.5_vl_7b_fp8_scaled.safetensors',
+      textEncoder: 'byt5_small_glyphxl_fp16.safetensors',
+      vae: 'hunyuanvideo15_vae_fp16.safetensors', clipVisionModel: 'sigclip_vision_patch14_384.safetensors',
+      imageName: 'yogatik-reference.png', prompt: 'The same character waves',
+    })
+    expect(referenceConditioned).toBe(true)
+    expect(graph['10'].class_type).toBe('HunyuanVideo15ImageToVideo')
+    expect(graph['10'].inputs.start_image).toEqual(['18', 0])
+    expect(graph['10'].inputs.clip_vision_output).toEqual(['19', 0])
+    expect(graph['12'].inputs.latent_image).toEqual(['10', 2])
+    expect(graph['18'].class_type).toBe('LoadImage')
+  })
+})
+
 describe('parseObjectInfo', () => {
   it('reads each enum from its OWN node — CheckpointLoaderSimple and ImageOnlyCheckpointLoader must not be conflated', () => {
     const objectInfo = {
       CheckpointLoaderSimple: { input: { required: { ckpt_name: [['sd15.safetensors', 'sdxl.safetensors']] } } },
       ImageOnlyCheckpointLoader: { input: { required: { ckpt_name: [['svd_xt.safetensors']] } } },
+      UNETLoader: { input: { required: { unet_name: [['hunyuan_video_t2v_720p_bf16.safetensors']] } } },
+      DualCLIPLoader: { input: { required: { clip_name1: [['clip_l.safetensors']], clip_name2: [['llava_llama3_fp8_scaled.safetensors']] } } },
+      VAELoader: { input: { required: { vae_name: [['hunyuan_video_vae_bf16.safetensors']] } } },
+      CLIPVisionLoader: { input: { required: { clip_name: [['sigclip_vision_patch14_384.safetensors']] } } },
+      EmptyHunyuanLatentVideo: {}, EmptyHunyuanVideo15Latent: {}, HunyuanVideo15ImageToVideo: {}, CLIPVisionEncode: {}, SaveVideo: {}, CreateVideo: {},
       KSampler: { input: { required: { sampler_name: [['euler', 'dpmpp_2m']], scheduler: [['normal', 'karras']] } } },
     }
     const parsed = wf.parseObjectInfo(objectInfo)
@@ -96,6 +171,19 @@ describe('parseObjectInfo', () => {
     expect(parsed.svdCheckpoints).toEqual(['svd_xt.safetensors'])
     expect(parsed.samplers).toEqual(['euler', 'dpmpp_2m'])
     expect(parsed.schedulers).toEqual(['normal', 'karras'])
+    expect(parsed.videoModels).toMatchObject({
+      diffusionModels: ['hunyuan_video_t2v_720p_bf16.safetensors'],
+      textEncoders1: ['clip_l.safetensors'],
+      textEncoders2: ['llava_llama3_fp8_scaled.safetensors'],
+      vaes: ['hunyuan_video_vae_bf16.safetensors'],
+      clipVisionModels: ['sigclip_vision_patch14_384.safetensors'],
+      hasHunyuanLatent: true,
+      hasHunyuan15Latent: true,
+      hasHunyuan15ImageToVideo: true,
+      hasClipVisionEncode: true,
+      hasVideoSave: true,
+      hasCreateVideo: true,
+    })
   })
 
   it('never throws on missing or malformed object_info — a probe failure must not crash status', () => {
@@ -104,6 +192,7 @@ describe('parseObjectInfo', () => {
       const r = wf.parseObjectInfo(bad)
       expect(r.checkpoints).toEqual([])
       expect(r.svdCheckpoints).toEqual([])
+      expect(r.videoModels.diffusionModels).toEqual([])
     }
   })
 })

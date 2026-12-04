@@ -8,14 +8,17 @@ export function isTorrentAvailable() {
   return typeof window !== 'undefined' && Boolean(window.__YOGATIK_TORRENT__)
 }
 
-export async function addTorrent({ uri, downloadPath, strategy = 'rarest' }) {
+export async function addTorrent({ uri, downloadPath, strategy = 'rarest', webSeeds = [], trackers = [] }) {
   if (!isTorrentAvailable()) {
     return {
       success: false,
       error: 'BitTorrent engine is only available in Yogatik Desktop app.'
     }
   }
-  return window.__YOGATIK_TORRENT__.add({ uri, downloadPath, strategy })
+  const payload = { uri, downloadPath, strategy }
+  if (webSeeds && webSeeds.length) payload.webSeeds = webSeeds
+  if (trackers && trackers.length) payload.trackers = trackers
+  return window.__YOGATIK_TORRENT__.add(payload)
 }
 
 export async function listTorrents() {
@@ -137,4 +140,128 @@ export function formatEta(seconds) {
   const hours = Math.floor(seconds / 3600)
   const mins = Math.floor((seconds % 3600) / 60)
   return `${hours}h ${mins}m`
+}
+
+/* ------------------------------------------------------------------ */
+/* New: client-side magnet URI parsing & validation                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Parse and validate a magnet URI client-side so the UI can show the
+ * info hash / name before sending it to the P2P engine.
+ * Returns { valid, infoHash, name, trackers, uri }.
+ */
+export function parseMagnet(uri) {
+  if (!uri || typeof uri !== 'string') {
+    return { valid: false, infoHash: null, name: null, trackers: [], uri: null }
+  }
+  if (!uri.startsWith('magnet:')) {
+    return { valid: false, infoHash: null, name: null, trackers: [], uri }
+  }
+  const xtMatch = uri.match(/xt=urn:btih:([A-Za-z0-9]+)(?:&|$)/)
+  if (!xtMatch) {
+    return { valid: false, infoHash: null, name: null, trackers: [], uri }
+  }
+  const infoHash = xtMatch[1].toLowerCase()
+  const valid = /^[0-9a-f]{40}$/.test(infoHash)
+  let name = null
+  const nameMatch = uri.match(/dn=([^&]*)/)
+  if (nameMatch) name = decodeURIComponent(nameMatch[1])
+  const trackers = []
+  const trMatches = uri.match(/tr=([^&]*)/g) || []
+  for (const m of trMatches) trackers.push(decodeURIComponent(m.slice(3)))
+  return { valid, infoHash, name, trackers, uri }
+}
+
+export function isMagnet(uri) {
+  return typeof uri === 'string' && uri.startsWith('magnet:')
+}
+
+/* ------------------------------------------------------------------ */
+/* New: IPC-backed engine controls                                    */
+/* ------------------------------------------------------------------ */
+
+async function _torrentCmd(cmd, payload) {
+  if (!isTorrentAvailable()) {
+    return { success: false, error: 'Desktop only', ...payload }
+  }
+  const fn = window.__YOGATIK_TORRENT__[cmd]
+  if (typeof fn !== 'function') {
+    return { success: false, error: `${cmd} is not supported by current desktop build` }
+  }
+  try {
+    return await fn(payload)
+  } catch (err) {
+    return { success: false, error: err && err.message ? err.message : String(err), ...payload }
+  }
+}
+
+/**
+ * Global bandwidth throttle (WebTorrent throttles at the client level).
+ * kind: 'download' | 'upload'. rate in bytes/sec (-1 disables throttling).
+ */
+export async function throttleDownload(bytesPerSec) {
+  return _torrentCmd('throttle', { kind: 'download', rate: Number(bytesPerSec) })
+}
+
+export async function throttleUpload(bytesPerSec) {
+  return _torrentCmd('throttle', { kind: 'upload', rate: Number(bytesPerSec) })
+}
+
+/**
+ * Select/deselect an individual file inside a torrent (skip files you don't need).
+ */
+export async function setFileSelection(infoHash, fileIndex, selected) {
+  return _torrentCmd('fileSelect', { infoHash, fileIndex, selected })
+}
+
+/**
+ * Set piece-priority for an individual file inside a torrent.
+ */
+export async function setFilePriority(infoHash, fileIndex, priority) {
+  return _torrentCmd('filePriority', { infoHash, fileIndex, priority })
+}
+
+/**
+ * Record a desired new storage path. Applied on restart / re-add (WebTorrent
+ * fixes the download path at torrent creation time).
+ */
+export async function moveStorage(infoHash, newPath) {
+  return _torrentCmd('moveStorage', { infoHash, newPath })
+}
+
+/**
+ * Add a tracker announce URL to a running torrent (best-effort; falls back to
+ * storing it so it is applied on the next start).
+ */
+export async function addTracker(infoHash, url) {
+  return _torrentCmd('addTracker', { infoHash, url })
+}
+
+/**
+ * Enable/disable DHT (requires engine restart to take full effect).
+ */
+export async function setDHT(enabled) {
+  return _torrentCmd('setDHT', { enabled })
+}
+
+/**
+ * Peer list for a torrent (count-based where the engine does not expose peer objects).
+ */
+export async function getPeers(infoHash) {
+  return _torrentCmd('getPeers', { infoHash })
+}
+
+/**
+ * Health summary for a torrent: healthy | warning | stalled | completed.
+ */
+export async function getHealth(infoHash) {
+  return _torrentCmd('getHealth', { infoHash })
+}
+
+/**
+ * Detailed live status for a single torrent.
+ */
+export async function getTorrentStatus(infoHash) {
+  return _torrentCmd('getStatus', { infoHash })
 }

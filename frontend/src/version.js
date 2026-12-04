@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '36.3.0'
+export const APP_VERSION = '37.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 36.3.0 — Model Activity & Research'
+export const APP_CODENAME = 'Yogatik 37.0.0 — Animation Production & Flexible Model Runs'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,47 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "37.0.0",
+    "title": "Yogatik 37.0.0: Animation Production & Flexible Model Runs",
+    "date": "December 4, 2026",
+    "codename": "Animation Production & Flexible Model Runs",
+    "isLatest": true,
+    "highlights": [
+      [
+        "Long-Form Animation",
+        "Render stories as ordered, resumable parts with recurring cast references, expressive action beats, and chained motion clips."
+      ],
+      [
+        "Flexible Motion Generation",
+        "Choose local ComfyUI or optionally use queued Fal Kling generation, with provider status, cancellation, and visible quality notes."
+      ],
+      [
+        "Coordinated Model Runs",
+        "Run selected models concurrently when provider capacity allows and retain completed answers while other runs finish."
+      ]
+    ],
+    "sections": [
+      {
+        "category": "Animation Production",
+        "items": [
+          { "title": "Long-Form Animation", "description": "Render stories as ordered, resumable parts with recurring cast references, expressive action beats, and chained motion clips." },
+          { "title": "Flexible Motion Generation", "description": "Choose local ComfyUI or optionally use queued Fal Kling generation, with provider status, cancellation, and visible quality notes." }
+        ]
+      },
+      {
+        "category": "Model Coordination",
+        "items": [
+          { "title": "Coordinated Model Runs", "description": "Run selected models concurrently when provider capacity allows and retain completed answers while other runs finish." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "36.3.0",
     "title": "Yogatik 36.3.0: Model Activity & Research",
     "date": "December 3, 2026",
     "codename": "Model Activity & Research",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "Live Model Runs",

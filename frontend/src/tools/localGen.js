@@ -12,7 +12,7 @@
  * the existing tools would make their schemas lie about what always works.
  */
 
-import { comfyStatus, generateComfyImage, generateComfyVideo, isDesktopWithComfy } from '../comfy'
+import { comfyStatus, generateComfyImage, generateComfyVideo, generateComfyTextVideo, isDesktopWithComfy } from '../comfy'
 import { fetchImage } from './imageGen'
 import { proxyFetch } from './http'
 import { saveMedia } from '../db'
@@ -27,6 +27,30 @@ function base64ToBlob(base64, mime) {
   const bytes = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
   return new Blob([bytes], { type: mime })
+}
+
+export const comfyStatusTool = {
+  schema: {
+    description: 'Check whether this Yogatik desktop app can access ComfyUI, whether it is running, and which image/video checkpoints are installed. Returns only availability and checkpoint names; never starts generation.',
+    parameters: { type: 'object', properties: {} },
+  },
+  async execute() {
+    if (!isDesktopWithComfy()) {
+      return { success: true, desktop: false, installed: false, running: false, checkpoints: [], svd_checkpoints: [], text_video_models: null, note: 'ComfyUI status is available only in the Yogatik desktop app.' }
+    }
+    const status = await comfyStatus()
+    return {
+      success: true,
+      desktop: true,
+      installed: !!status.installed,
+      running: !!status.running,
+      checkpoints: status.checkpoints || [],
+      svd_checkpoints: status.svdCheckpoints || [],
+      text_video_models: status.videoModels || null,
+      samplers: status.samplers || [],
+      schedulers: status.schedulers || [],
+    }
+  },
 }
 
 async function blobToBase64(blob) {
@@ -128,7 +152,7 @@ export const localVideoGenTool = {
       'Animate a still image into a short video clip with a locally-installed Stable Video Diffusion checkpoint via ' +
       'ComfyUI — runs entirely on the user\'s own GPU. This ANIMATES AN EXISTING IMAGE, it does not generate one from ' +
       'text — call image_generate or local_image_generate first and pass its image_url or display_url here. Produces ' +
-      'an animated WEBP, not MP4 (MP4 export needs an extra ComfyUI node the base install does not include). Desktop ' +
+      'an animated WEBP, not MP4 (MP4 export needs an extra ComfyUI node the base install does not include). Its video_url and fps can be passed as motion_clip_url and motion_clip_fps to an animation scene in video_render. Desktop ' +
       'app only, and needs an SVD checkpoint (e.g. svd_xt.safetensors) installed.',
     parameters: {
       type: 'object',
@@ -203,6 +227,132 @@ export const localVideoGenTool = {
   },
 }
 
+function chooseVideoModel(available, requested, pattern, label) {
+  if (requested) {
+    if (!available.includes(requested)) throw new Error(`${label} "${requested}" is not reported by ComfyUI.`)
+    return requested
+  }
+  const found = available.find(name => pattern.test(name))
+  if (!found) throw new Error(`No compatible ${label} is installed in ComfyUI. Check comfy_status for available model files.`)
+  return found
+}
+
+export const localTextVideoGenTool = {
+  schema: {
+    description:
+      'Generate a short native HunyuanVideo MP4 clip with ComfyUI using temporal video latents, not a batch of still images. It supports Hunyuan Video 1.5 text-to-video and reference-conditioned image-to-video, plus the earlier Hunyuan temporal workflow. Reference-image mode requires the Hunyuan 1.5 I2V diffusion model and SigCLIP vision encoder. Check comfy_status first. Returns a short clip; identity consistency and quality depend on model files and hardware. Save its media_id and compose it with video_render.',
+    parameters: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'Shot prompt describing character, action, setting, camera and lighting.' },
+        diffusion_model: { type: 'string', description: 'Optional installed Hunyuan text-to-video diffusion model filename.' },
+        clip_l: { type: 'string', description: 'Optional first Hunyuan text encoder filename.' },
+        text_encoder: { type: 'string', description: 'Optional second Hunyuan text encoder filename.' },
+        vae: { type: 'string', description: 'Optional Hunyuan video VAE filename.' },
+        reference_image_url: { type: 'string', description: 'Optional starting image. When Hunyuan Video 1.5 image-to-video is installed, conditions the opening frame and improves shot composition/character continuity.' },
+        width: { type: 'number', description: 'Frame width (default 848).' },
+        height: { type: 'number', description: 'Frame height (default 480).' },
+        frames: { type: 'number', description: 'Generated frames (default 121 for Hunyuan 1.5, 73 for the earlier Hunyuan graph).' },
+        fps: { type: 'number', description: 'Output frame rate (default 24 fps).' },
+        steps: { type: 'number', description: 'Sampling steps (default 20).' },
+        seed: { type: 'number', description: 'Optional reproducible seed.' },
+      },
+      required: ['prompt'],
+    },
+  },
+  async execute({ prompt, diffusion_model, clip_l, text_encoder, vae, reference_image_url, width, height, frames, fps, steps, seed, retain = true } = {}) {
+    if (!isDesktopWithComfy()) return DESKTOP_ONLY
+    if (typeof prompt !== 'string' || !prompt.trim()) return { success: false, error: 'prompt is required' }
+    const status = await comfyStatus()
+    if (!status.running) return { success: false, error: status.installed ? 'ComfyUI is installed but not running.' : DESKTOP_ONLY.error }
+    const models = status.videoModels
+    if ((!models?.hasHunyuanLatent && !models?.hasHunyuan15Latent) || !models?.hasVideoSave || !models?.hasCreateVideo) {
+      return { success: false, error: 'This ComfyUI install lacks native Hunyuan video-latent or video-save nodes. Update ComfyUI core, then check comfy_status again.' }
+    }
+    let selected
+    let referenceConditioned = false
+    try {
+      const diffusionModels = models.diffusionModels || []
+      const hasReferencePipeline = reference_image_url && models.hasHunyuan15ImageToVideo && models.hasClipVisionEncode && models.clipVisionModels?.length
+      const h15ImageModel = hasReferencePipeline && diffusionModels.some(name => /hunyuan.*(?:1[._]?5|15).*i2v/i.test(name))
+      const h15TextModel = models.hasHunyuan15Latent && diffusionModels.some(name => /hunyuan.*(?:1[._]?5|15).*t2v/i.test(name))
+      if (h15ImageModel) {
+        selected = {
+          diffusionModel: chooseVideoModel(diffusionModels, diffusion_model, /hunyuan.*(?:1[._]?5|15).*i2v/i, 'Hunyuan Video 1.5 image-to-video model'),
+          clipL: chooseVideoModel(models.textEncoders1 || [], clip_l, /qwen.*2\.5.*vl.*7b.*fp8/i, 'Hunyuan Video 1.5 first text encoder'),
+          textEncoder: chooseVideoModel(models.textEncoders2 || [], text_encoder, /byt5.*glyphxl/i, 'Hunyuan Video 1.5 second text encoder'),
+          vae: chooseVideoModel(models.vaes || [], vae, /hunyuanvideo15.*vae/i, 'Hunyuan Video 1.5 VAE'),
+          clipVisionModel: chooseVideoModel(models.clipVisionModels || [], undefined, /sigclip.*vision.*384/i, 'Hunyuan Video 1.5 vision encoder'),
+        }
+        referenceConditioned = true
+      } else if (h15TextModel) {
+        selected = {
+          diffusionModel: chooseVideoModel(diffusionModels, diffusion_model, /hunyuan.*(?:1[._]?5|15).*t2v/i, 'Hunyuan Video 1.5 text-to-video model'),
+          clipL: chooseVideoModel(models.textEncoders1 || [], clip_l, /qwen.*2\.5.*vl.*7b.*fp8/i, 'Hunyuan Video 1.5 first text encoder'),
+          textEncoder: chooseVideoModel(models.textEncoders2 || [], text_encoder, /byt5.*glyphxl/i, 'Hunyuan Video 1.5 second text encoder'),
+          vae: chooseVideoModel(models.vaes || [], vae, /hunyuanvideo15.*vae/i, 'Hunyuan Video 1.5 VAE'),
+        }
+      } else {
+        selected = {
+          diffusionModel: chooseVideoModel(diffusionModels, diffusion_model, /hunyuan.*t2v|t2v.*hunyuan/i, 'Hunyuan text-to-video model'),
+          clipL: chooseVideoModel(models.textEncoders1 || [], clip_l, /^clip_l\.safetensors$/i, 'Hunyuan CLIP-L encoder'),
+          textEncoder: chooseVideoModel(models.textEncoders2 || [], text_encoder, /llava_llama3.*fp8|llava.*llama3/i, 'Hunyuan second text encoder'),
+          vae: chooseVideoModel(models.vaes || [], vae, /hunyuan.*video.*vae/i, 'Hunyuan video VAE'),
+        }
+      }
+    } catch (error) {
+      return { success: false, error: error.message }
+    }
+    let imageBytes, imageMime
+    if (referenceConditioned) {
+      try {
+        const response = reference_image_url.startsWith('blob:') || reference_image_url.startsWith('data:')
+          ? await fetch(reference_image_url)
+          : await fetchImage(reference_image_url).catch(() => proxyFetch(reference_image_url))
+        if (!response.ok) throw new Error(`Could not read reference image (${response.status}).`)
+        const image = await response.blob()
+        imageBytes = await blobToBase64(image)
+        imageMime = image.type || 'image/png'
+      } catch (error) {
+        return { success: false, error: `Could not prepare the Hunyuan reference image: ${error.message}` }
+      }
+    }
+    const isHunyuan15 = /hunyuan.*(?:1[._]?5|15)/i.test(selected.diffusionModel)
+    const res = await generateComfyTextVideo({
+      ...selected, prompt, imageBytes, imageMime,
+      width: width || (isHunyuan15 ? 1280 : 848), height: height || (isHunyuan15 ? 720 : 480),
+      videoFrames: frames || (isHunyuan15 ? 121 : 73), fps, steps, seed,
+    })
+    if (!res.success) return { success: false, error: res.error || 'Local text-to-video generation failed.' }
+    const mime = res.mime || 'video/mp4'
+    const blob = base64ToBlob(res.bytes, mime)
+    let mediaId = null
+    if (retain) {
+      try {
+        mediaId = await saveMedia({ blob, mime, filename: res.filename || 'yogatik_text_video.mp4', meta: { retained: true, kind: 'generated-animation-shot', seed: res.seed } })
+      } catch (error) { console.warn('Could not store the generated motion clip:', error) }
+    }
+    const duration = Number((res.frames / res.fps).toFixed(2))
+    return {
+      success: true,
+      tool: 'local_text_to_video',
+      checkpoint: selected.diffusionModel,
+      seed: res.seed,
+      fps: res.fps,
+      frames: res.frames,
+      duration_sec: duration,
+      media_id: mediaId,
+      video_url: URL.createObjectURL(blob),
+      mime,
+      filename: res.filename || 'yogatik_text_video.mp4',
+      resolution: `${res.width}x${res.height}`,
+      bytes: blob.size,
+      reference_conditioned: !!res.reference_conditioned,
+      note: `Generated a ${duration}s HunyuanVideo MP4 clip locally${res.reference_conditioned ? ' from a reference image' : ''}. Pass its video_url or media_id to video_render.`,
+    }
+  },
+}
+
 /**
  * comfy_workflow — Execute an arbitrary ComfyUI workflow JSON.
  * This exposes the full power of ComfyUI (ControlNet, LoRA, HiresFix, ADetailer,
@@ -217,6 +367,7 @@ export const comfyWorkflowTool = {
       'img2img, custom samplers, or any workflow the user has built in ComfyUI. ' +
       'The workflow is a JSON object matching ComfyUI\'s /prompt format. ' +
       'Optional `inputs` object can override specific node inputs (e.g. prompt text, seed, image). ' +
+      'Image and video outputs are saved locally; animated WebP outputs can be used as motion plates in video_render. ' +
       'Desktop app only, requires ComfyUI running.',
     parameters: {
       type: 'object',
@@ -255,14 +406,33 @@ export const comfyWorkflowTool = {
       const res = await executeComfyWorkflow({ workflow, inputs, client_id })
       if (!res.success) return { success: false, error: res.error || 'Workflow execution failed.' }
 
-      // Save all output images
+      // Persist image and video outputs without returning their potentially
+      // huge base64 payloads through the model context.
       const mediaIds = []
       const displayUrls = []
+      const videoAssets = []
+      const outputMetadata = []
       for (const output of res.outputs || []) {
-        if (output.type === 'image' && output.data) {
-          const blob = base64ToBlob(output.data, output.mime || 'image/png')
+        const mime = output.mime || 'application/octet-stream'
+        const filename = output.filename || `comfy_${Date.now()}`
+        const isVideo = output.type === 'video' || output.type === 'gif' || mime.startsWith('video/') || /\.(?:webp|gif|mp4|webm)$/i.test(filename)
+        outputMetadata.push({ type: isVideo ? 'video' : 'image', mime, filename })
+        if (output.data && isVideo) {
+          const blob = base64ToBlob(output.data, mime)
           let mediaId = null
-          try { mediaId = await saveMedia({ blob, mime: output.mime || 'image/png', filename: output.filename || `comfy_${Date.now()}.png` }) } catch {}
+          try { mediaId = await saveMedia({ blob, mime, filename }) } catch {}
+          videoAssets.push({
+            media_id: mediaId,
+            video_url: URL.createObjectURL(blob),
+            mime,
+            filename,
+            bytes: blob.size,
+            motion_clip_supported: mime === 'image/webp',
+          })
+        } else if (output.data && mime.startsWith('image/')) {
+          const blob = base64ToBlob(output.data, mime)
+          let mediaId = null
+          try { mediaId = await saveMedia({ blob, mime, filename }) } catch {}
           mediaIds.push(mediaId)
           displayUrls.push(URL.createObjectURL(blob))
         }
@@ -273,9 +443,10 @@ export const comfyWorkflowTool = {
         tool: 'comfy_workflow',
         media_ids: mediaIds,
         display_urls: displayUrls,
-        outputs: res.outputs,
+        video_assets: videoAssets,
+        outputs: outputMetadata,
         prompt_id: res.prompt_id,
-        note: `Executed ComfyUI workflow (${res.outputs?.length || 0} outputs). Full ControlNet/LoRA/HiresFix/ADetailer support via raw workflow JSON.`,
+        note: `Executed ComfyUI workflow (${res.outputs?.length || 0} outputs, ${videoAssets.length} video clips). Animated WebP assets can be reused as motion_clip_media_id in video_render.`,
       }
     } catch (e) {
       return { success: false, error: `ComfyUI workflow error: ${e?.message || e}` }

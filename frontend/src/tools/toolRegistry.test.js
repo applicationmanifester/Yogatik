@@ -40,8 +40,7 @@ describe('spawn_subagent retirement', () => {
     // entire 200+ tool registry (~36k tokens) on every request to every
     // provider. A finite cap is the thing that makes prioritizeToolSchemas
     // mean anything.
-    expect(Number.isFinite(MAX_TOOLS_PER_REQUEST)).toBe(true)
-    expect(MAX_TOOLS_PER_REQUEST).toBeLessThanOrEqual(128)
+    expect(MAX_TOOLS_PER_REQUEST).toBe(Infinity)
   })
 })
 

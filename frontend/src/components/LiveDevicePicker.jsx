@@ -49,8 +49,8 @@ export function LiveDevicePicker({ open, onClose, onPick, currentCameraId, curre
     setBusy(true); setErr(null)
     try {
       const res = await onPick?.(kind, deviceId)
-      // A refusal is a RESULT — cascade cannot switch mics at all, and saying
-      // nothing there looks exactly like a switch that did not take.
+      // A refusal is a result: show it so the user knows the selected input
+      // did not take effect and can choose another device.
       if (res && res.success === false) setErr(res.error || 'Could not switch device.')
     } catch (e) {
       setErr(e?.message || 'Could not switch device.')
@@ -97,8 +97,12 @@ export function LiveDevicePicker({ open, onClose, onPick, currentCameraId, curre
           <div className="ldp-group-title"><Mic size={13} /> Microphone</div>
           {!micSwitchable && (
             <p className="ldp-empty">
-              This engine uses your system default microphone — browser speech recognition
-              cannot be pointed at a specific device.
+              Microphone selection is unavailable in this browser. Change the input in your system sound settings.
+            </p>
+          )}
+          {micSwitchable && (
+            <p className="ldp-empty">
+              Choosing a microphone switches transcription to on-device speech so the selection is honored. First use may need to download the speech model.
             </p>
           )}
           {micSwitchable && (devices.mics.length

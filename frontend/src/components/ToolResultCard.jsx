@@ -71,7 +71,7 @@ export function CopyButton({ text, title = 'Copy', className = 'copy-btn', style
 
 export const TOOL_ICONS = {
   weather: CloudSun, image_generate: Image, code_execute: Code, video_render: Film,
-  local_image_generate: Image, local_video_generate: Film,
+  local_image_generate: Image, local_video_generate: Film, local_text_to_video: Film,
   calculator: Calculator, translate: Languages, youtube: Youtube,
   web_extract: Link, web_search: Search, deep_research: Telescope,
   doc_search: FileSearch, doc_list: Files, chart: Image, tts: Volume2,
@@ -116,8 +116,16 @@ export const TOOL_ICONS = {
  * revoke it on unmount.
  */
 function RenderedVideo({ result }) {
-  const [src, setSrc] = React.useState(result.video_url && !result.video_url.startsWith('blob:') ? result.video_url : null)
+  // If IndexedDB persistence failed (for example, a large long-form part hit
+  // quota), keep using the live blob URL so the rendered result stays usable
+  // until the page closes. Durable media IDs still reload from the media store.
+  const [src, setSrc] = React.useState(result.video_url && (!result.video_url.startsWith('blob:') || !result.media_id) ? result.video_url : null)
   const [gone, setGone] = React.useState(false)
+
+  React.useEffect(() => {
+    if (!result.video_url?.startsWith('blob:')) return
+    return () => URL.revokeObjectURL(result.video_url)
+  }, [result.video_url])
 
   React.useEffect(() => {
     if (src && !src.startsWith('blob:')) return
@@ -137,7 +145,7 @@ function RenderedVideo({ result }) {
 
   return (
     <div className="tool-result-card">
-      <div className="tool-result-header"><Film size={14} /> Rendered Video</div>
+      <div className="tool-result-header"><Film size={14} /> {result.part_number ? `Part ${result.part_number} of ${result.total_parts}` : 'Rendered Video'}</div>
       {src
         ? <video src={src} className="generated-video" controls playsInline preload="metadata" onError={() => {
             if (result.media_id) {
@@ -160,6 +168,155 @@ function RenderedVideo({ result }) {
           <FileDown size={12} /> Download {result.filename?.endsWith('.mp4') ? 'MP4' : 'WebM'}
         </a>
       )}
+      {(result.warnings?.length || result.warning) ? (
+        <p className="tool-detail" role="status">{[result.warning, ...(result.warnings || [])].filter(Boolean).join(' ')}</p>
+      ) : null}
+      {result.visual_quality_note && <p className="tool-detail">{result.visual_quality_note}</p>}
+    </div>
+  )
+}
+
+function LongVideoPart({ part, open, onToggle }) {
+  return (
+    <div style={{ border: '1px solid var(--border-color, rgba(128,128,128,0.25))', borderRadius: 8, padding: 8 }}>
+      <button type="button" className="small-btn" onClick={onToggle} aria-expanded={open}>
+        {open ? 'Hide' : 'Open'} Part {part.part_number} · {Math.round(part.start_sec / 60)}:{String(Math.floor(part.start_sec % 60)).padStart(2, '0')} · {part.duration_sec}s
+      </button>
+      {open && <RenderedVideo result={part} />}
+    </div>
+  )
+}
+
+function LongVideoPlaylist({ parts }) {
+  const videoRef = React.useRef(null)
+  const [playing, setPlaying] = React.useState(false)
+  const [partIndex, setPartIndex] = React.useState(0)
+  const [src, setSrc] = React.useState(null)
+  const [status, setStatus] = React.useState('Ready')
+  const [error, setError] = React.useState('')
+
+  React.useEffect(() => {
+    if (!playing || !parts[partIndex]) return
+    let cancelled = false
+    let objectUrl = null
+    setSrc(null)
+    setStatus(`Loading part ${partIndex + 1} of ${parts.length}…`)
+    const part = parts[partIndex]
+    const load = part.video_url && (!part.video_url.startsWith('blob:') || !part.media_id)
+      ? Promise.resolve({ url: part.video_url })
+      : part.media_id
+        ? getMedia(part.media_id).then(row => row?.blob ? { blob: row.blob } : null)
+        : Promise.resolve(null)
+
+    load.then(media => {
+      if (cancelled) return
+      if (!media) {
+        setError(`Part ${partIndex + 1} is missing from local media storage.`)
+        setStatus('Playback stopped')
+        setPlaying(false)
+        return
+      }
+      objectUrl = media.url || URL.createObjectURL(media.blob)
+      setSrc(objectUrl)
+      setStatus(`Part ${partIndex + 1} of ${parts.length}`)
+    }).catch(reason => {
+      if (cancelled) return
+      setError(reason?.message || 'Could not load the next animation part.')
+      setStatus('Playback stopped')
+      setPlaying(false)
+    })
+
+    return () => {
+      cancelled = true
+      if (objectUrl?.startsWith('blob:')) URL.revokeObjectURL(objectUrl)
+    }
+  }, [playing, partIndex, parts])
+
+  React.useEffect(() => {
+    if (!playing || !src || !videoRef.current) return
+    videoRef.current.play().catch(reason => {
+      setError(reason?.message || 'Press play on the video to continue.')
+      setStatus('Paused')
+    })
+  }, [playing, src])
+
+  return (
+    <div style={{ border: '1px solid var(--border-color, rgba(128,128,128,0.25))', borderRadius: 8, padding: 10, marginBottom: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+        <strong style={{ fontSize: 13 }}>Continuous film playback</strong>
+        <span className="tool-detail" role="status">{status}</span>
+      </div>
+      {src && <video
+        ref={videoRef}
+        src={src}
+        className="generated-video"
+        controls
+        playsInline
+        preload="auto"
+        onEnded={() => {
+          if (partIndex + 1 < parts.length) setPartIndex(index => index + 1)
+          else { setPlaying(false); setStatus('Film finished') }
+        }}
+        onError={() => {
+          setError(`Could not decode part ${partIndex + 1}. Playback stopped.`)
+          setStatus('Playback stopped')
+          setPlaying(false)
+        }}
+      />}
+      <button type="button" className="small-btn" onClick={() => {
+        setError('')
+        setPartIndex(0)
+        setPlaying(true)
+      }} disabled={playing}>
+        {status === 'Film finished' ? 'Play again from start' : 'Play all parts in order'}
+      </button>
+      {error && <p className="tool-detail" role="alert">{error}</p>}
+      <p className="tool-detail">Plays one saved part at a time and advances automatically. The downloads remain separate files.</p>
+    </div>
+  )
+}
+
+function RenderedLongVideo({ result }) {
+  const [openPart, setOpenPart] = React.useState(null)
+  const downloadManifest = () => {
+    const manifest = {
+      title: 'Yogatik long-form animation',
+      duration_sec: result.duration_sec,
+      parts: result.parts.map(({ part_number, start_sec, duration_sec, filename, mime, resolution, fps }) => ({
+        part_number, start_sec, duration_sec, filename, mime, resolution, fps,
+      })),
+      partial: !!result.partial,
+      note: 'Import the downloaded video parts into an editor in part_number order. This manifest does not combine or encode the files.',
+    }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' }))
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = 'yogatik-animation-parts.json'
+    anchor.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  return (
+    <div className="tool-result-card">
+      <div className="tool-result-header"><Film size={14} /> Long-form Animation</div>
+      <p className="tool-prompt">{result.part_count} of {result.total_parts || result.part_count} parts · {Math.round(result.duration_sec / 60)} minutes rendered. Open a part to play or download it.</p>
+      {result.visual_quality_note && <p className="tool-detail">{result.visual_quality_note}</p>}
+      {result.partial && <p className="tool-detail" role="status">Render stopped early. The completed parts are available below. {result.error}</p>}
+      {result.parts.some(part => !part.media_id && part.video_url?.startsWith('blob:')) && (
+        <p className="tool-detail" role="status">Some parts could not be saved for reload. Download them before closing this chat.</p>
+      )}
+      {result.parts.length > 1 && <LongVideoPlaylist parts={result.parts} />}
+      <button type="button" className="small-btn" onClick={downloadManifest} style={{ marginBottom: 10 }}>
+        <FileDown size={12} /> Download edit manifest
+      </button>
+      <div style={{ display: 'grid', gap: 10 }}>
+        {result.parts.map(part => <LongVideoPart
+          key={part.media_id || part.part_number}
+          part={part}
+          open={openPart === part.part_number}
+          onToggle={() => setOpenPart(value => value === part.part_number ? null : part.part_number)}
+        />)}
+      </div>
     </div>
   )
 }
@@ -193,7 +350,7 @@ function RenderedLocalVideo({ result }) {
 
   return (
     <div className="tool-result-card">
-      <div className="tool-result-header"><Film size={14} /> Locally Generated Clip (animated WEBP)</div>
+      <div className="tool-result-header"><Film size={14} /> Locally Generated Clip (animated {result.mime === 'image/gif' ? 'GIF' : 'WEBP'})</div>
       {src
         ? <img src={src} alt="Generated animated clip" className="generated-video" loading="lazy" onError={() => {
             if (result.media_id) {
@@ -211,7 +368,7 @@ function RenderedLocalVideo({ result }) {
       </p>
       {src && (
         <a className="small-btn" href={src} download={result.filename || 'local_video.webp'}>
-          <FileDown size={12} /> Download WEBP
+          <FileDown size={12} /> Download {result.mime === 'image/gif' ? 'GIF' : 'WEBP'}
         </a>
       )}
     </div>
@@ -222,6 +379,11 @@ function RenderedLocalVideo({ result }) {
 function RenderedAudio({ result, title = 'Narrated Audio' }) {
   const [src, setSrc] = React.useState(result.audio_url && !result.audio_url.startsWith('blob:') ? result.audio_url : null)
   const [gone, setGone] = React.useState(false)
+
+  React.useEffect(() => {
+    if (!result.audio_url?.startsWith('blob:')) return
+    return () => URL.revokeObjectURL(result.audio_url)
+  }, [result.audio_url])
 
   React.useEffect(() => {
     if (src && !src.startsWith('blob:')) return
@@ -728,6 +890,23 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
     return <RenderedImage result={result} isSticker={true} />
   }
 
+  if (tool === 'video_render' && result.long_form && Array.isArray(result.parts)) {
+    return <RenderedLongVideo result={result} />
+  }
+
+  if (tool === 'comfy_workflow' && Array.isArray(result.video_assets) && result.video_assets.length) {
+    return (
+      <div className="tool-result-card">
+        <div className="tool-result-header"><Film size={14} /> ComfyUI Generated Footage</div>
+        <p className="tool-detail">These generated clips can be composed into a narrated sequence with video_render.</p>
+        {result.video_assets.map((asset, index) => ['image/webp', 'image/gif'].includes(asset.mime)
+          ? <RenderedLocalVideo key={asset.media_id || index} result={{ ...asset, fps: asset.fps || 6, frames: asset.frames || 0, checkpoint: 'ComfyUI workflow' }} />
+          : <RenderedVideo key={asset.media_id || index} result={{ ...asset, duration_sec: asset.duration_sec || 0, resolution: asset.resolution || 'Generated clip', fps: asset.fps || 0 }} />
+        )}
+      </div>
+    )
+  }
+
   if (tool === 'video_render' && (result.video_url || result.media_id)) {
     return <RenderedVideo result={result} />
   }
@@ -741,6 +920,10 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
 
   if (tool === 'local_video_generate' && (result.video_url || result.media_id)) {
     return <RenderedLocalVideo result={result} />
+  }
+
+  if (tool === 'local_text_to_video' && (result.video_url || result.media_id)) {
+    return <RenderedVideo result={result} />
   }
 
   if (tool === 'chart' && result.image_url) {

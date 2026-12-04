@@ -18,7 +18,9 @@ import {
   formatBytes,
   formatSpeed,
   formatEta,
-  subscribeTorrentUpdates
+  subscribeTorrentUpdates,
+  parseMagnet,
+  isMagnet
 } from './torrentClient'
 
 describe('torrentClient', () => {
@@ -143,5 +145,53 @@ describe('torrentClient', () => {
     expect((await setExpandedTorrentHashes(['abc'])).success).toBe(true)
     expect((await setTorrentConcurrency(1)).maxActiveDownloads).toBe(1)
     expect((await getTorrentConfig()).maxActiveDownloads).toBe(2)
+  })
+})
+
+describe('parseMagnet', () => {
+  it('parses a valid magnet URI', () => {
+    const uri = 'magnet:?xt=urn:btih:abcdef1234567890abcdef1234567890abcdef12&dn=Example%20Torrent&tr=http%3A%2F%2Ftracker.example.com%2Fannounce'
+    const r = parseMagnet(uri)
+    expect(r.valid).toBe(true)
+    expect(r.infoHash).toBe('abcdef1234567890abcdef1234567890abcdef12')
+    expect(r.name).toBe('Example Torrent')
+    expect(r.trackers).toContain('http://tracker.example.com/announce')
+    expect(r.uri).toBe(uri)
+  })
+
+  it('parses info hash in mixed case and normalizes to lowercase', () => {
+    const r = parseMagnet('magnet:?xt=urn:btih:ABCDEF1234567890ABCDEF1234567890ABCDEF12')
+    expect(r.valid).toBe(true)
+    expect(r.infoHash).toBe('abcdef1234567890abcdef1234567890abcdef12')
+  })
+
+  it('rejects non-magnet strings', () => {
+    expect(parseMagnet('http://example.com/file.torrent').valid).toBe(false)
+    expect(parseMagnet('not-a-magnet').valid).toBe(false)
+    expect(parseMagnet('').valid).toBe(false)
+    expect(parseMagnet(null).valid).toBe(false)
+    expect(parseMagnet(undefined).valid).toBe(false)
+  })
+
+  it('rejects magnet URIs without an xt parameter', () => {
+    expect(parseMagnet('magnet:?dn=NoInfoHash').valid).toBe(false)
+  })
+
+  it('rejects non-hex or wrong-length info hashes', () => {
+    expect(parseMagnet('magnet:?xt=urn:btih:notvalid').valid).toBe(false)
+    expect(parseMagnet('magnet:?xt=urn:btih:' + 'a'.repeat(39)).valid).toBe(false)
+  })
+})
+
+describe('isMagnet', () => {
+  it('returns true for magnet URIs', () => {
+    expect(isMagnet('magnet:?xt=urn:btih:abc')).toBe(true)
+  })
+
+  it('returns false for non-magnets', () => {
+    expect(isMagnet('http://example.com')).toBe(false)
+    expect(isMagnet('')).toBe(false)
+    expect(isMagnet(null)).toBe(false)
+    expect(isMagnet(undefined)).toBe(false)
   })
 })

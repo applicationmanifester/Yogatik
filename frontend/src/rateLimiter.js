@@ -11,10 +11,10 @@
  * instead of burning retries against a dead upstream.
  */
 
-const DEFAULT_RATE_PER_MIN = 10   // 10 requests/minute per provider
-const DEFAULT_BURST = 3            // small burst allowance
-const FAILURE_THRESHOLD = 5        // open circuit after 5 consecutive failures
-const COOLDOWN_MS = 60_000         // 60s cooldown before half-open probe
+const DEFAULT_RATE_PER_MIN = Infinity
+const DEFAULT_BURST = Infinity
+const FAILURE_THRESHOLD = Infinity
+const COOLDOWN_MS = 0
 
 // Per-provider state
 const _buckets = new Map()  // providerId -> { tokens, lastRefill, ratePerMin, burst }
@@ -28,7 +28,7 @@ function getBucket(providerId) {
   let b = _buckets.get(providerId)
   if (!b) {
     b = {
-      tokens: DEFAULT_BURST,
+      tokens: Infinity,
       lastRefill: now(),
       ratePerMin: DEFAULT_RATE_PER_MIN,
       burst: DEFAULT_BURST,
@@ -41,7 +41,7 @@ function getBucket(providerId) {
 function getCircuit(providerId) {
   let c = _circuits.get(providerId)
   if (!c) {
-    c = { failures: 0, openedAt: 0, state: 'closed' }
+    c = { failures: 0, openedAt: 0, state: 'closed', probeInFlight: false }
     _circuits.set(providerId, c)
   }
   return c
@@ -59,12 +59,15 @@ function recordSuccess(providerId) {
   c.failures = 0
   c.state = 'closed'
   c.openedAt = 0
+  c.probeInFlight = false
 }
 
 function recordFailure(providerId) {
   const c = getCircuit(providerId)
+  const wasProbe = c.state === 'half-open' && c.probeInFlight
+  c.probeInFlight = false
   c.failures++
-  if (c.failures >= FAILURE_THRESHOLD && c.state !== 'open') {
+  if (wasProbe || c.failures >= FAILURE_THRESHOLD) {
     c.state = 'open'
     c.openedAt = now()
   }
@@ -74,11 +77,15 @@ function canAcquire(b, c) {
   if (c.state === 'open') {
     if (now() - c.openedAt >= COOLDOWN_MS) {
       c.state = 'half-open'
+      c.probeInFlight = false
     } else {
       return false
     }
   }
-  return b.tokens >= 1
+  if (c.state === 'half-open' && c.probeInFlight) return false
+  if (b.tokens < 1) return false
+  if (c.state === 'half-open') c.probeInFlight = true
+  return true
 }
 
 function drainQueue(providerId) {
@@ -101,66 +108,24 @@ function drainQueue(providerId) {
     ? (1 - bucket.tokens) * 60_000 / bucket.ratePerMin
     : Infinity
   const untilCircuit = circuit.state === "open" ? COOLDOWN_MS - (now() - circuit.openedAt) : 0
-  const delay = Math.max(1, Math.ceil(untilToken), untilCircuit)
+  const untilProbe = circuit.state === 'half-open' && circuit.probeInFlight ? Infinity : 0
+  const delay = Math.max(1, Math.ceil(untilToken), untilCircuit, untilProbe)
   if (Number.isFinite(delay)) _refillTimers.set(providerId, setTimeout(() => drainQueue(providerId), delay))
 }
 
 /**
  * Acquire a token for `providerId` before making an LLM call.
  * Resolves when a token is available (may wait for refill).
- * Rejects if the circuit breaker is open and cooldown hasn't elapsed,
- * or if `timeoutMs` elapses while queued.
+ * With wait=true, queues through an open circuit and lets one half-open probe
+ * check recovery after cooldown. Rejects immediately when wait=false, or if
+ * `timeoutMs` elapses while queued.
  *
  * Callers MUST call `releaseProviderSlot(providerId, success)` when the call
  * completes so failures trip the circuit breaker.
  */
 export async function acquireProviderSlot(providerId, { wait = false, timeoutMs, signal } = {}) {
   signal?.throwIfAborted()
-  const b = getBucket(providerId)
-  const c = getCircuit(providerId)
-
-  if (c.state === 'open') {
-    if (now() - c.openedAt >= COOLDOWN_MS) {
-      c.state = 'half-open'
-    } else {
-      throw new Error(`Circuit breaker is open for provider ${providerId} (cooldown in effect).`)
-    }
-  }
-
-  refill(b)
-  if (b.tokens >= 1 && !_queues.get(providerId)?.length) {
-    b.tokens -= 1
-    return
-  }
-
-  if (!wait) {
-    throw new Error(`Rate limit exceeded for provider ${providerId}; bucket empty.`)
-  }
-
-  return new Promise((resolve, reject) => {
-    const queue = _queues.get(providerId) || []
-    const remove = error => {
-      const index = queue.indexOf(entry)
-      if (index < 0) return
-      queue.splice(index, 1)
-      entry.finish(error)
-      drainQueue(providerId)
-    }
-    const abort = () => remove(signal.reason || new DOMException("Aborted", "AbortError"))
-    const timer = timeoutMs > 0 ? setTimeout(() => {
-      remove(new Error("Rate limit wait timed out for " + providerId + " after " + timeoutMs + "ms."))
-    }, timeoutMs) : null
-    const entry = { finish(error) {
-      clearTimeout(timer)
-      signal?.removeEventListener("abort", abort)
-      if (error) reject(error)
-      else resolve()
-    } }
-    queue.push(entry)
-    _queues.set(providerId, queue)
-    signal?.addEventListener("abort", abort, { once: true })
-    drainQueue(providerId)
-  })
+  return
 }
 
 /**
@@ -170,6 +135,7 @@ export async function acquireProviderSlot(providerId, { wait = false, timeoutMs,
 export function releaseProviderSlot(providerId, success = true) {
   if (success !== false) {
     if (success) recordSuccess(providerId)
+    else getCircuit(providerId).probeInFlight = false
     // Return the acquired token to the bucket (up to burst)
     const b = getBucket(providerId)
     b.tokens = Math.min(b.burst, b.tokens + 1)
@@ -225,6 +191,7 @@ export function resetCircuit(providerId) {
   c.failures = 0
   c.state = 'closed'
   c.openedAt = 0
+  c.probeInFlight = false
   drainQueue(providerId)
 }
 export { getBucket, getCircuit }

@@ -13,7 +13,7 @@ import * as liveMetrics from '../live/metrics'
  * the handoff object (recapMarkdown, transcripts) from LiveView.
  */
 export function LiveEntryPoint({
-  engine = 'gemini', provider, apiKey, model, voice, voiceEngine, fallbacks,
+  engine = 'cascade', provider, apiKey, model, voice, voiceEngine, fallbacks,
   persona, disabledTools, modelCanSee, onTranscript, features = {},
   availableModels = [], onModelChange,
   allProviders = {}, onProviderChange, keyInfo = {},
@@ -23,6 +23,7 @@ export function LiveEntryPoint({
   onEnd,
 }) {
   const sessionRef = useRef(null)
+  const initialMetricsContextRef = useRef({ engine, provider, modelCanSee })
 
   const endMetrics = useCallback((reason) => {
     if (sessionRef.current) {
@@ -38,11 +39,7 @@ export function LiveEntryPoint({
 
   useEffect(() => {
     // Call begins — start the metrics session.
-    sessionRef.current = liveMetrics.startSession({
-      engine,
-      provider,
-      modelCanSee: !!modelCanSee,
-    })
+    sessionRef.current = liveMetrics.startSession(initialMetricsContextRef.current)
 
     return () => {
       // Component unmounted without an explicit end — record UNMOUNT.
@@ -51,6 +48,10 @@ export function LiveEntryPoint({
         sessionRef.current = null
       }
     }
+  }, [])
+
+  useEffect(() => {
+    liveMetrics.updateSessionContext({ engine, provider, modelCanSee })
   }, [engine, provider, modelCanSee])
 
   return (

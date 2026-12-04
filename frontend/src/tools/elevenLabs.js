@@ -107,8 +107,8 @@ export async function fetchElevenLabsVoices(apiKey) {
 }
 
 /**
- * Synthesize speech from text using ElevenLabs REST API.
- * @returns {Promise<{ blob: Blob, audioUrl: string, durationSec?: number }>}
+ * Synthesize speech from text using ElevenLabs REST API (v3 compatible).
+ * @returns {Promise<{ blob: Blob, audioUrl: string, durationSec?: number, mime: string }>}
  */
 export async function synthesizeElevenLabs({
   text,
@@ -117,29 +117,58 @@ export async function synthesizeElevenLabs({
   apiKey,
   stability = 0.5,
   similarityBoost = 0.75,
+  style = 0,
+  useSpeakerBoost = true,
+  emotion,
+  voiceCloneId,
+  outputFormat = 'mp3',
+  ssml = false,
 }) {
   const key = apiKey || (await getElevenLabsApiKey())
   if (!key) {
     throw new Error('ElevenLabs API key is required. Please configure it in Settings.')
   }
 
-  const endpoint = `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`
+  // Use voice clone ID if provided (overrides voiceId)
+  const effectiveVoiceId = voiceCloneId || voiceId
+
+  const endpoint = `https://api.elevenlabs.io/v1/text-to-speech/${effectiveVoiceId}`
+
+  // Build voice settings with v3 parameters
+  const voiceSettings = {
+    stability: Number(stability) || 0.5,
+    similarity_boost: Number(similarityBoost) || 0.75,
+    style: Number(style) || 0,
+    use_speaker_boost: useSpeakerBoost !== false,
+  }
+
+  const body = {
+    text,
+    model_id: modelId,
+    voice_settings: voiceSettings,
+  }
+
+  // Add emotion hint for v3 models
+  if (emotion) {
+    body.emotion = emotion
+  }
+
+  // Handle SSML
+  if (ssml) {
+    body.text = text // SSML passes through as-is
+  }
+
+  // Output format
+  const accept = outputFormat === 'wav' ? 'audio/wav' : 'audio/mpeg'
 
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'xi-api-key': key,
-      'Accept': 'audio/mpeg',
+      'Accept': accept,
     },
-    body: JSON.stringify({
-      text,
-      model_id: modelId,
-      voice_settings: {
-        stability: Number(stability) || 0.5,
-        similarity_boost: Number(similarityBoost) || 0.75,
-      },
-    }),
+    body: JSON.stringify(body),
   })
 
   if (!res.ok) {
@@ -149,10 +178,11 @@ export async function synthesizeElevenLabs({
 
   const blob = await res.blob()
   const audioUrl = URL.createObjectURL(blob)
+  const mime = outputFormat === 'wav' ? 'audio/wav' : 'audio/mpeg'
 
   return {
     blob,
     audioUrl,
-    mime: 'audio/mpeg',
+    mime,
   }
 }

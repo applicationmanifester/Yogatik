@@ -21,7 +21,7 @@ export function isDesktopWithComfy() {
  */
 export async function comfyStatus() {
   const b = bridge()
-  const empty = { installed: false, running: false, root: null, port: 8188, checkpoints: [], svdCheckpoints: [], samplers: [], schedulers: [] }
+  const empty = { installed: false, running: false, root: null, port: 8188, checkpoints: [], svdCheckpoints: [], samplers: [], schedulers: [], videoModels: null }
   if (!b) return empty
   try { return await b.status() } catch { return empty }
 }
@@ -57,6 +57,13 @@ export async function generateComfyVideo(args) {
   const b = bridge()
   if (!b) return { success: false, error: 'Local video generation runs only in the Yogatik desktop app, with ComfyUI installed.' }
   try { return await b.generateVideo(args) } catch (e) { return { success: false, error: e?.message || String(e) } }
+}
+
+/** Native Hunyuan text-to-video. Returns an MP4 clip and its exact duration. */
+export async function generateComfyTextVideo(args) {
+  const b = bridge()
+  if (!b) return { success: false, error: 'Local text-to-video generation runs only in the Yogatik desktop app with ComfyUI installed.' }
+  try { return await b.generateVideoFromText(args) } catch (e) { return { success: false, error: e?.message || String(e) } }
 }
 
 /** Best-effort interrupt of whatever ComfyUI is currently generating. */

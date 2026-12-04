@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Layers, ChevronDown, X, Search } from 'lucide-react'
-import { ORCHESTRATION_MODES } from '../multiLlmOrchestrator'
+import { DEFAULT_MAX_PARALLEL_MODELS, DEFAULT_ORCHESTRATION_MODE, ORCHESTRATION_MODES } from '../multiLlmOrchestrator'
 
 /**
  * MultiLlmPicker — Two-column Multi-Provider & Multi-LLM Orchestration popover.
@@ -13,8 +13,10 @@ export default function MultiLlmPicker({
   selectedLlms = [],
   onChangeSelectedLlms,
   onRefreshCatalog,
-  orchestrationMode = 'synthesize',
+  orchestrationMode = DEFAULT_ORCHESTRATION_MODE,
   onChangeMode,
+  maxParallelModels = DEFAULT_MAX_PARALLEL_MODELS,
+  onChangeMaxParallelModels,
   disabled = false,
 }) {
   const [open, setOpen] = useState(false)
@@ -80,13 +82,10 @@ export default function MultiLlmPicker({
   const countForModel = (provider, model) =>
     selectedLlms.filter(item => item.provider === provider && item.model === model).length
 
-  const addModelInstance = (provider, model, providerName) => {
-    if (countForModel(provider, model)) return
-    const instanceId = `${provider}:${model}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`
-    onChangeSelectedLlms([
-      ...selectedLlms,
-      { id: instanceId, provider, model, label: `${providerName || provider}: ${model}` },
-    ])
+  const addModels = (provider, models, providerName) => {
+    const additions = [...new Set(models)].filter(model => !countForModel(provider, model))
+      .map(model => ({ id: JSON.stringify([provider, model]), provider, model, label: `${providerName || provider}: ${model}` }))
+    if (additions.length) onChangeSelectedLlms([...selectedLlms, ...additions])
   }
 
   const removeOneModelInstance = (provider, model) => {
@@ -116,6 +115,7 @@ export default function MultiLlmPicker({
   const activeCount = new Set(selectedLlms.map(({ provider, model }) => JSON.stringify([provider, model]))).size
   const providerCount = new Set(selectedLlms.map(m => m.provider)).size
   const activeMode = ORCHESTRATION_MODES.find(mode => mode.id === orchestrationMode)
+  const canSelectMatching = currentProvider && !currentProvider.needsKey && filteredModels.some(model => !countForModel(currentProvider.pid, model))
 
   return (
     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
@@ -168,6 +168,20 @@ export default function MultiLlmPicker({
           <div style={{ fontSize: '11px', lineHeight: 1.45, opacity: 0.72 }}>
             {activeMode?.desc || 'Choose models to compare answers, then combine the strongest result.'}
           </div>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px' }}>
+            <span>Parallel models per provider</span>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={maxParallelModels}
+              onChange={event => onChangeMaxParallelModels?.(Math.max(0, Math.floor(Number(event.target.value) || 0)))}
+              aria-label="Parallel models per provider, zero means unlimited"
+              style={{ width: '72px', padding: '4px 6px', borderRadius: '6px', border: '1px solid rgba(128,128,128,0.3)', background: 'transparent', color: 'inherit' }}
+            />
+            <span style={{ opacity: 0.7 }}>{maxParallelModels > 0 ? 'models' : 'Unlimited'}</span>
+          </label>
 
           {/* Selected Chips */}
           {activeCount > 0 && (
@@ -280,6 +294,10 @@ export default function MultiLlmPicker({
                     disabled={Boolean(refreshing) || (currentProvider.needsKey && !currentProvider.publicModels)}>
                     {refreshing === currentProvider.pid ? 'Refreshing…' : 'Refresh catalog'}
                   </button>
+                  <button type="button" className="ws-ghost-btn xs" disabled={!canSelectMatching}
+                    onClick={() => addModels(currentProvider.pid, filteredModels, currentProvider.name)}>
+                    {search.trim() ? 'Select matching models' : 'Select all models'}
+                  </button>
                   <small role="status">
                     {refreshError === currentProvider.pid ? 'Catalog refresh failed'
                       : currentProvider.needsKey ? 'Add an API key in Settings to use this provider'
@@ -310,7 +328,7 @@ export default function MultiLlmPicker({
                             type="button"
                             onClick={() => {
                               if (count > 0) onChangeSelectedLlms(selectedLlms.filter(item => item.provider !== currentProvider.pid || item.model !== modelName))
-                              else addModelInstance(currentProvider.pid, modelName, currentProvider.name)
+                              else addModels(currentProvider.pid, [modelName], currentProvider.name)
                             }}
                             disabled={currentProvider.needsKey && count === 0}
                             aria-pressed={count > 0}
@@ -350,7 +368,7 @@ export default function MultiLlmPicker({
                             )}
                             <button
                               type="button"
-                              onClick={() => addModelInstance(currentProvider.pid, modelName, currentProvider.name)}
+                              onClick={() => addModels(currentProvider.pid, [modelName], currentProvider.name)}
                               aria-label={`Add ${modelName}`}
                               disabled={count > 0 || currentProvider.needsKey}
                               style={{ width: '18px', height: '18px', borderRadius: '4px', border: '1px solid rgba(128,128,128,0.3)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: '12px', lineHeight: 1 }}

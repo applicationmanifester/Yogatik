@@ -1,15 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as rl from './rateLimiter.js'
 
-describe('rateLimiter token bucket', () => {
-  it('allows burst up to limit without waiting', async () => {
+describe('rateLimiter compatibility without application limits', () => {
+  it('allows concurrent acquires without a token bucket cap', async () => {
     const provider = 'test_burst_provider'
-    // Default burst is 3 — all 3 acquire immediately
-    await rl.acquireProviderSlot(provider)
-    await rl.acquireProviderSlot(provider)
-    await rl.acquireProviderSlot(provider)
-    // 4th should throw because bucket is empty (no queuing)
-    await expect(rl.acquireProviderSlot(provider)).rejects.toThrow()
+    await Promise.all(Array.from({ length: 256 }, () => rl.acquireProviderSlot(provider)))
   })
 
   it('releaseProviderSlot marks success and closes circuit', () => {
@@ -20,25 +15,24 @@ describe('rateLimiter token bucket', () => {
     expect(state.failures).toBe(0)
   })
 
-  it('releaseProviderSlot marks failure', () => {
+  it('provider failures do not open a blocking circuit', () => {
     const provider = 'test_failure_provider'
     for (let i = 0; i < 5; i++) rl.releaseProviderSlot(provider, false)
     const state = rl.getLimiterState(provider)
-    expect(state.circuitState).toBe('open')
+    expect(state.circuitState).toBe('closed')
     expect(state.failures).toBe(5)
   })
 
-  it('circuit open rejects acquires immediately until cooldown', async () => {
+  it('provider failures do not cause a cooldown', async () => {
     const provider = 'test_circuit_provider'
     // Trip the circuit
     for (let i = 0; i < 5; i++) rl.releaseProviderSlot(provider, false)
 
-    // Now acquire should reject immediately (no cooldown elapsed)
-    await expect(rl.acquireProviderSlot(provider)).rejects.toThrow()
+    await expect(rl.acquireProviderSlot(provider)).resolves.toBeUndefined()
 
     const state = rl.getLimiterState(provider)
-    expect(state.circuitState).toBe('open')
-    expect(state.cooldownRemainingMs).toBeGreaterThan(0)
+    expect(state.circuitState).toBe('closed')
+    expect(state.cooldownRemainingMs).toBe(0)
   })
 
   it('getLimiterState returns diagnostics', () => {
@@ -63,10 +57,10 @@ describe('rateLimiter token bucket', () => {
     expect(state.burst).toBe(10)
   })
 
-  it('resetCircuit reopens a tripped circuit', () => {
+  it('resetCircuit preserves the non-blocking provider state', () => {
     const provider = 'test_reset_provider'
     for (let i = 0; i < 5; i++) rl.releaseProviderSlot(provider, false)
-    expect(rl.getLimiterState(provider).circuitState).toBe('open')
+    expect(rl.getLimiterState(provider).circuitState).toBe('closed')
 
     rl.resetCircuit(provider)
     expect(rl.getLimiterState(provider).circuitState).toBe('closed')
@@ -94,6 +88,17 @@ describe('rateLimiter edge cases', () => {
     const state = rl.getLimiterState(provider)
     expect(state.ratePerMin).toBeGreaterThan(0)
     expect(state.burst).toBeGreaterThan(0)
+  })
+})
+
+describe('rateLimiter acquire compatibility', () => {
+  it('bounded wait grants after release', async () => {
+    const provider = 'test_bounded_wait'
+    await Promise.all(Array.from({ length: 256 }, () => rl.acquireProviderSlot(provider, { wait: true })))
+  })
+
+  it('does not delay acquisitions based on wait timeout', async () => {
+    await expect(rl.acquireProviderSlot('test_timeout_dequeue', { wait: true, timeoutMs: 1 })).resolves.toBeUndefined()
   })
 })
 

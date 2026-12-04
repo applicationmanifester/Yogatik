@@ -1,6 +1,6 @@
 {
   "name": "yogatik-monorepo",
-  "version": "36.3.0",
+  "version": "37.0.0",
   "private": true,
   "description": "Yogatik Studio — Standalone Unrestricted AI Agentic Assistant & Desktop Environment. The application lives in frontend/ — see CLAUDE.md.",
   "homepage": "https://yogatik.web.app",
@@ -26,5 +26,11 @@
   },
   "devDependencies": {
     "typescript": "^5.6.0"
+  },
+  "dependencies": {
+    "@discordjs/rest": "^2.6.3",
+    "discord.js": "^14.28.1",
+    "stripe": "^23.2.0",
+    "twilio": "^6.3.1"
   }
 }

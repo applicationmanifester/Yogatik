@@ -93,7 +93,7 @@ import { AdSenseBanner } from './components/AdSenseBanner'
 import { TagModal } from './components/TagModal'
 import { FolderModal } from './components/FolderModal'
 import MultiLlmPicker from './components/MultiLlmPicker'
-import { DEFAULT_ORCHESTRATION_MODE, orchestrateMultiLlm, stopMultiLlm } from './multiLlmOrchestrator'
+import { DEFAULT_MAX_PARALLEL_MODELS, DEFAULT_ORCHESTRATION_MODE, orchestrateMultiLlm, stopMultiLlm } from './multiLlmOrchestrator'
 import { getImpeccableSystemPrompt } from './impeccableContext'
 import { safeLazy } from './utils/safeLazy'
 import { prewarmToolsFromInput } from './tools/toolPrewarm'
@@ -168,6 +168,7 @@ const EvalDashboard = safeLazy(() => import('./components/EvalDashboard').then(m
 const TradingModal = safeLazy(() => import('./components/TradingModal').then(m => ({ default: m.TradingModal })))
 const MediaStudioModal = safeLazy(() => import('./components/MediaStudioModal').then(m => ({ default: m.MediaStudioModal })))
 const VideoStudioModal = safeLazy(() => import('./components/VideoStudioModal').then(m => ({ default: m.VideoStudioModal })))
+const AnimationStudioModal = safeLazy(() => import('./animation-studio/AnimationStudio'))
 const RagDocumentsModal = safeLazy(() => import('./components/RagDocumentsModal').then(m => ({ default: m.RagDocumentsModal })))
 const ContextUsageModal = safeLazy(() => import('./components/ContextUsageModal').then(m => ({ default: m.ContextUsageModal })))
 const SessionReplayModal = safeLazy(() => import('./components/SessionReplayModal').then(m => ({ default: m.SessionReplayModal })))
@@ -267,8 +268,9 @@ export default function App() {
     context: false,
     shortcuts: false,
     trading: false,
-    mediaStudio: false,
-    videoStudio: false,
+      mediaStudio: false,
+      videoStudio: false,
+      animationStudio: false,
     upgrade: false,
     onboarding: false,
     settings: false,
@@ -399,6 +401,7 @@ export default function App() {
   const [showTradingModal, setShowTradingModal] = useState(false)
   const [showMediaStudio, setShowMediaStudio] = useState(false)
   const [showVideoStudio, setShowVideoStudio] = useState(false)
+  const [showAnimationStudio, setShowAnimationStudio] = useState(false)
   const [videoStudioInitialUrl, setVideoStudioInitialUrl] = useState(null)
   const [showSlashMenu, setShowSlashMenu] = useState(false)
   const [slashMenuIndex, setSlashMenuIndex] = useState(0)
@@ -1928,14 +1931,15 @@ export default function App() {
 
   const [showLive, setShowLive] = useState(false)
 
-  /**
-   * Start a face-to-face call. Live is a websocket protocol only Gemini speaks,
-   * so it is gated on a Gemini key rather than the active chat provider.
-   */
+  /** Start Live with the active chat's provider and model. */
   const startLive = useCallback(async () => {
-    const cfg = await getLiveConfig().catch(() => ({ available: false }))
+    const current = conversationsRef.current[activeIdxRef.current]
+    const cfg = await getLiveConfig({
+      provider: current?.provider || provider,
+      model: current?.model || model,
+    }).catch(() => ({ available: false }))
     if (!cfg.available) {
-      setErrorModalMsg('Live needs a model to talk to.\n\nAdd a key for any provider in Settings, or add a Gemini key for the realtime engine (lowest latency, true interruption). Free Gemini keys: aistudio.google.com/apikey')
+      setErrorModalMsg('Live needs a model provider to talk to.\n\nAdd an API key for a hosted provider, or configure a local model in Settings. Then choose a provider and model for this chat and try again.')
       return
     }
     let conversationId = null
@@ -1955,7 +1959,7 @@ export default function App() {
       } catch {}
     }
     setLiveConfig({ ...cfg, conversationId, projectId: activeProject?.id || null, persona: getSystemPrompt() })
-  }, [activeProject?.id, ensureLiveConversation, getSystemPrompt, showToast])
+  }, [activeProject?.id, ensureLiveConversation, getSystemPrompt, showToast, provider, model])
 
   /** Write each completed spoken turn into the current conversation. */
   const saveLiveTurn = useCallback(async (role, text) => {
@@ -4302,6 +4306,7 @@ export default function App() {
             messages: streamMessages,
             models: turnLlms,
             mode: turnOrchestrationMode,
+            maxParallelModels: targetConv.maxParallelModels ?? DEFAULT_MAX_PARALLEL_MODELS,
             chatId: targetClientId,
             systemPrompt: getSystemPrompt(finalText, targetConv.systemPrompt, usePersona, roots),
             temperature: useTemp,
@@ -6494,7 +6499,7 @@ export default function App() {
               </button>
               <div ref={extensionsWrapRef} className="extensions-wrap">
                 <button
-                  className={`icon-btn extensions-trigger${extensionsOpen || showTradingModal || showTorrentModal || showDomainHub || showMediaStudio || showVideoStudio ? ' active' : ''}`}
+                  className={`icon-btn extensions-trigger${extensionsOpen || showTradingModal || showTorrentModal || showDomainHub || showMediaStudio || showVideoStudio || showAnimationStudio ? ' active' : ''}`}
                   onClick={() => setExtensionsOpen(o => !o)}
                   title="Extensions & Power Tools (Video Studio, Media Studio, Trading, Torrents, Browser, Domain Hub)"
                   aria-label="Extensions & Power Tools"
@@ -6552,6 +6557,20 @@ export default function App() {
                     </button>
                     <button
                       className="extensions-item"
+                      onClick={() => { startLive(); setExtensionsOpen(false) }}
+                      title="Start Yogatik Live voice and video session"
+                      aria-label="Start Live Call"
+                    >
+                      <div className="extensions-item-icon">
+                        <Mic size={15} color="#ef4444" />
+                      </div>
+                      <div className="extensions-item-text">
+                        <span className="extensions-item-title">Live Call</span>
+                        <span className="extensions-item-desc">Video / Audio call</span>
+                      </div>
+                    </button>
+                    <button
+                      className="extensions-item"
                       onClick={() => { handleOpenBrowser(); setExtensionsOpen(false) }}
                       title={isDesktop() ? "Yogatik Browser (Desktop Browser Window)" : "Yogatik Browser (Standalone AI Privacy Browser)"}
                     >
@@ -6589,6 +6608,19 @@ export default function App() {
                       <div className="extensions-item-text">
                         <span className="extensions-item-title">Domain & Social Hub</span>
                         <span className="extensions-item-desc">YouTube, X, Jobs, Trends (Alt+D)</span>
+                      </div>
+                    </button>
+                    <button
+                      className="extensions-item"
+                      onClick={() => { setShowAnimationStudio(true); setExtensionsOpen(false) }}
+                      title="Animation Studio — Keyframe animation, particles, camera & MP4 export"
+                    >
+                      <div className="extensions-item-icon">
+                        <Film size={15} color="#3b82f6" />
+                      </div>
+                      <div className="extensions-item-text">
+                        <span className="extensions-item-title">Animation Studio</span>
+                        <span className="extensions-item-desc">Keyframes, Particles, Camera & MP4</span>
                       </div>
                     </button>
                   </div>
@@ -7107,6 +7139,8 @@ export default function App() {
               onRefreshCatalog={refreshProviderCatalog}
               orchestrationMode={orchestrationMode}
               onChangeMode={value => updateChatOrchestration(conv?.clientId, { orchestrationMode: value })}
+              maxParallelModels={conv?.maxParallelModels ?? DEFAULT_MAX_PARALLEL_MODELS}
+              onChangeMaxParallelModels={value => updateChatOrchestration(conv?.clientId, { maxParallelModels: value })}
               disabled={isStreamingHere}
             />
           </div>
@@ -7859,10 +7893,9 @@ export default function App() {
             const status = await getVisionStatus(newProvider, newModel).catch(() => ({ cached: false, guessed: false }))
             const visionCapable = status.cached ?? status.guessed
             const key = keyInfo[newProvider]?.key || ''
-            const isGemini = newProvider === 'gemini'
             setLiveConfig(prev => prev ? {
               ...prev,
-              engine: isGemini ? 'gemini' : 'cascade',
+              engine: 'cascade',
               provider: newProvider,
               model: newModel,
               apiKey: key,
@@ -8382,6 +8415,12 @@ export default function App() {
       {showCostTrackingModal && <CostTrackingModal isOpen={showCostTrackingModal} onClose={() => setShowCostTrackingModal(false)} conv={conv} />}
       {showCitationGraph && <CitationGraphModal isOpen={showCitationGraph} onClose={() => setShowCitationGraph(false)} />}
       {showEvalDashboard && <EvalDashboard onClose={() => setShowEvalDashboard(false)} />}
+      {showAnimationStudio && (
+        <AnimationStudioModal
+          isOpen={showAnimationStudio}
+          onClose={() => setShowAnimationStudio(false)}
+        />
+      )}
       {showDownloadModal && <DownloadModal isOpen={showDownloadModal} onClose={() => setShowDownloadModal(false)} onInstallPwa={installPwa} showPwa={!!showPwaInstall} />}
       {activeArtifact && (
         <ArtifactCanvas
@@ -8512,6 +8551,15 @@ export default function App() {
               setVideoStudioInitialUrl(null)
             }}
             initialVideoUrl={videoStudioInitialUrl}
+          />
+        </React.Suspense>
+      )}
+
+      {showAnimationStudio && (
+        <React.Suspense fallback={null}>
+          <AnimationStudioModal
+            isOpen={showAnimationStudio}
+            onClose={() => setShowAnimationStudio(false)}
           />
         </React.Suspense>
       )}

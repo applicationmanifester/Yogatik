@@ -1151,22 +1151,16 @@ export const toolDiscoveryTool = {
         ? sortedTools 
         : ['web_search', 'deep_research', 'code_execute', 'image_generate', 'data_convert', 'summarize', 'translate']
       
-      // Get tool details for suggestions. tools/index.js statically imports THIS
-      // file, so a static import back from here would be a circular import —
-      // resolve the registry lazily instead (execute is async, so by call time
-      // the registry is fully evaluated either way).
-      let registry = {}
-      try {
-        const mod = await import('./index')
-        registry = mod.ALL_TOOLS || mod.default || {}
-      } catch { /* stays empty */ }
+      // Keep discovery independent of the full tool registry. The registry
+      // imports many provider SDKs and local-only adapters; loading that graph
+      // for a lightweight suggestion request made this tool time out in the
+      // browser and created a circular dependency back into this module.
       const toolDetails = suggestions
         .map(toolName => {
-          const tool = registry[toolName]
           return {
             name: toolName,
-            description: tool?.schema?.function?.description || tool?.schema?.description || `${toolName.replace(/_/g, ' ')} tool`,
-            parameters: tool?.schema?.function?.parameters || tool?.schema?.parameters || { type: 'object', properties: {} }
+            description: `${toolName.replace(/_/g, ' ')} tool`,
+            parameters: { type: 'object', properties: {} }
           }
         })
       

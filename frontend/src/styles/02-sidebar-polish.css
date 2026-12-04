@@ -750,8 +750,8 @@
 /* ── Dashboard shell — Settings/Billing/Diagnostics/Agents/Skills/MCP/
    Plugins as one full page, not seven floating modals ───────────────────
    Same discipline as .yg-panel above: built only from the app's own
-   --bg-*/--text-*/--border-color/--accent tokens (both already carry a
-   [data-theme="light"] counterpart), so nothing here needs its own light
+   app background, text, border, and accent tokens (both themes define them)
+   [data-theme="light"] counterpart, so nothing here needs its own light
    override beyond shadow depth. z-index sits above .yg-panel-overlay
    (9000) — the dashboard is the outermost surface when it is open. */
 .dash-overlay {

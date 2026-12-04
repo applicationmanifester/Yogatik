@@ -33,7 +33,7 @@ function batchIpc(channel, payload) {
         return
       }
       for (const [ch, payloads] of ipcBatchQueue.entries()) {
-        win.webContents.send(ch, payloads)
+        safeSend(win, ch, payloads)
       }
       ipcBatchQueue.clear()
     })
@@ -45,7 +45,7 @@ function sendBatched(win, channel, payload) {
   if (payload && typeof payload === 'object' && payload._batch !== false) {
     batchIpc(channel, payload)
   } else {
-    win.webContents.send(channel, payload)
+    safeSend(win, channel, payload)
   }
 }
 exports.initJournal = initJournal

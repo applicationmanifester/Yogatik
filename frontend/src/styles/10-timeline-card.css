@@ -143,9 +143,9 @@
   min-height: 280px;
 }
 
-.video-player-wrapper.aspect-16\\:9 video { aspect-ratio: 16 / 9; object-fit: contain; }
-.video-player-wrapper.aspect-9\\:16 video { aspect-ratio: 9 / 16; object-fit: contain; max-height: 100%; }
-.video-player-wrapper.aspect-1\\:1 video { aspect-ratio: 1 / 1; object-fit: contain; max-height: 100%; }
+.video-player-wrapper.aspect-16\:9 video { aspect-ratio: 16 / 9; object-fit: contain; }
+.video-player-wrapper.aspect-9\:16 video { aspect-ratio: 9 / 16; object-fit: contain; max-height: 100%; }
+.video-player-wrapper.aspect-1\:1 video { aspect-ratio: 1 / 1; object-fit: contain; max-height: 100%; }
 
 .video-element {
   max-width: 100%;

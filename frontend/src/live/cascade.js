@@ -1,15 +1,12 @@
 /**
- * Face-to-face for providers with no realtime API — Groq, OpenAI, OpenRouter,
- * NVIDIA, or the on-device model.
+ * Provider-neutral, face-to-face Live session for hosted and on-device models.
  *
- * Web Speech recognition -> the normal agent (tools and all) -> speech synthesis,
+ * Speech recognition -> the normal agent (tools and all) -> speech synthesis,
  * with a camera frame attached when the model can see AND the question is about
- * what is in front of the user. Slower than Gemini Live (~1.2-2s vs ~0.8s)
- * because each stage waits for the one before it, but it runs on whatever key
- * the user already has.
+ * what is in front of the user. It runs on the provider and model selected for
+ * this chat, using the same Yogatik-owned call lifecycle for each provider.
  *
- * Exposes exactly the interface createLiveSession does, so the call UI does not
- * know or care which engine is behind it.
+ * Exposes the Live session interface consumed by the call UI.
  */
 
 /**
@@ -85,7 +82,7 @@ import {
   getSharedObjectMemory,
 } from '../vision/source'
 import { resolveReference, formatSpatialContext } from '../vision/sessionObjectMemory'
-import { preconnectProvider, isSyntacticallyComplete } from './latencyOptimizer'
+import { isSyntacticallyComplete } from './latencyOptimizer'
 import { matchReflex, streamReflex, classifyLiveQuery } from './reflexEngine'
 import { analyzeVoiceProsody, summarizeVoiceEmotion, createAdaptiveNoiseGate } from './audioProsody'
 import { webSearchTool } from '../tools/webSearch'
@@ -327,18 +324,6 @@ export function createCascadeSession({
   const chain = [active, ...fallbacks]
   let chainIndex = 0
 
-  const PROVIDER_ORIGINS = {
-    groq: 'https://api.groq.com',
-    gemini: 'https://generativelanguage.googleapis.com',
-    openai: 'https://api.openai.com',
-    openrouter: 'https://openrouter.ai',
-    nvidia: 'https://integrate.api.nvidia.com',
-  }
-  if (PROVIDER_ORIGINS[provider]) preconnectProvider(PROVIDER_ORIGINS[provider])
-  for (const fb of fallbacks) {
-    if (fb?.provider && PROVIDER_ORIGINS[fb.provider]) preconnectProvider(PROVIDER_ORIGINS[fb.provider])
-  }
-
   let recog = null
   let networkFails = 0
   let localRecognizer = null
@@ -348,21 +333,28 @@ export function createCascadeSession({
    * on-device Whisper and carry on — same handleUtterance, so commands, the
    * wake word, the echo guard and the turn queue all behave identically.
    */
-  async function startLocalRecognition() {
-    if (localRecognizer || closed) return
+  async function startLocalRecognition(deviceId = loadPreferredDevices().micId, { manual = false } = {}) {
+    if (localRecognizer || closed) return !!localRecognizer
     try { recog?.abort?.() } catch { /* already dead */ }
     // Roadmap sequencing: Whisper stays the FALLBACK, not the default — but
     // every handover is counted so the default-vs-fallback call has data.
-    metrics.recordSttWhisperFallback()
-    emit({ type: 'status', message: 'Speech service unreachable — switching to on-device speech.' })
+    if (!manual) metrics.recordSttWhisperFallback()
+    emit({ type: 'status', message: manual
+      ? 'Switching to on-device speech for the selected microphone…'
+      : 'Speech service unreachable — switching to on-device speech.' })
     try {
-      const { createLocalRecognizer } = await import('./localSTT')
-      localRecognizer = await createLocalRecognizer({
+      const opts = {
         lang,
-        deviceId: loadPreferredDevices().micId,
+        deviceId,
+        exactDevice: manual,
         isSpeaking: () => !speakerMuted && (speaking || (Date.now() - speechEndedAt) < ECHO_TAIL_MS),
         isMuted: () => muted,
         onStatus: (message) => emit({ type: 'status', message }),
+        onSpeechStart: () => {
+          // AudioWorklet VAD can stop playback immediately; waiting for the
+          // local transcript would make interruption feel laggy.
+          if (!muted && !speakerMuted && speaking) interrupt(false)
+        },
         onFinal: (text, meta) => {
           // Muted and echo handling mirror the Web Speech path; without the echo
           // guard the assistant transcribes its own voice and answers itself.
@@ -382,15 +374,31 @@ export function createCascadeSession({
           metrics.recordSttWhisperFail()
           emit({ type: 'error', message: `On-device speech: ${err.message}` })
         },
-      })
+      }
+      const { createRealtimeAudioTransport } = await import('./realtimeAudioTransport')
+      try {
+        localRecognizer = await createRealtimeAudioTransport(opts)
+      } catch (err) {
+        // Older browsers may have MediaRecorder but no AudioWorklet. Preserve
+        // local recognition there, while supported browsers use Yogatik PCM.
+        if (/AudioWorklet|low-latency microphone processing/i.test(String(err?.message || err))) {
+          const { createLocalRecognizer } = await import('./localSTT')
+          localRecognizer = await createLocalRecognizer(opts)
+          emit({ type: 'status', message: 'Using compatible on-device speech capture.' })
+        } else throw err
+      }
+      return true
     } catch (err) {
       localRecognizer = null
       metrics.recordSttWhisperFail()
       emit({
         type: 'error',
-        message: 'Speech recognition is unavailable: the cloud service could not be reached and on-device speech failed to start. You can still type in the transcript panel.',
+        message: manual
+          ? 'Could not start on-device speech with that microphone. Choose another microphone or keep using the current one.'
+          : 'Speech recognition is unavailable: the speech service could not be reached and on-device speech failed to start. You can still type in the transcript panel.',
       })
       void err
+      return false
     }
   }
   let cam = null
@@ -413,6 +421,7 @@ export function createCascadeSession({
   let abort = null
   let restartDelay = 0
   let recogFatal = false
+  let forceLocalRecognition = false
   let speechEndedAt = 0   // when the synthesiser last stopped (echo-tail guard)
   let clearPendingSpeech = () => {}
   let lastReply = ''      // for the "repeat that" voice command
@@ -627,13 +636,14 @@ export function createCascadeSession({
     clearPendingSpeech()
 
     // 3. Stop synthesis first - wait for it to complete
-    await speaker.cancel()
+    const stoppedSpeech = speaker.cancel()
 
     // 4. Abort in-flight LLM/tool execution
     if (abort) {
       try { abort.abort() } catch { /* ignore */ }
       abort = null
     }
+    await stoppedSpeech
 
     speaking = false
     thinking = false
@@ -696,6 +706,7 @@ export function createCascadeSession({
       speculative: true,
       specObj,
       signal: controller.signal,
+      abortController: controller,
       onFinish: () => {
         resolveTurn?.()
         if (isPromoted) {
@@ -758,8 +769,8 @@ export function createCascadeSession({
   function handleCommand(cmd) {
     switch (cmd.type) {
       case 'stop': interrupt(true); return
-      case 'pause': muted = true; interrupt(true); emit({ type: 'muted', value: true }); return
-      case 'resume': muted = false; emit({ type: 'muted', value: false }); return
+      case 'pause': muted = true; localRecognizer?.setMuted?.(true); interrupt(true); emit({ type: 'muted', value: true }); return
+      case 'resume': muted = false; localRecognizer?.setMuted?.(false); emit({ type: 'muted', value: false }); return
       case 'repeat':
         if (lastReply) { emit({ type: 'status', text: 'Repeating…' }); speak(lastReply) }
         return
@@ -998,7 +1009,7 @@ export function createCascadeSession({
   // ─── A turn ───
   async function respondTo(userText, retry = 0, options = {}) {
     if (!userText.trim() || closed) return
-    const { speculative = false, specObj = null, signal = null, onFinish = null } = options
+    const { speculative = false, specObj = null, signal = null, abortController = null, onFinish = null } = options
     let isSpec = speculative
 
     // The clock for time-to-first-word starts the moment the utterance is
@@ -1030,8 +1041,15 @@ export function createCascadeSession({
     }
 
     buffer = ''; spoken = ''; firstChunk = true
-    const controller = signal || new AbortController()
+    const controller = abortController || new AbortController()
+    if (signal && signal !== controller.signal) {
+      if (signal.aborted) controller.abort()
+      else signal.addEventListener('abort', () => controller.abort(), { once: true })
+    }
     abort = controller
+    const releaseAbort = () => {
+      if (abort === controller) abort = null
+    }
     let watchdogTimedOut = false
     let timeoutMessage = ''
 
@@ -1089,6 +1107,11 @@ export function createCascadeSession({
         const line = pickFiller(['identify'], { announced: filler.announced, last: filler.last })
         if (line) { filler.announced = true; filler.last = line; speak(line) }
         const seen = await describeIfVisual(userText)
+        if (controller.signal.aborted || closed) {
+          releaseAbort()
+          onFinish?.()
+          return
+        }
         if (seen) content = `${content}\n\n[Live view (described on-device): ${seen}]`
       }
     }
@@ -1109,6 +1132,7 @@ export function createCascadeSession({
         await streamReflex(reflex, {
           signal: controller.signal,
           onToken: (t) => {
+            if (controller.signal.aborted || abort !== controller) return
             produced = true
             buffer += t
             emit({ type: 'transcript', role: 'assistant', text: t })
@@ -1116,13 +1140,14 @@ export function createCascadeSession({
             metrics.markFirstWord()
           },
           onDone: ({ content: full }) => {
+            if (controller.signal.aborted || abort !== controller) return
             if (full?.trim()) {
               history.push({ role: 'assistant', content: full.trim() })
               lastReply = full.trim()
             }
             flushSentences(true)
             metrics.markTurnEnd()
-            abort = null
+            releaseAbort()
           },
         })
         return
@@ -1130,6 +1155,11 @@ export function createCascadeSession({
     }
 
     const toolMode = await getToolMode(active.provider, active.model).catch(() => 'native')
+    if (controller.signal.aborted || closed) {
+      releaseAbort()
+      onFinish?.()
+      return
+    }
     const route = classifyLiveQuery(userText, { hasVisualSource: Boolean(screen || cam) })
     const allowDeep = liveMode === 'thinking' || route.allowDeepResearch
     const toolsOn = liveMode === 'thinking' ? true : route.toolsEnabled
@@ -1187,6 +1217,7 @@ ${modeInstruction}
 - Only describe or comment on what is visible on the camera or screen when the user explicitly asks about it or it is directly needed to answer their question. Never narrate or repeat camera descriptions unprompted.`,
         signal: controller.signal,
         onToken: (t) => {
+          if (controller.signal.aborted || (!isSpec && abort !== controller)) return
           if (liveTurnTimer) { clearTimeout(liveTurnTimer); liveTurnTimer = null }
           accumulatedContent += t
           const isStillThinking = /<think(?:\s[^>]*)?>/i.test(accumulatedContent) && !/<\/think>/i.test(accumulatedContent)
@@ -1226,8 +1257,9 @@ ${modeInstruction}
             }
           }
         },
-        onStatus: (s) => { if (!isSpec) emit({ type: 'status', text: s }) },
+        onStatus: (s) => { if (!controller.signal.aborted && abort === controller && !isSpec) emit({ type: 'status', text: s }) },
         onToolStart: (name) => {
+          if (controller.signal.aborted || abort !== controller) return
           if (liveTurnTimer) { clearTimeout(liveTurnTimer); liveTurnTimer = null }
           if (!isSpec) {
             emit({ type: 'tools', names: [name] })
@@ -1252,6 +1284,7 @@ ${modeInstruction}
           }
         },
         onToolResult: (name, result) => {
+          if (controller.signal.aborted || abort !== controller) return
           emit({ type: 'toolResult', name, result })
           emit({
             type: 'artifact',
@@ -1271,24 +1304,32 @@ ${modeInstruction}
         onDone: ({ content: full, toolResults, aborted }) => {
           if (liveTurnTimer) { clearTimeout(liveTurnTimer); liveTurnTimer = null }
           if (hardTurnCeilingTimer) { clearTimeout(hardTurnCeilingTimer); hardTurnCeilingTimer = null }
+          if (!isSpec && abort !== controller) {
+            resolve()
+            return
+          }
 
           if (watchdogTimedOut) {
-            if (thinking) { thinking = false; emit({ type: 'thinking', value: false }) }
-            buffer = ''
-            spoken = ''
+            if (abort === controller) {
+              if (thinking) { thinking = false; emit({ type: 'thinking', value: false }) }
+              buffer = ''
+              spoken = ''
+            }
             failure = timeoutMessage || 'Response timed out'
-            abort = null
+            releaseAbort()
             resolve()
             return
           }
 
           // Clean exit if aborted: never speak partial sentences, never report failure, never retry
           if (controller.signal.aborted || aborted) {
-            if (thinking) { thinking = false; emit({ type: 'thinking', value: false }) }
-            buffer = ''
-            spoken = ''
+            if (abort === controller) {
+              if (thinking) { thinking = false; emit({ type: 'thinking', value: false }) }
+              buffer = ''
+              spoken = ''
+            }
             failure = null
-            abort = null
+            releaseAbort()
             resolve()
             return
           }
@@ -1337,7 +1378,7 @@ ${modeInstruction}
             failure = watchdogVerdict?.reason
               ? `Watchdog: ${watchdogVerdict.reason}`
               : `${active.model || 'Model'} returned an empty response. It may be specialized or unsupported for conversational chat.`
-            abort = null
+            releaseAbort()
             resolve()
             return
           }
@@ -1367,13 +1408,18 @@ ${modeInstruction}
               }
             }
           }
-          abort = null
+          releaseAbort()
           onFinish?.()
           resolve()
         },
         onError: (e) => {
           if (liveTurnTimer) { clearTimeout(liveTurnTimer); liveTurnTimer = null }
           if (hardTurnCeilingTimer) { clearTimeout(hardTurnCeilingTimer); hardTurnCeilingTimer = null }
+          if (!isSpec && abort !== controller) {
+            onFinish?.()
+            resolve()
+            return
+          }
           if (thinking) { thinking = false; emit({ type: 'thinking', value: false }) }
           onFinish?.()
 
@@ -1381,7 +1427,7 @@ ${modeInstruction}
             buffer = ''
             spoken = ''
             failure = timeoutMessage || e?.message || 'Response timed out'
-            abort = null
+            releaseAbort()
             resolve()
             return
           }
@@ -1391,19 +1437,24 @@ ${modeInstruction}
             buffer = ''
             spoken = ''
             failure = null
-            abort = null
+            releaseAbort()
             resolve()
             return
           }
 
           failure = e?.message || String(e)
-          abort = null
+          releaseAbort()
           resolve()
         },
       }).catch((e) => {
         if (liveTurnTimer) { clearTimeout(liveTurnTimer); liveTurnTimer = null }
         if (hardTurnCeilingTimer) { clearTimeout(hardTurnCeilingTimer); hardTurnCeilingTimer = null }
-        if (thinking) { thinking = false; emit({ type: 'thinking', value: false }) }
+        if (!isSpec && abort !== controller) {
+          onFinish?.()
+          resolve()
+          return
+        }
+        if (abort === controller && thinking) { thinking = false; emit({ type: 'thinking', value: false }) }
         onFinish?.()
         if (watchdogTimedOut) {
           failure = timeoutMessage || e?.message || 'Response timed out'
@@ -1416,7 +1467,7 @@ ${modeInstruction}
 
     // If turn was aborted by user, session closed, or unpromoted speculative turn, exit cleanly
     if ((controller.signal.aborted && !watchdogTimedOut) || closed || isSpec) {
-      abort = null
+      releaseAbort()
       onFinish?.()
       return
     }
@@ -1540,7 +1591,7 @@ ${modeInstruction}
         clearEndpoint()
         if (!muted && !speaking) {
           emit({ type: 'level', who: 'user', value: Math.min(0.85, 0.35 + interim.length * 0.02) })
-          emit({ type: 'transcript', role: 'user', text: interim.trim() })
+          emit({ type: 'transcript', role: 'user', text: interim.trim(), final: false })
         }
 
         const q = pendingInterim.trim()
@@ -1656,7 +1707,7 @@ ${modeInstruction}
       (!!window.__YOGATIK_ELECTRON__ || !!window.__YOGATIK_DESKTOP__ ||
        /electron/i.test(navigator.userAgent))
 
-    if (!speechRecognitionAvailable() || isLocalProvider || isElectron) {
+    if (forceLocalRecognition || !speechRecognitionAvailable() || isLocalProvider || isElectron) {
       startLocalRecognition()
       startMicMonitor()
       if (camera) {
@@ -1813,7 +1864,7 @@ ${modeInstruction}
     sendText: (t) => enqueue(t),
     /** Auto-scan tick: remember the scene if it changed, say nothing. */
     watch,
-    setMuted: (v) => { muted = v; if (v) interrupt(false); emit({ type: 'muted', value: v }) },
+    setMuted: (v) => { muted = v; localRecognizer?.setMuted?.(v); if (v) interrupt(false); emit({ type: 'muted', value: v }) },
     isMuted: () => muted,
     /** Let ANY model watch the feed continuously: 'auto' | 'always' | 'off'. */
     setVisionMode: (mode) => { if (['auto', 'always', 'off'].includes(mode)) { visionMode = mode; emit({ type: 'status', text: `Vision: ${mode}` }) } },
@@ -1898,9 +1949,6 @@ ${modeInstruction}
       }
       if (newModel) active.model = newModel
       if (typeof newModelCanSee === 'boolean') active.modelCanSee = newModelCanSee
-      if (newProvider && PROVIDER_ORIGINS[newProvider]) {
-        preconnectProvider(PROVIDER_ORIGINS[newProvider])
-      }
       emit({ type: 'provider', provider: active.provider, model: active.model })
     },
 
@@ -1932,19 +1980,49 @@ ${modeInstruction}
       return this.switchCamera({ deviceId: next.deviceId, facingMode: next.facing || undefined })
     },
 
-    /**
-     * Cascade listens through the Web Speech API, which picks the microphone
-     * itself and accepts NO deviceId — so this cannot switch mics the way the
-     * realtime engine can. Saying so is the whole point: silently ignoring the
-     * choice would look exactly like a switch that did not take effect.
-     */
-    async switchMic() {
-      return {
-        success: false,
-        error: 'On this engine the microphone follows your system default — '
-          + 'browser speech recognition does not accept a device choice. '
-          + 'Change it in your OS sound settings, or use the realtime engine.',
+    /** Honor a selected microphone by moving speech recognition on-device. */
+    async switchMic({ deviceId } = {}) {
+      if (!deviceId) return { success: false, error: 'Choose a microphone from the device list.' }
+      if (closed) return { success: false, error: 'The Live call has ended.' }
+
+      const previousDeviceId = loadPreferredDevices().micId
+      const wasLocalPath = forceLocalRecognition || !!localRecognizer
+      savePreferredDevices({ micId: deviceId })
+
+      // Browser speech recognition does not accept a device ID. Use the local
+      // recognizer for this explicit device selection rather than changing only
+      // the audio meter and leaving transcription on the system default.
+      forceLocalRecognition = true
+      recogFatal = true
+      if (recog) {
+        recog.onend = null
+        recog.onerror = null
+        recog.onresult = null
+        try { recog.abort() } catch {}
+        recog = null
       }
+      try { localRecognizer?.stop() } catch {}
+      localRecognizer = null
+      stopMicMonitor()
+      await startMicMonitor()
+
+      if (await startLocalRecognition(deviceId, { manual: true })) {
+        emit({ type: 'status', message: 'Selected microphone is active. On-device speech is listening.' })
+        return { success: true, deviceId }
+      }
+
+      // Restore the previous preference and recognition path on failure.
+      savePreferredDevices({ micId: previousDeviceId || '' })
+      stopMicMonitor()
+      await startMicMonitor()
+      forceLocalRecognition = wasLocalPath
+      if (wasLocalPath) {
+        await startLocalRecognition(previousDeviceId, { manual: true })
+      } else if (speechRecognitionAvailable()) {
+        recogFatal = false
+        startRecognition()
+      }
+      return { success: false, error: 'Could not activate on-device speech for that microphone. The previous input was restored.' }
     },
 
     setNoiseSuppression: (v) => { /* Web Speech API manages its own capture */ },
@@ -1952,6 +2030,5 @@ ${modeInstruction}
     get cameraOn() { return !!cam },
     get screenOn() { return !!screen },
     configureSpeaker: (opts = {}) => { speaker?.configure?.(opts) },
-    setVoiceEngine: (eng) => { speaker?.configure?.({ engine: eng }) },
   }
 }

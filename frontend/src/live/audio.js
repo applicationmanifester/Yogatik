@@ -9,8 +9,53 @@
 
 import { audioConstraints } from './devices'
 
-// Inlined so there is no extra public/ asset to lose on deploy.
-const WORKLET_SRC = `...` // truncated for brevity - keeping original content
+// Inlined so there is no extra public/ asset to lose on deploy. The worklet
+// emits one transferable PCM16 buffer every 32ms, keeping the main thread out
+// of the audio render loop and avoiding one WebSocket message per 128-sample
+// render quantum.
+const WORKLET_SRC = `
+class YogatikMicCapture extends AudioWorkletProcessor {
+  constructor() {
+    super()
+    this.chunkSize = 512 // 32ms at the requested 16kHz context rate
+    this.samples = new Float32Array(this.chunkSize)
+    this.offset = 0
+    this.muted = false
+    this.port.onmessage = (event) => {
+      this.muted = !!event.data?.muted
+      if (this.muted) this.offset = 0
+    }
+  }
+
+  process(inputs, outputs) {
+    // A silent output keeps the input graph pulled by the AudioContext without
+    // ever routing microphone audio to the speakers.
+    const output = outputs[0]?.[0]
+    if (output) output.fill(0)
+    if (this.muted) return true
+    const channels = inputs[0]
+    if (!channels || channels.length === 0) return true
+    const frames = channels[0]?.length || 0
+    for (let i = 0; i < frames; i++) {
+      let sample = 0
+      for (let c = 0; c < channels.length; c++) sample += channels[c][i] || 0
+      this.samples[this.offset++] = sample / channels.length
+      if (this.offset === this.chunkSize) {
+        const pcm = new Int16Array(this.chunkSize)
+        for (let j = 0; j < this.chunkSize; j++) {
+          const value = Math.max(-1, Math.min(1, this.samples[j]))
+          pcm[j] = value < 0 ? value * 0x8000 : value * 0x7fff
+        }
+        this.port.postMessage(pcm.buffer, [pcm.buffer])
+        this.offset = 0
+      }
+    }
+    return true
+  }
+}
+
+registerProcessor('capture', YogatikMicCapture)
+`
 
 export function bytesToBase64(buffer) {
   const bytes = new Uint8Array(buffer)
@@ -30,47 +75,68 @@ export function base64ToPcm16(b64) {
 }
 
 /** Microphone -> 32ms base64 PCM16 chunks (ultra-low latency). */
-export async function createMicCapture(onChunk, { deviceId = '', noiseSuppression = true } = {}) {
+export async function createMicCapture(onChunk, { deviceId = '', exactDevice = false, noiseSuppression = true, rawPcm16 = false } = {}) {
   // The echo guards live in devices.audioConstraints — they are not optional
   // and must not be re-spelled per call site, or one of them loses a guard and
   // the session starts hearing itself.
   let stream
   try {
-    stream = await navigator.mediaDevices.getUserMedia(audioConstraints({ deviceId, noiseSuppression }))
+    stream = await navigator.mediaDevices.getUserMedia(audioConstraints({ deviceId, exact: exactDevice, noiseSuppression }))
   } catch (err) {
     // A remembered microphone that has been unplugged fails the whole call.
     // Fall back to the system default rather than refusing to start.
-    if (deviceId && (err?.name === 'OverconstrainedError' || err?.name === 'NotFoundError')) {
+    if (!exactDevice && deviceId && (err?.name === 'OverconstrainedError' || err?.name === 'NotFoundError')) {
       stream = await navigator.mediaDevices.getUserMedia(audioConstraints({ noiseSuppression }))
     } else throw err
   }
   const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 })
   const url = URL.createObjectURL(new Blob([WORKLET_SRC], { type: 'application/javascript' }))
+  let src
+  let node
+  let levelAnalyser
   try {
+    if (!ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') {
+      throw new Error('This browser does not support low-latency microphone processing.')
+    }
     await ctx.audioWorklet.addModule(url)
+    src = ctx.createMediaStreamSource(stream)
+    node = new AudioWorkletNode(ctx, 'capture', { numberOfOutputs: 1, outputChannelCount: [1] })
+    levelAnalyser = ctx.createAnalyser()
+    levelAnalyser.fftSize = 512
+    // Feed both the worklet AND the analyser from the same source node.
+    src.connect(levelAnalyser)
+    src.connect(node)
+    node.connect(ctx.destination)
+    // Permission prompts can outlive transient user activation in some
+    // browsers. Explicitly resume so the worklet does not silently stay idle.
+    if (ctx.state === 'suspended') await ctx.resume()
+  } catch (err) {
+    try { node?.disconnect(); src?.disconnect(); levelAnalyser?.disconnect() } catch {}
+    stream.getTracks().forEach(t => t.stop())
+    try { await ctx.close() } catch {}
+    throw err
   } finally {
     URL.revokeObjectURL(url)
   }
-
-  const src = ctx.createMediaStreamSource(stream)
-  const node = new AudioWorkletNode(ctx, 'capture', { numberOfOutputs: 0 })
   let muted = false
   // Voice level analyser — used by the mic-quality stat exposed below.
-  const levelAnalyser = ctx.createAnalyser()
-  levelAnalyser.fftSize = 512
   const levelBuf = new Float32Array(levelAnalyser.fftSize)
   let peakRms = 0
   let rmsAccum = 0
   let rmsFrames = 0
-  // Feed both the worklet AND the analyser from the same source node.
-  src.connect(levelAnalyser)
-
-  node.port.onmessage = (e) => { if (!muted) onChunk(bytesToBase64(e.data)) }
-  src.connect(node)
+  node.port.onmessage = (e) => {
+    if (muted) return
+    // Transfer ownership to the recognizer when it needs PCM; keep the
+    // existing base64 transport contract for other callers.
+    onChunk(rawPcm16 ? new Int16Array(e.data) : bytesToBase64(e.data))
+  }
 
   return {
     stream,
-    setMuted: (v) => { muted = v },
+    setMuted: (v) => {
+      muted = !!v
+      node.port.postMessage({ muted })
+    },
     isMuted: () => muted,
     /**
      * Current voice quality snapshot — safe to call at any frequency.

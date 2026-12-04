@@ -141,7 +141,7 @@ export const ASPECT_FORMATS = {
 }
 
 export const ANIMATION_STYLES = ['flat', 'neon', 'cartoon', 'blueprint', 'retro', 'sketch']
-export const TRANSITION_TYPES = ['fade', 'cut', 'slide-left', 'slide-up', 'wipe', 'zoom']
+export const TRANSITION_TYPES = ['fade', 'cut', 'slide-left', 'slide-up', 'wipe', 'zoom', 'circle-wipe', 'glitch']
 
 const DEFAULT_SECONDS = {
   title: 3,
@@ -157,6 +157,63 @@ const DEFAULT_SECONDS = {
 }
 export const SCENE_TYPES = Object.keys(DEFAULT_SECONDS)
 
+/** Split a long scene list into encoder-safe, ordered render batches. */
+export function splitLongVideoScenes(scenes, { maxScenes = 40, maxSeconds = 120 } = {}) {
+  const batches = []
+  let batch = []
+  let batchSeconds = 0
+  for (const scene of Array.isArray(scenes) ? scenes : []) {
+    const seconds = clamp(Number(scene?.duration) || 6, LIMITS.minSceneSec, LIMITS.maxSceneSec)
+    if (batch.length && (batch.length >= maxScenes || batchSeconds + seconds > maxSeconds)) {
+      batches.push(batch)
+      batch = []
+      batchSeconds = 0
+    }
+    batch.push(scene)
+    batchSeconds += seconds
+  }
+  if (batch.length) batches.push(batch)
+  return batches
+}
+
+/** Map a scene timestamp to one stable source-media frame. */
+export function clipFrameAt(timeSec, fps, frameCount, loop = false) {
+  const rate = Math.max(1, Number(fps) || 1)
+  const count = Math.max(1, Math.floor(Number(frameCount) || 1))
+  const duration = count / rate
+  const raw = Math.max(0, Number(timeSec) || 0)
+  const time = loop ? raw % duration : Math.max(0, Math.min(duration - 1 / rate, raw))
+  return { time, index: Math.min(count - 1, Math.floor(time * rate + 1e-9)) }
+}
+
+/** Select the motion clip and local time for a scene made from ordered clips. */
+export function motionSegmentAt(timeSec, segments, loop = false) {
+  if (!Array.isArray(segments) || !segments.length) return null
+  const durations = segments.map(segment => {
+    const fps = Math.max(1, Number(segment?.fps) || 24)
+    const framesDuration = Number(segment?.frames) > 0 ? Number(segment.frames) / fps : 0
+    return { fps, duration: Math.max(1 / fps, Number(segment?.duration_sec) || framesDuration) }
+  })
+  const totalDuration = durations.reduce((total, segment) => total + segment.duration, 0)
+  const requested = Math.max(0, Number(timeSec) || 0)
+  const target = loop ? requested % totalDuration : Math.min(requested, Math.max(0, totalDuration - 1 / durations.at(-1).fps))
+  let start = 0
+  for (const [index, segment] of durations.entries()) {
+    if (target < start + segment.duration || index === durations.length - 1) {
+      return {
+        index,
+        start_sec: start,
+        local_time: Math.max(0, Math.min(segment.duration - 1 / segment.fps, target - start)),
+        duration_sec: segment.duration,
+        fps: segment.fps,
+        segment: segments[index],
+      }
+    }
+    start += segment.duration
+  }
+  return null
+}
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 /** Encoders want even dimensions; odd ones fail on H.264 chroma subsampling. */
 const even = (n) => Math.round(n / 2) * 2
@@ -166,19 +223,26 @@ const even = (n) => Math.round(n / 2) * 2
 // the shape, and naming it back is far more useful than ignoring it.
 const KNOWN_SCENE_FIELDS = new Set([
   'type', 'duration', 'narration', 'voice', 'speed', 'text', 'subtitle', 'heading',
-  'bullets', 'steps', 'image_url', 'url', 'caption', 'motion', 'align', 'data',
+  'bullets', 'steps', 'image_url', 'motion_prompt', 'motion_clip_url', 'motion_clip_media_id', 'motion_clip_fps', 'motion_clip_loop', 'motion_clip_overlay', 'camera', 'lighting', 'url', 'caption', 'motion', 'align', 'data',
   'quote', 'author', 'metric', 'label',
-  'environment', 'actors', 'particles', 'gravity', 'style',
+  'environment', 'actors', 'particles', 'gravity', 'style', 'bodies', 'objects', 'sprites', 'events', 'gravityX', 'subSteps',
+  'template', 'animationType', 'formula', 'primaryColor', 'secondaryColor',
+  'reveal', 'shake', 'lipsync',
 ])
 const CONTENT_FIELDS = [
-  'text', 'subtitle', 'heading', 'bullets', 'steps', 'image_url', 'url', 'caption', 'data',
-  'quote', 'author', 'metric', 'label', 'actors', 'particles', 'environment',
+  'text', 'subtitle', 'heading', 'bullets', 'steps', 'image_url', 'motion_clip_url', 'motion_clip_media_id', 'url', 'caption', 'data',
+  'quote', 'author', 'metric', 'label', 'actors', 'particles', 'environment', 'bodies', 'objects', 'sprites',
 ]
 
 export function normalizeSpec(spec = {}) {
   const scenes = Array.isArray(spec.scenes) ? spec.scenes : []
   if (!scenes.length) throw new Error('A video needs at least one scene.')
   if (scenes.length > LIMITS.maxScenes) throw new Error(`Too many scenes (max ${LIMITS.maxScenes}).`)
+
+  const characters = Array.isArray(spec.characters) ? spec.characters : []
+  const characterById = new Map(characters
+    .filter(character => character && typeof character.id === 'string' && character.id.trim())
+    .map(character => [character.id, character]))
 
   const fps = clamp(Math.round(spec.fps || 30), LIMITS.minFps, LIMITS.maxFps)
   const ratioPreset = ASPECT_FORMATS[String(spec.aspect_ratio || spec.ratio || spec.preset || '').toLowerCase()]
@@ -230,8 +294,21 @@ export function normalizeSpec(spec = {}) {
     if ((cursor + frames) / fps > LIMITS.maxTotalSec) {
       throw new Error(`Video is longer than ${LIMITS.maxTotalSec}s — split it into parts.`)
     }
+    const actors = Array.isArray(raw.actors) ? raw.actors.map((actor) => {
+      const characterId = actor?.character_id
+      if (!characterId) return actor
+      const character = characterById.get(characterId)
+      if (!character) {
+        throw new Error(`Scene ${i + 1}: actor references unknown character_id "${characterId}". Define it once in characters[].`)
+      }
+      // Character definitions hold stable visual identity; shot actors only
+      // override pose, position and other deliberate per-scene changes.
+      return { ...character, ...actor, id: actor.id || character.id, character_id: characterId }
+    }) : raw.actors
+
     out.push({
       ...raw,
+      ...(actors ? { actors } : {}),
       type,
       seconds: frames / fps,
       frames,
@@ -250,12 +327,17 @@ export function normalizeSpec(spec = {}) {
 
   return {
     width, height, fps,
+    characters,
     format: spec.format === 'webm' ? 'webm' : 'mp4',
     theme: resolvedTheme,
     style,
     transition,
     fade: transition === 'cut' ? 0 : clamp(Number(spec.fade ?? 0.35), 0, 1),
     progressBar: spec.progress !== false,
+    // Cinematic post-FX (all optional, all cheap, all pure).
+    vignette: spec.vignette !== false,          // subtle edge darkening, on by default
+    grain: !!spec.grain,                          // film grain, off by default
+    grade: spec.grade || null,                    // {tint, alpha} colour wash
     scenes: out,
     totalFrames: cursor,
     durationSec: cursor / fps,
@@ -296,10 +378,53 @@ export function frameAt(spec, frame) {
 }
 
 // ─── Easing ───
+// `linear/out/inOut` are the originals; the rest add anticipation (back),
+// overshoot (elastic), a physical settle (bounce) and a snappy expo ramp so
+// keyframed motion reads as authored rather than mechanical.
+// Constants are inlined inside each curve so they close over their own value
+// (defensive against module-dedup quirks in test runners).
 export const ease = {
   linear: (t) => t,
+  in: (t) => t * t * t,
   out: (t) => 1 - (1 - t) ** 3,
   inOut: (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2),
+  expo: (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t < 0.5 ? 2 ** (20 * t - 10) / 2 : (2 - 2 ** (-20 * t + 10)) / 2),
+  back: (t) => {
+    const c1 = 1.70158
+    return 1 + (c1 + 1) * (t - 1) ** 3 + c1 * (t - 1) ** 2
+  },
+  elastic: (t) => {
+    const c4 = (2 * Math.PI) / 3
+    return t <= 0 ? 0 : t >= 1 ? 1 : 2 ** (-10 * t) * Math.sin((t * 10 - 0.75) * c4) + 1
+  },
+  bounce: (t) => {
+    const n1 = 7.5625, d1 = 2.75
+    if (t < 1 / d1) return n1 * t * t
+    if (t < 2 / d1) return n1 * (t -= 1.5 / d1) * t + 0.75
+    if (t < 2.5 / d1) return n1 * (t -= 2.25 / d1) * t + 0.9375
+    return n1 * (t -= 2.625 / d1) * t + 0.984375
+  },
+}
+
+/** Resolve an easing name (or function) to a function, defaulting to inOut. */
+export function resolveEase(name) {
+  return typeof name === 'function' ? name : (ease[name] || ease.inOut)
+}
+
+/**
+ * Camera-shake offset at scene progress `t` (0..1), as a fraction of the frame
+ * size. A decaying oscillation that starts at `at` (default 0) — used to punch
+ * a physics impact or a hard cut. Returns {dx, dy} in roughly [-amp, amp].
+ */
+export function shakeOffset(t, { amp = 0.012, freq = 28, decay = 7, at = 0 } = {}) {
+  const lt = t - at
+  if (lt <= 0) return { dx: 0, dy: 0 }
+  const env = Math.exp(-decay * lt)
+  const a = Math.min(0.2, Math.max(0, amp)) * env
+  return {
+    dx: Math.sin(lt * freq * Math.PI * 2) * a,
+    dy: Math.cos(lt * freq * Math.PI * 2 * 1.3) * a,
+  }
 }
 
 /**

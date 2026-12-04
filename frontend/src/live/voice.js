@@ -71,6 +71,7 @@ export function createSpeaker({
   let pumping = false
   let audioCtx = null
   let current = null            // active AudioBufferSourceNode
+  let speechEpoch = 0            // invalidates synthesis still loading after barge-in
 
   // Warm the model immediately. If it was downloaded in an earlier session it
   // decompresses in a second or two, so the first clause waits for it and the
@@ -249,7 +250,7 @@ export function createSpeaker({
     }
   }
 
-  async function speakNeural(text) {
+  async function speakNeural(text, epoch) {
     // Neural voice sounds unnatural above 1.2× speed; clamp it here so a
     // user-set rate of 1.3 does not produce chipmunk speech.
     const neuralRate = Math.min(rate, 1.2)
@@ -258,7 +259,7 @@ export function createSpeaker({
     prefetchNextClause()
     const res = await synthPromise
     const { pcm, sampleRate } = res || {}
-    if (cancelled || !pcm?.length) return
+    if (cancelled || epoch !== speechEpoch || !pcm?.length) return
     const ac = ctx()
     const buffer = ac.createBuffer(1, pcm.length, sampleRate)
     buffer.copyToChannel(pcm, 0)
@@ -289,26 +290,27 @@ export function createSpeaker({
       const line = String(text ?? '').trim()
       if (!line) return
       cancelled = false
-      queue.push(line)
+      queue.push({ text: line, epoch: speechEpoch })
       if (!pumping) {
         pumping = true
         void (async () => {
           while (queue.length && !cancelled) {
-            const next = queue.shift()
-            if (!next) continue
+            const item = queue.shift()
+            if (!item || item.epoch !== speechEpoch) continue
+            const { text: next, epoch } = item
             try {
               if (engine === 'neural' && await waitForNeural()) {
-                if (cancelled) break
+                if (cancelled || epoch !== speechEpoch) continue
                 try {
-                  await speakNeural(next)
+                  await speakNeural(next, epoch)
                 } catch {
-                  await speakSystem(next)
+                  if (!cancelled && epoch === speechEpoch) await speakSystem(next)
                 }
               } else {
-                await speakSystem(next)
+                if (!cancelled && epoch === speechEpoch) await speakSystem(next)
               }
             } finally {
-              if (!cancelled && queue.length === 0 && speaking) {
+              if (!cancelled && epoch === speechEpoch && queue.length === 0 && speaking) {
                 speaking = false
                 if (pulseTimer) { clearInterval(pulseTimer); pulseTimer = null }
                 onLevel(0)
@@ -324,6 +326,7 @@ export function createSpeaker({
     /** Barge-in: stop mid-word and drop everything still queued. */
     cancel() {
       cancelled = true
+      speechEpoch++
       prefetchedSynth.clear()
       if (pulseTimer) { clearInterval(pulseTimer); pulseTimer = null }
       activeUtterances.clear()
@@ -339,6 +342,7 @@ export function createSpeaker({
 
     close() {
       cancelled = true
+      speechEpoch++
       if (pulseTimer) { clearInterval(pulseTimer); pulseTimer = null }
       activeUtterances.clear()
       try { speechSynthesis.cancel() } catch { /* not started */ }

@@ -174,6 +174,14 @@ export function startSession({ engine, provider, modelCanSee } = {}, now = Date.
   return current
 }
 
+/** Update call metadata without closing and recreating the session record. */
+export function updateSessionContext({ engine, provider, modelCanSee } = {}) {
+  if (!current) return
+  if (engine !== undefined) current.engine = engine || null
+  if (provider !== undefined) current.provider = provider || null
+  if (modelCanSee !== undefined) current.modelCanSee = !!modelCanSee
+}
+
 /** The user stopped talking; the clock for this turn's first word starts here. */
 export function markUtteranceEnd(now = Date.now()) {
   if (!current) return

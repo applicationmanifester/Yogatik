@@ -47,7 +47,24 @@
   "performance": {
     "sleepAfterMs": 1200000,
     "blocklist": [],
-    "spellcheck": true
+    "spellcheck": true,
+    "dashboardEnabled": true,
+    "sampleIntervalMs": 10000
   },
-  "version": "1.0.0"
+  "media": {
+    "mediaSessionEnabled": true,
+    "pictureInPictureEnabled": true,
+    "screenCaptureEnabled": true,
+    "autoPiPOnMinimize": false
+  },
+  "tabGroups": {
+    "enabled": true,
+    "colors": ["#ff7a18", "#06b6d4", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899"]
+  },
+  "downloads": {
+    "managerEnabled": true,
+    "autoOpen": false,
+    "promptForSave": true
+  },
+  "version": "1.1.0"
 }

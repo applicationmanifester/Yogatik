@@ -1249,6 +1249,8 @@
     <button class="nav-btn" id="zoom-in-btn" title="Zoom in">+</button>
     <button class="nav-btn" id="find-btn" title="Find in page (Ctrl+F)">&#128269;</button>
     <button class="nav-btn" id="pip-btn" title="Picture-in-Picture Video">&#128250;</button>
+    <button class="nav-btn" id="screen-capture-btn" title="Screen Capture & Record">&#128247;</button>
+    <button class="nav-btn" id="perf-dashboard-btn" title="Performance Dashboard">📊</button>
     <button class="nav-btn" id="split-btn" title="Split View (Ctrl+\)">&#10697;</button>
 
     <!-- AdShield Wrap -->
@@ -2953,7 +2955,310 @@ let anyVisible = false
       document.addEventListener('mousedown', (e) => {
         if (!wrap.contains(e.target)) menu.hidden = true
       })
-    })()
+
+    // ── Media Session API ──────────────────────────────────────────────
+    // Enables OS-level media controls (lock screen, notification panel) for <video>/<audio>.
+    const mediaCfg = settings.media || {}
+    const mediaSessionEnabled = mediaCfg.mediaSessionEnabled !== false
+
+    if ('mediaSession' in navigator && mediaSessionEnabled) {
+      let currentMediaSrc = ''
+      let currentMediaTitle = ''
+      let currentMediaArtist = ''
+      let currentMediaAlbum = ''
+      let currentMediaArt = ''
+      let currentDuration = 0
+      let currentPosition = 0
+      let positionStateTimer = null
+
+      function updatePositionState() {
+        const mediaEl = document.querySelector('video, audio')
+        if (mediaEl) {
+          currentPosition = mediaEl.currentTime
+          currentDuration = mediaEl.duration
+          navigator.mediaSession.setPositionState({
+            duration: isNaN(currentDuration) ? 0 : currentDuration,
+            playbackRate: mediaEl.playbackRate,
+            position: currentPosition
+          })
+        }
+      }
+
+      function startPositionTracking() {
+        if (positionStateTimer) clearInterval(positionStateTimer)
+        positionStateTimer = setInterval(updatePositionState, 1000)
+      }
+
+      function stopPositionTracking() {
+        if (positionStateTimer) {
+          clearInterval(positionStateTimer)
+          positionStateTimer = null
+        }
+      }
+
+      navigator.mediaSession.setActionHandler('play', () => {
+        const mediaEl = document.querySelector('video, audio')
+        if (mediaEl) mediaEl.play().catch(() => {})
+      })
+
+      navigator.mediaSession.setActionHandler('pause', () => {
+        const mediaEl = document.querySelector('video, audio')
+        if (mediaEl) mediaEl.pause()
+      })
+
+      navigator.mediaSession.setActionHandler('previoustrack', () => {
+        act('previous-track')
+      })
+
+      navigator.mediaSession.setActionHandler('nexttrack', () => {
+        act('next-track')
+      })
+
+      navigator.mediaSession.setActionHandler('seekto', (event) => {
+        const mediaEl = document.querySelector('video, audio')
+        if (mediaEl && event.seekTime != null) {
+          mediaEl.currentTime = event.seekTime
+          updatePositionState()
+        }
+      })
+
+      navigator.mediaSession.setActionHandler('seekbackward', (event) => {
+        const mediaEl = document.querySelector('video, audio')
+        const offset = event.seekOffset ?? 10
+        if (mediaEl) mediaEl.currentTime = Math.max(0, mediaEl.currentTime - offset)
+      })
+
+      navigator.mediaSession.setActionHandler('seekforward', (event) => {
+        const mediaEl = document.querySelector('video, audio')
+        const offset = event.seekOffset ?? 10
+        if (mediaEl) mediaEl.currentTime = mediaEl.currentTime + offset
+      })
+
+      // Observe any video/audio element added to the page
+      const observer = new MutationObserver(() => {
+        const mediaEls = document.querySelectorAll('video, audio')
+        for (const el of mediaEls) {
+          if (el.dataset.msInitialized === '1') continue
+          el.dataset.msInitialized = '1'
+          el.addEventListener('play', () => {
+            currentMediaSrc = el.currentSrc || el.src || ''
+            currentMediaTitle = el.title || document.title || ''
+            navigator.mediaSession.metadata = new MediaMetadata({
+              title: currentMediaTitle,
+              artist: currentMediaArtist,
+              album: currentMediaAlbum,
+              artwork: currentMediaArt ? [{ src: currentMediaArt }] : []
+            })
+            startPositionTracking()
+          })
+          el.addEventListener('pause', stopPositionTracking)
+          el.addEventListener('ended', stopPositionTracking)
+          el.addEventListener('loadedmetadata', () => {
+            currentDuration = el.duration
+            updatePositionState()
+          })
+          el.addEventListener('timeupdate', () => {
+            currentPosition = el.currentTime
+          })
+        }
+      })
+      observer.observe(document.documentElement, { childList: true, subtree: true })
+
+    }
+
+    // ── Screen Capture & Record ───────────────────────────────────────
+    const scBtn = document.getElementById('screen-capture-btn')
+    let scMenu = document.getElementById('sc-menu')
+    if (!scMenu) {
+      scMenu = document.createElement('div')
+      scMenu.id = 'sc-menu'
+      scMenu.className = 'menu'
+      scMenu.hidden = true
+      scMenu.innerHTML = `
+        <div class="menu-section">
+          <button class="menu-item" id="sc-capture-screen">Capture Screen or Window…</button>
+          <button class="menu-item" id="sc-capture-tab">Capture Current Tab</button>
+          <hr class="menu-sep">
+          <button class="menu-item" id="sc-record-screen">Record Screen</button>
+          <button class="menu-item" id="sc-record-stop">Stop Recording</button>
+        </div>
+      `
+      document.body.appendChild(scMenu)
+    }
+    if (scBtn) scBtn.onclick = (e) => { e.stopPropagation(); scMenu.hidden = !scMenu.hidden }
+
+    const showCaptureToast = (message) => window.__setToast && window.__setToast(message)
+    const captureDisplay = async () => {
+      scMenu.hidden = true
+      let stream
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+        const video = document.createElement('video')
+        video.muted = true
+        video.srcObject = stream
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('Timed out reading the selected display')), 5000)
+          video.onloadedmetadata = () => { clearTimeout(timer); resolve() }
+          video.onerror = () => { clearTimeout(timer); reject(new Error('Could not read the selected display')) }
+        })
+        await video.play()
+        await new Promise(resolve => setTimeout(resolve, 120))
+        const canvas = document.createElement('canvas')
+        canvas.width = video.videoWidth
+        canvas.height = video.videoHeight
+        if (!canvas.width || !canvas.height) throw new Error('The selected display returned an empty image')
+        canvas.getContext('2d').drawImage(video, 0, 0)
+        const result = await window.__screenCapture?.saveImage(canvas.toDataURL('image/png'))
+        if (result?.success) showCaptureToast(`Capture saved to ${result.path}`)
+        else if (!result?.canceled) showCaptureToast(result?.error || 'Could not save capture')
+      } catch (error) {
+        if (error?.name !== 'NotAllowedError' && error?.name !== 'AbortError') showCaptureToast(error?.message || 'Screen capture failed')
+      } finally {
+        stream?.getTracks().forEach(track => track.stop())
+      }
+    }
+
+    const scScreenBtn = document.getElementById('sc-capture-screen')
+    const scTabBtn = document.getElementById('sc-capture-tab')
+    const scRecordBtn = document.getElementById('sc-record-screen')
+    const scStopBtn = document.getElementById('sc-record-stop')
+
+    if (scScreenBtn) scScreenBtn.onclick = captureDisplay
+    if (scTabBtn) scTabBtn.onclick = () => { scMenu.hidden = true; act('screenshot') }
+    let activeRecording = null
+    if (scStopBtn) scStopBtn.disabled = true
+    if (scRecordBtn) scRecordBtn.onclick = async () => {
+      scMenu.hidden = true
+      let stream
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })
+        const mimeType = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].find(type => MediaRecorder.isTypeSupported(type))
+        if (!mimeType) throw new Error('This system does not support browser screen recording')
+        const recorder = new MediaRecorder(stream, { mimeType })
+        const chunks = []
+        recorder.ondataavailable = event => { if (event.data?.size) chunks.push(event.data) }
+        recorder.onerror = event => showCaptureToast(event.error?.message || 'Recording failed')
+        recorder.onstop = async () => {
+          stream.getTracks().forEach(track => track.stop())
+          activeRecording = null
+          if (scRecordBtn) scRecordBtn.disabled = false
+          if (scStopBtn) scStopBtn.disabled = true
+          const blob = new Blob(chunks, { type: recorder.mimeType || mimeType })
+          const result = await window.__screenCapture?.saveRecording(await blob.arrayBuffer(), blob.type)
+          if (result?.success) showCaptureToast(`Recording saved to ${result.path}`)
+          else if (!result?.canceled) showCaptureToast(result?.error || 'Could not save recording')
+        }
+        recorder.start(1000)
+        activeRecording = recorder
+        if (scRecordBtn) scRecordBtn.disabled = true
+        if (scStopBtn) scStopBtn.disabled = false
+        showCaptureToast('Recording started — press Stop Recording when finished')
+        stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+          if (activeRecording?.state === 'recording') activeRecording.stop()
+        }, { once: true })
+      } catch (error) {
+        stream?.getTracks().forEach(track => track.stop())
+        if (error?.name !== 'NotAllowedError' && error?.name !== 'AbortError') showCaptureToast(error?.message || 'Could not start recording')
+      }
+    }
+    if (scStopBtn) scStopBtn.onclick = () => {
+      scMenu.hidden = true
+      if (activeRecording?.state === 'recording') activeRecording.stop()
+    }
+
+    document.addEventListener('mousedown', (e) => {
+      if (!scBtn.contains(e.target) && !scMenu.contains(e.target)) scMenu.hidden = true
+    })
+
+    // ── Performance Dashboard ─────────────────────────────────────────
+    const perfBtn = document.getElementById('perf-dashboard-btn')
+    let perfPanel = document.getElementById('perf-panel')
+    if (!perfPanel) {
+      perfPanel = document.createElement('div')
+      perfPanel.id = 'perf-panel'
+      perfPanel.className = 'menu'
+      perfPanel.hidden = true
+      perfPanel.style.width = '340px'
+      perfPanel.style.padding = '12px'
+      perfPanel.style.background = 'rgba(15, 20, 25, 0.95)'
+      perfPanel.style.borderRadius = '8px'
+      perfPanel.style.color = '#e8eaf6'
+      perfPanel.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <div style="font-weight:700;color:#00ff88">Performance Dashboard</div>
+          <button id="perf-close" style="background:none;border:none;color:#ff7a18;cursor:pointer">×</button>
+        </div>
+        <div style="font-size:12px;opacity:0.8;margin-bottom:10px">Real-time metrics per tab</div>
+        <div id="perf-stats" style="font-family:monospace;font-size:11px;line-height:1.6;max-height:300px;overflow-y:auto"></div>
+        <div style="margin-top:10px;font-size:11px;opacity:0.6">Refreshes every 5s · Memory by tab</div>
+      `
+      document.body.appendChild(perfPanel)
+    }
+    if (perfBtn) perfBtn.onclick = (e) => { e.stopPropagation(); perfPanel.hidden = !perfPanel.hidden }
+    const perfClose = document.getElementById('perf-close')
+    if (perfClose) perfClose.onclick = () => {
+      perfPanel.hidden = true
+      if (perfInterval) clearInterval(perfInterval)
+      perfInterval = null
+    }
+
+    let perfInterval = null
+    const perfStatsEl = document.getElementById('perf-stats')
+
+    async function refreshPerfStats() {
+      try {
+        const stats = await window.__performanceStats?.get()
+        if (!stats || !stats.tabs) {
+          perfStatsEl.textContent = 'No performance data available.'
+          return
+        }
+        perfStatsEl.replaceChildren()
+        for (const t of stats.tabs) {
+          const memMB = ((t.memoryKB ?? 0) / 1024).toFixed(1)
+          const row = document.createElement('div')
+          row.style.marginBottom = '10px'
+          const title = document.createElement('div')
+          title.style.cssText = 'color:#ff7a18;font-weight:bold;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
+          title.textContent = `${t.isActive ? '● ' : ''}${t.title || 'Untitled'}`
+          title.title = t.url || ''
+          const detail = document.createElement('div')
+          detail.textContent = `${t.isSleeping ? 'Sleeping · ' : ''}Memory: ${memMB} MB · CPU: unavailable`
+          row.append(title, detail)
+          perfStatsEl.appendChild(row)
+        }
+        if (!stats.tabs.length) perfStatsEl.textContent = 'No tabs running.'
+      } catch (e) {
+        perfStatsEl.textContent = 'Error loading stats.'
+      }
+    }
+
+    if (perfBtn) {
+      perfBtn.onclick = (e) => {
+        e.stopPropagation()
+        perfPanel.hidden = !perfPanel.hidden
+        if (!perfPanel.hidden) {
+          refreshPerfStats()
+          if (perfInterval) clearInterval(perfInterval)
+          perfInterval = setInterval(refreshPerfStats, 5000)
+        } else if (perfInterval) {
+          clearInterval(perfInterval)
+          perfInterval = null
+        }
+      }
+    }
+
+    document.addEventListener('mousedown', (e) => {
+      if (!perfBtn.contains(e.target) && !perfPanel.contains(e.target)) {
+        perfPanel.hidden = true
+        if (perfInterval) clearInterval(perfInterval)
+        perfInterval = null
+      }
+    })
+
+    // Hide menus on outside click (extend existing handler)
+    const _origMousedownHandler = null // no-op placeholder to preserve existing handlers above
+
+  })()
   </script>
 </body>
 </html>

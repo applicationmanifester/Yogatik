@@ -168,6 +168,51 @@ function registerTorrentIpc() {
     return callWorker('setStrategy', { infoHash, strategy })
   })
 
+  ipcMain.handle('torrent:throttle', async (_e, { kind, rate } = {}) => {
+    if (!worker) return { success: false, error: 'Torrent engine not active' }
+    return callWorker('throttle', { kind, rate })
+  })
+
+  ipcMain.handle('torrent:fileSelect', async (_e, { infoHash, fileIndex, selected } = {}) => {
+    if (!worker) return { success: false, error: 'Torrent engine not active' }
+    return callWorker('fileSelect', { infoHash, fileIndex, selected })
+  })
+
+  ipcMain.handle('torrent:filePriority', async (_e, { infoHash, fileIndex, priority } = {}) => {
+    if (!worker) return { success: false, error: 'Torrent engine not active' }
+    return callWorker('filePriority', { infoHash, fileIndex, priority })
+  })
+
+  ipcMain.handle('torrent:moveStorage', async (_e, { infoHash, newPath } = {}) => {
+    if (!worker) return { success: false, error: 'Torrent engine not active' }
+    return callWorker('moveStorage', { infoHash, newPath })
+  })
+
+  ipcMain.handle('torrent:addTracker', async (_e, { infoHash, url } = {}) => {
+    if (!worker) return { success: false, error: 'Torrent engine not active' }
+    return callWorker('addTracker', { infoHash, url })
+  })
+
+  ipcMain.handle('torrent:setDHT', async (_e, { enabled } = {}) => {
+    if (!worker) return { success: false, error: 'Torrent engine not active' }
+    return callWorker('setDHT', { enabled })
+  })
+
+  ipcMain.handle('torrent:getPeers', async (_e, { infoHash } = {}) => {
+    if (!worker) return { success: false, error: 'Torrent engine not active' }
+    return callWorker('getPeers', { infoHash })
+  })
+
+  ipcMain.handle('torrent:getHealth', async (_e, { infoHash } = {}) => {
+    if (!worker) return { success: false, error: 'Torrent engine not active' }
+    return callWorker('getHealth', { infoHash })
+  })
+
+  ipcMain.handle('torrent:getStatus', async (_e, { infoHash } = {}) => {
+    if (!worker) return { success: false, error: 'Torrent engine not active' }
+    return callWorker('getStatus', { infoHash })
+  })
+
   ipcMain.handle('torrent:remove', async (_e, { infoHash, deleteFiles = false } = {}) => {
     if (!worker) return { success: false, error: 'Torrent engine not active' }
     return callWorker('remove', { infoHash, deleteFiles })

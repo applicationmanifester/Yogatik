@@ -4,11 +4,31 @@
  * when frames happen, so a 60s video can render in a few seconds.
  */
 
-import { ease, stagger, wrapText, kenBurns, coverFit } from './timeline'
+import { ease, stagger, wrapText, kenBurns, coverFit, shakeOffset } from './timeline'
 import { cueAt } from './audio'
 import { drawAnimation } from './animate'
 
 const px = (n) => `${Math.round(n)}px`
+const clamp01 = (v) => Math.min(1, Math.max(0, v))
+
+/** Deterministic per-frame grain value in [0,1) from a frame index + channel. */
+function grain01(frame, ch) {
+  const x = Math.sin(frame * 12.9898 + ch * 78.233) * 43758.5453
+  return x - Math.floor(x)
+}
+
+/**
+ * How much of `text` is visible at progress `t` for a given reveal mode.
+ * 'typewriter' prints characters left to right; anything else shows it whole.
+ */
+export function revealText(text, t, mode, speed = 1.4) {
+  const s = String(text ?? '')
+  if (mode === 'typewriter') {
+    const n = Math.floor(s.length * clamp01(t * speed))
+    return s.slice(0, n)
+  }
+  return s
+}
 
 function fitFont(ctx, text, { max, min, weight, family, maxWidth, maxLines = 3 }) {
   for (let size = max; size >= min; size -= 2) {
@@ -66,9 +86,24 @@ function drawTitle(ctx, scene, t, { W, H, theme }) {
   let y = (H - blockH) / 2 + size * 0.8 + rise
 
   ctx.textAlign = 'center'
-  ctx.fillStyle = theme.fg
+  // Gradient fill + soft accent glow so the title reads as designed, not painted.
+  const grad = ctx.createLinearGradient(0, y - size, 0, y + lines.length * lh)
+  grad.addColorStop(0, theme.fg)
+  grad.addColorStop(1, theme.accent)
+  ctx.fillStyle = grad
+  ctx.shadowColor = `${theme.accent}66`
+  ctx.shadowBlur = S * 0.02
   ctx.font = `700 ${px(size)} ${theme.font}`
-  for (const line of lines) { ctx.fillText(line, W / 2, y); y += lh }
+  const budget = scene.reveal === 'typewriter' ? Math.floor(String(scene.text || '').length * clamp01(t * 1.4)) : Infinity
+  let used = 0
+  for (const line of lines) {
+    if (used >= budget) break
+    const shown = scene.reveal === 'typewriter' ? line.slice(0, Math.max(0, budget - used)) : line
+    ctx.fillText(shown, W / 2, y)
+    used += line.length + 1
+    y += lh
+  }
+  ctx.shadowBlur = 0
 
   if (scene.subtitle) {
     const sub = fitFont(ctx, scene.subtitle, {
@@ -97,8 +132,19 @@ function drawText(ctx, scene, t, { W, H, theme }) {
     })
     ctx.textAlign = 'left'
     ctx.fillStyle = theme.fg
+    ctx.shadowColor = `${theme.accent}55`
+    ctx.shadowBlur = S * 0.012
     ctx.font = `700 ${px(size)} ${theme.font}`
-    for (const line of lines) { ctx.fillText(line, pad, y); y += size * 1.2 }
+    const budget = scene.reveal === 'typewriter' ? Math.floor(String(scene.heading).length * clamp01(t * 1.4)) : Infinity
+    let used = 0
+    for (const line of lines) {
+      if (used >= budget) break
+      const shown = scene.reveal === 'typewriter' ? line.slice(0, Math.max(0, budget - used)) : line
+      ctx.fillText(shown, pad, y)
+      used += line.length + 1
+      y += size * 1.2
+    }
+    ctx.shadowBlur = 0
     ctx.fillStyle = theme.accent
     ctx.fillRect(pad, y - size * 0.5, W * 0.12, Math.max(3, S * 0.005))
     y += size * 0.5
@@ -106,6 +152,7 @@ function drawText(ctx, scene, t, { W, H, theme }) {
 
   const items = (Array.isArray(scene.bullets) ? scene.bullets : String(scene.text || '').split('\n'))
     .map(s => String(s).trim()).filter(Boolean)
+  const wordReveal = scene.reveal === 'word'
 
   const bodySize = Math.min(S * 0.058, (H * 0.62 - (y - H * 0.22)) / Math.max(items.length, 1) * 0.55)
   ctx.font = `400 ${px(bodySize)} ${theme.font}`
@@ -115,7 +162,13 @@ function drawText(ctx, scene, t, { W, H, theme }) {
     if (p <= 0) return
     ctx.globalAlpha = p
     const dx = (1 - p) * W * 0.02
-    const lines = wrapText(item, W - pad * 2 - bodySize * 1.6, (s) => ctx.measureText(s).width)
+    let shown = item
+    if (wordReveal) {
+      const words = item.split(/\s+/)
+      const ip = clamp01((t - i * (0.6 / Math.max(1, items.length))) / 0.35)
+      shown = words.slice(0, Math.ceil(words.length * ip)).join(' ')
+    }
+    const lines = wrapText(shown, W - pad * 2 - bodySize * 1.6, (s) => ctx.measureText(s).width)
 
     ctx.fillStyle = theme.accent
     ctx.beginPath()
@@ -297,7 +350,7 @@ function drawSubtitle(ctx, scene, t, { W, H, theme }) {
   ctx.font = `500 ${px(size)} ${theme.font}`
   const lines = wrapText(cue.text, W * 0.8, (s) => ctx.measureText(s).width).slice(0, 3)
   const boxH = lines.length * size * 1.3 + size * 0.7
-  const bottom = H * 0.955
+  const bottom = scene.type === 'animation' && (scene.actors || []).some(a => a.lipsync) ? H * 0.82 : H * 0.955
   const top = bottom - boxH
 
   ctx.fillStyle = '#000000bf'
@@ -479,11 +532,46 @@ const PAINTERS = {
   metric: drawMetric,
 }
 
-function paintSceneLayer(ctx, spec, scene, t) {
+function paintSceneLayer(ctx, spec, scene, t, mouth, group) {
   const { width: W, height: H, theme, style } = spec
   if (scene.type !== 'image' && scene.type !== 'animation') background(ctx, W, H, theme, t)
-  ;(PAINTERS[scene.type] || drawText)(ctx, scene, t, { W, H, theme, style })
+  ;(PAINTERS[scene.type] || drawText)(ctx, scene, t, { W, H, theme, style, mouth })
+  if (group) group.paint(ctx, scene.startFrame / spec.fps + t * scene.seconds, theme)
   if (scene._cues?.length) drawSubtitle(ctx, scene, t, { W, H, theme })
+}
+
+/**
+ * Cinematic finish: a colour grade wash, a soft vignette and optional film
+ * grain. All cheap, all deterministic (grain keyed on the frame index).
+ */
+function applyPostFx(ctx, spec, W, H, frame) {
+  const { theme } = spec
+  if (spec.grade?.tint) {
+    ctx.save()
+    ctx.globalAlpha = Math.min(0.5, Math.max(0, spec.grade.alpha ?? 0.12))
+    ctx.fillStyle = spec.grade.tint
+    ctx.fillRect(0, 0, W, H)
+    ctx.restore()
+  }
+  if (spec.vignette) {
+    const S = Math.min(W, H)
+    const g = ctx.createRadialGradient(W / 2, H / 2, S * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75)
+    g.addColorStop(0, '#00000000')
+    g.addColorStop(1, '#000000aa')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, W, H)
+  }
+  if (spec.grain) {
+    ctx.save()
+    ctx.globalAlpha = 0.05
+    for (let i = 0; i < 900; i++) {
+      const gx = grain01(frame, i * 3 + 1) * W
+      const gy = grain01(frame, i * 3 + 2) * H
+      ctx.fillStyle = grain01(frame, i * 3 + 3) > 0.5 ? '#ffffff' : '#000000'
+      ctx.fillRect(gx, gy, 1.5, 1.5)
+    }
+    ctx.restore()
+  }
 }
 
 function getTransitionCtx(spec, W, H) {
@@ -504,20 +592,32 @@ function getTransitionCtx(spec, W, H) {
 }
 
 /** Paint one frame of the whole video. */
-export function paintFrame(ctx, spec, { scene, t, alpha, prev }) {
+export function paintFrame(ctx, spec, { scene, t, alpha, prev }, mouth, group) {
   const { width: W, height: H, theme } = spec
   ctx.save()
   ctx.clearRect(0, 0, W, H)
+  ctx.fillStyle = theme.bg
+  ctx.fillRect(0, 0, W, H)
   ctx.textBaseline = 'alphabetic'
 
+  // Camera shake applies to the scene composite only, so the post-FX and the
+  // progress bar stay rock steady.
+  const shake = scene.shake ? shakeOffset(t, scene.shake) : { dx: 0, dy: 0 }
+  ctx.save()
+  if (shake.dx || shake.dy) ctx.translate(shake.dx * W, shake.dy * H)
+
+  if (mouth && scene.type === 'animation') scene._mouthState = mouth
   if (prev && alpha < 1) {
     const tCtx = getTransitionCtx(spec, W, H)
     if (tCtx) {
-      paintSceneLayer(ctx, spec, prev.scene, prev.t)
+      // Preserve the last-seen mouth pose when crossfading from the prior
+      // narrated scene so lip-sync does not disappear for a frame.
+      paintSceneLayer(ctx, spec, prev.scene, prev.t, prev.scene._mouthState || null)
       tCtx.save()
       tCtx.clearRect(0, 0, W, H)
       tCtx.textBaseline = 'alphabetic'
-      paintSceneLayer(tCtx, spec, scene, t)
+      tCtx.translate(shake.dx * W, shake.dy * H)
+      paintSceneLayer(tCtx, spec, scene, t, mouth, group)
       tCtx.restore()
 
       const tr = spec.transition || 'fade'
@@ -533,6 +633,20 @@ export function paintFrame(ctx, spec, { scene, t, alpha, prev }) {
         ctx.clip()
         ctx.drawImage(spec._transitionCanvas, 0, 0)
         ctx.restore()
+      } else if (tr === 'circle-wipe') {
+        ctx.save()
+        ctx.beginPath()
+        ctx.arc(W / 2, H / 2, Math.hypot(W, H) * 0.5 * p, 0, Math.PI * 2)
+        ctx.clip()
+        ctx.drawImage(spec._transitionCanvas, 0, 0)
+        ctx.restore()
+      } else if (tr === 'glitch') {
+        const slices = 6
+        for (let s = 0; s < slices; s++) {
+          const sy = (s / slices) * H
+          const off = (grain01(Math.round(alpha * 30), s) - 0.5) * W * 0.12 * (1 - p)
+          ctx.drawImage(spec._transitionCanvas, 0, sy, W, H / slices, off, sy, W, H / slices)
+        }
       } else if (tr === 'zoom') {
         const s = 0.85 + 0.15 * p
         ctx.save()
@@ -546,14 +660,15 @@ export function paintFrame(ctx, spec, { scene, t, alpha, prev }) {
         ctx.drawImage(spec._transitionCanvas, 0, 0)
         ctx.globalAlpha = 1
       }
+      if (tr === 'glitch') ctx.globalAlpha = 1
     } else {
-      paintSceneLayer(ctx, spec, scene, t)
+      paintSceneLayer(ctx, spec, scene, t, mouth, group)
       ctx.globalAlpha = 1 - alpha
       ctx.fillStyle = '#000'
       ctx.fillRect(0, 0, W, H)
     }
   } else {
-    paintSceneLayer(ctx, spec, scene, t)
+    paintSceneLayer(ctx, spec, scene, t, mouth, group)
     // Fade from/to black at very start/end of video.
     if (alpha < 1) {
       ctx.globalAlpha = 1 - alpha
@@ -561,6 +676,10 @@ export function paintFrame(ctx, spec, { scene, t, alpha, prev }) {
       ctx.fillRect(0, 0, W, H)
     }
   }
+
+  ctx.restore()  // end camera shake
+
+  applyPostFx(ctx, spec, W, H, spec.totalFrames ? (scene.startFrame + t * (scene.frames - 1)) : 0)
 
   if (spec.progressBar) {
     const done = (scene.startFrame + t * (scene.frames - 1)) / Math.max(1, spec.totalFrames - 1)

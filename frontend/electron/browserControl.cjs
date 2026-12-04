@@ -3104,112 +3104,19 @@ async function handleBrowserAiQuery(s, payload) {
   }
 }
 
-// ── Cookies ──────────────────────────────────────────────────────────────
-ipcMain.handle('browser:get-cookies', async (_e, p = {}) => {
-  const s = getSession(p.conversationId || '__default__')
-  const t = tabFor(s, p.tabId)
-  if (!t) return { success: false, error: 'No such tab' }
-  try {
-    const cookies = await t.view.webContents.session.cookies.get({ url: p.url })
-    return { success: true, cookies }
-  } catch (err) {
-    return { success: false, error: err?.message || String(err) }
-  }
-})
-
-ipcMain.handle('browser:set-cookies', async (_e, p = {}) => {
-  const s = getSession(p.conversationId || '__default__')
-  const t = tabFor(s, p.tabId)
-  if (!t) return { success: false, error: 'No such tab' }
-  if (!Array.isArray(p.cookies)) return { success: false, error: 'cookies array required' }
-  try {
-    for (const cookie of p.cookies) {
-      await t.view.webContents.session.cookies.set(cookie)
-    }
-    return { success: true, set: p.cookies.length }
-  } catch (err) {
-    return { success: false, error: err?.message || String(err) }
-  }
-})
-
-// ── Storage ────────────────────────────────────────────────────────────────
-ipcMain.handle('browser:get-storage', async (_e, p = {}) => {
-  const s = getSession(p.conversationId || '__default__')
-  const t = tabFor(s, p.tabId)
-  if (!t) return { success: false, error: 'No such tab' }
-  if (!p.type || !['local', 'session'].includes(p.type)) {
-    return { success: false, error: 'type must be "local" or "session"' }
-  }
-  try {
-    const data = await t.view.webContents.executeJavaScript(`(() => {
-      const store = (() => {
-        try { return window.${p.type}Storage } catch { return null }
-      })()
-      if (!store) return null
-      const out = {}
-      for (let i = 0; i < store.length; i++) {
-        const key = store.key(i)
-        out[key] = store.getItem(key)
-      }
-      return out
-    })()`, false)
-    return { success: true, type: p.type, data }
-  } catch (err) {
-    return { success: false, error: err?.message || String(err) }
-  }
-})
-
-ipcMain.handle('browser:set-storage', async (_e, p = {}) => {
-  const s = getSession(p.conversationId || '__default__')
-  const t = tabFor(s, p.tabId)
-  if (!t) return { success: false, error: 'No such tab' }
-  if (!p.type || !['local', 'session'].includes(p.type)) {
-    return { success: false, error: 'type must be "local" or "session"' }
-  }
-  if (!p.key) return { success: false, error: 'key required' }
-  try {
-    await t.view.webContents.executeJavaScript(`(() => {
-      window.${p.type}Storage.setItem(${JSON.stringify(p.key)}, ${JSON.stringify(p.value)})
-    })()`, false)
-    return { success: true }
-  } catch (err) {
-    return { success: false, error: err?.message || String(err) }
-  }
-})
-
-// ── Downloads list & cancel ───────────────────────────────────────────────
-ipcMain.handle('browser:get-downloads', async (_e, p = {}) => {
-  const s = getSession(p.conversationId || '__default__')
-  const all = Array.from(downloadRegistry.values()).filter(d => !p.sessionKey || d.sessionKey === s.key)
-  return { success: true, downloads: all.sort((a, b) => b.startTime - a.startTime) }
-})
-
-ipcMain.handle('browser:cancel-download', async (_e, p = {}) => {
-  const dl = downloadRegistry.get(p.downloadId)
-  if (!dl) return { success: false, error: 'No such download' }
-  try {
-    dl.state = 'cancelled'
-    dl.endTime = Date.now()
-    return { success: true }
-  } catch (err) {
-    return { success: false, error: err?.message || String(err) }
-  }
-})
-
-// ── Zoom ──────────────────────────────────────────────────────────────────
-ipcMain.handle('browser:set-zoom', async (_e, p = {}) => {
-  const s = getSession(p.conversationId || '__default__')
-  const t = tabFor(s, p.tabId)
-  if (!t) return { success: false, error: 'No such tab' }
-  if (typeof p.zoomFactor !== 'number') return { success: false, error: 'zoomFactor required' }
-  try {
-    t.view.webContents.setZoomLevel(Math.log2(p.zoomFactor))
-    t.zoomFactor = p.zoomFactor
-    return { success: true, zoomFactor: p.zoomFactor }
-  } catch (err) {
-    return { success: false, error: err?.message || String(err) }
-  }
-})
+// Seven browser:* handlers used to be registered HERE, at module load time.
+// That was worse than dead code:
+//   - main.cjs requires this module at line 80, BEFORE entitlement.installGate
+//     (line 538), so all seven bypassed the freemium gate entirely.
+//   - one of them was a SECOND 'browser:cancel-download' handler. Electron throws
+//     on a duplicate channel; safeReg() in main.cjs swallowed the throw, so
+//     registerBrowserControl aborted halfway and ~30 handlers after it —
+//     evaluate, diagnose, reload, history, list-tabs, network — NEVER existed.
+//   - none of the seven is reachable from the live preload (they belong to the
+//     abandoned preload.ts parallel bridge). The real, gated equivalents are
+//     registered inside registerBrowserControl: browser:cookies, browser:storage,
+//     browser:downloads, browser:cancel-download and browser:zoom.
+// Keep this module load-time side-effect free; everything goes through the gate.
 
 module.exports = {
   sessions, getSession, ensureSession, listTabs, setMode, showActive, layout,

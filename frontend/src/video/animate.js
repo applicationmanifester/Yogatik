@@ -5,7 +5,7 @@
  * orbits, keyframed characters, particles) on-device with zero backend.
  */
 
-import { ease } from './timeline'
+import { resolveEase } from './timeline'
 import { World, Body } from './physics'
 
 const px = (n) => `${Math.round(n)}px`
@@ -25,6 +25,67 @@ function hash01(seed) {
 
 function lerp(a, b, t) {
   return a + (b - a) * t
+}
+
+/** Resolve a reusable limb rig for common character actions. Coordinates are
+ * relative to the character's half-size and are consumed by drawCharacter. */
+export function characterRig(pose = 'stand', t = 0) {
+  const progress = Math.max(0, Number(t) || 0)
+  const phase = progress * Math.PI * 6
+  const isLocomotion = pose === 'walk' || pose === 'run' || pose === 'dance'
+  const walkSwing = isLocomotion ? Math.sin(phase) * (pose === 'run' ? 0.48 : 0.3) : 0
+  const wave = Math.sin(progress * Math.PI * 4) * 0.16
+  const rig = {
+    leftArm: [-0.48, 0.02 + walkSwing * 0.65],
+    rightArm: [0.48, 0.02 - walkSwing * 0.65],
+    leftLeg: [-0.22 + walkSwing, 0.88],
+    rightLeg: [0.22 - walkSwing, 0.88],
+    bodyY: 0,
+    bodyRotation: 0,
+  }
+
+  switch (pose) {
+    case 'wave': rig.rightArm = [0.48, -0.62 + wave]; break
+    case 'cheer':
+    case 'jump':
+      rig.leftArm = [-0.42, -0.58 + wave]
+      rig.rightArm = [0.42, -0.58 - wave]
+      rig.leftLeg = [-0.42, 0.72]
+      rig.rightLeg = [0.42, 0.72]
+      rig.bodyY = pose === 'jump' ? -0.08 : 0
+      break
+    case 'crouch':
+      rig.leftArm = [-0.42, 0.28]
+      rig.rightArm = [0.42, 0.28]
+      rig.leftLeg = [-0.42, 0.58]
+      rig.rightLeg = [0.42, 0.58]
+      rig.bodyY = 0.16
+      break
+    case 'sit':
+      rig.leftArm = [-0.46, 0.12]
+      rig.rightArm = [0.46, 0.12]
+      rig.leftLeg = [-0.48, 0.45]
+      rig.rightLeg = [0.48, 0.45]
+      rig.bodyY = 0.1
+      break
+    case 'point': rig.rightArm = [0.78, -0.2]; break
+    case 'reach': rig.rightArm = [0.7, -0.4]; break
+    case 'think': rig.rightArm = [0.24, -0.48]; break
+    case 'fall':
+      rig.leftArm = [-0.66, -0.12]
+      rig.rightArm = [0.66, -0.12]
+      rig.leftLeg = [-0.42, 0.65]
+      rig.rightLeg = [0.4, 0.98]
+      rig.bodyRotation = -0.28
+      break
+    case 'dance':
+      rig.leftArm = [-0.48, -0.34 - walkSwing * 0.4]
+      rig.rightArm = [0.48, -0.04 + walkSwing * 0.4]
+      rig.bodyY = Math.abs(Math.sin(phase)) * -0.06
+      break
+    default: break
+  }
+  return rig
 }
 
 /** Draw animated scene environment/backdrop. */
@@ -160,12 +221,16 @@ export function drawEnvironment(ctx, env, t, { W, H, theme }) {
     // Skyline buildings
     const count = 14
     const bw = W / count
+    const horizon = H * 0.69
+    const farSkyline = ['#111827', '#172554', '#1e293b', '#312e81']
     for (let i = 0; i < count; i++) {
       const bh = H * (0.2 + hash01(i + 50) * 0.38)
       const bx = i * bw
       const by = H - bh
-      ctx.fillStyle = i % 2 === 0 ? '#0f172a' : '#1e293b'
+      ctx.fillStyle = farSkyline[i % farSkyline.length]
       ctx.fillRect(bx, by, bw + 1, bh)
+      ctx.fillStyle = 'rgba(148,163,184,0.18)'
+      ctx.fillRect(bx + bw * 0.1, by, Math.max(2, bw * 0.035), bh)
       // Lit windows
       ctx.fillStyle = '#fde04788'
       for (let wy = by + 14; wy < H - 20; wy += 22) {
@@ -176,6 +241,90 @@ export function drawEnvironment(ctx, env, t, { W, H, theme }) {
         }
       }
     }
+    // Foreground avenue converges at the skyline and gives actors a clear ground plane.
+    ctx.fillStyle = '#111827'
+    ctx.beginPath()
+    ctx.moveTo(W * 0.42, horizon)
+    ctx.lineTo(W * 0.58, horizon)
+    ctx.lineTo(W, H)
+    ctx.lineTo(0, H)
+    ctx.closePath()
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(226,232,240,0.28)'
+    ctx.lineWidth = Math.max(2, S * 0.003)
+    ctx.beginPath()
+    ctx.moveTo(W * 0.5, horizon)
+    ctx.lineTo(W * 0.5, H)
+    ctx.stroke()
+    for (let i = 0; i < 4; i++) {
+      const y = horizon + (H - horizon) * ((i + 1) / 5) ** 2
+      ctx.globalAlpha = 0.12 + i * 0.04
+      ctx.fillStyle = '#cbd5e1'
+      ctx.fillRect(0, y, W, Math.max(1, S * 0.002))
+    }
+    ctx.globalAlpha = 1
+    const lampX = [W * 0.18, W * 0.82]
+    lampX.forEach((x, i) => {
+      const baseY = H * 0.82
+      const height = H * 0.36
+      ctx.strokeStyle = '#64748b'
+      ctx.lineWidth = Math.max(3, S * 0.008)
+      ctx.beginPath()
+      ctx.moveTo(x, baseY)
+      ctx.lineTo(x + (i ? -1 : 1) * S * 0.04, baseY - height)
+      ctx.lineTo(x + (i ? -1 : 1) * S * 0.13, baseY - height)
+      ctx.stroke()
+      ctx.fillStyle = '#fbbf24'
+      ctx.shadowColor = '#f59e0b'
+      ctx.shadowBlur = S * 0.035
+      ctx.beginPath()
+      ctx.arc(x + (i ? -1 : 1) * S * 0.13, baseY - height, S * 0.012, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.shadowBlur = 0
+    })
+    return
+  }
+
+  if (kind === 'mountains') {
+    const sky = ctx.createLinearGradient(0, 0, 0, H)
+    sky.addColorStop(0, '#7dd3fc')
+    sky.addColorStop(0.62, '#fef3c7')
+    sky.addColorStop(1, '#fdba74')
+    ctx.fillStyle = sky
+    ctx.fillRect(0, 0, W, H)
+    const sunX = W * 0.76
+    const sunY = H * 0.22
+    const glow = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, S * 0.23)
+    glow.addColorStop(0, 'rgba(255,248,210,0.95)')
+    glow.addColorStop(1, 'rgba(255,248,210,0)')
+    ctx.fillStyle = glow
+    ctx.fillRect(0, 0, W, H)
+    const ridges = [
+      { y: 0.58, color: '#64748b', peaks: [0, 0.15, 0.24, 0.38, 0.49, 0.68, 0.81, 1] },
+      { y: 0.7, color: '#475569', peaks: [0, 0.1, 0.29, 0.43, 0.59, 0.74, 0.9, 1] },
+      { y: 0.82, color: '#365c4b', peaks: [0, 0.18, 0.33, 0.52, 0.67, 0.83, 1] },
+    ]
+    ridges.forEach((ridge, layer) => {
+      ctx.fillStyle = ridge.color
+      ctx.beginPath()
+      ctx.moveTo(0, H)
+      ridge.peaks.forEach((point, i) => {
+        const x = point * W
+        const peakY = H * (ridge.y - hash01(i * 11 + layer * 31) * (layer === 0 ? 0.28 : 0.13))
+        ctx.lineTo(x, peakY)
+      })
+      ctx.lineTo(W, H)
+      ctx.closePath()
+      ctx.fill()
+    })
+    ctx.fillStyle = '#6b7650'
+    ctx.beginPath()
+    ctx.moveTo(0, H * 0.9)
+    ctx.quadraticCurveTo(W * 0.46, H * 0.74, W, H * 0.88)
+    ctx.lineTo(W, H)
+    ctx.lineTo(0, H)
+    ctx.closePath()
+    ctx.fill()
     return
   }
 
@@ -352,7 +501,11 @@ export function evalActorState(actor, t, sceneSec, { W, H, theme }) {
       const a = kfs[i]
       const b = kfs[i + 1]
       const span = Math.max(1e-5, (b.t ?? 1) - (a.t ?? 0))
-      const u = ease.inOut(Math.min(1, Math.max(0, (t - (a.t ?? 0)) / span)))
+      // The easing that governs ARRIVING at keyframe b is b.ease (or a.easeOut
+      // on the segment's start), so a move can snap then settle instead of
+      // every segment sharing one curve.
+      const easeFn = resolveEase(b.ease ?? a.easeOut)
+      const u = easeFn(Math.min(1, Math.max(0, (t - (a.t ?? 0)) / span)))
       const ax = a.x != null ? resolveCoord(a.x, W) : x
       const ay = a.y != null ? resolveCoord(a.y, H) : y
       const bx = b.x != null ? resolveCoord(b.x, W) : ax
@@ -396,13 +549,23 @@ export function evalActorState(actor, t, sceneSec, { W, H, theme }) {
     scale *= 1 + Math.sin(t * Math.PI * 2 * freq) * amp
   }
 
-  return { x, y, scale, rotation, opacity, color }
+  // Action and emotion are discrete poses: switch at each keyframe instead
+  // of blending enum strings or changing unpredictably.
+  const kf = kfs?.reduce((active, frame) => ((frame.t ?? 0) <= t ? frame : active), kfs[0])
+  return {
+    x, y, scale, rotation, opacity, color,
+    pose: kf?.pose ?? actor.pose,
+    expression: kf?.expression ?? actor.expression,
+    facing: kf?.facing ?? actor.facing,
+    accessory: kf?.accessory ?? actor.accessory,
+  }
 }
 
 function getPhysicsWorld(scene, W, H) {
   const bodies = (scene.actors || []).filter(a => a.physics)
   if (!bodies.length) return null
-  if (!scene._physWorld || scene._physW !== W || scene._physH !== H) {
+  const signature = bodies.map((a) => JSON.stringify([a.id, a.x, a.y, a.vx, a.vy, a.size, a.radius, a.mass, a.gravityScale, a.bounciness, a.friction, a.static, a.color])).join('|')
+  if (!scene._physWorld || scene._physW !== W || scene._physH !== H || scene._physSignature !== signature) {
     const world = new World({
       gravityY: Number(scene.gravity ?? 980),
       boundsW: W,
@@ -428,12 +591,176 @@ function getPhysicsWorld(scene, W, H) {
     scene._physWorld = world
     scene._physW = W
     scene._physH = H
+    scene._physSignature = signature
     scene._physLastT = 0
   }
   return scene._physWorld
 }
 
-function drawActorShape(ctx, actor, state, t, { W, H, theme, style = 'flat' }) {
+function drawCharacter(ctx, actor, state, t, size, mouth, S, theme) {
+  const unit = size * 0.5
+  const skin = actor.skinColor || '#d99a72'
+  const hair = actor.hairColor || '#38261f'
+  const clothes = actor.clothingColor || state.color
+  const accent = actor.accentColor || theme.accent2
+  const facing = String(state.facing || actor.facing || 'right').toLowerCase() === 'left' ? -1 : 1
+  const pose = state.pose || actor.pose
+  const expression = state.expression || actor.expression || 'neutral'
+  const accessory = state.accessory || actor.accessory
+  const rig = characterRig(pose, t)
+  const lineWidth = Math.max(2, unit * 0.1)
+  ctx.save()
+  ctx.scale(facing, 1)
+  ctx.translate(0, unit * rig.bodyY)
+  if (rig.bodyRotation) ctx.rotate(rig.bodyRotation)
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+
+  // Feet and legs sit behind the jacket so their joints stay readable.
+  ctx.strokeStyle = actor.pantsColor || '#334155'
+  ctx.lineWidth = unit * 0.18
+  ctx.beginPath()
+  ctx.moveTo(-unit * 0.17, unit * 0.35)
+  ctx.lineTo(unit * rig.leftLeg[0], unit * rig.leftLeg[1])
+  ctx.moveTo(unit * 0.17, unit * 0.35)
+  ctx.lineTo(unit * rig.rightLeg[0], unit * rig.rightLeg[1])
+  ctx.stroke()
+  ctx.fillStyle = actor.shoeColor || '#1e293b'
+  ctx.beginPath()
+  ctx.ellipse(unit * rig.leftLeg[0], unit * (rig.leftLeg[1] + 0.02), unit * 0.16, unit * 0.075, -0.12, 0, Math.PI * 2)
+  ctx.ellipse(unit * rig.rightLeg[0], unit * (rig.rightLeg[1] + 0.02), unit * 0.16, unit * 0.075, 0.12, 0, Math.PI * 2)
+  ctx.fill()
+
+  // Sleeves and hands animate independently from the torso.
+  ctx.strokeStyle = clothes
+  ctx.lineWidth = unit * 0.2
+  ctx.beginPath()
+  ctx.moveTo(-unit * 0.25, -unit * 0.28)
+  ctx.lineTo(unit * rig.leftArm[0], unit * rig.leftArm[1])
+  ctx.moveTo(unit * 0.25, -unit * 0.28)
+  ctx.lineTo(unit * rig.rightArm[0], unit * rig.rightArm[1])
+  ctx.stroke()
+  ctx.fillStyle = skin
+  ctx.beginPath()
+  ctx.arc(unit * rig.leftArm[0], unit * rig.leftArm[1], unit * 0.1, 0, Math.PI * 2)
+  ctx.arc(unit * rig.rightArm[0], unit * rig.rightArm[1], unit * 0.1, 0, Math.PI * 2)
+  ctx.fill()
+
+  // Jacket silhouette with a contrasting collar and seam detail.
+  ctx.fillStyle = clothes
+  ctx.beginPath()
+  ctx.moveTo(-unit * 0.27, -unit * 0.38)
+  ctx.quadraticCurveTo(0, -unit * 0.53, unit * 0.27, -unit * 0.38)
+  ctx.lineTo(unit * 0.3, unit * 0.42)
+  ctx.quadraticCurveTo(0, unit * 0.52, -unit * 0.3, unit * 0.42)
+  ctx.closePath()
+  ctx.fill()
+  ctx.strokeStyle = `${accent}cc`
+  ctx.lineWidth = lineWidth * 0.65
+  ctx.beginPath()
+  ctx.moveTo(0, -unit * 0.37)
+  ctx.lineTo(0, unit * 0.38)
+  ctx.moveTo(-unit * 0.16, -unit * 0.31)
+  ctx.lineTo(0, -unit * 0.08)
+  ctx.lineTo(unit * 0.16, -unit * 0.31)
+  ctx.stroke()
+
+  // Neck and softly shaded face.
+  ctx.fillStyle = skin
+  ctx.fillRect(-unit * 0.09, -unit * 0.55, unit * 0.18, unit * 0.2)
+  ctx.beginPath()
+  ctx.ellipse(0, -unit * 0.79, unit * 0.29, unit * 0.34, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = actor.blushColor || '#d97770'
+  ctx.globalAlpha *= 0.28
+  ctx.beginPath()
+  ctx.arc(unit * 0.15, -unit * 0.7, unit * 0.055, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.globalAlpha = Math.max(0, Math.min(1, state.opacity))
+
+  // Hair cap plus a few curved locks; selectable styles change the silhouette.
+  ctx.fillStyle = hair
+  ctx.beginPath()
+  ctx.ellipse(-unit * 0.015, -unit * 0.94, unit * 0.3, unit * 0.22, -0.08, Math.PI, Math.PI * 2)
+  ctx.quadraticCurveTo(unit * 0.22, -unit * 0.92, unit * 0.26, -unit * 0.8)
+  ctx.lineTo(unit * 0.16, -unit * 0.82)
+  ctx.lineTo(unit * 0.08, -unit * 0.76)
+  ctx.lineTo(-unit * 0.02, -unit * 0.82)
+  ctx.lineTo(-unit * 0.16, -unit * 0.77)
+  ctx.lineTo(-unit * 0.26, -unit * 0.84)
+  ctx.closePath()
+  ctx.fill()
+  if (actor.hairStyle === 'long') {
+    ctx.beginPath()
+    ctx.moveTo(-unit * 0.25, -unit * 0.84)
+    ctx.quadraticCurveTo(-unit * 0.4, -unit * 0.35, -unit * 0.17, -unit * 0.48)
+    ctx.lineTo(-unit * 0.12, -unit * 0.78)
+    ctx.fill()
+  } else if (actor.hairStyle === 'curly') {
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath()
+      ctx.arc((-0.22 + i * 0.11) * unit, -unit * (0.9 + (i % 2) * 0.07), unit * 0.09, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+
+  // Eyes, nose and expressive mouth, positioned for a three-quarter view.
+  ctx.fillStyle = '#1f2937'
+  ctx.beginPath()
+  ctx.arc(unit * 0.11, -unit * 0.79, unit * 0.025, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.strokeStyle = '#8b5e4b'
+  ctx.lineWidth = lineWidth * 0.45
+  ctx.beginPath()
+  ctx.moveTo(unit * 0.22, -unit * 0.74)
+  ctx.lineTo(unit * 0.26, -unit * 0.69)
+  ctx.stroke()
+  ctx.beginPath()
+  if (expression === 'smile' && !(actor.lipsync && mouth?.openness > 0.12)) {
+    ctx.strokeStyle = '#7f1d1d'
+    ctx.lineWidth = lineWidth * 0.55
+    ctx.arc(unit * 0.12, -unit * 0.66, unit * 0.075, 0.2, Math.PI - 0.2)
+    ctx.stroke()
+  } else {
+    ctx.fillStyle = '#7f1d1d'
+    const openness = actor.lipsync && mouth ? Math.max(0, Math.min(1, Number(mouth.openness) || 0)) : expression === 'talk' || expression === 'surprised' ? 0.3 : 0.03
+    if (expression === 'sad' || expression === 'angry' || expression === 'worried') {
+      ctx.strokeStyle = '#7f1d1d'
+      ctx.lineWidth = lineWidth * 0.55
+      ctx.arc(unit * 0.14, -unit * 0.56, unit * 0.075, Math.PI + 0.2, Math.PI * 2 - 0.2)
+      ctx.stroke()
+    } else {
+      ctx.ellipse(unit * 0.14, -unit * 0.62, unit * 0.065, expression === 'surprised' ? unit * 0.1 : unit * (0.018 + openness * 0.075), 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+
+  if (expression === 'angry' || expression === 'sad' || expression === 'worried') {
+    ctx.strokeStyle = hair
+    ctx.lineWidth = lineWidth * 0.65
+    ctx.beginPath()
+    ctx.moveTo(unit * 0.04, -unit * 0.87)
+    ctx.lineTo(unit * 0.19, -unit * (expression === 'angry' ? 0.84 : expression === 'worried' ? 0.9 : 0.88))
+    ctx.stroke()
+  }
+
+  if (accessory === 'glasses') {
+    ctx.strokeStyle = actor.accessoryColor || '#1e293b'
+    ctx.lineWidth = lineWidth * 0.6
+    ctx.beginPath()
+    ctx.arc(unit * 0.11, -unit * 0.78, unit * 0.075, 0, Math.PI * 2)
+    ctx.moveTo(unit * 0.18, -unit * 0.78)
+    ctx.lineTo(unit * 0.26, -unit * 0.77)
+    ctx.stroke()
+  } else if (accessory === 'hat') {
+    ctx.fillStyle = actor.accessoryColor || '#7c2d12'
+    ctx.fillRect(-unit * 0.35, -unit * 1.03, unit * 0.7, unit * 0.08)
+    ctx.fillRect(-unit * 0.22, -unit * 1.2, unit * 0.48, unit * 0.19)
+  }
+  ctx.restore()
+}
+
+function drawActorShape(ctx, actor, state, t, { W, H, theme, style = 'flat', mouth = null }) {
   const S = Math.min(W, H)
   const shape = String(actor.shape || 'circle').toLowerCase()
   const size = actor.size ? resolveCoord(actor.size, S) : S * 0.09
@@ -588,6 +915,8 @@ function drawActorShape(ctx, actor, state, t, { W, H, theme, style = 'flat' }) {
     ctx.beginPath()
     ctx.arc(0, -r * 0.15, r * 0.14, 0, Math.PI * 2)
     ctx.fill()
+  } else if (shape === 'character') {
+    drawCharacter(ctx, actor, state, t, size, mouth, S, theme)
   } else if (shape === 'stickfigure') {
     const r = size * 0.65
     const swing = Math.sin(t * 14) * 0.45
@@ -598,6 +927,13 @@ function drawActorShape(ctx, actor, state, t, { W, H, theme, style = 'flat' }) {
     ctx.beginPath()
     ctx.arc(0, -r * 0.65, r * 0.22, 0, Math.PI * 2)
     ctx.stroke()
+    if (actor.lipsync && mouth) {
+      const openness = Math.max(0, Math.min(1, Number(mouth.openness) || 0))
+      ctx.fillStyle = '#111827'
+      ctx.beginPath()
+      ctx.ellipse(0, -r * 0.65, r * (0.08 + openness * 0.1), r * (0.025 + openness * 0.12), 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
     // Torso
     ctx.beginPath()
     ctx.moveTo(0, -r * 0.43)
@@ -672,6 +1008,14 @@ function drawActorShape(ctx, actor, state, t, { W, H, theme, style = 'flat' }) {
     ctx.fillText(String(actor.text || actor.label || ''), 0, 0)
   }
 
+  if (actor.lipsync && mouth && shape !== 'stickfigure' && shape !== 'text') {
+    const openness = Math.max(0, Math.min(1, Number(mouth.openness) || 0))
+    ctx.fillStyle = '#111827'
+    ctx.beginPath()
+    ctx.ellipse(0, size * 0.08, size * 0.12, size * (0.025 + openness * 0.09), 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
   ctx.restore()
 
   // Optional label underneath
@@ -688,21 +1032,55 @@ function drawActorShape(ctx, actor, state, t, { W, H, theme, style = 'flat' }) {
 }
 
 /** Paint an `animation` scene at progress `t` (0..1). */
-export function drawAnimation(ctx, scene, t, { W, H, theme, style: specStyle }) {
+export function drawAnimation(ctx, scene, t, { W, H, theme, style: specStyle, mouth }) {
   const style = String(scene.style || specStyle || 'flat').toLowerCase()
+  const signature = actorsSignature(scene.actors)
+  if (scene._actorSignature !== signature) {
+    scene.actors?.forEach((actor) => { actor._trailPts = []; actor._lastTrailT = null })
+    scene._actorSignature = signature
+    scene._lastRenderT = -1
+  }
   const env = scene.environment || (style === 'blueprint' ? 'grid' : 'stage')
-  drawEnvironment(ctx, env, t, { W, H, theme })
+  if (scene._motionFrame || scene._image) {
+    // A generated/user-provided environment plate gives this scene detailed
+    // texture while the deterministic Canvas actors remain fully animatable.
+    const image = scene._motionFrame || scene._image
+    const scale = Math.max(W / image.width, H / image.height)
+    const width = image.width * scale
+    const height = image.height * scale
+    ctx.drawImage(image, (W - width) / 2, (H - height) / 2, width, height)
+  } else {
+    drawEnvironment(ctx, env, t, { W, H, theme })
+  }
+  // A full generated video plate already depicts its characters. Let callers
+  // disable the deterministic Canvas cast when compositing to prevent doubles.
+  if (scene._motionFrame && scene.motion_clip_overlay === false) return
   if (scene.particles) drawParticles(ctx, scene.particles, t, { W, H, theme })
 
   const sceneSec = scene.seconds || 6
   const actors = Array.isArray(scene.actors) ? scene.actors : []
+
+  // The renderer may revisit earlier frames when scrubbing or rendering a
+  // transition. Reset path-dependent simulation state at scene rewind.
+  if (t + 1e-6 < (scene._lastRenderT ?? -1)) {
+    scene._physWorld = null
+    scene._physW = null
+    scene._physH = null
+    scene._physLastT = 0
+    for (const actor of actors) {
+      actor._trailPts = []
+      actor._lastTrailT = null
+    }
+  }
+  scene._lastRenderT = t
 
   // Step physics world if any actor uses physics
   const world = getPhysicsWorld(scene, W, H)
   if (world) {
     const dt = Math.max(0, (t - (scene._physLastT || 0)) * sceneSec)
     if (dt > 0) {
-      world.step(Math.min(0.1, dt))
+      const steps = Math.max(1, Math.ceil(dt / (1 / 60)))
+      for (let step = 0; step < steps; step++) world.step(dt / steps)
       scene._physLastT = t
     }
   }
@@ -718,6 +1096,10 @@ export function drawAnimation(ctx, scene, t, { W, H, theme, style: specStyle }) 
         rotation: Number(actor.rotation ?? 0) + (actor.spin ? Number(actor.spin) * t * sceneSec : 0),
         opacity: Number(actor.opacity ?? 1),
         color: actor.color || theme.accent,
+        pose: actor.pose,
+        expression: actor.expression,
+        facing: actor.facing,
+        accessory: actor.accessory,
       }
     } else {
       state = evalActorState(actor, t, sceneSec, { W, H, theme })
@@ -726,6 +1108,8 @@ export function drawAnimation(ctx, scene, t, { W, H, theme, style: specStyle }) 
     // Optional fading motion trail
     if (actor.trail) {
       if (!actor._trailPts) actor._trailPts = []
+      if (actor._lastTrailT != null && t < actor._lastTrailT) actor._trailPts = []
+      actor._lastTrailT = t
       actor._trailPts.push({ x: state.x, y: state.y })
       if (actor._trailPts.length > 24) actor._trailPts.shift()
       if (actor._trailPts.length > 1) {
@@ -744,7 +1128,7 @@ export function drawAnimation(ctx, scene, t, { W, H, theme, style: specStyle }) 
       }
     }
 
-    drawActorShape(ctx, actor, state, t, { W, H, theme, style })
+    drawActorShape(ctx, actor, state, t, { W, H, theme, style, mouth: actor.lipsync ? mouth : null })
   })
 
   // Optional retro CRT scanline overlay
@@ -768,4 +1152,9 @@ export function drawAnimation(ctx, scene, t, { W, H, theme, style: specStyle }) 
     ctx.fillText(String(title), W * 0.05, H * 0.09)
     ctx.restore()
   }
+}
+
+function actorsSignature(actors) {
+  if (!Array.isArray(actors)) return ''
+  return actors.map((a) => JSON.stringify([a.id, a.shape, a.physics, a.trail, a.x, a.y, a.vx, a.vy, a.size, a.radius, a.mass, a.gravityScale, a.bounciness, a.friction, a.static])).join('|')
 }

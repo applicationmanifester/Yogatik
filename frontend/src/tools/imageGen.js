@@ -72,7 +72,8 @@ export const ASPECT_RATIOS = {
 }
 
 // Build a Pollinations URL with the quality knobs the endpoint supports.
-export function pollinationsUrl(prompt, { width = 1024, height = 1024, seed, model = 'flux', enhance = true, negative, key, referrer = 'yogatik.web.app' } = {}) {
+// Supports txt2img, img2img (init_image + strength), and inpainting (mask).
+export function pollinationsUrl(prompt, { width = 1024, height = 1024, seed, model = 'flux', enhance = true, negative, key, referrer = 'yogatik.web.app', init_image, strength, mask } = {}) {
   const p = new URLSearchParams({
     width: String(width), height: String(height),
     seed: String(seed ?? Math.floor(Math.random() * 999999)),
@@ -83,6 +84,9 @@ export function pollinationsUrl(prompt, { width = 1024, height = 1024, seed, mod
   if (negative) p.set('negative_prompt', negative)
   if (key) p.set('key', key)
   if (referrer) p.set('referrer', referrer)
+  if (init_image) p.set('init_image', init_image)
+  if (strength !== undefined) p.set('strength', String(strength))
+  if (mask) p.set('mask', mask)
   return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?${p.toString()}`
 }
 
@@ -142,7 +146,7 @@ function enrichImagePrompt(prompt, style = 'photorealistic', lighting = 'cinemat
 
 export const imageGenTool = {
   schema: {
-    description: 'Generate a high-fidelity image from a text prompt with 8K details, cinematic lighting, aspect ratios, and negative prompt filtering.',
+    description: 'Generate a high-fidelity image from a text prompt with 8K details, cinematic lighting, aspect ratios, and negative prompt filtering. Also supports image-to-image (img2img) and inpainting via init_image + mask.',
     parameters: { type: 'object', properties: {
       prompt: { type: 'string', description: 'Detailed image description — the more specific, the better.' },
       aspect_ratio: { type: 'string', enum: ['1:1', '16:9', '9:16', '4:3', '21:9'], description: 'Aspect ratio (default: "1:1"). Use "16:9" for widescreen desktop/video, "9:16" for mobile/stories.' },
@@ -158,9 +162,13 @@ export const imageGenTool = {
       quality: { type: 'string', enum: ['ultra', 'artistic', 'realistic'], description: 'Mastery detail level (default: ultra)' },
       negative: { type: 'string', description: 'What to avoid in the image (optional).' },
       seed: { type: 'number', description: 'Reproducible seed number (optional).' },
+      // img2img / inpainting
+      init_image: { type: 'string', description: 'Source image URL for image-to-image or inpainting (data URL or https).' },
+      strength: { type: 'number', minimum: 0, maximum: 1, description: 'Denoising strength for img2img (0 = identical, 1 = fully new). Default 0.75.' },
+      mask: { type: 'string', description: 'Mask image URL for inpainting (white = regenerate, black = keep). Same dimensions as init_image.' },
     }, required: ['prompt'] },
   },
-  async execute({ prompt, aspect_ratio = '1:1', width, height, style = 'photorealistic', lighting = 'cinematic', quality = 'ultra', model = 'flux', negative, seed }) {
+  async execute({ prompt, aspect_ratio = '1:1', width, height, style = 'photorealistic', lighting = 'cinematic', quality = 'ultra', model = 'flux', negative, seed, init_image, strength = 0.75, mask }) {
     if (typeof prompt !== 'string' || !prompt.trim()) return { success: false, error: 'prompt is required' }
     const dims = ASPECT_RATIOS[aspect_ratio] || ASPECT_RATIOS['1:1']
     const finalW = width || dims.width
@@ -175,11 +183,15 @@ export const imageGenTool = {
         (typeof localStorage !== 'undefined' ? localStorage.getItem('pollinations_token') || localStorage.getItem('apikey_pollinations') : '') || ''
     } catch {}
 
+    const isImg2Img = !!init_image
+    const isInpainting = isImg2Img && !!mask
+
     const candidateModels = [model, 'flux', 'turbo'].filter((m, i, arr) => m && arr.indexOf(m) === i)
 
     let lastResp = null
     let lastUrl = ''
     let chosenModel = model
+    let cacheKey = ''
 
     for (const candModel of candidateModels) {
       const url = pollinationsUrl(refinedPrompt, {
@@ -191,13 +203,17 @@ export const imageGenTool = {
         negative: negative ? `${DEFAULT_NEGATIVE}, ${negative}` : DEFAULT_NEGATIVE,
         key: pollinationsKey || undefined,
         referrer: 'yogatik.web.app',
+        // img2img / inpainting params (Pollinations supports these)
+        ...(isImg2Img ? { init_image, strength: String(strength) } : {}),
+        ...(isInpainting ? { mask } : {}),
       })
       lastUrl = url
       chosenModel = candModel
 
-      // Check LRU cache
-      if (IMAGE_CACHE.has(url)) {
-        const cached = IMAGE_CACHE.get(url)
+      // Check LRU cache (include init_image/mask in cache key for img2img)
+      cacheKey = isImg2Img ? `${url}|${init_image}|${mask || ''}` : url
+      if (IMAGE_CACHE.has(cacheKey)) {
+        const cached = IMAGE_CACHE.get(cacheKey)
         return {
           success: true, tool: 'image_generate', prompt, refinedPrompt, model: candModel,
           image_url: url,
@@ -209,6 +225,8 @@ export const imageGenTool = {
           lighting,
           quality,
           cached: true,
+          ...(isImg2Img ? { init_image_used: true } : {}),
+          ...(isInpainting ? { inpainting: true } : {}),
         }
       }
 
@@ -241,7 +259,7 @@ export const imageGenTool = {
       const oldestKey = IMAGE_CACHE.keys().next().value
       IMAGE_CACHE.delete(oldestKey)
     }
-    IMAGE_CACHE.set(lastUrl, { displayUrl, bytes: blob.size })
+    IMAGE_CACHE.set(cacheKey, { displayUrl, bytes: blob.size })
 
     return {
       success: true, tool: 'image_generate', prompt, refinedPrompt, model: chosenModel,
@@ -253,6 +271,8 @@ export const imageGenTool = {
       style,
       lighting,
       quality,
+      ...(isImg2Img ? { init_image_used: true, strength } : {}),
+      ...(isInpainting ? { inpainting: true } : {}),
     }
   }
 }

@@ -178,6 +178,7 @@ const CHANNELS = {
   // Local image/video generation runs an unattended local process to
   // completion, same class as a sub-agent — gated, but discovery is not (see
   // the free block below, mirroring ollama:status).
+  'comfy:execute-workflow': P(CAP.AUTOMATION),
   'comfy:generate-image': P(CAP.AUTOMATION), 'comfy:generate-video': P(CAP.AUTOMATION),
   'comfy:generate-image-anime': P(CAP.AUTOMATION), 'comfy:generate-video-from-text': P(CAP.AUTOMATION),
   'comfy:mux-mp4': P(CAP.AUTOMATION), 'comfy:anime-presets': F,

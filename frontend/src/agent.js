@@ -67,7 +67,7 @@ import { initializeTaskPlan, updateTaskPlanItem, renderTaskPlanPrompt } from './
 import { createTaskDag, updateTaskDagItem, getReadyTasks, compileTaskDagToWaves, enrichTaskWithDagContext, planObjectiveToDag, renderTaskDagPrompt, saveTaskDagToStorage, loadTaskDagFromStorage } from './taskDag'
 import { queryConceptGraph, synthesizeInsight, processConversation } from './conceptGraph'
 import { runDriveCycle, createGoal, getActiveGoals, generateAwaySummary, logCycle } from './driveCycle'
-import { assessResponse, regenerationPrompt, continuationPrompt as watchdogContinuationPrompt, isToolReceiptStub, isRetryableError, retryDelay } from './responseWatchdog'
+import { assessResponse, regenerationPrompt, continuationPrompt as watchdogContinuationPrompt, isToolReceiptStub, isRetryableError } from './responseWatchdog'
 import { buildUiTelemetryBlock } from './uiContext'
 import { assessCognitiveComplexity, selectCognitiveLenses, shiftPerspective, buildDeepReasoningDirective, runAdversarialCritique, recordTurnLearning } from './cognitivePipeline'
 import { getCriticModel } from './smartRouter'
@@ -366,6 +366,7 @@ WHEN TO USE TOOLS:
 - For current information, use the available web tools or the research evidence already provided. Never invent current facts or claim that the user disabled internet access.
 - For YouTube links, use the youtube tool first. If it returns a transcript, summarize that transcript.
 - To MAKE or GENERATE a VIDEO or ANIMATION, call video_render with a scenes array. For 2D animations/cartoons/simulations (not slideshows), use scene type "animation" with actors (rocket, planet, stickFigure, car, bird, circle, star, etc.), keyframes/orbit/physics, environment, and particles instead of PPT text slides.
+- For character-led animation, first search the web for visual references and a concise fact sheet (silhouette, colors, costume, signature features, movement, era/source). Cite/source the references in the scene plan, then keep one consistent visual design and palette across scenes. Use original/drawing-style likenesses by default; do not invent quotes or claim an official design. Do not clone a real person's voice: use an available voice with a broad mood/style description. Ask for the character or franchise only when the request does not identify it. Convert the reference facts into actors, keyframes, environment, narration, soundtrack, and transition SFX, then call video_render once with narration and soundtrack so they stay synchronized.
 - To set a TIMER, ALARM, or REMINDER, you CAN and MUST call the timer tool.
 - To SEARCH SOCIAL MEDIA (Instagram, X/Twitter, LinkedIn, Reddit, TikTok, Facebook, YouTube) for posts, viral content, links, trends, or creator updates, call social_search.
 - To FIND JOBS OR CAREER OPPORTUNITIES on Naukri, Indeed, LinkedIn Jobs, or Glassdoor, call job_search.
@@ -707,17 +708,7 @@ export async function runAgent({
   const isRelentless = Boolean(relentlessMode || isRelentlessCommand || resolveFeatures(chatPrefs)?.relentlessExecution)
   const executionTracker = isRelentless ? createExecutionTracker({ stagnationThreshold: 3 }) : null
 
-  const rawConfiguredRounds = chatPrefs.max_tool_rounds !== undefined && chatPrefs.max_tool_rounds !== null
-    ? Number(chatPrefs.max_tool_rounds)
-    : null
-  const isUnlimitedRounds = rawConfiguredRounds === 0 || rawConfiguredRounds == null || rawConfiguredRounds >= 100
-  const maxRounds = explicitMaxRounds != null
-    ? explicitMaxRounds
-    : (isRelentless || isUnlimitedRounds
-      ? Infinity
-      : (Number.isFinite(rawConfiguredRounds) && rawConfiguredRounds > 0
-        ? rawConfiguredRounds
-        : Infinity))
+  const maxRounds = explicitMaxRounds ?? Infinity
 
   const skillBlock = activeSkill?.system ? `\n\nACTIVE SKILL — "${activeSkill.name}":\n${activeSkill.system}` : ''
   const agentBlock = activeAgent?.system ? `\n\nACTIVE AGENT — "${activeAgent.name}" (${activeAgent.role || 'agent'}):\n${activeAgent.system}` : ''
@@ -1128,13 +1119,9 @@ export async function runAgent({
   // ALWAYS go through the prioritiser: it both ranks and caps. Sending the whole
   // registry was ~32k tokens of schemas on every turn (and over OpenAI's 128-tool
   // limit); the ranking above decides which ones survive the cap.
-  const isHighCapModel = ['gemini', 'anthropic', 'openai'].includes(String(provider || '').toLowerCase())
-    || /gpt-4|claude|gemini|o1|o3/i.test(String(model || ''))
-  const isLocalOrSmall = ['ollama', 'local', 'chromeai', 'webllm'].includes(String(provider || '').toLowerCase())
-    || /(:11434|:1234|1b|2b|3b|7b|8b|mini|nano)/i.test(String(model || ''))
   const providerCaps = typeof getProviderCapabilities === 'function' ? (getProviderCapabilities(provider, model) || {}) : {}
   let toolMode = toolsEnabled ? (initialToolMode || (providerCaps.tools === false ? 'prompted' : 'native')) : 'off'
-  const optimalToolLimit = (isLocalOrSmall || toolMode === 'prompted') ? 14 : (isHighCapModel ? 36 : 28)
+  const optimalToolLimit = rawSchemas?.length || 0
   const activeWorkspaceMode = chatPrefs?.workspace_mode || chatPrefs?.workspaceMode || 'omni'
   const schemas = rawSchemas ? prioritizeToolSchemas(rawSchemas, userText, { limit: optimalToolLimit, persona, agent: activeAgent?.id, workspaceMode: activeWorkspaceMode }) : rawSchemas
 
@@ -1293,9 +1280,7 @@ function safelyParseToolArgs(raw) {
           const isAbort = e?.name === 'AbortError' || signal?.aborted || /abort|cancel/i.test(errStr)
           if (transportRetries !== 0 && !isAbort && transientAttempt < maxTransientRetries && isRetryableError(errStr)) {
             transientAttempt++
-            const delay = retryDelay(transientAttempt - 1)
-            onStatus?.(`⚠️ Model API overloaded/unavailable — reconnecting in ${Math.round(delay / 1000)}s (${transientAttempt}/${maxTransientRetries})…`)
-            await new Promise(r => setTimeout(r, delay))
+            onStatus?.(`⚠️ Model API overloaded/unavailable — retrying immediately (${transientAttempt}/${maxTransientRetries})…`)
             if (signal?.aborted) {
               reject(e)
               return
@@ -1687,6 +1672,7 @@ function safelyParseToolArgs(raw) {
               ? await reflexCache.get(sig)
               : await executeTool(tc.name, args, {
                 signal,
+                ...(tc.name === 'video_render' ? { onProgress: (status) => onStatus?.(status) } : {}),
                 ...(executionCtx.conversationId || executionCtx.projectId ? { ctx: executionCtx } : {})
               })
             seenCalls.set(sig, result)

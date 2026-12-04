@@ -2828,6 +2828,125 @@ function registerBrowserControl(first, second) {
   })
 }
 
+// ── Screen Capture & Record IPC Handlers ───────────────────────────────
+ipcMain.handle('screen-capture-save', async (event, { dataUrl }) => {
+  try {
+    if (typeof dataUrl !== 'string' || dataUrl.length > 80 * 1024 * 1024 || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(dataUrl)) {
+      return { success: false, error: 'Invalid or oversized PNG capture' }
+    }
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const choice = await dialog.showSaveDialog(win, {
+      title: 'Save screen capture',
+      defaultPath: path.join(app.getPath('downloads'), `Yogatik_Capture_${Date.now()}.png`),
+      filters: [{ name: 'PNG image', extensions: ['png'] }],
+    })
+    if (choice.canceled || !choice.filePath) return { success: false, canceled: true }
+    const base64 = dataUrl.slice('data:image/png;base64,'.length)
+    await fs.promises.writeFile(choice.filePath, Buffer.from(base64, 'base64'))
+    return { success: true, path: choice.filePath }
+  } catch (e) {
+    return { success: false, error: e.message }
+  }
+})
+
+ipcMain.handle('screen-record-save', async (event, { bytes, mimeType }) => {
+  try {
+    const buffer = Buffer.from(bytes || [])
+    if (!buffer.length || buffer.length > 500 * 1024 * 1024 || !/^video\/(webm|mp4)(;|$)/i.test(String(mimeType || ''))) {
+      return { success: false, error: 'Invalid or oversized recording' }
+    }
+    const extension = /mp4/i.test(mimeType) ? 'mp4' : 'webm'
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const choice = await dialog.showSaveDialog(win, {
+      title: 'Save screen recording',
+      defaultPath: path.join(app.getPath('downloads'), `Yogatik_Recording_${Date.now()}.${extension}`),
+      filters: [{ name: `${extension.toUpperCase()} video`, extensions: [extension] }],
+    })
+    if (choice.canceled || !choice.filePath) return { success: false, canceled: true }
+    await fs.promises.writeFile(choice.filePath, buffer)
+    return { success: true, path: choice.filePath }
+  } catch (e) {
+    return { success: false, error: e.message }
+  }
+})
+
+// ── Performance Stats IPC Handler ─────────────────────────────────────
+ipcMain.handle('performance-stats', async (event) => {
+  const tabs = []
+  const ownerWindow = BrowserWindow.fromWebContents(event.sender)
+  const ownedSessions = ownerWindow ? [...sessions.values()].filter(s => s.win === ownerWindow) : []
+  for (const s of ownedSessions) {
+    for (const [tabId, t] of s.tabs) {
+      const wc = t.view?.webContents
+      if (!wc || wc.isDestroyed()) {
+        tabs.push({ id: tabId, title: t.savedTitle || 'Sleeping tab', url: t.savedUrl || '', memoryKB: 0, cpuPercent: null, isActive: tabId === s.activeTabId, isPinned: !!t.pinned, isMuted: false, isSleeping: true })
+        continue
+      }
+      try {
+        const memInfo = await wc.getProcessMemoryInfo().catch(() => ({}))
+        tabs.push({
+          id: tabId,
+          title: safe(() => wc.getTitle(), 'Untitled') || 'Untitled',
+          url: safe(() => wc.getURL(), ''),
+          memoryKB: Number(memInfo.workingSetSize) || 0,
+          cpuPercent: null,
+          isActive: tabId === s.activeTabId,
+          isPinned: !!t.pinned,
+          isMuted: safe(() => wc.isAudioMuted(), false),
+          isSleeping: !!t.hibernating,
+        })
+      } catch { /* renderer exited while the dashboard was sampling */ }
+    }
+  }
+
+  return {
+    tabs,
+    summary: {
+      totalTabs: tabs.length,
+      totalMemoryMB: (tabs.reduce((a, b) => a + (b.memoryKB || 0), 0) / 1024).toFixed(1),
+      chrome: process.versions.chrome || 'unknown',
+      electron: process.versions.electron || 'unknown',
+      timestamp: Date.now(),
+    },
+  }
+})
+
+// ── Previous / Next Track IPC Handlers ─────────────────────────────────
+ipcMain.handle('previous-track', async (event) => {
+  try {
+    const wc = event.sender
+    if (!wc || wc.isDestroyed()) return { success: false }
+    await wc.executeJavaScript(`
+      (() => {
+        const media = document.querySelector('video, audio')
+        if (!media) return
+        if (media.currentTime < 3) media.currentTime = 0
+        else media.currentTime = 0
+      })()
+    `).catch(() => {})
+    return { success: true }
+  } catch (e) {
+    return { success: false, error: e.message }
+  }
+})
+
+ipcMain.handle('next-track', async (event) => {
+  try {
+    const wc = event.sender
+    if (!wc || wc.isDestroyed()) return { success: false }
+    await wc.executeJavaScript(`
+      (() => {
+        const media = document.querySelector('video, audio')
+        if (media) media.currentTime = media.duration || media.currentTime
+      })()
+    `).catch(() => {})
+    return { success: true }
+  } catch (e) {
+    return { success: false, error: e.message }
+  }
+})
+
+
 function generateExecutiveSummary(info) {
   const parts = []
   parts.push(`### 📄 Executive Summary: ${info.title}\n`)
