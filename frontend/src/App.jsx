@@ -93,7 +93,7 @@ import { AdSenseBanner } from './components/AdSenseBanner'
 import { TagModal } from './components/TagModal'
 import { FolderModal } from './components/FolderModal'
 import MultiLlmPicker from './components/MultiLlmPicker'
-import { orchestrateMultiLlm, stopMultiLlm } from './multiLlmOrchestrator'
+import { DEFAULT_ORCHESTRATION_MODE, orchestrateMultiLlm, stopMultiLlm } from './multiLlmOrchestrator'
 import { getImpeccableSystemPrompt } from './impeccableContext'
 import { safeLazy } from './utils/safeLazy'
 import { prewarmToolsFromInput } from './tools/toolPrewarm'
@@ -361,8 +361,8 @@ export default function App() {
   const [prefs, setPrefsState] = useState({})
   const [permissionMode, setPermissionModeState] = useState('review')
   const [showPermModeMenu, setShowPermModeMenu] = useState(false)
-  const [selectedLlms, setSelectedLlms] = useState([])
-  const [orchestrationMode, setOrchestrationMode] = useState('synthesize')
+  const chatDefaultsRef = useRef({ provider: 'local', model: '', persona: 'default', temperature: 1, webSearch: true, tools: true })
+  const chatSwitchRequestRef = useRef(0)
   const permModeRef = useRef(null)
   const [showPersonalise, setShowPersonalise] = useState(false)
   // Account/Providers/Privacy split off the one catch-all "Settings" page —
@@ -625,7 +625,7 @@ export default function App() {
   const traceMapRef = useRef({})   // per-chat activity steps: { [clientId]: [...] }
   const checkpointMapRef = useRef({}) // per-chat checkpoint state: { [clientId]: checkpoint }
   const textareaRef = useRef(null)
-  const promptHistoryRef = useRef([])
+  const promptHistoryRef = useRef({})
   const historyIndexRef = useRef(-1)
   const draftInputRef = useRef('')
   const [isEnhancing, setIsEnhancing] = useState(false)
@@ -937,6 +937,8 @@ export default function App() {
   }, [conversations, keyInfo])
 
   const conv = conversations[activeIdx]
+  const selectedLlms = conv?.selectedLlms || []
+  const orchestrationMode = conv?.orchestrationMode || DEFAULT_ORCHESTRATION_MODE
   const scopeId = conv?.id || conv?.clientId || null
 
   // Workspace context for the fs_* tools. Ref-backed and assigned during render
@@ -1465,8 +1467,6 @@ export default function App() {
     const defModel = provDef?.default_model || provDef?.preferred?.[0] || provDef?.models?.[0] || ''
     setProviderState(id)
     setModel(defModel)
-    setActiveProvider(id).catch(() => {})
-    setActiveModel(id, defModel).catch(() => {})
 
     if (id === 'local') {
       const localTargetModel = defModel || DEFAULT_LOCAL_MODEL
@@ -1482,7 +1482,7 @@ export default function App() {
       const curIdx = activeIdxRef.current
       const targetClientId = prev[curIdx]?.clientId
       const next = prev.map((c, i) => {
-        if (i !== curIdx && c.clientId !== targetClientId) return c
+        if (c.clientId !== targetClientId) return c
         const updated = { ...c, provider: id, model: defModel }
         if (updated.id) {
           updateConversationModel(updated.id, id, defModel, {
@@ -1513,7 +1513,7 @@ export default function App() {
     const activeConv = conversationsRef.current[curIdx]
     const pid = providerId || activeConv?.provider || provider
     if (cleanModel) {
-      addCustomModelToProvider(pid, cleanModel).catch(() => {})
+      addCustomModelToProvider(pid, cleanModel, { activate: false }).catch(() => {})
       setModels(prev => {
         const prov = prev[pid]
         if (!prov) return prev
@@ -1530,10 +1530,11 @@ export default function App() {
     }
     setConversations(prev => {
       const next = prev.map((c, i) => {
-        if (i !== curIdx && c.clientId !== targetClientId) return c
-        const updated = { ...c, provider: pid, model: cleanModel }
+        if (c.clientId !== targetClientId) return c
+        const updated = { ...c, provider: pid, model: cleanModel, lockModel: true }
         if (updated.id) {
           updateConversationModel(updated.id, pid, cleanModel, {
+            lockModel: true,
             systemPrompt: updated.systemPrompt,
             persona: updated.persona,
             temperature: updated.temperature,
@@ -1551,12 +1552,11 @@ export default function App() {
   // Chat preferences persist across reloads like provider and model do.
   const setTemperature = useCallback((v) => {
     setTemperatureState(v)
-    setPref('temperature', v).catch(() => {})
     setConversations(prev => {
       const curIdx = activeIdxRef.current
       const targetClientId = prev[curIdx]?.clientId
       const next = prev.map((c, i) => {
-        if (i !== curIdx && c.clientId !== targetClientId) return c
+        if (c.clientId !== targetClientId) return c
         const updated = { ...c, temperature: v }
         if (updated.id) {
           updateConversationModel(updated.id, updated.provider, updated.model, {
@@ -1576,12 +1576,11 @@ export default function App() {
 
   const setWebSearch = useCallback((v) => {
     setWebSearchState(v)
-    setPref('web_search', v).catch(() => {})
     setConversations(prev => {
       const curIdx = activeIdxRef.current
       const targetClientId = prev[curIdx]?.clientId
       const next = prev.map((c, i) => {
-        if (i !== curIdx && c.clientId !== targetClientId) return c
+        if (c.clientId !== targetClientId) return c
         const updated = { ...c, webSearch: v }
         if (updated.id) {
           updateConversationModel(updated.id, updated.provider, updated.model, {
@@ -1611,12 +1610,11 @@ export default function App() {
 
   const setToolsEnabled = useCallback((v) => {
     setToolsEnabledState(v)
-    setPref('tools_enabled', v).catch(() => {})
     setConversations(prev => {
       const curIdx = activeIdxRef.current
       const targetClientId = prev[curIdx]?.clientId
       const next = prev.map((c, i) => {
-        if (i !== curIdx && c.clientId !== targetClientId) return c
+        if (c.clientId !== targetClientId) return c
         const updated = { ...c, tools: v }
         if (updated.id) {
           updateConversationModel(updated.id, updated.provider, updated.model, {
@@ -1636,12 +1634,11 @@ export default function App() {
 
   const setPersona = useCallback((personaId) => {
     setActiveTemplate(personaId)
-    setPref('persona', personaId).catch(() => {})
     setConversations(prev => {
       const curIdx = activeIdxRef.current
       const targetClientId = prev[curIdx]?.clientId
       const next = prev.map((c, i) => {
-        if (i !== curIdx && c.clientId !== targetClientId) return c
+        if (c.clientId !== targetClientId) return c
         const updated = { ...c, persona: personaId }
         if (updated.id) {
           updateConversationModel(updated.id, updated.provider, updated.model, {
@@ -1657,6 +1654,15 @@ export default function App() {
       conversationsRef.current = next
       return next
     })
+  }, [])
+  const updateChatOrchestration = useCallback((clientId, patch) => {
+    if (!clientId) return
+    const current = conversationsRef.current.find(chat => chat.clientId === clientId)
+    if (!current) return
+    const next = conversationsRef.current.map(chat => chat.clientId === clientId ? { ...chat, ...patch } : chat)
+    conversationsRef.current = next
+    setConversations(previous => previous.map(chat => chat.clientId === clientId ? { ...chat, ...patch } : chat))
+    if (current.id) updateConversationModel(current.id, undefined, undefined, patch).catch(() => {})
   }, [])
   /** One updater for every small preference the Personalise panel owns. */
   const updatePref = useCallback((key, value) => {
@@ -1774,7 +1780,7 @@ export default function App() {
     setAtBottom(true)
   }, [])
 
-  const getSystemPrompt = useCallback((query = '', customSystemPrompt = '', convPersona = null) => {
+  const getSystemPrompt = useCallback((query = '', customSystemPrompt = '', convPersona = null, roots = chatRoots) => {
     const personaToUse = convPersona || activeTemplate
     const t = promptTemplates.find(tpl => tpl.id === personaToUse)
     const basePrompt = customSystemPrompt || t?.system_prompt || 'You are Yogatik, an intelligent AI assistant.'
@@ -1801,7 +1807,7 @@ export default function App() {
       ? `\n\nDESKTOP MODE & WORKSPACE FILE ACCESS (CRITICAL — ${isPro ? 'PRO SUBSCRIBED' : 'DESKTOP APP'}):\n` +
         `You are running inside the Yogatik DESKTOP APPLICATION${isPro ? ' with an active PRO SUBSCRIPTION' : ''}.\n` +
         `You have direct, unrestricted native access to this computer's local filesystem and the active workspace folders:\n` +
-        (chatRoots.length ? chatRoots.map(r => `- ${r.path}${r.primary ? '  (primary)' : ''}`).join('\n') : '- Current workspace directory\n') +
+        (roots.length ? roots.map(r => `- ${r.path}${r.primary ? '  (primary)' : ''}`).join('\n') : '- Current workspace directory\n') +
         `\nYOU HAVE REAL, WORKING TOOLS FOR FULL FILE ACCESS:\n` +
         `- fs_list        → list files and directory tree\n` +
         `- fs_file_tree   → compact recursive project structure and file tree\n` +
@@ -2014,8 +2020,10 @@ export default function App() {
     const on = async () => {
       setOnline(true)
       try {
-        const sent = await flushOutbox(async (text) => {
-          if (sendRef.current) await sendRef.current(text)
+        const sent = await flushOutbox(async (text, item) => {
+          const chat = conversationsRef.current.find(c => item.chatId != null ? c.id === item.chatId : item.clientId && c.clientId === item.clientId)
+          if (!chat || !sendRef.current) return false
+          return sendRef.current(text, null, null, { targetClientId: chat.clientId, composer: {} })
         })
         if (sent > 0) {
           showToast(`Reconnected — sent ${sent} queued message${sent === 1 ? '' : 's'}`)
@@ -2547,11 +2555,16 @@ export default function App() {
   })
 
   const loadConversations = useCallback(async (projectId = activeProject) => {
-    const convs = await getConversations(projectId ?? undefined)
+    const [convs, storedProvider, pref] = await Promise.all([
+      getConversations(projectId ?? undefined), getActiveProvider().catch(() => null), getPrefs().catch(() => ({})),
+    ])
+    const activeP = storedProvider || "local"
+    const activeM = (await getActiveModel(activeP).catch(() => "")) || ""
+    chatDefaultsRef.current = {
+      provider: activeP, model: activeM, persona: pref?.persona || "default",
+      temperature: pref?.temperature ?? 1, webSearch: pref?.web_search ?? true, tools: pref?.tools_enabled ?? true,
+    }
     if (!convs.length) {
-      const activeP = (await getActiveProvider().catch(() => null)) || provider || 'local'
-      const activeM = (await getActiveModel(activeP).catch(() => '')) || model || ''
-      const pref = await getPrefs().catch(() => ({}))
       const defConv = {
         clientId: `c_def_${Date.now()}`,
         id: null,
@@ -2585,18 +2598,22 @@ export default function App() {
       })
     }
     const mapped = convs.map((c, i) => ({
-      clientId: `c_${c.id}_${i}`,
+      clientId: `c_${c.id}`,
       id: c.id,
+      projectId: c.projectId ?? null,
       title: c.title,
       folder: c.folder || null,
       tags: c.tags || [],
-      provider: c.provider || provider || 'local',
-      model: c.model !== undefined ? c.model : (model || ''),
+      provider: c.provider || activeP,
+      model: c.model ?? (c.provider && c.provider !== activeP ? '' : activeM),
       systemPrompt: c.settings?.systemPrompt ?? c.systemPrompt ?? '',
       persona: c.settings?.persona ?? c.persona ?? 'default',
-      temperature: c.settings?.temperature ?? c.temperature ?? (temperature ?? 1.0),
-      webSearch: c.settings?.webSearch ?? c.webSearch ?? (webSearch ?? true),
-      tools: c.settings?.tools ?? c.tools ?? (tools ?? true),
+      temperature: c.settings?.temperature ?? c.temperature ?? chatDefaultsRef.current.temperature,
+      webSearch: c.settings?.webSearch ?? c.webSearch ?? chatDefaultsRef.current.webSearch,
+      tools: c.settings?.tools ?? c.tools ?? chatDefaultsRef.current.tools,
+      lockModel: Boolean(c.settings?.lockModel),
+      selectedLlms: Array.isArray(c.settings?.selectedLlms) ? c.settings.selectedLlms : [],
+      orchestrationMode: c.settings?.orchestrationMode || DEFAULT_ORCHESTRATION_MODE,
       messages: i === 0 && first ? (first.messages || []).map(hydrate) : [],
     }))
     const filtered = mapped.filter(c => c.title || (c.messages && c.messages.length))
@@ -2644,7 +2661,7 @@ export default function App() {
     if (!applied) return
     try {
       if (applied.theme) setTheme(applied.theme)
-      if (applied.models?.active_provider) setProvider(applied.models.active_provider)
+      if (applied.models?.active_provider) chatDefaultsRef.current.provider = applied.models.active_provider
       if (applied.activeProjectId !== undefined) {
         setActiveProjectState(applied.activeProjectId ?? null)
         loadConversations(applied.activeProjectId ?? null)
@@ -2655,12 +2672,12 @@ export default function App() {
       // Dexie, and the startup loader (getPrefs() below) mirrors rows into
       // state the same way — no echoing setPref writes, no conversation
       // rewrites, just show what the account sent.
-      if (p.temperature !== undefined) setTemperatureState(p.temperature)
-      if (p.web_search !== undefined) setWebSearchState(p.web_search)
-      if (p.tools_enabled !== undefined) setToolsEnabledState(p.tools_enabled)
+      if (p.temperature !== undefined) chatDefaultsRef.current.temperature = p.temperature
+      if (p.web_search !== undefined) chatDefaultsRef.current.webSearch = p.web_search
+      if (p.tools_enabled !== undefined) chatDefaultsRef.current.tools = p.tools_enabled
       if (p.auto_route !== undefined) setAutoRouteState(p.auto_route)
       if (p.fallback !== undefined) setFallbackState(p.fallback)
-      if (p.persona) setActiveTemplate(p.persona)
+      if (p.persona) chatDefaultsRef.current.persona = p.persona
       const prefKeys = Object.keys(p)
       if (applied.features || prefKeys.length) {
         setPrefsState(prev => {
@@ -2867,13 +2884,15 @@ export default function App() {
     const curFile = attachedFileRef.current || null
     const curPath = attachedFilePathRef.current || null
     const curImg = attachedImageRef.current || null
+    const curChips = contextChipsRef.current || []
 
-    if (curInput.trim() || curFile || curPath || curImg) {
+    if (curInput.trim() || curFile || curPath || curImg || curChips.length) {
       chatDraftsRef.current[key] = {
         input: curInput,
         attachedFile: curFile,
         attachedFilePath: curPath,
         attachedImage: curImg,
+        contextChips: curChips,
       }
     } else {
       delete chatDraftsRef.current[key]
@@ -2908,6 +2927,8 @@ export default function App() {
     attachedFilePathRef.current = draft?.attachedFilePath || null
     setAttachedImage(draft?.attachedImage || null)
     attachedImageRef.current = draft?.attachedImage || null
+    setContextChips(draft?.contextChips || [])
+    contextChipsRef.current = draft?.contextChips || []
     setTimeout(() => {
       autoResize()
     }, 40)
@@ -2918,23 +2939,27 @@ export default function App() {
     const curConv = conversationsRef.current[activeIdxRef.current]
     const key = curConv?.clientId || curConv?.id
     if (!key) return
-    if (input.trim() || attachedFile || attachedFilePath || attachedImage) {
+    if (input.trim() || attachedFile || attachedFilePath || attachedImage || contextChips.length) {
       chatDraftsRef.current[key] = {
         input,
         attachedFile,
         attachedFilePath,
         attachedImage,
+        contextChips,
       }
     } else {
       delete chatDraftsRef.current[key]
     }
-  }, [input, attachedFile, attachedFilePath, attachedImage])
+  }, [input, attachedFile, attachedFilePath, attachedImage, contextChips])
 
   const newChat = useCallback(() => {
+    chatSwitchRequestRef.current++
     try { trackConversation() } catch {}
 
     // Save draft for outgoing chat before resetting
     saveComposerDraft()
+    setContextChips([])
+    contextChipsRef.current = []
 
     // Dismiss any prompt enhancement toast from previous chat so it does not linger
     if (enhanceToastIdRef.current) {
@@ -2964,32 +2989,18 @@ export default function App() {
     setShowDemoModal(false)
     setShowDiagnosticsModal(false)
 
-    const activeP = provider || 'local'
-    const activeM = normalizeModelName(model)
-    const activePersona = activeTemplate || 'default'
-
     const newConv = {
-      clientId: `c_new_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      ...chatDefaultsRef.current,
+      clientId: "c_new_" + crypto.randomUUID(),
       id: null,
       title: 'New Chat',
       messages: [],
-      provider: activeP,
-      model: activeM,
       systemPrompt: '',
-      persona: activePersona,
-      temperature: temperature ?? 1.0,
-      webSearch: webSearch ?? true,
-      tools: tools ?? true,
+      selectedLlms: [],
+      orchestrationMode: DEFAULT_ORCHESTRATION_MODE,
     }
 
     setConversations(prev => {
-      // If the top chat is already a brand new empty draft with 0 messages and not streaming, reuse it
-      const topIsIdleDraft = prev[0] && !prev[0].id && (!prev[0].messages || prev[0].messages.length === 0) && !loadingMapRef.current[prev[0]?.clientId]
-      if (topIsIdleDraft) {
-        const next = [newConv, ...prev.slice(1)]
-        conversationsRef.current = next
-        return next
-      }
       const next = [newConv, ...prev]
       conversationsRef.current = next
       return next
@@ -3049,18 +3060,22 @@ export default function App() {
       enhanceToastIdRef.current = null
     }
 
+    const request = ++chatSwitchRequestRef.current
     const full = await getConversation(convId)
-    if (!full) return
+    if (!full || request !== chatSwitchRequestRef.current) return
     const formatted = {
-      clientId: `c_${full.id}_${Math.random().toString(36).slice(2, 6)}`,
       ...full,
+      clientId: `c_${full.id}`,
       provider: full.provider || provider || 'local',
       model: full.model !== undefined ? full.model : (model || ''),
       systemPrompt: full.settings?.systemPrompt ?? full.systemPrompt ?? '',
       persona: full.settings?.persona ?? full.persona ?? 'default',
       temperature: full.settings?.temperature ?? full.temperature ?? (temperature ?? 1.0),
       webSearch: full.settings?.webSearch ?? full.webSearch ?? (webSearch ?? true),
-      tools: full.settings?.tools ?? full.tools ?? (tools ?? true),
+      tools: full.settings?.tools ?? full.tools ?? chatDefaultsRef.current.tools,
+      lockModel: Boolean(full.settings?.lockModel),
+      selectedLlms: Array.isArray(full.settings?.selectedLlms) ? full.settings.selectedLlms : [],
+      orchestrationMode: full.settings?.orchestrationMode || DEFAULT_ORCHESTRATION_MODE,
       messages: (full.messages || []).map(hydrate),
     }
     setConversations(prev => {
@@ -3073,6 +3088,12 @@ export default function App() {
     setVisibleCount(WINDOW_STEP)
     if (window.innerWidth <= 768) setSidebarOpen(false)
     restoreComposerDraft(formatted)
+    setProviderState(formatted.provider)
+    setModel(formatted.model)
+    setActiveTemplate(formatted.persona)
+    setTemperatureState(formatted.temperature)
+    setWebSearchState(formatted.webSearch)
+    setToolsEnabledState(formatted.tools)
   }, [provider, model, temperature, webSearch, tools, saveComposerDraft, restoreComposerDraft, dismissToast])
 
   /**
@@ -3121,6 +3142,7 @@ export default function App() {
   }, [showToast, openChatById, startLive])
 
   const switchChat = useCallback(async (idx) => {
+    const request = ++chatSwitchRequestRef.current
     if (idx === activeIdxRef.current) return
 
     // 1. Save outgoing conversation's composer draft
@@ -3135,88 +3157,36 @@ export default function App() {
     const c = conversationsRef.current[idx] || conversations[idx]
     if (!c) return
 
-    // Pre-resolve messages and settings from cache or DB BEFORE switching activeIdx
-    // This completely eliminates the empty-screen flash and double-render stutter
-    let incomingMessages = c.messages
-    let incomingProvider = c.provider
-    let incomingModel = c.model
-    let incomingSystemPrompt = c.systemPrompt
-    let incomingPersona = c.persona
-    let incomingTemp = c.temperature
-    let incomingWeb = c.webSearch
-    let incomingTools = c.tools
-
-    if (c.id && (!incomingMessages || incomingMessages.length === 0)) {
-      let cached = convCacheRef.current.get(c.id)
-      if (!cached) {
-        try {
-          const full = await getConversation(c.id)
-          if (full) {
-            cached = {
-              ...full,
-              hydratedMessages: (full.messages || []).map(hydrate),
-            }
-            convCacheRef.current.set(c.id, cached)
-          }
-        } catch {}
-      }
-
-      if (cached) {
-        incomingMessages = cached.hydratedMessages || []
-        incomingProvider = cached.provider || incomingProvider
-        incomingModel = cached.model !== undefined ? cached.model : incomingModel
-        incomingSystemPrompt = cached.settings?.systemPrompt ?? cached.systemPrompt ?? incomingSystemPrompt
-        incomingPersona = cached.settings?.persona ?? cached.persona ?? incomingPersona
-        incomingTemp = cached.settings?.temperature ?? cached.temperature ?? incomingTemp
-        incomingWeb = cached.settings?.webSearch ?? cached.webSearch ?? incomingWeb
-        incomingTools = cached.settings?.tools ?? cached.tools ?? incomingTools
-
-        c.messages = incomingMessages
-        c.provider = incomingProvider
-        c.model = incomingModel
-        c.systemPrompt = incomingSystemPrompt
-        c.persona = incomingPersona
-        c.temperature = incomingTemp
-        c.webSearch = incomingWeb
-        c.tools = incomingTools
-
-        setConversations(prev => {
-          const next = prev.map(conv =>
-            (conv.id === c.id || conv.clientId === c.clientId) ? {
-              ...conv,
-              provider: incomingProvider,
-              model: incomingModel,
-              systemPrompt: incomingSystemPrompt,
-              persona: incomingPersona,
-              temperature: incomingTemp,
-              webSearch: incomingWeb,
-              tools: incomingTools,
-              messages: incomingMessages,
-            } : conv
-          )
-          conversationsRef.current = next
-          return next
-        })
-      }
+    if (c.id && !c.messages?.length) {
+      try {
+        const full = await getConversation(c.id)
+        if (request !== chatSwitchRequestRef.current) return
+        const messages = (full?.messages || []).map(hydrate)
+        const hydrateChat = chat => chat.clientId === c.clientId && !chat.messages?.length ? { ...chat, messages } : chat
+        conversationsRef.current = conversationsRef.current.map(hydrateChat)
+        setConversations(previous => previous.map(hydrateChat))
+      } catch {}
     }
 
+    const resolvedIdx = conversationsRef.current.findIndex(chat => chat.clientId === c.clientId)
+    if (request !== chatSwitchRequestRef.current || resolvedIdx < 0) return
+    const incoming = conversationsRef.current[resolvedIdx]
     startTransition(() => {
-      setActiveIdx(idx)
-      activeIdxRef.current = idx
+      setActiveIdx(resolvedIdx)
+      activeIdxRef.current = resolvedIdx
       historyIndexRef.current = -1
       draftInputRef.current = ''
       setVisibleCount(WINDOW_STEP)
       if (window.innerWidth <= 768) setSidebarOpen(false)
 
       // Restore draft for incoming chat
-      restoreComposerDraft(c)
-
-      if (incomingProvider && incomingProvider !== provider) setProviderState(incomingProvider)
-      if (incomingModel !== undefined && incomingModel !== model) setModel(incomingModel)
-      if (incomingTemp !== undefined && incomingTemp !== temperature) setTemperatureState(incomingTemp)
-      if (incomingWeb !== undefined && incomingWeb !== webSearch) setWebSearchState(incomingWeb)
-      if (incomingTools !== undefined && incomingTools !== tools) setToolsEnabledState(incomingTools)
-      if (incomingPersona !== undefined && incomingPersona !== activeTemplate) setActiveTemplate(incomingPersona)
+      restoreComposerDraft(incoming)
+      setProviderState(incoming.provider ?? chatDefaultsRef.current.provider)
+      setModel(incoming.model ?? chatDefaultsRef.current.model)
+      setTemperatureState(incoming.temperature ?? chatDefaultsRef.current.temperature)
+      setWebSearchState(incoming.webSearch ?? chatDefaultsRef.current.webSearch)
+      setToolsEnabledState(incoming.tools ?? chatDefaultsRef.current.tools)
+      setActiveTemplate(incoming.persona ?? chatDefaultsRef.current.persona)
     })
   }, [provider, model, temperature, webSearch, tools, activeTemplate, saveComposerDraft, restoreComposerDraft, dismissToast])
 
@@ -3246,12 +3216,7 @@ export default function App() {
           id: null,
           title: 'New Chat',
           messages: [],
-          provider: provider || 'local',
-          model: model || '',
-          persona: activeTemplate || 'default',
-          temperature: temperature ?? 1.0,
-          webSearch: webSearch ?? true,
-          tools: tools ?? true,
+          ...chatDefaultsRef.current,
         }]
         conversationsRef.current = fallbackList
         return fallbackList
@@ -3442,7 +3407,7 @@ export default function App() {
 
   const handlePickProviderModel = async (pid, val) => {
     await setActiveModel(pid, val)
-    if (pid === (conv?.provider || provider)) setModel(val)
+    if (pid === chatDefaultsRef.current.provider) chatDefaultsRef.current.model = val
     setProviderStatus(await getAllProviderStatus())
   }
 
@@ -3507,9 +3472,9 @@ export default function App() {
     setTimeout(() => {
       const idx = conversationsRef.current.findIndex(c => c.clientId === clientId)
       if (idx >= 0) {
-        if (nextItem.attachedFile) setAttachedFile(nextItem.attachedFile)
-        if (nextItem.attachedFilePath) setAttachedFilePath(nextItem.attachedFilePath)
-        sendRef.current?.(nextItem.text, nextItem.attachedImage, idx, { onStreamStart: nextItem.onStreamStart })
+        sendRef.current?.(nextItem.text, null, null, {
+          targetClientId: clientId, composer: nextItem, onStreamStart: nextItem.onStreamStart,
+        })
       }
     }, 150)
   }, [])
@@ -3573,36 +3538,48 @@ export default function App() {
     const { provider: newProv, model: newMod } = route.recommended
     setProvider(newProv)
     setModel(newMod)
-    handlePickProviderModel(newProv, newMod)
+    chooseModel(newMod, newProv)
     showToast(`⚡ Switched to ${route.recommended.label}`)
-  }, [handlePickProviderModel, showToast])
+  }, [chooseModel, showToast])
 
   const send = async (text = input, overrideImage = null, explicitIdx = null, turnOptions = {}) => {
-    const { resumeCheckpoint = null, onStreamStart = null, followUpMode: modeOverride = null } = turnOptions || {}
-    if (compareMode) {
+    const { resumeCheckpoint = null, onStreamStart = null, followUpMode: modeOverride = null, targetClientId: requestedChat, composer } = turnOptions || {}
+    if (compareMode && !requestedChat && explicitIdx == null) {
       runCompare(text)
       return
     }
     // Always read from refs so we get the freshest state, even if this closure
     // was captured before a newChat() state update was committed.
-    const targetIdx = (explicitIdx !== null && explicitIdx !== undefined) ? explicitIdx : activeIdxRef.current
+    const targetIdx = requestedChat
+      ? conversationsRef.current.findIndex(chat => chat.clientId === requestedChat)
+      : explicitIdx ?? activeIdxRef.current
     const targetConv = conversationsRef.current[targetIdx]
     if (!targetConv) return
     const targetClientId = targetConv.clientId
+    const turnLlms = Array.isArray(targetConv.selectedLlms) ? targetConv.selectedLlms : []
+    const turnOrchestrationMode = targetConv.orchestrationMode || DEFAULT_ORCHESTRATION_MODE
     if (resumeCheckpoint) {
       checkpointMapRef.current[targetClientId] = resumeCheckpoint
     }
 
-    const activeChips = contextChipsRef.current || []
+    const isForeground = () => conversationsRef.current[activeIdxRef.current]?.clientId === targetClientId
+    const focusedComposer = !composer && isForeground()
+    const attachedFile = focusedComposer ? attachedFileRef.current : composer?.attachedFile
+    const attachedFilePath = focusedComposer ? attachedFilePathRef.current : composer?.attachedFilePath
+    const attachedImage = focusedComposer ? attachedImageRef.current : composer?.attachedImage
+    const activeChips = (focusedComposer ? contextChipsRef.current : composer?.contextChips) || []
     if (!text.trim() && !attachedFile && !attachedImage && !overrideImage && !activeChips.length) return
 
     // If this conversation is currently generating, either Steer (interrupt & immediately apply) or Queue
     if (loadingMapRef.current[targetClientId]) {
       const effectiveFollowUp = modeOverride || followUpMode
-      if (effectiveFollowUp === 'steer') {
+      if (effectiveFollowUp === 'steer' && focusedComposer) {
         await handleStopRef.current?.()
         setTimeout(() => {
-          sendRef.current?.(text, overrideImage, explicitIdx, { ...turnOptions, followUpMode: 'queue' })
+          sendRef.current?.(text, overrideImage, null, {
+            ...turnOptions, targetClientId, followUpMode: 'queue',
+            composer: { attachedFile, attachedFilePath, attachedImage, contextChips: activeChips },
+          })
         }, 60)
         showToast('⚡ Steering current thread immediately…')
         return
@@ -3612,6 +3589,7 @@ export default function App() {
         attachedFile,
         attachedFilePath,
         attachedImage: overrideImage || attachedImage,
+        contextChips: activeChips,
         timestamp: Date.now(),
         onStreamStart, // Pass callback through queue
       }
@@ -3624,13 +3602,14 @@ export default function App() {
         return next
       })
       if (text.trim()) {
-        promptHistoryRef.current = [...promptHistoryRef.current.filter(p => p !== text.trim()), text.trim()]
+        const history = promptHistoryRef.current[targetClientId] || []
+        promptHistoryRef.current[targetClientId] = [...history.filter(p => p !== text.trim()), text.trim()]
       }
       historyIndexRef.current = -1
       draftInputRef.current = ''
-      if (targetClientId) delete chatDraftsRef.current[targetClientId]
-      if (targetConv.id) delete chatDraftsRef.current[targetConv.id]
-      if (targetIdx === activeIdxRef.current) {
+      if (focusedComposer && isForeground()) {
+        delete chatDraftsRef.current[targetClientId]
+        if (targetConv.id) delete chatDraftsRef.current[targetConv.id]
         setInput('')
         inputRef.current = ''
         setAttachedFile(null)
@@ -3644,8 +3623,9 @@ export default function App() {
       showToast('Prompt queued — will send automatically when the model finishes.')
       return
     }
-    let useProvider = targetConv.provider || provider || 'local'
-    let useModel = normalizeModelName(targetConv.model) || normalizeModelName(model)
+    const singleSelection = turnLlms.length === 1 ? turnLlms[0] : null
+    let useProvider = singleSelection?.provider || targetConv.provider || chatDefaultsRef.current.provider
+    let useModel = normalizeModelName(singleSelection?.model ?? targetConv.model)
     if (!useModel) {
       const provDef = getLLMProviders()[useProvider]
       useModel = normalizeModelName(provDef?.default_model) || normalizeModelName(provDef?.default) || normalizeModelName(provDef?.preferred?.[0]) || normalizeModelName(provDef?.models?.[0]) || ''
@@ -3655,18 +3635,19 @@ export default function App() {
     const isLocalOrOllama = useProvider === 'ollama' || useProvider === 'local' || Boolean(provDef?.isLocal || provDef?.isOllama || provDef?.offlineReady || (provDef?.baseUrl && /localhost|127\.0\.0\.1/i.test(provDef.baseUrl)))
 
     if (!navigator.onLine && !isLocalOrOllama) {
-      enqueueOutbox(text)
+      if (composer) return false
+      enqueueOutbox(text, targetConv)
       showToast("You're offline — message saved to outbox and will send automatically when reconnected.")
       return
     }
 
-    const usePersona = targetConv.persona || activeTemplate || 'default'
-    const useTemp = targetConv.temperature !== undefined ? targetConv.temperature : (temperature ?? 1.0)
-    const useWeb = targetConv.webSearch !== undefined ? targetConv.webSearch : (webSearch ?? true)
-    const useTools = targetConv.tools !== undefined ? targetConv.tools : (tools ?? true)
+    const usePersona = targetConv.persona || chatDefaultsRef.current.persona
+    const useTemp = targetConv.temperature !== undefined ? targetConv.temperature : chatDefaultsRef.current.temperature
+    const useWeb = targetConv.webSearch !== undefined ? targetConv.webSearch : chatDefaultsRef.current.webSearch
+    const useTools = targetConv.tools !== undefined ? targetConv.tools : chatDefaultsRef.current.tools
 
     // Auto-switch to a vision model ONLY if user explicitly enabled it in Settings
-    if ((attachedImage || overrideImage) && features.autoVision === true && modelSees === false) {
+    if (!turnLlms.length && isForeground() && (attachedImage || overrideImage) && features.autoVision === true && modelSees === false) {
       const visionCandidate = (providerModels || []).find(m => looksVisionCapable(m))
       if (visionCandidate) {
         chooseModel(visionCandidate, useProvider)
@@ -3675,7 +3656,7 @@ export default function App() {
     }
 
     // Smart Intent Router: automatically switch provider/model if autoRoute is enabled
-    if (autoRoute && isEnabled(features, 'smartRouter') && !targetConv.lockModel) {
+    if (!turnLlms.length && autoRoute && isEnabled(features, 'smartRouter') && !targetConv.lockModel) {
       const intent = classifyQueryIntent(text, (attachedImage || overrideImage) ? [attachedImage || overrideImage] : [], useTools)
       if (intent !== 'general') {
         const readyMap = {}
@@ -3688,9 +3669,10 @@ export default function App() {
         if (route && route.shouldSwitch && route.recommended) {
           useProvider = route.recommended.provider
           useModel = route.recommended.model
-          setProvider(useProvider)
-          setModel(useModel)
-          handlePickProviderModel(useProvider, useModel)
+          if (isForeground()) {
+            setProviderState(useProvider)
+            setModel(useModel)
+          }
         }
       }
     }
@@ -3700,7 +3682,7 @@ export default function App() {
     const modelsLoaded = Object.keys(models).length > 0
     const isProviderReady = !modelsLoaded || models[useProvider]?.available || keyInfo[useProvider]?.configured || isLocalOrOllama
 
-    if (!isProviderReady) {
+    if (!isProviderReady && turnLlms.length < 2) {
       setErrorModalMsg(
         `🔑 API Key Required for ${models[useProvider]?.name || useProvider}\n\n` +
         `To send messages using ${models[useProvider]?.name || useProvider}, add your API key on the ` +
@@ -3713,13 +3695,14 @@ export default function App() {
 
     const msgText = text.trim()
     if (msgText) {
-      promptHistoryRef.current = [...promptHistoryRef.current.filter(p => p !== msgText), msgText]
+      const history = promptHistoryRef.current[targetClientId] || []
+      promptHistoryRef.current[targetClientId] = [...history.filter(p => p !== msgText), msgText]
     }
     historyIndexRef.current = -1
     draftInputRef.current = ''
-    if (targetClientId) delete chatDraftsRef.current[targetClientId]
-    if (targetConv.id) delete chatDraftsRef.current[targetConv.id]
-    if (targetIdx === activeIdxRef.current) {
+    if (focusedComposer && isForeground()) {
+      delete chatDraftsRef.current[targetClientId]
+      if (targetConv.id) delete chatDraftsRef.current[targetConv.id]
       setInput('')
       inputRef.current = ''
       setAttachedFile(null)
@@ -3767,8 +3750,6 @@ export default function App() {
       if (attachedFilePath) {
         fileContext += `[This file is on disk at: ${attachedFilePath} — you can read or edit it directly with the fs_* tools if the folder is granted for this chat.] `
       }
-      setAttachedFile(null)
-      setAttachedFilePath(null)
       refreshDocs()
     }
 
@@ -3776,10 +3757,9 @@ export default function App() {
     const collaborateTopic = isMultiAgent ? msgText.replace('/collaborate ', '').trim() : ''
 
     const sentImage = overrideImage || attachedImage
-    if (attachedImage) setAttachedImage(null)
 
     const chipsPrefix = activeChips.length ? formatContextChipsBlock(activeChips) : ''
-    if (activeChips.length) setContextChips([])
+    if (focusedComposer && isForeground() && activeChips.length) setContextChips([])
 
     const sw = detectProviderSwitch(targetConv, useProvider, useModel)
     const handoffPrefix = sw.switched
@@ -3801,16 +3781,7 @@ export default function App() {
       ...(sentImage ? { image: sentImage.dataUrl || sentImage.thumb, imageName: sentImage.name } : {}),
       ...(sentFile ? { file: sentFile } : {}),
     }
-    const updated = {
-      ...targetConv,
-      provider: useProvider,
-      model: useModel,
-      persona: usePersona,
-      temperature: useTemp,
-      webSearch: useWeb,
-      tools: useTools,
-      messages: [...targetConv.messages, userMsg],
-    }
+    const updated = { ...targetConv, messages: [...(targetConv.messages || []), userMsg] }
     const isNewTitle = updated.title === 'New Chat'
     if (isNewTitle) updated.title = (msgText || displayText).trim().slice(0, 40) || 'New Chat'
 
@@ -3823,8 +3794,11 @@ export default function App() {
           temperature: useTemp,
           webSearch: useWeb,
           tools: useTools,
+          lockModel: Boolean(targetConv.lockModel),
+          selectedLlms: turnLlms,
+          orchestrationMode: turnOrchestrationMode,
         }
-        convId = await createConversation(updated.title, null, useProvider, useModel, chatSettings)
+        convId = await createConversation(updated.title, null, targetConv.provider || useProvider, targetConv.model ?? useModel, chatSettings)
         if (!convId) convId = `conv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
         updated.id = convId
         // Folders added while this chat was still a draft are keyed by clientId;
@@ -3841,7 +3815,10 @@ export default function App() {
     } catch (e) { console.error('Failed to persist message', e) }
 
     setConversations(prev => {
-      const next = prev.map(c => c.clientId === targetClientId ? updated : c)
+      const next = prev.map(c => c.clientId === targetClientId ? {
+        ...c, id: updated.id, title: isNewTitle && c.title === targetConv.title ? updated.title : c.title,
+        messages: [...(c.messages || []), userMsg],
+      } : c)
       conversationsRef.current = next
       return next
     })
@@ -3862,7 +3839,7 @@ export default function App() {
       }
       setConversations(prev => {
         const next = prev.map(c =>
-          c.clientId === targetClientId ? { ...c, id: convId, messages: [...updated.messages, assistantMsg] } : c
+          c.clientId === targetClientId ? { ...c, id: convId, messages: [...(c.messages || []), assistantMsg] } : c
         )
         conversationsRef.current = next
         return next
@@ -4009,7 +3986,8 @@ export default function App() {
         streamPrompt = continuationText
       }
 
-      const orchestrating = selectedLlms.length >= 2 && attempt === 0
+      const roots = isDesktop() ? await listRoots({ conversationId: convId || targetClientId, projectId: targetConv.projectId ?? activeProject }).catch(() => []) : []
+      const orchestrating = turnLlms.length >= 2 && attempt === 0
       const handleDone = (_final, meta) => {
         // Tell the user their answer arrived if they looked away. The desktop
         // shell has supported rich notifications since v3.13 and nothing ever
@@ -4147,7 +4125,7 @@ export default function App() {
           recordTurn({
             userLen: typeof finalText === 'string' ? finalText.length : 0,
             tool: (runData.used && runData.used[0]) || undefined,
-            personaName: (activeTemplate && activeTemplate !== 'default') ? activeTemplate : undefined,
+            personaName: usePersona === 'default' ? undefined : usePersona,
           })
         } catch { /* never break the turn */ }
         setConversations(prev => {
@@ -4322,10 +4300,10 @@ export default function App() {
           await orchestrateMultiLlm({
             prompt: streamPrompt,
             messages: streamMessages,
-            models: selectedLlms,
-            mode: orchestrationMode,
+            models: turnLlms,
+            mode: turnOrchestrationMode,
             chatId: targetClientId,
-            systemPrompt: getSystemPrompt(finalText, targetConv.systemPrompt, usePersona),
+            systemPrompt: getSystemPrompt(finalText, targetConv.systemPrompt, usePersona, roots),
             temperature: useTemp,
             activeProvider: useProvider,
             activeModel: useModel,
@@ -4362,7 +4340,7 @@ export default function App() {
           tools: useTools,
           use_tools: useTools,
           use_web_search: useWeb,
-          system_prompt: [getSystemPrompt(finalText, targetConv.systemPrompt, usePersona), getImpeccableSystemPrompt(finalText)].filter(Boolean).join('\n\n'),
+          system_prompt: [getSystemPrompt(finalText, targetConv.systemPrompt, usePersona, roots), getImpeccableSystemPrompt(finalText)].filter(Boolean).join('\n\n'),
           temperature: useTemp,
           provider: useProvider,
           model: useModel || undefined,
@@ -4854,7 +4832,7 @@ export default function App() {
           .filter(m => m.role === 'user' && typeof m.content === 'string' && m.content.trim())
           .map(m => m.content.trim())
 
-        const combinedHistory = Array.from(new Set([...promptHistoryRef.current, ...convMsgs]))
+        const combinedHistory = Array.from(new Set([...(promptHistoryRef.current[conv?.clientId] || []), ...convMsgs]))
         if (combinedHistory.length > 0) {
           if (historyIndexRef.current === -1) {
             draftInputRef.current = input
@@ -4887,7 +4865,7 @@ export default function App() {
           .filter(m => m.role === 'user' && typeof m.content === 'string' && m.content.trim())
           .map(m => m.content.trim())
 
-        const combinedHistory = Array.from(new Set([...promptHistoryRef.current, ...convMsgs]))
+        const combinedHistory = Array.from(new Set([...(promptHistoryRef.current[conv?.clientId] || []), ...convMsgs]))
 
         if (historyIndexRef.current < combinedHistory.length - 1) {
           historyIndexRef.current += 1
@@ -7125,10 +7103,10 @@ export default function App() {
               providerDefs={models}
               providerStatus={providerStatus}
               selectedLlms={selectedLlms}
-              onChangeSelectedLlms={setSelectedLlms}
+              onChangeSelectedLlms={value => updateChatOrchestration(conv?.clientId, { selectedLlms: value })}
               onRefreshCatalog={refreshProviderCatalog}
               orchestrationMode={orchestrationMode}
-              onChangeMode={setOrchestrationMode}
+              onChangeMode={value => updateChatOrchestration(conv?.clientId, { orchestrationMode: value })}
               disabled={isStreamingHere}
             />
           </div>
@@ -8034,8 +8012,7 @@ export default function App() {
                 setShowPersonaModal(false)
                 setEditingPersona(null)
                 refreshTemplates()
-                setActiveTemplate(t.id)
-                await setPref('persona', t.id)
+                setPersona(t.id)
               }
             }}
             style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}

@@ -439,7 +439,7 @@ export async function createConversation(title = 'New Chat', projectId = null, p
     // ids differ per device, so identity is content-derived unless a syncId
     // exists. Mint one at creation; old rows without it keep working via the
     // content signature fallback.
-    const id = await db.conversations.add({ title, updatedAt: Date.now(), projectId, provider, model, settings, syncId: newSyncId() })
+    const id = await db.conversations.add({ title, createdAt: Date.now(), updatedAt: Date.now(), projectId, provider, model, settings, syncId: newSyncId() })
     return { id, title, projectId, provider, model, settings, messages: [] }
   })
 }
@@ -479,9 +479,14 @@ export async function updateConversationTags(id, tags = []) {
 }
 
 export async function updateConversationModel(id, provider, model, settings = null) {
-  const updateData = { provider, model }
-  if (settings !== null) updateData.settings = settings
-  return withReopen(() => db.conversations.update(id, updateData))
+  return withReopen(() => db.conversations.where("id").equals(id).modify(chat => {
+    if (provider !== undefined) chat.provider = provider
+    if (model !== undefined) chat.model = model
+    if (settings !== null) {
+      const patch = Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined))
+      chat.settings = { ...chat.settings, ...patch }
+    }
+  }))
 }
 
 // ─── Messages ───

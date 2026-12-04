@@ -18,10 +18,10 @@
  */
 export function conversationSignature(conv, messages = []) {
   if (conv?.syncId) return `id:${conv.syncId}`
-  const first = messages.find(m => m.conversationId === conv.id) || messages[0]
+  const first = messages.find(m => m.conversationId === conv?.id)
   const seed = [
     (conv?.title || '').trim().toLowerCase().slice(0, 80),
-    conv?.createdAt || '',
+    conv?.createdAt || first?.createdAt || '',
     (first?.content && typeof first.content === 'string' ? first.content : '').trim().slice(0, 120),
   ].join('|')
   return `sig:${seed}`

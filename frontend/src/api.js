@@ -1288,7 +1288,7 @@ async function cachedModels(id, key, fallback, allSettings = null, { force = fal
 }
 
 /** Explicitly register a user-specified custom model for any provider so it stays permanently in the dropdown. */
-export async function addCustomModelToProvider(providerId, modelName) {
+export async function addCustomModelToProvider(providerId, modelName, { activate = true } = {}) {
   const clean = normalizeModelName(modelName)
   if (!clean || !providerId) return
   const existing = await db.getSetting(`user_models_${providerId}`, [])
@@ -1296,7 +1296,7 @@ export async function addCustomModelToProvider(providerId, modelName) {
   if (!list.includes(clean)) {
     await db.setSetting(`user_models_${providerId}`, [clean, ...list])
   }
-  await setActiveModel(providerId, clean)
+  if (activate) await setActiveModel(providerId, clean)
 }
 
 export async function getModels({ providerId, force = false } = {}) {

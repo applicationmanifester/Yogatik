@@ -16,10 +16,10 @@ export function getOutbox() { return read() }
 export function outboxSize() { return read().length }
 
 /** Queue a message; returns the stored item. Blank text is ignored. */
-export function enqueueOutbox(text) {
+export function enqueueOutbox(text, chat = {}) {
   const t = String(text || '').trim()
   if (!t) return null
-  const item = { id: `ob_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`, text: t, at: Date.now() }
+  const item = { id: `ob_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`, text: t, at: Date.now(), chatId: chat.id ?? null, clientId: chat.clientId ?? null }
   write([...read(), item])
   return item
 }
@@ -35,14 +35,12 @@ export function clearOutbox() { write([]) }
  */
 export async function flushOutbox(sendFn, isOnline = () => navigator.onLine) {
   let sent = 0
-  while (isOnline()) {
-    const list = read()
-    if (!list.length) break
-    const [head, ...rest] = list
-    write(rest)                      // remove before sending
+  for (const head of read()) {
+    if (!isOnline()) break
+    removeOutbox(head.id)
     try {
-      await sendFn(head.text)
-      sent++
+      if (await sendFn(head.text, head) === false) write([...read(), head])
+      else sent++
     } catch {
       write([...read(), head])       // re-queue at the back and stop
       break
