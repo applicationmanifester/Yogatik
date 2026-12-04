@@ -210,6 +210,85 @@ export function drawEnvironment(ctx, env, t, { W, H, theme }) {
     return
   }
 
+  if (kind === 'cafe') {
+    // Warm café interior framed against a cool, rainy city night. This is a
+    // deliberate illustrated fallback when no temporal video model is ready;
+    // it gives location prompts a real composition instead of generic orbs.
+    const night = ctx.createLinearGradient(0, 0, 0, H)
+    night.addColorStop(0, '#101a2b')
+    night.addColorStop(0.62, '#252143')
+    night.addColorStop(1, '#090c14')
+    ctx.fillStyle = night
+    ctx.fillRect(0, 0, W, H)
+
+    // Neon skyline beyond the broad shop window.
+    for (let i = 0; i < 13; i++) {
+      const bw = W / 13
+      const bh = H * (0.18 + hash01(i + 150) * 0.34)
+      const bx = i * bw
+      const by = H * 0.69 - bh
+      ctx.fillStyle = ['#17233a', '#282344', '#142b3a', '#31243d'][i % 4]
+      ctx.fillRect(bx, by, bw + 1, bh)
+      ctx.fillStyle = i % 3 === 0 ? '#ff9e5e88' : '#75d7ff77'
+      for (let wy = by + 12; wy < H * 0.67; wy += 22) {
+        for (let wx = bx + 7; wx < bx + bw - 5; wx += 15) {
+          if (hash01(wx * 5 + wy * 9) > 0.48) ctx.fillRect(wx, wy, 6, 9)
+        }
+      }
+    }
+    // Rain on glass, drifting down and slightly across the frame.
+    ctx.lineWidth = Math.max(1, S * 0.0015)
+    for (let i = 0; i < 90; i++) {
+      const x = hash01(i + 220) * W
+      const y = ((hash01(i + 320) * H * 0.76 + t * (90 + (i % 5) * 19)) % (H * 0.76))
+      ctx.strokeStyle = i % 4 === 0 ? '#b9e6ff66' : '#95b6d833'
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.lineTo(x - S * 0.005, y + S * 0.025)
+      ctx.stroke()
+    }
+    // Window frame and sill.
+    ctx.fillStyle = '#151923'
+    ctx.fillRect(0, H * 0.69, W, H * 0.025)
+    ctx.fillRect(W * 0.08, H * 0.08, S * 0.012, H * 0.61)
+    ctx.fillRect(W * 0.92, H * 0.08, S * 0.012, H * 0.61)
+    ctx.fillRect(W * 0.5, H * 0.08, S * 0.008, H * 0.61)
+    ctx.fillRect(W * 0.08, H * 0.37, W * 0.84, S * 0.008)
+
+    // Warm-lit interior, counter, pendant lights, and café furniture.
+    const interior = ctx.createLinearGradient(0, H * 0.71, 0, H)
+    interior.addColorStop(0, '#392a2a')
+    interior.addColorStop(1, '#17151a')
+    ctx.fillStyle = interior
+    ctx.fillRect(0, H * 0.715, W, H * 0.285)
+    for (let i = 0; i < 3; i++) {
+      const x = W * (0.24 + i * 0.26)
+      const glow = ctx.createRadialGradient(x, H * 0.18, 0, x, H * 0.18, S * 0.17)
+      glow.addColorStop(0, '#ffbe6b55')
+      glow.addColorStop(1, '#ffbe6b00')
+      ctx.fillStyle = glow
+      ctx.fillRect(x - S * 0.17, 0, S * 0.34, H * 0.48)
+      ctx.strokeStyle = '#332a2b'
+      ctx.lineWidth = Math.max(2, S * 0.004)
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H * 0.13); ctx.stroke()
+      ctx.fillStyle = '#ffbd69'
+      ctx.beginPath(); ctx.ellipse(x, H * 0.15, S * 0.035, S * 0.014, 0, 0, Math.PI * 2); ctx.fill()
+    }
+    ctx.fillStyle = '#634333'
+    ctx.fillRect(0, H * 0.79, W * 0.34, H * 0.045)
+    ctx.fillStyle = '#342622'
+    ctx.fillRect(0, H * 0.835, W * 0.34, H * 0.165)
+    for (const x of [W * 0.52, W * 0.78]) {
+      ctx.fillStyle = '#81553b'
+      ctx.fillRect(x - S * 0.08, H * 0.83, S * 0.16, S * 0.012)
+      ctx.fillRect(x - S * 0.055, H * 0.842, S * 0.012, H * 0.12)
+      ctx.fillRect(x + S * 0.043, H * 0.842, S * 0.012, H * 0.12)
+      ctx.fillStyle = '#d7aa79'
+      ctx.beginPath(); ctx.ellipse(x, H * 0.81, S * 0.024, S * 0.033, 0, 0, Math.PI * 2); ctx.fill()
+    }
+    return
+  }
+
   if (kind === 'city') {
     const g = ctx.createLinearGradient(0, 0, 0, H)
     g.addColorStop(0, '#090d16')

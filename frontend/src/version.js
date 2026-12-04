@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '37.0.0'
+export const APP_VERSION = '38.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 37.0.0 — Animation Production & Flexible Model Runs'
+export const APP_CODENAME = 'Yogatik 38.0.0 — ComfyUI Video & Reliable Model Orchestration'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,23 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "38.0.0",
+    "title": "Yogatik 38.0.0: ComfyUI Video & Reliable Model Orchestration",
+    "date": "December 5, 2026",
+    "codename": "ComfyUI Video & Reliable Model Orchestration",
+    "isLatest": true,
+    "highlights": [
+      ["Local ComfyUI Video", "Connect Yogatik to a local ComfyUI server and use its installed workflows for prompt-driven video generation."],
+      ["More Reliable Multi-LLM Runs", "Run selected models concurrently across provider capacity, show per-model status, and keep completed answers when another run fails."],
+      ["Chat-Level Controls", "Keep model and persona choices scoped to each conversation, with clear provider and model selection." ]
+     ]
+  },
+  {
     "version": "37.0.0",
     "title": "Yogatik 37.0.0: Animation Production & Flexible Model Runs",
     "date": "December 4, 2026",
     "codename": "Animation Production & Flexible Model Runs",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "Long-Form Animation",

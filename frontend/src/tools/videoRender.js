@@ -2,9 +2,9 @@
  * `video_render` — compose an actual video file in the browser.
  *
  * Defaults to local Canvas2D/WebCodecs rendering with no key or provider cost.
- * Optional motion_provider=fal uses the user's saved Fal key for paid video
- * generation, while auto prefers that provider when configured and falls back
- * to installed local models. Encoding falls back to MediaRecorder (WebM).
+ * Temporal motion uses local ComfyUI by default. Optional motion_provider=fal
+ * uses the user's saved Fal key for paid video generation when explicitly
+ * selected. Encoding falls back to MediaRecorder (WebM).
  */
 
 import { normalizeSpec, frameAt, splitLongVideoScenes, clipFrameAt, motionSegmentAt, LIMITS, SCENE_TYPES, THEMES, ASPECT_FORMATS, ANIMATION_STYLES, TRANSITION_TYPES } from '../video/timeline'
@@ -156,6 +156,87 @@ function animationVisualQualityNote(scenes) {
     return 'This render uses generated environment plates with illustrated, animated Canvas characters because no temporal video model was available. Generated backdrops add location detail, while character motion and appearance remain stylized. Realistic moving characters require a compatible temporal video workflow.'
   }
   return 'This render uses illustrated Canvas characters and environments. Realistic footage requires generated motion clips or a compatible temporal ComfyUI workflow; visual fidelity depends on the installed models and workflow.'
+}
+
+const ROUND_OBJECT_PROMPT = /\b(?:ball|balls|sphere|spheres|planet|planets|moon|moons|orb|orbs|bubble|bubbles|marble|marbles)\b/i
+const SCENE_CUES = /\b(?:cinematic|scene|setting|street|shop|cafe|café|coffee|rain|neon|city|tokyo|forest|mountain|ocean|underwater|desert|spaceship|galaxy|interior|exterior|sunset|night|morning)\b/i
+
+function inferSceneEnvironment(prompt, existing) {
+  const text = String(prompt || '').toLowerCase()
+  if (/\b(?:galaxy|outer space|spaceship|astronaut|orbit|cosmic|planetary)\b/.test(text)) return 'space'
+  if (/\b(?:cafe|café|coffee shop|restaurant|diner|barista)\b/.test(text)) return 'cafe'
+  if (/\b(?:underwater|ocean|coral reef|sea floor)\b/.test(text)) return 'underwater'
+  if (/\b(?:forest|woodland|jungle|trees)\b/.test(text)) return 'forest'
+  if (/\b(?:mountain|alpine|cliff|peak)\b/.test(text)) return 'mountains'
+  if (/\b(?:sunset|sunrise|golden hour)\b/.test(text)) return 'sunset'
+  if (/\b(?:tokyo|cyberpunk|city|street|neon|rainy evening|downtown)\b/.test(text)) return 'city'
+  if (existing === 'space' && /\b(?:shop|cafe|café|street|city|tokyo|forest|ocean|mountain)\b/.test(text)) return 'city'
+  return existing || 'stage'
+}
+
+/** Repair the common case where a model sends each scene as a JSON string. */
+function normalizeVideoScene(source, index) {
+  if (typeof source === 'string') {
+    const text = source.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '').trim()
+    if (!text) throw new Error(`Scene ${index + 1} is empty. Pass a scene object with a type and content.`)
+    try {
+      const parsed = JSON.parse(text)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+      if (Array.isArray(parsed)) {
+        throw new Error(`Scene ${index + 1} must be an object, but the model returned an array.`)
+      }
+    } catch (error) {
+      if (error.message.startsWith(`Scene ${index + 1} must be an object`)) throw error
+      if (text.startsWith('{') || text.startsWith('[')) {
+        throw new Error(`Scene ${index + 1} contains malformed JSON. Pass a valid scene object.`)
+      }
+      // A plain-text scene description is useful as visual direction. Treat it
+      // as an animation prompt rather than spreading its characters into keys.
+    }
+    return { type: 'animation', motion_prompt: text }
+  }
+  if (!source || typeof source !== 'object' || Array.isArray(source)) {
+    throw new Error(`Scene ${index + 1} must be an object with a type and content.`)
+  }
+  return source
+}
+
+/** Recover a scene's visual intent when a model put the prompt in narration. */
+function prepareVideoScenePrompts(input = {}) {
+  let sourceScenes = input.scenes
+  if (typeof sourceScenes === 'string') {
+    try { sourceScenes = JSON.parse(sourceScenes) } catch {
+      throw new Error('The scenes argument must be an array of scene objects or a JSON-encoded array.')
+    }
+  }
+  if (!Array.isArray(sourceScenes)) {
+    throw new Error('The scenes argument must be an array of scene objects or a JSON-encoded array.')
+  }
+  const scenes = sourceScenes.map((source, index) => {
+    const scene = { ...normalizeVideoScene(source, index) }
+    if (scene.type !== 'animation') return scene
+    const prompt = String(
+      scene.motion_prompt || scene.visual_prompt || scene.description || scene.prompt || input.prompt ||
+      (SCENE_CUES.test(scene.narration || '') ? scene.narration : '') || '',
+    ).trim()
+    if (!prompt || (!scene.motion_prompt && prompt.split(/\s+/).length < 7 && !SCENE_CUES.test(prompt))) return scene
+
+    scene.motion_prompt ||= prompt
+    const inferred = inferSceneEnvironment(prompt, scene.environment)
+    if (!scene.environment || (scene.environment === 'space' && inferred !== 'space')) scene.environment = inferred
+    if (/\b(?:cyberpunk|neon|neon-lit)\b/i.test(prompt)) scene.style ||= 'neon'
+    if (/\b(?:rain|rainy|downpour|drizzle)\b/i.test(prompt)) {
+      scene.particles ||= { type: 'rain', count: 110, color: '#b9dcff' }
+    }
+    // Generic circle/ball defaults are useful for physics demos but are a
+    // misleading result for a place/story prompt. Let the setting carry the
+    // composition unless the prompt explicitly asks for round objects.
+    if (!ROUND_OBJECT_PROMPT.test(prompt) && Array.isArray(scene.actors)) {
+      scene.actors = scene.actors.filter(actor => !/^(?:circle|ball|planet)$/i.test(String(actor?.shape || '')))
+    }
+    return scene
+  })
+  return { ...input, scenes }
 }
 
 function combinedPartQualityNote(parts, fallbackScenes) {
@@ -487,7 +568,7 @@ export const videoRenderTool = {
     description:
       'Render a real video file (MP4) in the browser from a scene list — 2D animations (actors, keyframes, orbits, physics, particles), ' +
       'titles, bullet slides, images with Ken Burns motion, split layouts, numbered steps, and animated bar charts, with cross-dissolves and spoken narration. ' +
-      'Runs locally by default; optional paid Fal Kling motion generation is available when configured. IMPORTANT: When the user asks for an animation, cartoon, motion scene, or physics simulation ' +
+      'Uses local ComfyUI for generated motion by default; paid Fal Kling generation is available only when explicitly selected. IMPORTANT: When the user asks for an animation, cartoon, motion scene, or physics simulation ' +
       '(e.g. bouncing balls, rockets, planets, walking characters), use scene type "animation" with environment, actors, and particles — do NOT just make PPT bullet slides. ' +
       'Give each scene a "narration" line and it is spoken by an on-device voice, subtitled, and stretched to fit.',
     parameters: {
@@ -514,13 +595,13 @@ export const videoRenderTool = {
             required: ['id'],
           },
         },
-        motion_provider: { type: 'string', enum: ['auto', 'comfy', 'fal'], description: 'Animation motion backend. auto uses the saved Fal key for paid Kling generation when available, then falls back to local ComfyUI; comfy uses only local models; fal requires a saved Fal API key and incurs provider charges.' },
-        motion_model: { type: 'string', enum: ['kling-3-pro', 'kling-3-standard'], description: 'Fal Kling quality tier used when motion_provider is auto or fal and a Fal key is saved. Provider pricing applies.' },
+        motion_provider: { type: 'string', enum: ['auto', 'comfy', 'fal'], description: 'Animation motion backend. Defaults to comfy and uses local ComfyUI only. auto also prefers local ComfyUI. fal explicitly selects paid remote Kling generation and requires a saved Fal API key.' },
+        motion_model: { type: 'string', enum: ['kling-3-pro', 'kling-3-standard'], description: 'Fal Kling quality tier used only when motion_provider is explicitly set to fal. Provider pricing applies.' },
         scenes: {
           type: 'array',
           description:
             'Ordered scenes. Each: {type, duration (seconds)} plus its own fields. Long stories can use hundreds or thousands of short scenes. Yogatik renders them sequentially as downloadable video parts and reuses completed parts when the exact same storyboard is rerun. Two hours at 30 seconds per scene is about 240 scenes. For generated footage, Yogatik chains reference-conditioned clips across each long scene; if the backend stops early, the final frame holds and the result reports the uncovered duration. Output remains a set of ordered parts. ' +
-            'animation: define a top-level characters[] cast bible with stable IDs, appearance, and optional reference_image_url, then reference the cast with actors[].character_id in every scene so appearance carries across shot boundaries and output parts. Override pose, expression, position and keyframes per scene. Add motion_prompt for generated temporal footage. motion_provider auto uses a saved Fal key for paid Kling generation, falling back to local Hunyuan I2V/T2V or SVD; comfy restricts generation to local ComfyUI; fal selects paid remote generation. Long scenes chain short clips and reuse final-frame references. Without a usable motion backend, generated location plates and illustrated animation are used with a quality warning. ' +
+            'animation: define a top-level characters[] cast bible with stable IDs, appearance, and optional reference_image_url, then reference the cast with actors[].character_id in every scene so appearance carries across shot boundaries and output parts. Override pose, expression, position and keyframes per scene. Add motion_prompt for generated temporal footage. By default, motion_provider comfy uses local ComfyUI only; auto also prefers local models. fal must be explicitly selected to use paid remote generation. Long scenes chain short clips and reuse final-frame references. Without a usable motion backend, generated location plates and illustrated animation are used with a quality warning. ' +
             'title/outro: text, subtitle. text: heading, bullets[]. ' +
             'image: image_url, caption, motion (in|out|left|right|up|none). ' +
             'split: image_url, heading, bullets[], align (left|right). ' +
@@ -536,6 +617,7 @@ export const videoRenderTool = {
                 type: 'string',
                 description: 'Spoken narration for this scene. Long text is automatically chunked at sentence boundaries. Plain prose, no markdown.',
               },
+              visual_prompt: { type: 'string', description: 'What should visibly happen in this scene. Prefer this for visual direction; it also enables compatible motion-video generation.' },
               voice: { type: 'string', enum: Object.keys(VOICES), description: 'Optional per-scene voice override for multi-speaker videos' },
               speed: { type: 'number', description: 'Optional per-scene speaking speed (0.6-1.5)' },
               reveal: { type: 'string', enum: ['fade', 'typewriter', 'word'], description: 'Text reveal animation: fade (default), typewriter (characters print), or word (words pop in one by one)' },
@@ -561,7 +643,7 @@ export const videoRenderTool = {
               author: { type: 'string' },
               metric: { type: 'string' },
               label: { type: 'string' },
-              environment: { type: 'string', enum: ['space', 'sky', 'ground', 'grid', 'stage', 'underwater', 'city', 'mountains', 'sunset', 'forest', 'chalkboard'], description: 'Layered illustrated setting; a scene image_url can provide a detailed photographic or painted backdrop.' },
+              environment: { type: 'string', enum: ['space', 'sky', 'ground', 'grid', 'stage', 'underwater', 'city', 'cafe', 'mountains', 'sunset', 'forest', 'chalkboard'], description: 'Layered illustrated setting; inferred from a descriptive visual_prompt when omitted.' },
               style: { type: 'string', enum: ANIMATION_STYLES, description: 'Visual rendering style (flat, neon, cartoon, blueprint, retro, sketch)' },
               gravity: { type: 'number', description: 'Gravity in px/s^2 for physics actors (default 980)' },
               particles: {
@@ -762,6 +844,7 @@ export const videoRenderTool = {
   },
 
   async execute(args, { signal, onProgress, continuityImages: sharedContinuityImages } = {}) {
+    args = prepareVideoScenePrompts(args)
     // ─── Narration first: the voice decides how long each scene must be ───
     // Rendering to a fixed duration and hoping the line fits is how you get a
     // sentence cut in half at the cut.
@@ -796,9 +879,11 @@ export const videoRenderTool = {
     if (generatedShots.length) {
       const { localTextVideoGenTool, localImageGenTool, localVideoGenTool } = await import('./localGen')
       const { cancelComfy } = await import('../comfy')
-      const motionProvider = args.motion_provider || 'auto'
+      // Keep local generation the default: a saved remote key must never make
+      // an otherwise local video request incur a surprise provider charge.
+      const motionProvider = args.motion_provider || 'comfy'
       let falApiKey = ''
-      if (motionProvider !== 'comfy') {
+      if (motionProvider === 'fal') {
         const { getStoredStudioApiKey } = await import('../mediaStudioCatalog')
         falApiKey = getStoredStudioApiKey()
         if (motionProvider === 'fal' && !falApiKey) warnings.push('Fal was selected, but no Fal API key is saved in Creative Media Studio; Fal generation is unavailable for these scenes.')
@@ -865,8 +950,7 @@ export const videoRenderTool = {
             onProgress?.(`Generating motion shot ${index + 1} of ${generatedShots.length} · continuation ${segmentIndex + 1}`)
             let generated = { success: false, error: 'local video generation did not return a clip' }
             try {
-              // In auto mode the saved Fal key opts into paid Kling generation.
-              // No Fal request is made unless the user has configured that key.
+              // Paid Fal generation is used only when explicitly selected.
               if (motionProvider === 'fal' && !falApiKey) {
                 generated = { success: false, error: 'Fal was selected but no Fal API key is saved.' }
               } else if (falApiKey && !signal?.aborted) {

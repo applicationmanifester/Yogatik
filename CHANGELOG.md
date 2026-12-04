@@ -1,5 +1,12 @@
 # Changelog
 
+## [38.0.0] — 2026-12-05: ComfyUI Video & Reliable Model Orchestration
+
+### Highlights
+- Added a local ComfyUI connection path for prompt-driven video workflows, with clearer readiness and generation controls.
+- Improved multi-LLM run coordination so model activity and completed results remain visible as individual providers finish or fail.
+- Updated version and release metadata for web, desktop, browser, Android, and iOS builds.
+
 ## [28.0.0] — 2026-11-27: Universal Document Reading & Creation Skills Suite
 
 Major document intelligence release upgrading PDF extraction, multi-format Office/image/ebook reading, Markdown outlining, and adding dedicated reading & creation skills across all platforms.

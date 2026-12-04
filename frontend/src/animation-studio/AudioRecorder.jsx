@@ -9,7 +9,7 @@ export default function AudioRecorder({ onAudioRecorded, track }) {
   const [isRecording, setIsRecording] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
-  [,] = useState([]); // waveform placeholder
+  const [error, setError] = useState('');
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const timerRef = useRef(null);
@@ -25,10 +25,13 @@ export default function AudioRecorder({ onAudioRecorded, track }) {
   }, []);
 
   const startRecording = useCallback(async () => {
+    setError('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
-      const options = { mimeType: 'audio/webm' };
+      const options = typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported('audio/webm')
+        ? { mimeType: 'audio/webm' }
+        : undefined;
       mediaRecorderRef.current = new MediaRecorder(stream, options);
       audioChunksRef.current = [];
 
@@ -53,6 +56,7 @@ export default function AudioRecorder({ onAudioRecorded, track }) {
       timerRef.current = setInterval(() => setRecordingTime((t) => t + 0.1), 100);
     } catch (err) {
       console.error('Audio recording failed:', err);
+      setError(err?.message || 'Microphone access could not be started.');
     }
   }, [onAudioRecorded]);
 
@@ -84,33 +88,33 @@ export default function AudioRecorder({ onAudioRecorded, track }) {
   };
 
   return (
-    <div className="bg-slate-800 border border-slate-700 rounded-lg p-4">
-      <div className="flex items-center gap-4 mb-3">
-        <span className="text-sm font-medium text-slate-300">{track?.name || 'Audio Track'}</span>
-        <span className="text-xs font-mono text-slate-500">{formatTime(recordingTime)}</span>
+    <div className="animation-audio-recorder">
+      <div className="animation-audio-recorder__heading">
+        <span>{track?.name || 'Audio Track'}</span>
+        <span className="animation-audio-recorder__time">{formatTime(recordingTime)}</span>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="animation-audio-recorder__controls">
         {!isRecording ? (
           <button
             onClick={startRecording}
-            className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded text-sm font-semibold flex items-center gap-2 transition"
-            disabled={navigator.mediaDevices === undefined}
+            className="animation-audio-recorder__button animation-audio-recorder__button--record"
+            disabled={typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia}
           >
-            <span className="w-2 h-2 bg-red-500 rounded-full animate-pulse"></span>
+            <span className={`animation-audio-recorder__dot${isRecording ? ' is-recording' : ''}`} />
             Record Audio
           </button>
         ) : (
           <>
             <button
               onClick={togglePause}
-              className={`bg-yellow-500 hover:bg-yellow-600 text-white px-4 py-2 rounded text-sm font-semibold transition ${isPaused ? 'opacity-70' : ''}`}
+              className="animation-audio-recorder__button"
             >
               {isPaused ? 'Resume' : 'Pause'}
             </button>
             <button
               onClick={stopRecording}
-              className="bg-slate-600 hover:bg-slate-500 text-white px-4 py-2 rounded text-sm font-semibold transition"
+              className="animation-audio-recorder__button animation-audio-recorder__button--stop"
             >
               Stop
             </button>
@@ -119,26 +123,27 @@ export default function AudioRecorder({ onAudioRecorded, track }) {
       </div>
 
       {track && track.src && (
-        <div className="mt-4 pt-4 border-t border-slate-700">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-slate-400">Waveform</span>
+        <div className="animation-audio-recorder__waveform">
+          <div className="animation-audio-recorder__waveform-heading">
+            <span>Waveform</span>
             <button
               onClick={() => {
                 // Clear audio
               }}
-              className="text-xs text-slate-500 hover:text-slate-300"
+              className="animation-audio-recorder__clear"
             >
               Clear
             </button>
           </div>
-          <div className="h-24 bg-slate-900 rounded overflow-hidden relative">
-            <canvas className="w-full h-full" />
-            <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-500">
+          <div className="animation-audio-recorder__waveform-track">
+            <canvas />
+            <div>
               Audio loaded: {track.name}
             </div>
           </div>
         </div>
       )}
+      {error && <p className="animation-audio-recorder__error" role="alert">{error}</p>}
     </div>
   );
 }

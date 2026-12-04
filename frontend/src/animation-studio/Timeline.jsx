@@ -3,15 +3,14 @@
 // Keyframe timeline editor with layer rows, playhead, and clip editing
 // ============================================================================
 
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 
 const ROW_HEIGHT = 56;
 const HEADER_HEIGHT = 44;
-const TIMELINE_WIDTH = 2000; // virtual width in pixels for 10s at 200px/s
+const TIMELINE_WIDTH = 2040; // 10s at 200px/s, plus the ruler's left gutter
 
-export default function Timeline({ project, onUpdate, selectedLayerId, onSelectLayer }) {
+export default function Timeline({ project, onUpdate, selectedLayerId, onSelectLayer, currentTime = 0, onSeek }) {
   const [isDragging, setIsDragging] = useState(false);
-  const [dragTime, setDragTime] = useState(0);
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
 
@@ -22,8 +21,8 @@ export default function Timeline({ project, onUpdate, selectedLayerId, onSelectL
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    const width = containerRef.clientWidth || TIMELINE_WIDTH;
-    const height = project.layers.length * ROW_HEIGHT + HEADER_HEIGHT;
+    const width = Math.max(containerRef.current?.clientWidth || 0, TIMELINE_WIDTH);
+    const height = Math.max(HEADER_HEIGHT + ROW_HEIGHT, project.layers.length * ROW_HEIGHT + HEADER_HEIGHT);
 
     canvas.width = width;
     canvas.height = height;
@@ -81,8 +80,8 @@ export default function Timeline({ project, onUpdate, selectedLayerId, onSelectL
     });
 
     // Playhead
-    if (dragTime >= 0) {
-      const x = dragTime * pxPerSecond + 40;
+    if (currentTime >= 0) {
+      const x = currentTime * pxPerSecond + 40;
       ctx.strokeStyle = '#ff6b35';
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -90,7 +89,16 @@ export default function Timeline({ project, onUpdate, selectedLayerId, onSelectL
       ctx.lineTo(x, height);
       ctx.stroke();
     }
-  }, [project, selectedLayerId, dragTime, pxPerSecond]);
+  }, [project, selectedLayerId, currentTime, pxPerSecond]);
+
+  useEffect(() => {
+    drawTimeline()
+    const node = containerRef.current
+    if (!node || typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(drawTimeline)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [drawTimeline])
 
   function HEADERHeight() { return HEADER_HEIGHT; }
 
@@ -99,62 +107,66 @@ export default function Timeline({ project, onUpdate, selectedLayerId, onSelectL
     const rect = canvasRef.current.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
+    const time = Math.max(0, Math.min(project.duration, (x - 40) / pxPerSecond))
+    onSeek?.(time)
 
     // Clicked on a layer row
     if (y > HEADER_HEIGHT && x > 40) {
       const layerIndex = Math.floor((y - HEADER_HEIGHT) / ROW_HEIGHT);
       const layer = project.layers[layerIndex];
       if (layer) {
-        const time = Math.max(0, (x - 40) / pxPerSecond);
         onSelectLayer(layer.id);
 
         // Add or toggle keyframe at this time
         const existingIdx = layer.keyframes.findIndex((kf) => Math.abs(kf.time - time) < 0.1);
-        if (existingIdx >= 0) {
-          layer.keyframes.splice(existingIdx, 1);
-        } else {
-          layer.keyframes.push({
+        const keyframes = existingIdx >= 0
+          ? layer.keyframes.filter((_, index) => index !== existingIdx)
+          : [...layer.keyframes, {
             time,
             value: { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0 },
             easing: 'easeInOut',
-          });
-          layer.keyframes.sort((a, b) => a.time - b.time);
-        }
-        onUpdate(project);
-        drawTimeline();
+          }].sort((a, b) => a.time - b.time)
+        onUpdate({
+          ...project,
+          layers: project.layers.map((item) => item.id === layer.id ? { ...item, keyframes } : item),
+          updatedAt: Date.now(),
+        })
       }
     }
     setIsDragging(true);
-    setDragTime(Math.max(0, (x - 40) / pxPerSecond));
-  }, [project, pxPerSecond, onUpdate, onSelectLayer, drawTimeline]);
+  }, [project, pxPerSecond, onUpdate, onSelectLayer, onSeek]);
 
   const handleMouseMove = useCallback((e) => {
     if (!isDragging) return;
     const rect = canvasRef.current.getBoundingClientRect();
     const x = e.clientX - rect.left;
-    setDragTime(Math.max(0, (x - 40) / pxPerSecond));
-  }, [isDragging, pxPerSecond]);
+    const time = Math.max(0, Math.min(project.duration, (x - 40) / pxPerSecond));
+    onSeek?.(time)
+  }, [isDragging, pxPerSecond, project.duration, onSeek]);
 
   const handleMouseUp = useCallback(() => {
     setIsDragging(false);
   }, []);
 
   return (
-    <div className="bg-[#0f172a] border border-slate-700 rounded-lg overflow-hidden flex flex-col h-full">
-      <div className="flex items-center justify-between px-3 py-2 bg-slate-800 border-b border-slate-700">
-        <span className="text-xs text-slate-400 font-mono">TIMELINE</span>
-        <span className="text-xs text-slate-400">{project.duration}s • {project.fps} fps</span>
+    <section className="animation-panel animation-timeline">
+      <div className="animation-panel__heading animation-timeline__heading">
+        <span>TIMELINE</span>
+        <span>{project.duration}s <i>·</i> {project.fps} fps</span>
       </div>
       <div
-        className="relative flex-1 overflow-auto"
+        className="animation-timeline__scroller"
         ref={containerRef}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseUp}
+        onTouchStart={(event) => handleMouseDown(event.touches[0])}
+        onTouchMove={(event) => { if (isDragging) handleMouseMove(event.touches[0]) }}
+        onTouchEnd={handleMouseUp}
       >
-        <canvas ref={canvasRef} className="block cursor-crosshair" />
+        <canvas ref={canvasRef} className="animation-timeline__canvas" />
       </div>
-    </div>
+    </section>
   );
 }

@@ -54,6 +54,17 @@ export function ComfyPanel() {
 
   const s = status
   const checkpointCount = (s?.checkpoints?.length || 0) + (s?.svdCheckpoints?.length || 0)
+  const videoModels = s?.videoModels || {}
+  const diffusionModels = videoModels.diffusionModels || []
+  const hasTextVideoModel = diffusionModels.some(name => /hunyuan.*t2v|t2v.*hunyuan/i.test(name))
+  const hasReferenceVideoModel = videoModels.hasHunyuan15ImageToVideo &&
+    videoModels.hasClipVisionEncode && videoModels.clipVisionModels?.length &&
+    diffusionModels.some(name => /hunyuan.*(?:1[._]?5|15).*i2v/i.test(name))
+  const textVideoReady = !!s?.running &&
+    (videoModels.hasHunyuanLatent || videoModels.hasHunyuan15Latent) &&
+    videoModels.hasVideoSave && videoModels.hasCreateVideo &&
+    (hasTextVideoModel || hasReferenceVideoModel)
+  const activeVideoModel = diffusionModels.find(name => /hunyuan.*(?:t2v|i2v)|(?:t2v|i2v).*hunyuan/i.test(name))
 
   return (
     <div className="local-panel">
@@ -64,9 +75,9 @@ export function ComfyPanel() {
       </div>
 
       <p className="local-note">
-        Optional. Point Yogatik at a ComfyUI install to generate images and image-to-video clips
-        with your own local checkpoints, entirely on your GPU — no API key, nothing leaves this
-        machine. image_generate and video_render keep working with no setup either way.{' '}
+        Connect ComfyUI to generate images and videos locally on your own GPU. Yogatik uses local
+        ComfyUI for video by default; remote video generation is used only when explicitly selected.
+        No API key is needed for local generation.{' '}
         {!s?.root && <a href="https://www.comfy.org" target="_blank" rel="noopener noreferrer">Get ComfyUI</a>}
       </p>
 
@@ -78,9 +89,12 @@ export function ComfyPanel() {
 
       {s?.running && (
         <p className="local-note">
+          {textVideoReady
+            ? `Prompt-to-video ready with ${activeVideoModel}.`
+            : 'Prompt-to-video is not ready yet. Install a compatible Hunyuan text-to-video model and ComfyUI video nodes.'}{' '}
           {checkpointCount
-            ? `${s.checkpoints.length} checkpoint${s.checkpoints.length === 1 ? '' : 's'} for images, ${s.svdCheckpoints.length} SVD checkpoint${s.svdCheckpoints.length === 1 ? '' : 's'} for image-to-video.`
-            : 'Running, but no checkpoints found — place model files in ComfyUI\'s models/checkpoints folder.'}
+            ? `${s.checkpoints.length} image checkpoint${s.checkpoints.length === 1 ? '' : 's'}, ${s.svdCheckpoints.length} SVD image-to-video checkpoint${s.svdCheckpoints.length === 1 ? '' : 's'}.`
+            : 'No image checkpoints found — place model files in ComfyUI\'s models/checkpoints folder.'}
         </p>
       )}
 

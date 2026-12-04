@@ -1,294 +1,244 @@
-// ============================================================================
-// Yogatik Animation Studio — Main Studio Component
-// Full animation workspace: canvas preview, timeline, layers, audio, export
-// ============================================================================
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Clapperboard, Download, Layers3, Pause, Play, Plus, Square, X } from 'lucide-react'
+import { createProject, createLayer, createAudioTrack, AnimationEngine } from './AnimationEngine'
+import Timeline from './Timeline'
+import AudioRecorder from './AudioRecorder'
+import './animation-studio.css'
 
-import { useState, useRef, useCallback, useEffect } from 'react';
-import {
-  createProject,
-  createLayer,
-  createAudioTrack,
-  AnimationEngine,
-} from './AnimationEngine';
-import Timeline from './Timeline';
-import AudioRecorder from './AudioRecorder';
-import { ParticleSystem } from './ParticleSystem';
+function makeStarterProject() {
+  const project = createProject()
+  const layer = createLayer({ name: 'Shape 1', type: 'shape', color: '#ff6b35' })
+  layer.keyframes = [
+    { time: 0, value: { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0 } },
+    { time: 2, value: { x: project.width / 2 + 200, y: project.height / 2, scale: 1.5, rotation: 45 } },
+    { time: 5, value: { x: project.width / 2 - 100, y: project.height / 2 + 100, scale: 1, rotation: -30 } },
+  ]
+  return { ...project, layers: [layer] }
+}
 
 export default function AnimationStudio({ onClose, onExportComplete }) {
-  const [project, setProject] = useState(() => createProject());
-  const [particles, setParticles] = useState([]);
-  const particleRef = useRef(null);
-  const [selectedLayerId, setSelectedLayerId] = useState(null);
-  const [isExporting, setIsExporting] = useState(false);
-  const [exportProgress, setExportProgress] = useState(0);
-  const canvasRef = useRef(null);
-  const engineRef = useRef(null);
+  const [initialProject] = useState(makeStarterProject)
+  const [project, setProject] = useState(initialProject)
+  const [selectedLayerId, setSelectedLayerId] = useState(initialProject.layers[0]?.id || null)
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [isExporting, setIsExporting] = useState(false)
+  const [exportProgress, setExportProgress] = useState(0)
+  const [error, setError] = useState('')
+  const canvasRef = useRef(null)
+  const engineRef = useRef(null)
 
-  // Initialize engine and add a default layer
   useEffect(() => {
-    if (canvasRef.current) {
-      engineRef.current = new AnimationEngine(project, canvasRef);
-      engineRef.current.init();
-
-      // Wire rigid-body physics if the project has physics bodies (LLM-generated)
-      engineRef.current.setPhysics(project);
-
-      // Collision feedback: spawn particle sparks on impact
-      engineRef.current.onPhysicsCollision = (b1, b2, normal, depth) => {
-        if (!particleRef.current) {
-          particleRef.current = new ParticleSystem({
-            width: project.width,
-            height: project.height,
-          });
-        }
-        const sparkColor = b1.color || b2.color || '#ff6b35';
-        particleRef.current.emitBurst(
-          b1.x,
-          b1.y,
-          sparkColor,
-          12,
-          2,
-          0.6
-        );
-        setParticles((prev) => [...prev, ...particleRef.current.getParticles()]);
-      };
-
-      if (project.layers.length === 0 && !engineRef.current.initialized) {
-        engineRef.current.initialized = true;
-        const defaultLayer = createLayer({ name: 'Shape 1', type: 'shape', color: '#ff6b35' });
-        defaultLayer.keyframes = [
-          { time: 0, value: { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0 } },
-          { time: 2, value: { x: project.width / 2 + 200, y: project.height / 2, scale: 1.5, rotation: 45 } },
-          { time: 5, value: { x: project.width / 2 - 100, y: project.height / 2 + 100, scale: 1, rotation: -30 } },
-        ];
-        setProject((p) => ({ ...p, layers: [defaultLayer] }));
-        setSelectedLayerId(defaultLayer.id);
-      }
-      engineRef.current.onFrame = (time) => {};
-    }
+    const engine = new AnimationEngine(project, canvasRef)
+    engineRef.current = engine
+    engine.init()
+    engine.setPhysics(project)
+    engine.renderFrame(0)
     return () => {
-      if (engineRef.current) engineRef.current.pause();
-    };
-  }, [project]);
+      engine.pause()
+      if (engineRef.current === engine) engineRef.current = null
+    }
+  // Mount the renderer once; project edits update its data in the next effect.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
-  // Re-render frame when project changes
   useEffect(() => {
-    if (engineRef.current) engineRef.current.renderFrame(engineRef.current.currentTime);
-  }, [project]);
+    const engine = engineRef.current
+    if (!engine) return
+    engine.project = project
+    engine.setPhysics(project)
+    engine.renderFrame(engine.currentTime)
+  }, [project])
+
+  useEffect(() => {
+    if (!isPlaying) return undefined
+    const timer = window.setInterval(() => {
+      const engine = engineRef.current
+      if (engine) setCurrentTime(engine.currentTime)
+    }, 80)
+    return () => window.clearInterval(timer)
+  }, [isPlaying])
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') onClose?.()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
 
   const addLayer = useCallback(() => {
     const layer = createLayer({
       name: `Layer ${project.layers.length + 1}`,
       type: 'shape',
       color: ['#ff6b35', '#6366f1', '#10b981', '#f59e0b', '#ec4899'][project.layers.length % 5],
-    });
-    setProject((p) => ({
-      ...p,
-      layers: [...p.layers, { ...layer, zIndex: p.layers.length }],
-    }));
-    setSelectedLayerId(layer.id);
-  }, [project.layers.length]);
+    })
+    layer.keyframes = [{ time: 0, value: { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0 } }]
+    setProject((previous) => ({
+      ...previous,
+      layers: [...previous.layers, { ...layer, zIndex: previous.layers.length }],
+      updatedAt: Date.now(),
+    }))
+    setSelectedLayerId(layer.id)
+  }, [project.layers.length, project.width, project.height])
 
   const removeLayer = useCallback((id) => {
-    setProject((p) => ({
-      ...p,
-      layers: p.layers.filter((l) => l.id !== id),
-    }));
-    setSelectedLayerId(null);
-  }, []);
+    setProject((previous) => ({
+      ...previous,
+      layers: previous.layers.filter((layer) => layer.id !== id),
+      updatedAt: Date.now(),
+    }))
+    setSelectedLayerId(null)
+  }, [])
 
   const updateLayer = useCallback((id, updates) => {
-    setProject((p) => ({
-      ...p,
-      layers: p.layers.map((l) => (l.id === id ? { ...l, ...updates } : l)),
+    setProject((previous) => ({
+      ...previous,
+      layers: previous.layers.map((layer) => layer.id === id ? { ...layer, ...updates } : layer),
       updatedAt: Date.now(),
-    }));
-  }, []);
+    }))
+  }, [])
 
   const addAudioTrack = useCallback((src) => {
-    const track = createAudioTrack({ name: 'Audio', src });
-    setProject((p) => ({ ...p, audioTracks: [...p.audioTracks, track] }));
-  }, []);
+    const track = createAudioTrack({ name: `Audio ${project.audioTracks.length + 1}`, src })
+    setProject((previous) => ({ ...previous, audioTracks: [...previous.audioTracks, track] }))
+  }, [project.audioTracks.length])
 
   const handleExport = async () => {
-    if (!engineRef.current) return;
-    setIsExporting(true);
+    const engine = engineRef.current
+    if (!engine || isExporting) return
+    setIsExporting(true)
+    setError('')
     try {
-      const blob = await engineRef.current.exportToMP4({
-        onProgress: setExportProgress,
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${project.name.replace(/\s+/g, '_')}.mp4`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      if (onExportComplete) onExportComplete(blob);
-    } catch (err) {
-      console.error('Export failed:', err);
-      alert('Export failed. See console for details.');
+      const blob = await engine.exportToMP4({ onProgress: setExportProgress })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${project.name.trim().replace(/[^\w-]+/g, '_') || 'animation'}.mp4`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      onExportComplete?.(blob)
+    } catch (exportError) {
+      console.error('Animation export failed:', exportError)
+      setError(exportError?.message || 'MP4 export could not be completed.')
     } finally {
-      setIsExporting(false);
-      setExportProgress(0);
+      setIsExporting(false)
+      setExportProgress(0)
     }
-  };
+  }
 
-  const formatTime = (seconds) => {
-    const m = Math.floor(seconds / 60);
-    const s = Math.floor(seconds % 60);
-    return `${m}:${s.toString().padStart(2, '0')}`;
-  };
+  const selectedLayer = project.layers.find((layer) => layer.id === selectedLayerId)
+  const formatTime = (seconds) => `${Math.floor(seconds / 60)}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`
 
   return (
-    <div className="bg-[#0f172a] text-slate-200 h-full flex flex-col gap-2 p-2">
-      {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 bg-orange-500 rounded flex items-center justify-center text-white font-bold">
-            A
-          </div>
-          <div>
-            <h2 className="text-sm font-semibold">{project.name}</h2>
-            <p className="text-xs text-slate-400">{project.width}×{project.height} • {project.fps} fps</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => engineRef.current?.play()}
-            className="bg-[#ff6b35] hover:bg-orange-600 text-white px-3 py-1.5 rounded text-sm font-bold transition disabled:opacity-50 disabled:cursor-not-allowed"
-            disabled={engineRef.current?.isPlaying}
-          >
-            ▶ Play
-          </button>
-          <button
-            onClick={() => engineRef.current?.pause()}
-            className="bg-slate-600 hover:bg-slate-500 text-white px-3 py-1.5 rounded text-sm font-bold transition disabled:opacity-50"
-            disabled={!engineRef.current?.isPlaying}
-          >
-            ⏸ Pause
-          </button>
-          <button
-            onClick={() => engineRef.current?.stop()}
-            className="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded text-sm font-bold transition"
-          >
-            ⏹ Stop
-          </button>
-          <button
-            onClick={handleExport}
-            className="bg-[#6366f1] hover:bg-indigo-600 text-white px-4 py-1.5 rounded text-sm font-bold transition disabled:opacity-50"
-            disabled={isExporting}
-          >
-            {isExporting ? `Exporting ${Math.round(exportProgress * 100)}%` : 'Export MP4'}
-          </button>
-        </div>
-      </div>
-
-      <div className="flex-1 flex gap-2 min-h-0">
-        {/* Left: Canvas Preview */}
-        <div className="flex-1 flex flex-col bg-[#020617] border border-slate-700 rounded-lg relative overflow-hidden min-h-0">
-          <canvas
-            ref={canvasRef}
-            className="absolute inset-0 w-full h-full block"
-            width={project.width}
-            height={project.height}
-          />
-          <div className="absolute bottom-3 left-3 bg-black/60 backdrop-blur px-3 py-1 rounded text-xs text-slate-400">
-            {formatTime(engineRef.current?.currentTime || 0)} /
-            {formatTime(project.duration)}
-          </div>
-          {/* Controls overlay */}
-          <div className="absolute top-3 right-3 flex gap-2">
-            <button
-              onClick={addLayer}
-              className="bg-slate-800 hover:bg-slate-700 text-white px-3 py-2 rounded text-sm transition border border-slate-600"
-              title="Add Layer"
-            >
-              +
-            </button>
-          </div>
-        </div>
-
-        {/* Right: Timeline + Properties */}
-        <div className="w-[420px] flex flex-col gap-2 min-h-0">
-          {/* Timeline */}
-          <div className="flex-1 min-h-[300px]">
-            <Timeline
-              project={project}
-              selectedLayerId={selectedLayerId}
-              onSelectLayer={setSelectedLayerId}
-              onUpdate={setProject}
+    <section className="animation-studio" role="dialog" aria-modal="true" aria-labelledby="animation-studio-title">
+      <header className="animation-studio__header">
+        <div className="animation-studio__identity">
+          <div className="animation-studio__mark" aria-hidden="true"><Clapperboard size={19} /></div>
+          <div className="animation-studio__title-group">
+            <label className="animation-studio__project-label" htmlFor="animation-project-name">Project</label>
+            <input
+              id="animation-project-name"
+              className="animation-studio__project-name"
+              value={project.name}
+              onChange={(event) => setProject((previous) => ({ ...previous, name: event.target.value }))}
+              aria-labelledby="animation-studio-title"
             />
-          </div>
-
-          {/* Properties Panel */}
-          <div className="h-[280px] bg-slate-800 border border-slate-700 rounded-lg p-4 overflow-y-auto">
-            <h3 className="text-xs font-semibold text-slate-300 mb-3 uppercase tracking-wider">
-              {selectedLayerId ? 'Layer Properties' : 'Select a layer'}
-            </h3>
-            {selectedLayerId && (
-              <>
-                <div className="mb-4">
-                  <label className="text-xs text-slate-500 block mb-1">Name</label>
-                  <input
-                    type="text"
-                    className="w-full bg-slate-900 border border-slate-600 rounded px-2 py-1 text-sm focus:border-orange-500 outline-none"
-                    value={project.layers.find((l) => l.id === selectedLayerId)?.name || ''}
-                    onChange={(e) => {
-                      const layer = project.layers.find((l) => l.id === selectedLayerId);
-                      if (layer) updateLayer(layer.id, { name: e.target.value });
-                    }}
-                  />
-                </div>
-                <div className="mb-4">
-                  <label className="text-xs text-slate-500 block mb-1">Color</label>
-                  <input
-                    type="color"
-                    className="w-full h-8 bg-slate-900 border border-slate-600 rounded cursor-pointer"
-                    value={project.layers.find((l) => l.id === selectedLayerId)?.color || '#ff6b35'}
-                    onChange={(e) => {
-                      const layer = project.layers.find((l) => l.id === selectedLayerId);
-                      if (layer) updateLayer(layer.id, { color: e.target.value });
-                    }}
-                  />
-                </div>
-                <div className="mb-4">
-                  <label className="text-xs text-slate-500 block mb-1">Opacity</label>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.1"
-                    className="w-full accent-orange-500"
-                    value={project.layers.find((l) => l.id === selectedLayerId)?.opacity || 1}
-                    onChange={(e) => {
-                      const layer = project.layers.find((l) => l.id === selectedLayerId);
-                      if (layer) updateLayer(layer.id, { opacity: parseFloat(e.target.value) });
-                    }}
-                  />
-                </div>
-                <button
-                  onClick={() => removeLayer(selectedLayerId)}
-                  className="text-xs text-red-400 hover:text-red-300 underline"
-                >
-                  Remove Layer
-                </button>
-              </>
-            )}
-          </div>
-
-          {/* Audio */}
-          <div className="h-[140px]">
-            <AudioRecorder onAudioRecorded={addAudioTrack} />
+            <span id="animation-studio-title" className="animation-studio__project-meta">
+              {project.width} × {project.height} <span>·</span> {project.fps} fps <span>·</span> {project.duration}s
+            </span>
           </div>
         </div>
-      </div>
 
-      <div className="px-3 py-2 text-xs text-slate-500 bg-slate-800/50 rounded border border-slate-700/50">
-        💡 Click on the timeline to add keyframes. Drag layers in the canvas to position them.
-        Export creates an MP4 with muxed audio using mp4-muxer.
-      </div>
-    </div>
-  );
+        <div className="animation-studio__toolbar" aria-label="Playback and export controls">
+          <button className="animation-button animation-button--play" onClick={() => { engineRef.current?.play(); setIsPlaying(true) }} disabled={isPlaying}>
+            <Play size={15} fill="currentColor" /> <span>Play</span>
+          </button>
+          <button className="animation-button" onClick={() => { engineRef.current?.pause(); setIsPlaying(false) }} disabled={!isPlaying}>
+            <Pause size={15} fill="currentColor" /> <span>Pause</span>
+          </button>
+          <button className="animation-button" onClick={() => { engineRef.current?.stop(); setCurrentTime(0); setIsPlaying(false) }}>
+            <Square size={14} fill="currentColor" /> <span>Stop</span>
+          </button>
+          <span className="animation-studio__toolbar-divider" />
+          <button className="animation-button animation-button--export" onClick={handleExport} disabled={isExporting}>
+            <Download size={15} /> <span>{isExporting ? `Exporting ${Math.round(exportProgress * 100)}%` : 'Export MP4'}</span>
+          </button>
+          <button className="animation-studio__close" onClick={onClose} title="Close animation tab" aria-label="Close animation tab">
+            <X size={19} />
+          </button>
+        </div>
+      </header>
+
+      <main className="animation-studio__workspace">
+        <div className="animation-studio__main-column">
+          <section className="animation-studio__stage-panel" aria-label="Animation preview">
+            <div className="animation-studio__panel-heading">
+              <div><span className="animation-studio__eyebrow">PREVIEW</span><span className="animation-studio__live-dot" /></div>
+              <span className="animation-studio__timecode">{formatTime(currentTime)} <span>/</span> {formatTime(project.duration)}</span>
+            </div>
+            <div className="animation-studio__stage-wrap">
+              <div className="animation-studio__stage" style={{ aspectRatio: `${project.width} / ${project.height}` }}>
+                <canvas ref={canvasRef} width={project.width} height={project.height} aria-label="Animation canvas preview" />
+              </div>
+            </div>
+          </section>
+
+          <Timeline
+            project={project}
+            selectedLayerId={selectedLayerId}
+            onSelectLayer={setSelectedLayerId}
+            onUpdate={setProject}
+            currentTime={currentTime}
+            onSeek={(time) => { engineRef.current?.seek(time); setCurrentTime(time) }}
+          />
+        </div>
+
+        <aside className="animation-studio__sidebar" aria-label="Animation properties">
+          <section className="animation-panel animation-studio__layers-panel">
+            <div className="animation-panel__heading">
+              <div><Layers3 size={15} /><span>Layers</span><span className="animation-count">{project.layers.length}</span></div>
+              <button className="animation-icon-button" onClick={addLayer} title="Add layer" aria-label="Add layer"><Plus size={17} /></button>
+            </div>
+            <div className="animation-layer-list">
+              {project.layers.map((layer) => (
+                <button
+                  className={`animation-layer${selectedLayerId === layer.id ? ' is-selected' : ''}`}
+                  key={layer.id}
+                  onClick={() => setSelectedLayerId(layer.id)}
+                >
+                  <span className="animation-layer__swatch" style={{ background: layer.color }} />
+                  <span className="animation-layer__name">{layer.name}</span>
+                  <span className="animation-layer__type">{layer.type}</span>
+                </button>
+              ))}
+              {project.layers.length === 0 && <p className="animation-empty">Add a layer to start building this scene.</p>}
+            </div>
+          </section>
+
+          <section className="animation-panel animation-studio__properties-panel">
+            <div className="animation-panel__heading"><div><span>Properties</span></div></div>
+            {selectedLayer ? (
+              <div className="animation-properties">
+                <label className="animation-field"><span>Name</span><input value={selectedLayer.name} onChange={(event) => updateLayer(selectedLayer.id, { name: event.target.value })} /></label>
+                <label className="animation-field"><span>Color</span><input className="animation-field__color" type="color" value={selectedLayer.color || '#ff6b35'} onChange={(event) => updateLayer(selectedLayer.id, { color: event.target.value })} /></label>
+                <label className="animation-field"><span>Opacity <b>{Math.round((selectedLayer.opacity ?? 1) * 100)}%</b></span><input type="range" min="0" max="1" step="0.05" value={selectedLayer.opacity ?? 1} onChange={(event) => updateLayer(selectedLayer.id, { opacity: Number(event.target.value) })} /></label>
+                <button className="animation-remove-layer" onClick={() => removeLayer(selectedLayer.id)}>Remove selected layer</button>
+              </div>
+            ) : <p className="animation-empty">Select a layer to edit its properties.</p>}
+          </section>
+
+          <AudioRecorder onAudioRecorded={addAudioTrack} track={project.audioTracks.at(-1)} />
+        </aside>
+      </main>
+
+      <footer className="animation-studio__footer">
+        <span>{selectedLayer ? `Editing ${selectedLayer.name}` : 'No layer selected'}</span>
+        <span>Click a timeline row to add a keyframe · Drag the playhead to preview motion</span>
+        {error && <span className="animation-studio__error" role="alert">{error}</span>}
+      </footer>
+    </section>
+  )
 }

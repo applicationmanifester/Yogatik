@@ -494,6 +494,7 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
         // prompted mode (text JSON protocol) so streamLocal never sees a
         // native `tools` array that breaks the small WebLLM engine.
         toolsEnabled: body.tools !== false && body.use_tools !== false,
+        maxRounds: body.maxRounds ?? null,
         initialToolMode,
         webEnabled: body.use_web_search !== false,
         // A caller (e.g. a sub-agent) can scope tools further via body.disabledTools.
@@ -556,6 +557,7 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
                 body.onCheckpoint?.(cp)
               },
               toolsEnabled: body.tools !== false && body.use_tools !== false,
+              maxRounds: body.maxRounds ?? null,
               initialToolMode: isLocalProvider ? 'prompted' : await getToolMode(pid, fallbackMdl),
               webEnabled: body.use_web_search !== false,
               disabledTools: [...new Set([
