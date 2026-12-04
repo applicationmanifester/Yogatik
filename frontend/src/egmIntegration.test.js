@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { PRESET_AGENTS, YOGATIK_AGENT } from './agents'
+import { PRESET_AGENTS, YOGATIK_AGENT, resolveSubAgents } from './agents'
 import { PRESET_SKILLS } from './skills'
 import { AUTONOMOUS_WORKFLOWS, AWESOME_SKILLS_CATALOG, resolveSkillMentions } from './skillsCatalog'
 import { spawnAgentsTool } from './tools/spawnAgents'
@@ -24,11 +24,12 @@ describe('Elephant-Goldfish Model (EGM) integration', () => {
       'agent_egm_drift',
     ]
     const writeTools = new Set(['fs_write', 'fs_edit', 'fs_replace_content', 'fs_patch', 'spawn_agents'])
+    const selectableSubAgents = new Set(resolveSubAgents(YOGATIK_AGENT))
 
     for (const id of ids) {
       const def = PRESET_AGENTS.find(a => a.id === id)
       expect(def, `Missing preset agent ${id}`).toBeDefined()
-      expect(YOGATIK_AGENT.subAgents).toContain(id)
+      expect(selectableSubAgents).toContain(id)
       for (const t of def.tools) {
         expect(writeTools.has(t), `${id} must be read-only (found ${t})`).toBe(false)
       }

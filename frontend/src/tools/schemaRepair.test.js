@@ -11,8 +11,8 @@ describe('repairToolArguments', () => {
       },
     }
     const repaired = repairToolArguments('web_search', raw, schema)
-    expect(repaired.query).toBe('React 19 release date')
-    expect(repaired.limit).toBe(5)
+    expect(repaired.args.query).toBe('React 19 release date')
+    expect(repaired.args.limit).toBe(5)
   })
 
   it('resolves parameter synonyms and aliases', () => {
@@ -24,8 +24,8 @@ describe('repairToolArguments', () => {
       },
     }
     const repaired = repairToolArguments('code_execute', raw, schema)
-    expect(repaired.code).toBe('console.log("hello")')
-    expect(repaired.path).toBe('/src/main.js')
+    expect(repaired.args.code).toBe('console.log("hello")')
+    expect(repaired.args.path).toBe('/src/main.js')
   })
 
   it('coerces string numbers and booleans to expected schema types', () => {
@@ -38,9 +38,9 @@ describe('repairToolArguments', () => {
       },
     }
     const repaired = repairToolArguments('custom_tool', raw, schema)
-    expect(repaired.is_active).toBe(true)
-    expect(repaired.count).toBe(42)
-    expect(repaired.enabled).toBe(false)
+    expect(repaired.args.is_active).toBe(true)
+    expect(repaired.args.count).toBe(42)
+    expect(repaired.args.enabled).toBe(false)
   })
 
   it('handles array coercion from string or element', () => {
@@ -51,7 +51,7 @@ describe('repairToolArguments', () => {
       },
     }
     const repaired = repairToolArguments('spawn_agents', raw, schema)
-    expect(Array.isArray(repaired.tasks)).toBe(true)
-    expect(repaired.tasks[0].agent).toBe('coder')
+    expect(Array.isArray(repaired.args.tasks)).toBe(true)
+    expect(repaired.args.tasks[0].agent).toBe('coder')
   })
 })
