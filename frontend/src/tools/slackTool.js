@@ -7,7 +7,7 @@ import { WebClient } from '@slack/web-api';
 const clients = new Map();
 
 function getClient(ctx) {
-  const token = ctx?.slackToken || process.env.SLACK_BOT_TOKEN;
+  const token = ctx?.slackToken || globalThis.process?.env?.SLACK_BOT_TOKEN;
   if (!token) {
     throw new Error('SLACK_BOT_TOKEN not configured — set SLACK_BOT_TOKEN env var or pass slackToken in context');
   }

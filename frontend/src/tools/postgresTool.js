@@ -8,7 +8,7 @@ import { Pool } from 'pg';
 const pools = new Map();
 
 function getPool(ctx) {
-  const key = ctx?.databaseUrl || process.env.DATABASE_URL;
+  const key = ctx?.databaseUrl || globalThis.process?.env?.DATABASE_URL;
   if (!key) {
     throw new Error('DATABASE_URL not configured — set DATABASE_URL env var or pass databaseUrl in context');
   }

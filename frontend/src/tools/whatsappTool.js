@@ -21,8 +21,8 @@ export const whatsappTool = {
     },
   },
   execute: async ({ to, message, templateName = null, templateParams = [] }, ctx) => {
-    const accessToken = ctx?.whatsappToken || process.env.WHATSAPP_TOKEN;
-    const phoneNumberId = ctx?.whatsappPhoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID;
+    const accessToken = ctx?.whatsappToken || globalThis.process?.env?.WHATSAPP_TOKEN;
+    const phoneNumberId = ctx?.whatsappPhoneNumberId || globalThis.process?.env?.WHATSAPP_PHONE_NUMBER_ID;
 
     if (!accessToken || !phoneNumberId) {
       throw new Error('WhatsApp Business API credentials not configured — set WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID');

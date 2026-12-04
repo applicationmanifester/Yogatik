@@ -548,6 +548,7 @@ export function LiveView({
 
   const videoRef = useRef(null)
   const sessionRef = useRef(null)
+  const objectMemoryRef = useRef(createSessionObjectMemory())
   const providerSnapshotRef = useRef({ provider, apiKey })
   const turnRef = useRef({ role: null, text: '' })
   const transcriptEndRef = useRef(null)
@@ -1365,7 +1366,7 @@ export function LiveView({
           // [live-memory] Feed detections into session object memory so
           // "the one on the left" resolves spatially across turns.
           try {
-            recordDetections(memory, enriched)
+            recordDetections(objectMemoryRef.current, enriched)
           } catch { /* memory is local — never breaks the HUD */ }
         }
       } catch (err) {

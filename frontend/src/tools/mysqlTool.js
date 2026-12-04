@@ -8,12 +8,12 @@ import mysql from 'mysql2/promise';
 const pools = new Map();
 
 function getPool(ctx) {
-  const url = ctx?.mysqlUrl || process.env.MYSQL_URL;
-  const host = ctx?.mysqlHost || process.env.MYSQL_HOST;
-  const user = ctx?.mysqlUser || process.env.MYSQL_USER;
-  const password = ctx?.mysqlPassword || process.env.MYSQL_PASSWORD;
-  const database = ctx?.mysqlDatabase || process.env.MYSQL_DATABASE;
-  const port = ctx?.mysqlPort || process.env.MYSQL_PORT || 3306;
+  const url = ctx?.mysqlUrl || globalThis.process?.env?.MYSQL_URL;
+  const host = ctx?.mysqlHost || globalThis.process?.env?.MYSQL_HOST;
+  const user = ctx?.mysqlUser || globalThis.process?.env?.MYSQL_USER;
+  const password = ctx?.mysqlPassword || globalThis.process?.env?.MYSQL_PASSWORD;
+  const database = ctx?.mysqlDatabase || globalThis.process?.env?.MYSQL_DATABASE;
+  const port = ctx?.mysqlPort || globalThis.process?.env?.MYSQL_PORT || 3306;
 
   let key;
   if (url) {

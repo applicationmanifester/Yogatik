@@ -91,7 +91,7 @@ import { cleanForSpeech } from '../video/speech'
 // [live-step] Step-by-step mode state machine (Horizon-2 item 8).
 import {
   extractPlan, recognizeStepCommand, createPlanState, dispatchStep,
-  buildStepPrompt, stepLabel, MAX_STEPS,
+  stepLabel,
 } from './stepMode'
 // [live-memory] Session object memory for "the one on the left" references.
 import {
@@ -801,16 +801,16 @@ export function createCascadeSession({
    * Emits a status event and speaks the machine's spoken feedback.
    */
   function handleStepCommand(cmd) {
-    if (!stepPlanState) return
-    const event = dispatchStep(stepPlanState, cmd)
+    if (!planState) return
+    const event = dispatchStep(planState, cmd)
     emit({
       type: 'status',
-      text: `Step ${stepPlanState.index + 1} of ${stepPlanState.total} — ${event.action}`,
+      text: `Step ${planState.index + 1} of ${planState.total} — ${event.action}`,
     })
     if (event.action === 'complete') {
       emit({ type: 'status', text: 'Plan complete! What would you like to do next?' })
-      stepPlanState = null
-      stepPlanText = ''
+      planState = null
+      planSteps = []
     }
     speak(event.spoken || '')
   }
@@ -822,13 +822,13 @@ export function createCascadeSession({
    */
   function setStepPlan(steps) {
     if (!steps || steps.length < 2) return
-    stepPlanState = createPlanState({ steps })
-    stepPlanText = buildStepPrompt({ steps }, stepPlanState.index)
+    planSteps = steps
+    planState = createPlanState({ steps })
     emit({
       type: 'status',
       text: `Plan loaded — ${steps.length} steps. Say "next" to begin.`,
     })
-    speak(`I've got a ${steps.length}-step plan for you. Say "next" when you're ready to begin.`)
+    speak(`I've got a ${planState.total}-step plan for you. Say "next" when you're ready to begin.`)
   }
 
   /**

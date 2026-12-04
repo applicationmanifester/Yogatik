@@ -8,8 +8,8 @@ import twilio from 'twilio';
 const clients = new Map();
 
 function getClient(ctx) {
-  const accountSid = ctx?.twilioAccountSid || process.env.TWILIO_ACCOUNT_SID;
-  const authToken = ctx?.twilioAuthToken || process.env.TWILIO_AUTH_TOKEN;
+  const accountSid = ctx?.twilioAccountSid || globalThis.process?.env?.TWILIO_ACCOUNT_SID;
+  const authToken = ctx?.twilioAuthToken || globalThis.process?.env?.TWILIO_AUTH_TOKEN;
   if (!accountSid || !authToken) {
     throw new Error('TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN not configured — set env vars or pass in context');
   }

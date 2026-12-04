@@ -20,7 +20,7 @@ export function buildSandboxedCommand(tier, command, options = {}) {
     throw new Error('Command must be a non-empty string');
   }
   const {
-    workspaceDir = process.cwd?.() || '.',
+    workspaceDir = globalThis.process?.cwd?.() || '.',
     image = 'alpine:3.20',
     network = false,
     distro = '',

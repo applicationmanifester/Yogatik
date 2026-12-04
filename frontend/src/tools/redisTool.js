@@ -8,7 +8,7 @@ import Redis from 'ioredis';
 const clients = new Map();
 
 function getClient(ctx) {
-  const url = ctx?.redisUrl || process.env.REDIS_URL;
+  const url = ctx?.redisUrl || globalThis.process?.env?.REDIS_URL;
   if (!url) {
     throw new Error('REDIS_URL not configured — set REDIS_URL env var or pass redisUrl in context');
   }

@@ -8,7 +8,7 @@ import { MongoClient } from 'mongodb';
 const clients = new Map();
 
 function getClient(ctx) {
-  const uri = ctx?.mongodbUri || process.env.MONGODB_URI;
+  const uri = ctx?.mongodbUri || globalThis.process?.env?.MONGODB_URI;
   if (!uri) {
     throw new Error('MONGODB_URI not configured — set MONGODB_URI env var or pass mongodbUri in context');
   }

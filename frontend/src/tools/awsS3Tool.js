@@ -9,9 +9,9 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 const clients = new Map();
 
 function getClient(ctx) {
-  const accessKeyId = ctx?.awsAccessKeyId || process.env.AWS_ACCESS_KEY_ID;
-  const secretAccessKey = ctx?.awsSecretAccessKey || process.env.AWS_SECRET_ACCESS_KEY;
-  const region = ctx?.awsRegion || process.env.AWS_REGION;
+  const accessKeyId = ctx?.awsAccessKeyId || globalThis.process?.env?.AWS_ACCESS_KEY_ID;
+  const secretAccessKey = ctx?.awsSecretAccessKey || globalThis.process?.env?.AWS_SECRET_ACCESS_KEY;
+  const region = ctx?.awsRegion || globalThis.process?.env?.AWS_REGION;
   if (!accessKeyId || !secretAccessKey || !region) {
     throw new Error('AWS credentials not configured — set AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION');
   }
@@ -46,7 +46,7 @@ export const awsS3Tool = {
   },
   execute: async ({ action, bucket, key, body, contentType = 'application/octet-stream', expiresIn = 3600, prefix = '', maxKeys = 1000 }, ctx) => {
     const client = getClient(ctx);
-    const Bucket = bucket || process.env.AWS_S3_BUCKET;
+    const Bucket = bucket || globalThis.process?.env?.AWS_S3_BUCKET;
     if (!Bucket) throw new Error('S3 bucket not specified');
 
     switch (action) {
@@ -55,7 +55,7 @@ export const awsS3Tool = {
         if (body === undefined) throw new Error('body is required for upload');
         const cmd = new PutObjectCommand({ Bucket, Key: key, Body: body, ContentType: contentType });
         await client.send(cmd);
-        return { success: true, bucket, key, url: `https://${Bucket}.s3.${process.env.AWS_REGION}.amazonaws.com/${key}` };
+        return { success: true, bucket, key, url: `https://${Bucket}.s3.${globalThis.process?.env?.AWS_REGION}.amazonaws.com/${key}` };
       }
       case 'download': {
         if (!key) throw new Error('key is required for download');

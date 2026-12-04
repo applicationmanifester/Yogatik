@@ -12,9 +12,9 @@ export const SCOPES = [
 
 export function getGmailClient(ctx) {
   const oauth2Client = new google.auth.OAuth2(
-    process.env.GMAIL_CLIENT_ID,
-    process.env.GMAIL_CLIENT_SECRET,
-    process.env.GMAIL_REDIRECT_URI || 'urn:ietf:wg:oauth:2.0:oob'
+    globalThis.process?.env?.GMAIL_CLIENT_ID,
+    globalThis.process?.env?.GMAIL_CLIENT_SECRET,
+    globalThis.process?.env?.GMAIL_REDIRECT_URI || 'urn:ietf:wg:oauth:2.0:oob'
   );
   if (ctx?.gmailTokens) {
     oauth2Client.setCredentials(ctx.gmailTokens);
@@ -24,9 +24,9 @@ export function getGmailClient(ctx) {
 
 export function getCalendarClient(ctx) {
   const oauth2Client = new google.auth.OAuth2(
-    process.env.GMAIL_CLIENT_ID,
-    process.env.GMAIL_CLIENT_SECRET,
-    process.env.GMAIL_REDIRECT_URI || 'urn:ietf:wg:oauth:2.0:oob'
+    globalThis.process?.env?.GMAIL_CLIENT_ID,
+    globalThis.process?.env?.GMAIL_CLIENT_SECRET,
+    globalThis.process?.env?.GMAIL_REDIRECT_URI || 'urn:ietf:wg:oauth:2.0:oob'
   );
   if (ctx?.gmailTokens) {
     oauth2Client.setCredentials(ctx.gmailTokens);
@@ -36,9 +36,9 @@ export function getCalendarClient(ctx) {
 
 export function getAuthUrl() {
   const oauth2Client = new google.auth.OAuth2(
-    process.env.GMAIL_CLIENT_ID,
-    process.env.GMAIL_CLIENT_SECRET,
-    process.env.GMAIL_REDIRECT_URI || 'urn:ietf:wg:oauth:2.0:oob'
+    globalThis.process?.env?.GMAIL_CLIENT_ID,
+    globalThis.process?.env?.GMAIL_CLIENT_SECRET,
+    globalThis.process?.env?.GMAIL_REDIRECT_URI || 'urn:ietf:wg:oauth:2.0:oob'
   );
   return oauth2Client.generateAuthUrl({
     access_type: 'offline',
@@ -49,9 +49,9 @@ export function getAuthUrl() {
 
 export async function getTokensFromCode(code) {
   const oauth2Client = new google.auth.OAuth2(
-    process.env.GMAIL_CLIENT_ID,
-    process.env.GMAIL_CLIENT_SECRET,
-    process.env.GMAIL_REDIRECT_URI || 'urn:ietf:wg:oauth:2.0:oob'
+    globalThis.process?.env?.GMAIL_CLIENT_ID,
+    globalThis.process?.env?.GMAIL_CLIENT_SECRET,
+    globalThis.process?.env?.GMAIL_REDIRECT_URI || 'urn:ietf:wg:oauth:2.0:oob'
   );
   const { tokens } = await oauth2Client.getToken(code);
   return tokens;

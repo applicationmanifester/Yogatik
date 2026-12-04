@@ -5,6 +5,13 @@
  */
 import { getGmailClient } from './gmailOAuth.js';
 
+function toBase64UrlUtf8(value) {
+  const bytes = new TextEncoder().encode(String(value));
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
 export const gmailTool = {
   schema: {
     type: 'function',
@@ -36,11 +43,7 @@ export const gmailTool = {
     ];
     const rawEmail = emailLines.join('\n').trim();
 
-    const encoded = Buffer.from(rawEmail)
-      .toString('base64')
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '');
+    const encoded = toBase64UrlUtf8(rawEmail);
 
     const res = await gmail.users.messages.send({
       userId: 'me',

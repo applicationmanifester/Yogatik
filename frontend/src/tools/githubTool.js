@@ -6,8 +6,15 @@ import { Octokit } from '@octokit/rest';
 
 const clients = new Map();
 
+function toBase64Utf8(value) {
+  const bytes = new TextEncoder().encode(String(value));
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
 function getClient(ctx) {
-  const token = ctx?.githubToken || process.env.GITHUB_TOKEN;
+  const token = ctx?.githubToken || globalThis.process?.env?.GITHUB_TOKEN;
   if (!token) {
     throw new Error('GITHUB_TOKEN not configured — set GITHUB_TOKEN env var or pass githubToken in context');
   }
@@ -76,7 +83,7 @@ export const githubTool = {
       }
       case 'create_file': {
         if (!owner || !repo || !path || !body) throw new Error('owner, repo, path, body required for create_file');
-        const res = await octokit.repos.createOrUpdateFileContents({ owner, repo, path, message, content: Buffer.from(body).toString('base64'), branch });
+        const res = await octokit.repos.createOrUpdateFileContents({ owner, repo, path, message, content: toBase64Utf8(body), branch });
         return { success: true, commit: res.data.commit.sha, url: res.data.content.html_url };
       }
       case 'list_issues': {

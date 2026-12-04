@@ -9,8 +9,8 @@ import crypto from 'crypto';
 const instances = new Map();
 
 function getInstance(ctx) {
-  const keyId = ctx?.razorpayKeyId || process.env.RAZORPAY_KEY_ID;
-  const keySecret = ctx?.razorpayKeySecret || process.env.RAZORPAY_KEY_SECRET;
+  const keyId = ctx?.razorpayKeyId || globalThis.process?.env?.RAZORPAY_KEY_ID;
+  const keySecret = ctx?.razorpayKeySecret || globalThis.process?.env?.RAZORPAY_KEY_SECRET;
   if (!keyId || !keySecret) {
     throw new Error('Razorpay credentials not configured — set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET');
   }
@@ -64,7 +64,7 @@ export const razorpayTool = {
       case 'verify_signature': {
         if (!orderId || !paymentId || !razorpaySignature) throw new Error('orderId, paymentId, razorpaySignature required');
         const body = orderId + '|' + paymentId;
-        const expected = crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET).update(body).digest('hex');
+        const expected = crypto.createHmac('sha256', globalThis.process?.env?.RAZORPAY_KEY_SECRET).update(body).digest('hex');
         return { success: true, valid: expected === razorpaySignature };
       }
       default:

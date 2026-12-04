@@ -7,11 +7,11 @@ import nodemailer from 'nodemailer';
 const transporters = new Map();
 
 function getTransporter(ctx) {
-  const host = ctx?.smtpHost || process.env.SMTP_HOST;
-  const port = ctx?.smtpPort ? Number(ctx.smtpPort) : process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : 587;
-  const user = ctx?.smtpUser || process.env.SMTP_USER;
-  const pass = ctx?.smtpPass || process.env.SMTP_PASS;
-  const secure = ctx?.smtpSecure !== undefined ? ctx.smtpSecure : process.env.SMTP_SECURE === 'true';
+  const host = ctx?.smtpHost || globalThis.process?.env?.SMTP_HOST;
+  const port = ctx?.smtpPort ? Number(ctx.smtpPort) : globalThis.process?.env?.SMTP_PORT ? Number(globalThis.process?.env?.SMTP_PORT) : 587;
+  const user = ctx?.smtpUser || globalThis.process?.env?.SMTP_USER;
+  const pass = ctx?.smtpPass || globalThis.process?.env?.SMTP_PASS;
+  const secure = ctx?.smtpSecure !== undefined ? ctx.smtpSecure : globalThis.process?.env?.SMTP_SECURE === 'true';
   if (!host || !user || !pass) {
     throw new Error('SMTP credentials not configured — set SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS');
   }
@@ -47,7 +47,7 @@ export const smtpTool={
   execute : async ({to , from , subject , text , html , cc , bcc , replyTo}, ctx)=>{
     const transporter=getTransporter(ctx);
     const info=await transporter.sendMail({
-      from : from || process.env.SMTP_USER,
+      from : from || globalThis.process?.env?.SMTP_USER,
       to,
       subject,
       ...(text?{text}:{}),
