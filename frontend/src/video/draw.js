@@ -620,7 +620,7 @@ export function paintFrame(ctx, spec, { scene, t, alpha, prev }, mouth, group) {
       paintSceneLayer(tCtx, spec, scene, t, mouth, group)
       tCtx.restore()
 
-      const tr = spec.transition || 'fade'
+      const tr = scene.transition || spec.transition || 'fade'
       const p = ease.out(alpha)
       if (tr === 'slide-left') {
         ctx.drawImage(spec._transitionCanvas, W * (1 - p), 0)

@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '39.0.0'
+export const APP_VERSION = '40.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 39.0.0 — Creative Media Production'
+export const APP_CODENAME = 'Yogatik 40.0.0 — Animation Studio Production'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,33 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "40.0.0",
+    "title": "Yogatik 40.0.0: Animation Studio Production",
+    "date": "December 5, 2026",
+    "codename": "Animation Studio Production",
+    "isLatest": true,
+    "highlights": [
+      ["Animation Studio", "Plan characters and shots, keep portable projects, preview timed animatics, and review generated takes."],
+      ["ComfyUI Shot Workflow", "Inspect desktop ComfyUI readiness, render approved takes, cancel jobs, and retain completed output."],
+      ["Reference and Audio Finishing", "Embed character/storyboard references and mix dialogue-aware audio with ducked music and ambience."]
+    ],
+    "sections": [
+      {
+        "category": "Creative Production",
+        "items": [
+          { "title": "Portable Animation Projects", "description": "Save and share character bibles, storyboard references, shot plans, and take history." },
+          { "title": "Shot Review and Render Control", "description": "Preview timed storyboards, inspect ComfyUI readiness, render approved shots, and cancel safely." },
+          { "title": "Audio Finishing", "description": "Record and mix tracks with dialogue-aware music and ambience ducking." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "39.0.0",
     "title": "Yogatik 39.0.0: Coordinated Animation, Video & Audio",
     "date": "December 5, 2026",
     "codename": "Creative Media Production",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["ComfyUI Video and Audio", "Connect local ComfyUI motion workflows and generated audio tracks to a single narrated video render."],
       ["Generated Soundtracks", "Create original soundtrack prompts with the local MusicGen or Stable Audio service, mixed and ducked under narration."],

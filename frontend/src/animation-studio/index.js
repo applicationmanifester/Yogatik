@@ -2,7 +2,7 @@
 // Yogatik Animation Studio — Barrel Export
 // ============================================================================
 
-export { createProject, createLayer, createAudioTrack, interpolate, sampleKeyframes } from './AnimationEngine.js';
+export { createProject, createLayer, createAudioTrack, interpolate, sampleKeyframes, serializeProject, deserializeProject } from './AnimationEngine.js';
 export { default as AnimationEngine } from './AnimationEngine.js';
 export { default as Timeline } from './Timeline.jsx';
 export { default as AudioRecorder } from './AudioRecorder.jsx';

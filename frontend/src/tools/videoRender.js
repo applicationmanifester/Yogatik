@@ -160,13 +160,17 @@ function motionPerformanceDirection(scene, characters, startProgress, endProgres
     const character = (characters || []).find(item => item.id === actor.character_id)
     const name = character?.name || actor.label || actor.character_id || actor.id || 'Actor'
     const keyframes = [...(actor.keyframes || [])]
-      .filter(frame => frame.action || frame.pose || frame.expression || frame.facing)
+      .filter(frame => frame.action || frame.pose || frame.expression || frame.facing || frame.arc_stage)
       .sort((a, b) => (Number(a.t) || 0) - (Number(b.t) || 0))
     const active = keyframes.reduce((result, frame) => (Number(frame.t) || 0) <= startProgress ? frame : result, null)
+    const arcStage = active?.arc_stage || actor.arc_stage
+    const arc = character?.arc
+    const arcDirection = typeof arc === 'string' ? arc : (arcStage && arc && typeof arc === 'object' ? arc[arcStage] : '')
     const current = [
       (active?.action || actor.action || active?.pose || actor.pose || character?.pose) && `action: ${active?.action || actor.action || active?.pose || actor.pose || character?.pose}`,
       (active?.expression || actor.expression || character?.expression) && `emotion: ${active?.expression || actor.expression || character?.expression}`,
       (active?.facing || actor.facing || character?.facing) && `facing ${active?.facing || actor.facing || character?.facing}`,
+      arcStage && `character arc stage: ${arcStage}${arcDirection ? ` (${arcDirection})` : ''}`,
     ].filter(Boolean).join(', ')
     const beats = keyframes.filter(frame => {
       const progress = Math.max(0, Math.min(1, Number(frame.t) || 0))
@@ -177,6 +181,7 @@ function motionPerformanceDirection(scene, characters, startProgress, endProgres
         frame.pose && `pose: ${frame.pose}`,
         frame.expression && `emotion: ${frame.expression}`,
         frame.facing && `facing ${frame.facing}`,
+        frame.arc_stage && `character arc stage: ${frame.arc_stage}`,
       ].filter(Boolean).join(', ')
       const progress = Math.round(((Number(frame.t) - startProgress) / Math.max(1e-6, endProgress - startProgress)) * 100)
       return `${progress}% through this clip: ${direction}`
@@ -184,6 +189,48 @@ function motionPerformanceDirection(scene, characters, startProgress, endProgres
     return [current && `${name} — ${current}`, beats.length && `${name} performance beats: ${beats.join('; ')}`]
       .filter(Boolean).join('. ')
   }).filter(Boolean)
+}
+
+function characterDesignPrompt(character) {
+  const name = character.name || character.id || 'Character'
+  const look = [
+    character.visual_description,
+    character.design_lock && `fixed design: ${character.design_lock}`,
+    character.silhouette && `silhouette: ${character.silhouette}`,
+    character.palette && `palette: ${character.palette}`,
+    character.costume && `costume: ${character.costume}`,
+    character.skinColor && `skin ${character.skinColor}`,
+    character.eyeColor && `${character.eyeColor} eyes`,
+    character.hairStyle && `${character.hairStyle} hair`,
+    character.hairColor && `${character.hairColor} hair color`,
+    character.clothingColor && `main clothing color ${character.clothingColor}`,
+    character.pantsColor && `trousers ${character.pantsColor}`,
+    character.shoeColor && `shoes ${character.shoeColor}`,
+    character.accessory && `signature accessory ${character.accessory}`,
+  ].filter(Boolean).join('; ')
+  const story = [
+    character.role && `role: ${character.role}`,
+    character.motivation && `motivation: ${character.motivation}`,
+    character.flaw && `flaw: ${character.flaw}`,
+  ].filter(Boolean).join('; ')
+  return `${name}${look ? ` — ${look}` : ''}${story ? ` (${story})` : ''}`
+}
+
+function storyBiblePrompt(storyBible = {}) {
+  if (!storyBible || typeof storyBible !== 'object') return ''
+  const motifs = Array.isArray(storyBible.visual_motifs) ? storyBible.visual_motifs.join(', ') : storyBible.visual_motifs
+  return [
+    storyBible.premise && `Story premise: ${storyBible.premise}.`,
+    storyBible.theme && `Underlying theme: ${storyBible.theme}.`,
+    storyBible.tone && `Emotional tone: ${storyBible.tone}.`,
+    storyBible.world_rules && `World rules: ${storyBible.world_rules}.`,
+    motifs && `Recurring visual motifs: ${motifs}.`,
+  ].filter(Boolean).join(' ')
+}
+
+function animationStylePrompt(style) {
+  if (style !== 'anime') return ''
+  return 'Anime film direction: carefully modelled character faces with clean expressive eyes, consistent facial proportions and costume details; confident ink contours, controlled cel shading with a distinct light and shadow shape, atmospheric perspective, hand-painted environmental detail, cinematic composition, motivated camera movement, and expressive pose silhouettes. Keep the cast on-model across every frame; avoid generic 3D plastic rendering, text, logos and abrupt pose changes.'
 }
 
 function animationVisualQualityNote(scenes) {
@@ -628,22 +675,52 @@ export const videoRenderTool = {
       'titles, bullet slides, images with Ken Burns motion, split layouts, numbered steps, and animated bar charts, with cross-dissolves and spoken narration. ' +
       'Uses local ComfyUI for generated motion by default; paid Fal Kling generation is available only when explicitly selected. IMPORTANT: When the user asks for an animation, cartoon, motion scene, or physics simulation ' +
       '(e.g. bouncing balls, rockets, planets, walking characters), use scene type "animation" with environment, actors, and particles — do NOT just make PPT bullet slides. ' +
-      'Give each scene a "narration" line and it is spoken by an on-device voice, subtitled, and stretched to fit.',
+      'For character-led stories, build a compact story_bible, a recurring cast with locked designs and character arcs, then scene-by-scene dramatic beats, emotional turns, and continuity notes. Give characters dialogue lines with character_id so each character keeps their own on-device voice; narration can accompany dialogue. Use shot-appropriate per-scene transitions instead of repeating one effect. ComfyUI supplies image/video generation; report clearly when only still-image motion is available.',
     parameters: {
       type: 'object',
       properties: {
+        story_bible: {
+          type: 'object',
+          description: 'Story continuity anchor used in every generated ComfyUI shot. Keep it concise and concrete.',
+          properties: {
+            premise: { type: 'string' },
+            theme: { type: 'string' },
+            tone: { type: 'string' },
+            world_rules: { type: 'string' },
+            visual_motifs: { type: 'array', items: { type: 'string' } },
+          },
+        },
         characters: {
           type: 'array',
-          description: 'Define recurring cast once here. Every character needs a stable id and visual appearance; scenes reference them with actors[].character_id. Per-scene actors may override pose, expression, position and keyframes while retaining the character design.',
+          description: 'Cast bible: define each recurring character once with an immutable visual design, story role, motivation, arc, and voice. Reuse the stable id in every scene actor and dialogue line.',
           items: {
             type: 'object',
             properties: {
               id: { type: 'string' },
               name: { type: 'string', description: 'Display name used in shot directions.' },
-              visual_description: { type: 'string', description: 'Stable character appearance for text-to-video shot prompts.' },
+              role: { type: 'string' },
+              motivation: { type: 'string' },
+              flaw: { type: 'string' },
+              visual_description: { type: 'string', description: 'Detailed stable anime character appearance: age range, face, body type, hair, costume, silhouette, materials and signature details.' },
+              design_lock: { type: 'string', description: 'Unchanging visual identity constraints; the ComfyUI prompt repeats these for every shot.' },
+              silhouette: { type: 'string' },
+              palette: { type: 'string' },
+              costume: { type: 'string' },
+              arc: {
+                type: 'object',
+                description: 'Character growth beats. Actors select the applicable arc_stage in each scene.',
+                properties: {
+                  setup: { type: 'string' },
+                  pressure: { type: 'string' },
+                  turning_point: { type: 'string' },
+                  resolution: { type: 'string' },
+                },
+              },
               reference_image_url: { type: 'string', description: 'Optional character reference image. Hunyuan Video 1.5 can use it to anchor the first shot for this character.' },
+              voice: { type: 'string', enum: Object.keys(VOICES), description: 'Stable Kokoro voice assigned to this character; give the cast distinct voices unless the story intentionally shares one.' },
+              voice_speed: { type: 'number', description: 'Character-specific delivery rate, 0.6–1.5.' },
               shape: { type: 'string', enum: ['character', 'stickFigure'], description: 'Use character for a detailed illustrated person.' },
-              skinColor: { type: 'string' }, hairColor: { type: 'string' }, hairStyle: { type: 'string', enum: ['short', 'long', 'curly'] },
+              skinColor: { type: 'string' }, eyeColor: { type: 'string' }, blushColor: { type: 'string' }, hairColor: { type: 'string' }, hairStyle: { type: 'string', enum: ['short', 'long', 'curly'] },
               clothingColor: { type: 'string' }, pantsColor: { type: 'string' }, shoeColor: { type: 'string' }, accentColor: { type: 'string' },
               accessory: { type: 'string', enum: ['glasses', 'hat'] }, size: { type: 'number' },
               pose: { type: 'string', enum: ['stand', 'walk', 'run', 'wave', 'jump', 'crouch', 'sit', 'point', 'reach', 'think', 'cheer', 'fall', 'dance'], description: 'Default pose unless a scene actor overrides it.' },
@@ -675,7 +752,27 @@ export const videoRenderTool = {
                 type: 'string',
                 description: 'Spoken narration for this scene. Long text is automatically chunked at sentence boundaries. Plain prose, no markdown.',
               },
+              dialogue: {
+                type: 'array',
+                description: 'Ordered character dialogue. The character_id selects the character’s stable voice; narration, if present, plays first. Dialogue is subtitled and lip-synced to the matching Canvas actor.',
+                items: {
+                  type: 'object',
+                  properties: {
+                    character_id: { type: 'string', description: 'Must match a character in the top-level characters array.' },
+                    text: { type: 'string', description: 'One concise spoken line. Avoid embedding the speaker name in the text.' },
+                    voice: { type: 'string', enum: Object.keys(VOICES), description: 'Optional line-level voice override; otherwise use the character’s voice.' },
+                    speed: { type: 'number', description: 'Optional line-level speed override, 0.6–1.5.' },
+                    pause_after: { type: 'number', description: 'Silence after this line in seconds (default 0.24).' },
+                  },
+                  required: ['character_id', 'text'],
+                },
+              },
               visual_prompt: { type: 'string', description: 'What should visibly happen in this scene. Prefer this for visual direction; it also enables compatible motion-video generation.' },
+              story_beat: { type: 'string', description: 'The specific change or decision this scene contributes to the story arc.' },
+              emotional_turn: { type: 'string', description: 'How the character’s emotional state changes from the start to end of this shot.' },
+              continuity_notes: { type: 'string', description: 'Visual/action state carried in from the previous shot and handed to the next shot.' },
+              transition: { type: 'string', enum: TRANSITION_TYPES, description: 'Optional transition into this scene; overrides the project-wide transition for this seam.' },
+              transition_duration: { type: 'number', description: 'Optional transition duration in seconds (0–1); otherwise use the project-wide fade.' },
               voice: { type: 'string', enum: Object.keys(VOICES), description: 'Optional per-scene voice override for multi-speaker videos' },
               speed: { type: 'number', description: 'Optional per-scene speaking speed (0.6-1.5)' },
               reveal: { type: 'string', enum: ['fade', 'typewriter', 'word'], description: 'Text reveal animation: fade (default), typewriter (characters print), or word (words pop in one by one)' },
@@ -702,7 +799,7 @@ export const videoRenderTool = {
               metric: { type: 'string' },
               label: { type: 'string' },
               environment: { type: 'string', enum: ['space', 'sky', 'ground', 'grid', 'stage', 'underwater', 'city', 'cafe', 'mountains', 'sunset', 'forest', 'chalkboard'], description: 'Layered illustrated setting; inferred from a descriptive visual_prompt when omitted.' },
-              style: { type: 'string', enum: ANIMATION_STYLES, description: 'Visual rendering style (flat, neon, cartoon, blueprint, retro, sketch)' },
+              style: { type: 'string', enum: ANIMATION_STYLES, description: 'Visual rendering style (anime, flat, neon, cartoon, blueprint, retro, sketch)' },
               gravity: { type: 'number', description: 'Gravity in px/s^2 for physics actors (default 980)' },
               particles: {
                 type: 'object',
@@ -736,12 +833,13 @@ export const videoRenderTool = {
                     pose: { type: 'string', enum: ['stand', 'walk', 'run', 'wave', 'jump', 'crouch', 'sit', 'point', 'reach', 'think', 'cheer', 'fall', 'dance'], description: 'Character body action. jump, crouch, sit, point, reach, think, cheer, fall and dance are available alongside stand, walk, run and wave.' },
                     facing: { type: 'string', enum: ['left', 'right'] },
                     expression: { type: 'string', enum: ['neutral', 'smile', 'talk', 'sad', 'worried', 'angry', 'surprised'], description: 'Character emotion; a keyframe can change it during the scene.' },
+                    arc_stage: { type: 'string', enum: ['setup', 'pressure', 'turning_point', 'resolution'], description: 'Which defined character arc beat this performance expresses.' },
                     accessory: { type: 'string', enum: ['glasses', 'hat'] },
                     label: { type: 'string' },
                     text: { type: 'string' },
                     rings: { type: 'boolean' },
                     trail: { type: 'boolean' },
-                    lipsync: { type: 'boolean', description: 'Drive a mouth on this actor from the scene narration (works best on stickFigure / character shapes)' },
+                    lipsync: { type: 'boolean', description: 'Drive this actor’s mouth from narration or character dialogue; matching dialogue actors are lip-synced automatically.' },
                     physics: { type: 'boolean' },
                     vx: { type: 'number' },
                     vy: { type: 'number' },
@@ -760,6 +858,7 @@ export const videoRenderTool = {
                           pose: { type: 'string', enum: ['stand', 'walk', 'run', 'wave', 'jump', 'crouch', 'sit', 'point', 'reach', 'think', 'cheer', 'fall', 'dance'] },
                           expression: { type: 'string', enum: ['neutral', 'smile', 'talk', 'sad', 'worried', 'angry', 'surprised'] },
                           facing: { type: 'string', enum: ['left', 'right'] },
+                          arc_stage: { type: 'string', enum: ['setup', 'pressure', 'turning_point', 'resolution'] },
                           accessory: { type: 'string', enum: ['glasses', 'hat'] },
                         },
                       },
@@ -888,7 +987,7 @@ export const videoRenderTool = {
         style: {
           type: 'string',
           enum: ANIMATION_STYLES,
-          description: `Default visual rendering style for animation scenes (${ANIMATION_STYLES.join(', ')}).`,
+          description: `Default visual rendering style for animation scenes (${ANIMATION_STYLES.join(', ')}). Choose anime for expressive cel-shaded characters, cinematic staging, rich environments and character-focused shots.`,
         },
         transition: { type: 'string', enum: TRANSITION_TYPES, description: 'Scene transition: fade (cross-dissolve, default), cut, slide-left, slide-up, wipe, zoom, circle-wipe, glitch' },
         vignette: { type: 'boolean', description: 'Subtle cinematic edge darkening. Default true.' },
@@ -902,6 +1001,13 @@ export const videoRenderTool = {
         narrate: { type: 'boolean', description: 'Set false to render silent even if scenes have narration' },
         music_prompt: { type: 'string', description: 'Optional prompt for a locally generated original soundtrack (for example, cinematic orchestral adventure with warm strings, 95 BPM). Uses the configured local MusicGen/Stable Audio service when available and is ducked under narration.' },
         audio_media_id: { type: 'string', description: 'Optional saved audio media_id, such as an audio_asset returned from comfy_workflow. The audio is mixed into this video.' },
+        audio_tracks: {
+          type: 'array',
+          description: 'Optional editor-owned audio tracks with embedded audio data URLs, timeline offsets, gain, and role. Used by Animation Studio exports.',
+          items: { type: 'object', properties: {
+            data_url: { type: 'string' }, start_seconds: { type: 'number' }, gain: { type: 'number' }, role: { type: 'string', enum: ['music', 'dialogue', 'effects', 'ambience'] }, name: { type: 'string' },
+          }, required: ['data_url'] },
+        },
         audio_workflow: { type: 'object', description: 'Optional ComfyUI API-format workflow that generates audio. Its audio output is mixed into the rendered video.' },
         audio_inputs: { type: 'object', description: 'Optional ComfyUI node input overrides for audio_workflow, keyed by node ID.' },
         soundtrack: {
@@ -916,6 +1022,27 @@ export const videoRenderTool = {
 
   async execute(args, { signal, onProgress, continuityImages: sharedContinuityImages } = {}) {
     args = prepareVideoScenePrompts(args)
+    const characterIds = new Set((args.characters || []).map(character => character.id))
+    for (const [sceneIndex, scene] of (args.scenes || []).entries()) {
+      if (scene.dialogue != null && !Array.isArray(scene.dialogue)) {
+        return { success: false, error: `Scene ${sceneIndex + 1}: dialogue must be an array of {character_id, text} lines.` }
+      }
+      for (const line of scene.dialogue || []) {
+        if (!characterIds.has(line?.character_id)) {
+          return { success: false, error: `Scene ${sceneIndex + 1} dialogue references unknown character_id "${line?.character_id || ''}". Define it in characters[].` }
+        }
+      }
+      const dialogueSpeakers = new Set((scene.dialogue || []).map(line => line.character_id))
+      if (Array.isArray(scene.actors) && dialogueSpeakers.size) {
+        scene.actors = scene.actors.map(actor => dialogueSpeakers.has(actor?.character_id) ? { ...actor, lipsync: true } : actor)
+      }
+    }
+    const speakingCharacterIds = [...new Set((args.scenes || []).flatMap(scene => (scene.dialogue || []).map(line => line.character_id)))]
+    const voiceChoices = Object.keys(VOICES)
+    for (const [index, characterId] of speakingCharacterIds.entries()) {
+      const character = (args.characters || []).find(item => item.id === characterId)
+      if (character && !character.voice) character.voice = voiceChoices[index % voiceChoices.length] || DEFAULT_VOICE
+    }
     // ─── Narration first: the voice decides how long each scene must be ───
     // Rendering to a fixed duration and hoping the line fits is how you get a
     // sentence cut in half at the cut.
@@ -935,7 +1062,7 @@ export const videoRenderTool = {
       import('../video/lipSync'),
     ])
     const wantsSpeech = args.narrate !== false &&
-      (args.scenes || []).some(s => cleanForSpeech(s?.narration))
+      (args.scenes || []).some(s => cleanForSpeech(s?.narration) || (Array.isArray(s?.dialogue) && s.dialogue.some(line => cleanForSpeech(line?.text))))
     let clips = []
     let voiceError = null
     const warnings = []
@@ -963,13 +1090,19 @@ export const videoRenderTool = {
       for (const [index, scene] of generatedShots.entries()) {
         if (signal?.aborted) break
         onProgress?.(`Generating motion shot ${index + 1} of ${generatedShots.length}`)
-        const castRefs = (args.characters || [])
-          .filter(character => (scene.actors || []).some(actor => actor.character_id === character.id))
-          .map(character => `${character.name || character.id}: ${character.visual_description || [character.hairStyle && `${character.hairStyle} hair`, character.hairColor && `${character.hairColor} hair`, character.skinColor && `${character.skinColor} skin`, character.clothingColor && `${character.clothingColor} clothing`, character.accessory].filter(Boolean).join(', ')}`)
-          .filter(value => !value.endsWith(': '))
+        const matchingCharacters = (args.characters || []).filter(character => (scene.actors || []).some(actor => actor.character_id === character.id))
+        const castRefs = matchingCharacters.map(characterDesignPrompt)
+        const storyPrompt = [
+          storyBiblePrompt(args.story_bible),
+          scene.story_beat && `Dramatic beat: ${scene.story_beat}.`,
+          scene.emotional_turn && `Emotional turn in this shot: ${scene.emotional_turn}.`,
+          scene.continuity_notes && `Continuity: ${scene.continuity_notes}.`,
+        ].filter(Boolean).join(' ')
         const prompt = [
           scene.motion_prompt,
-          castRefs.length ? `Character identity: ${castRefs.join('; ')}. Preserve each character's face, silhouette, clothing and colors throughout the shot.` : '',
+          animationStylePrompt(scene.style || args.style),
+          storyPrompt,
+          castRefs.length ? `Character design lock: ${castRefs.join('; ')}. Keep each recurring character's face, age, silhouette, hair, costume, palette and signature accessories unchanged; vary only the actions and expressions specified for this shot.` : '',
           scene.environment ? `Environment: ${scene.environment}.` : '',
           scene.camera ? `Camera: ${scene.camera}.` : '',
           scene.lighting ? `Lighting: ${scene.lighting}.` : '',
@@ -983,7 +1116,6 @@ export const videoRenderTool = {
         // lead should keep their visual anchor when a later scene adds or drops
         // a supporting character.
         const continuityKeys = [...castOrder.map(id => `character:${id}`), ...(castKey ? [`cast:${castKey}`] : [])]
-        const matchingCharacters = (args.characters || []).filter(character => (scene.actors || []).some(actor => actor.character_id === character.id))
         const clipFps = 24
         const sceneDuration = Math.max(0.5, Number(scene.duration) || 3)
         const maxClipSeconds = motionProvider === 'fal' ? 15 : 129 / clipFps
@@ -1109,6 +1241,7 @@ export const videoRenderTool = {
               if (!generated.success && !signal?.aborted && motionProvider !== 'fal' && status?.running && status.checkpoints?.length && !scene.image_url) {
                 const environmentPrompt = [
                   'Create a detailed cinematic environment background plate only. No people, characters, animals, text, signs, or logos.',
+                  animationStylePrompt(scene.style || args.style),
                   scene.environment ? `Setting: ${scene.environment}.` : '',
                   scene.motion_prompt ? `Use this story context only to guide the location mood and environmental details; do not depict its characters or actions: ${scene.motion_prompt}.` : '',
                   scene.camera ? `Composition: ${scene.camera}.` : 'Wide establishing composition with clear foreground, middle distance, and background.',
@@ -1147,7 +1280,7 @@ export const videoRenderTool = {
             }
           const actualDuration = Number(generated.duration_sec) || (Number(generated.frames) > 0 && Number(generated.fps) > 0 ? Number((generated.frames / generated.fps).toFixed(2)) : clipSeconds)
             const videoUrl = generated.media_id ? null : generated.video_url
-            motionSegments.push({ video_url: videoUrl, media_id: generated.media_id ? String(generated.media_id) : null, fps: Number(generated.fps) || clipFps, duration_sec: actualDuration, frames: generated.frames, provider: generated.provider || 'comfy' })
+            motionSegments.push({ video_url: videoUrl, media_id: generated.media_id ? String(generated.media_id) : null, fps: Number(generated.fps) || clipFps, duration_sec: actualDuration, frames: generated.frames, provider: generated.provider || 'comfy', model: generated.model_family || generated.model || null, seed: Number.isFinite(generated.seed) ? generated.seed : null })
             if (generated.media_id && generated.video_url?.startsWith('blob:')) URL.revokeObjectURL(generated.video_url)
             coveredSeconds += Math.max(1 / clipFps, actualDuration)
             segmentIndex++
@@ -1188,15 +1321,57 @@ export const videoRenderTool = {
 
     if (wantsSpeech) {
       try {
-        for (const scene of args.scenes) {
-          const line = cleanForSpeech(scene?.narration)
-          if (!line) { clips.push(null); continue }
-          const { pcm, sampleRate, cues } = await synthesizeScene(scene.narration, {
-            voice: scene.voice || args.voice,
-            speed: scene.speed ?? args.speed,
-          })
-          const normalized = applyEdgeFades(normalizeSpeechPcm(pcm), sampleRate)
-          clips.push({ pcm: normalized, sampleRate, seconds: normalized.length / sampleRate, cues })
+        for (const [sceneIndex, scene] of args.scenes.entries()) {
+          const speechParts = []
+          const cues = []
+          const speakerCues = {}
+          let cursorSec = 0
+          let sampleRate = SAMPLE_RATE
+          const lines = []
+          if (cleanForSpeech(scene?.narration)) {
+            lines.push({ text: scene.narration, voice: scene.voice || args.voice, speed: scene.speed ?? args.speed })
+          }
+          for (const line of scene?.dialogue || []) {
+            if (!cleanForSpeech(line?.text)) continue
+            const character = (args.characters || []).find(item => item.id === line.character_id)
+            if (!character) throw new Error(`Scene ${sceneIndex + 1} dialogue references unknown character_id "${line.character_id}". Define it in characters[].`)
+            lines.push({
+              text: line.text,
+              speakerId: character.id,
+              speakerName: character.name || character.id,
+              voice: line.voice || character.voice || scene.voice || args.voice,
+              speed: line.speed ?? character.voice_speed ?? scene.speed ?? args.speed,
+              pauseAfter: line.pause_after,
+            })
+          }
+          if (!lines.length) { clips.push(null); continue }
+
+          for (const [lineIndex, line] of lines.entries()) {
+            const result = await synthesizeScene(line.text, { voice: line.voice, speed: line.speed })
+            const pcm = resamplePcm(result.pcm, result.sampleRate || SAMPLE_RATE, sampleRate)
+            speechParts.push(pcm)
+            for (const cue of result.cues || captionCues(line.text, result.seconds)) {
+              const cueText = line.speakerName ? `${line.speakerName}: ${cue.text}` : cue.text
+              const absoluteCue = { text: cueText, start: cursorSec + cue.start, end: cursorSec + cue.end, ...(line.speakerId ? { speaker_id: line.speakerId } : {}) }
+              cues.push(absoluteCue)
+              if (line.speakerId) (speakerCues[line.speakerId] ||= []).push({ ...cue, start: cursorSec + cue.start, end: cursorSec + cue.end })
+            }
+            cursorSec += pcm.length / sampleRate
+            if (lineIndex < lines.length - 1) {
+              const pause = line.pauseAfter == null ? 0.24 : Math.max(0, Math.min(2, Number(line.pauseAfter) || 0))
+              if (pause) {
+                const silence = new Float32Array(Math.round(pause * sampleRate))
+                speechParts.push(silence)
+                cursorSec += silence.length / sampleRate
+              }
+            }
+          }
+          const totalSamples = speechParts.reduce((total, part) => total + part.length, 0)
+          const combined = new Float32Array(totalSamples)
+          let offset = 0
+          for (const part of speechParts) { combined.set(part, offset); offset += part.length }
+          const normalized = applyEdgeFades(normalizeSpeechPcm(combined), sampleRate)
+          clips.push({ pcm: normalized, sampleRate, seconds: normalized.length / sampleRate, cues, speakerCues })
         }
       } catch (e) {
         // A voice that will not load must not cost the user their video.
@@ -1254,7 +1429,14 @@ export const videoRenderTool = {
         const clip = clips[i]
         if (clip?.cues?.length) {
           const cues = clip.cues.map(c => ({ ...c, start: c.start + 0.35, end: c.end + 0.35 }))
-          scene._lipsync = buildLipSyncFromCues(cues, clip.seconds + 0.35)
+          if (Object.keys(clip.speakerCues || {}).length) {
+            scene._lipsyncBySpeaker = Object.fromEntries(Object.entries(clip.speakerCues).map(([speakerId, speakerLines]) => [
+              speakerId,
+              buildLipSyncFromCues(speakerLines.map(c => ({ ...c, start: c.start + 0.35, end: c.end + 0.35 })), clip.seconds + 0.35),
+            ]))
+          } else {
+            scene._lipsync = buildLipSyncFromCues(cues, clip.seconds + 0.35)
+          }
         }
       })
     }
@@ -1307,6 +1489,22 @@ export const videoRenderTool = {
     for (const track of generatedMusic) {
       const pcm = resamplePcm(track.pcm, track.sampleRate, SAMPLE_RATE)
       mixClips.push({ pcm: duckPcm(pcm, speechRanges, SAMPLE_RATE), startSec: 0 })
+    }
+    for (const track of args.audio_tracks || []) {
+      try {
+        if (typeof track?.data_url !== 'string' || !/^data:audio\//i.test(track.data_url)) throw new Error('Only embedded audio data URLs are accepted for editor tracks.')
+        const response = await fetch(track.data_url)
+        if (!response.ok) throw new Error(`Audio track could not be read (${response.status}).`)
+        const decoded = await decodeAudioBlob(await response.blob())
+        let pcm = resamplePcm(decoded.pcm, decoded.sampleRate, SAMPLE_RATE)
+        const rawGain = Number(track.gain)
+        const gain = Number.isFinite(rawGain) ? Math.max(0, Math.min(2, rawGain)) : 1
+        pcm = Float32Array.from(pcm, sample => sample * gain)
+        if ((track.role || 'music') === 'music') pcm = duckPcm(pcm, speechRanges, SAMPLE_RATE)
+        mixClips.push({ pcm, startSec: Math.max(0, Number(track.start_seconds) || 0) })
+      } catch (error) {
+        warnings.push(`Audio track ${String(track?.name || '').slice(0, 80) || 'unnamed'} could not be mixed (${error?.message || error}).`)
+      }
     }
     const soundtrack = args.soundtrack && args.soundtrack !== 'none' ? args.soundtrack : null
     if (soundtrack && generatedMusic.length === 0) {
@@ -1474,7 +1672,10 @@ export const videoRenderTool = {
           }
           // Narration starts 0.35s (LEAD) into the scene, so the mouth follows.
           const scene = spec.scenes[sceneIdx]
-          const mouth = scene?._lipsync ? scene._lipsync.mouthStateAt(frameTime.t * scene.seconds) : null
+          const sceneTime = frameTime.t * scene.seconds
+          const mouth = scene?._lipsyncBySpeaker
+            ? { bySpeaker: Object.fromEntries(Object.entries(scene._lipsyncBySpeaker).map(([speakerId, track]) => [speakerId, track.mouthStateAt(sceneTime)])) }
+            : scene?._lipsync ? scene._lipsync.mouthStateAt(sceneTime) : null
           if (scene?.motion_clip_url || scene?.motion_clip_media_id || scene?._motionSegments?.length) {
             await ensureMotionClip(scene, warnings)
             await decodeMotionFrame(scene, frameTime.t * scene.seconds)
@@ -1575,6 +1776,14 @@ export const videoRenderTool = {
       render_ms: t.encode_ms,
       timings: t,
       scenes: spec.scenes.map(s => ({ type: s.type, seconds: Number(s.seconds.toFixed(2)) })),
+      shot_manifest: spec.scenes.map((scene, index) => ({
+        index: index + 1,
+        story_beat: scene.story_beat || scene.description || '',
+        visual_prompt: scene.motion_prompt || scene.visual_prompt || '',
+        camera: scene.camera || '',
+        characters: (scene.actors || []).map(actor => actor.character_id).filter(Boolean),
+        takes: (scene._motionSegments || []).map(({ provider, model, seed, fps, frames, duration_sec, media_id }) => ({ provider, model, seed, fps, frames, duration_sec, media_id })),
+      })),
       narrated: clips.some(clip => clip?.pcm?.length > 0),
       audio_generated: generatedMusic.length > 0,
       has_audio: !!result.audio,

@@ -676,7 +676,7 @@ function getPhysicsWorld(scene, W, H) {
   return scene._physWorld
 }
 
-function drawCharacter(ctx, actor, state, t, size, mouth, S, theme) {
+function drawCharacter(ctx, actor, state, t, size, mouth, S, theme, style = 'flat') {
   const unit = size * 0.5
   const skin = actor.skinColor || '#d99a72'
   const hair = actor.hairColor || '#38261f'
@@ -734,6 +734,16 @@ function drawCharacter(ctx, actor, state, t, size, mouth, S, theme) {
   ctx.quadraticCurveTo(0, unit * 0.52, -unit * 0.3, unit * 0.42)
   ctx.closePath()
   ctx.fill()
+  if (style === 'anime') {
+    ctx.fillStyle = actor.shadowColor || '#18233b44'
+    ctx.beginPath()
+    ctx.moveTo(unit * 0.04, -unit * 0.42)
+    ctx.quadraticCurveTo(unit * 0.22, -unit * 0.44, unit * 0.27, -unit * 0.37)
+    ctx.lineTo(unit * 0.3, unit * 0.4)
+    ctx.quadraticCurveTo(unit * 0.13, unit * 0.49, unit * 0.04, unit * 0.42)
+    ctx.closePath()
+    ctx.fill()
+  }
   ctx.strokeStyle = `${accent}cc`
   ctx.lineWidth = lineWidth * 0.65
   ctx.beginPath()
@@ -783,11 +793,42 @@ function drawCharacter(ctx, actor, state, t, size, mouth, S, theme) {
     }
   }
 
-  // Eyes, nose and expressive mouth, positioned for a three-quarter view.
-  ctx.fillStyle = '#1f2937'
-  ctx.beginPath()
-  ctx.arc(unit * 0.11, -unit * 0.79, unit * 0.025, 0, Math.PI * 2)
-  ctx.fill()
+  // Anime faces use larger layered eyes and catchlights so expressions read
+  // at story-video scale. Other styles retain the understated three-quarter eye.
+  if (style === 'anime') {
+    const eyeY = -unit * 0.79
+    for (const [eyeX, eyeScale] of [[-0.015, 0.78], [0.13, 1]]) {
+      const eyeW = unit * 0.052 * eyeScale
+      const eyeH = unit * (expression === 'sad' ? 0.07 : 0.09) * eyeScale
+      ctx.fillStyle = '#fffaf2'
+      ctx.beginPath()
+      ctx.ellipse(unit * eyeX, eyeY, eyeW, eyeH, -0.08, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = actor.eyeColor || '#315b86'
+      ctx.beginPath()
+      ctx.ellipse(unit * (eyeX + 0.006), eyeY + unit * 0.012, eyeW * 0.62, eyeH * 0.76, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#172033'
+      ctx.beginPath()
+      ctx.ellipse(unit * (eyeX + 0.008), eyeY + unit * 0.018, eyeW * 0.3, eyeH * 0.55, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.arc(unit * (eyeX - 0.008), eyeY - unit * 0.014, unit * 0.014, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.strokeStyle = hair
+      ctx.lineWidth = lineWidth * 0.4
+      ctx.beginPath()
+      ctx.moveTo(unit * (eyeX - 0.05), eyeY - eyeH * 0.78)
+      ctx.quadraticCurveTo(unit * eyeX, eyeY - eyeH * 1.18, unit * (eyeX + 0.055), eyeY - eyeH * 0.68)
+      ctx.stroke()
+    }
+  } else {
+    ctx.fillStyle = '#1f2937'
+    ctx.beginPath()
+    ctx.arc(unit * 0.11, -unit * 0.79, unit * 0.025, 0, Math.PI * 2)
+    ctx.fill()
+  }
   ctx.strokeStyle = '#8b5e4b'
   ctx.lineWidth = lineWidth * 0.45
   ctx.beginPath()
@@ -995,7 +1036,7 @@ function drawActorShape(ctx, actor, state, t, { W, H, theme, style = 'flat', mou
     ctx.arc(0, -r * 0.15, r * 0.14, 0, Math.PI * 2)
     ctx.fill()
   } else if (shape === 'character') {
-    drawCharacter(ctx, actor, state, t, size, mouth, S, theme)
+    drawCharacter(ctx, actor, state, t, size, mouth, S, theme, style)
   } else if (shape === 'stickfigure') {
     const r = size * 0.65
     const swing = Math.sin(t * 14) * 0.45
@@ -1207,7 +1248,10 @@ export function drawAnimation(ctx, scene, t, { W, H, theme, style: specStyle, mo
       }
     }
 
-    drawActorShape(ctx, actor, state, t, { W, H, theme, style, mouth: actor.lipsync ? mouth : null })
+    const actorMouth = mouth?.bySpeaker
+      ? (mouth.bySpeaker[actor.character_id] || mouth.bySpeaker[actor.id] || null)
+      : mouth
+    drawActorShape(ctx, actor, state, t, { W, H, theme, style, mouth: actor.lipsync ? actorMouth : null })
   })
 
   // Optional retro CRT scanline overlay

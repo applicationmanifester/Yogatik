@@ -140,7 +140,7 @@ export const ASPECT_FORMATS = {
   cinema: { width: 1344, height: 576 },
 }
 
-export const ANIMATION_STYLES = ['flat', 'neon', 'cartoon', 'blueprint', 'retro', 'sketch']
+export const ANIMATION_STYLES = ['flat', 'anime', 'neon', 'cartoon', 'blueprint', 'retro', 'sketch']
 export const TRANSITION_TYPES = ['fade', 'cut', 'slide-left', 'slide-up', 'wipe', 'zoom', 'circle-wipe', 'glitch']
 
 const DEFAULT_SECONDS = {
@@ -227,7 +227,7 @@ const KNOWN_SCENE_FIELDS = new Set([
   'quote', 'author', 'metric', 'label',
   'environment', 'actors', 'particles', 'gravity', 'style', 'bodies', 'objects', 'sprites', 'events', 'gravityX', 'subSteps',
   'template', 'animationType', 'formula', 'primaryColor', 'secondaryColor',
-  'reveal', 'shake', 'lipsync',
+  'reveal', 'shake', 'lipsync', 'transition', 'transition_duration', 'story_beat', 'emotional_turn', 'continuity_notes',
 ])
 const CONTENT_FIELDS = [
   'text', 'subtitle', 'heading', 'bullets', 'steps', 'image_url', 'motion_clip_url', 'motion_clip_media_id', 'url', 'caption', 'data',
@@ -285,6 +285,9 @@ export function normalizeSpec(spec = {}) {
     if (type === 'bars' && !Array.isArray(raw.data)) {
       throw new Error(`Scene ${i + 1}: a bars scene needs data: [{label, value}].`)
     }
+    if (raw.transition != null && !TRANSITION_TYPES.includes(raw.transition)) {
+      throw new Error(`Scene ${i + 1}: unknown transition "${raw.transition}". Use one of ${TRANSITION_TYPES.join(', ')}.`)
+    }
 
     const seconds = clamp(
       Number(raw.duration) || DEFAULT_SECONDS[type],
@@ -309,6 +312,8 @@ export function normalizeSpec(spec = {}) {
     out.push({
       ...raw,
       ...(actors ? { actors } : {}),
+      ...(raw.transition ? { transition: raw.transition } : {}),
+      ...(raw.transition_duration != null ? { transition_duration: clamp(Number(raw.transition_duration) || 0, 0, 1) } : {}),
       type,
       seconds: frames / fps,
       frames,
@@ -359,7 +364,9 @@ export function frameAt(spec, frame) {
 
   let alpha = 1
   let prev = null
-  const fadeFrames = Math.round(spec.fade * spec.fps)
+  const sceneTransition = scene.transition || spec.transition
+  const sceneFade = scene.transition_duration ?? spec.fade
+  const fadeFrames = sceneTransition === 'cut' ? 0 : Math.round(sceneFade * spec.fps)
   if (fadeFrames > 0) {
     // Fade in at the start of every scene, out at the end of the last one.
     if (local < fadeFrames) {

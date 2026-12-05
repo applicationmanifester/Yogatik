@@ -3,7 +3,6 @@
 // Canvas-based keyframe animation with audio sync and MP4 export
 // ============================================================================
 
-import Lame from 'lamejs';
 import { PhysicsEngine } from './PhysicsEngine.js';
 
 const EASING = {
@@ -73,6 +72,77 @@ export function createProject({ width = 1280, height = 720, fps = 30, duration =
     layers: [],
     audioTracks: [],
     backgroundColor: '#0f172a',
+    // Production notes travel with the project so imported/exported work can
+    // retain its shot intent and character design decisions.
+    story: { logline: '', styleGuide: '', characters: [], shots: [] },
+  };
+}
+
+/** Versioned, portable project envelope. Media remains external by URL. */
+export function serializeProject(project) {
+  return {
+    format: 'yogatik-animation-project',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    project: JSON.parse(JSON.stringify(project)),
+  };
+}
+
+/** Validate and normalize a portable project before it reaches the editor. */
+export function deserializeProject(input) {
+  const envelope = typeof input === 'string' ? JSON.parse(input) : input;
+  const project = envelope?.format === 'yogatik-animation-project' ? envelope.project : envelope;
+  if (!project || typeof project !== 'object' || Array.isArray(project)) throw new Error('Project file must contain an animation project object.');
+  if (!Array.isArray(project.layers) || !Array.isArray(project.audioTracks)) throw new Error('Project file is missing its layers or audio tracks.');
+  const width = Number(project.width), height = Number(project.height), fps = Number(project.fps), duration = Number(project.duration);
+  if (![width, height, fps, duration].every(Number.isFinite) || width < 16 || height < 16 || width > 8192 || height > 8192 || fps < 1 || fps > 120 || duration <= 0 || duration > 3600) {
+    throw new Error('Project dimensions, frame rate, or duration are outside supported limits.');
+  }
+  const ids = new Set();
+  for (const layer of project.layers) {
+    if (!layer || typeof layer !== 'object' || typeof layer.id !== 'string' || !layer.id || ids.has(layer.id)) throw new Error('Each layer must have a unique id.');
+    ids.add(layer.id);
+    if (!Array.isArray(layer.keyframes)) throw new Error(`Layer "${layer.name || layer.id}" has invalid keyframes.`);
+  }
+  return {
+    ...project,
+    width, height, fps, duration,
+    id: typeof project.id === 'string' ? project.id : crypto.randomUUID(),
+    name: typeof project.name === 'string' && project.name.trim() ? project.name.trim().slice(0, 120) : 'Imported Animation',
+    layers: project.layers.map((layer, index) => ({ ...layer, zIndex: Number.isFinite(Number(layer.zIndex)) ? Number(layer.zIndex) : index })),
+    audioTracks: project.audioTracks.map(track => ({ ...track, volume: Number.isFinite(Number(track.volume)) ? Math.max(0, Math.min(2, Number(track.volume))) : 1, startTime: Math.max(0, Number(track.startTime) || 0), role: ['music', 'dialogue', 'effects', 'ambience'].includes(track.role) ? track.role : 'music' })),
+    story: project.story && typeof project.story === 'object' ? {
+      logline: String(project.story.logline || '').slice(0, 2000),
+      styleGuide: String(project.story.styleGuide || '').slice(0, 4000),
+      characters: Array.isArray(project.story.characters) ? project.story.characters.slice(0, 100).filter(item => item && typeof item === 'object').map((item, index) => ({
+        id: typeof item.id === 'string' && item.id ? item.id.slice(0, 120) : `character-${index + 1}`,
+        name: String(item.name || `Character ${index + 1}`).slice(0, 120),
+        designLock: String(item.designLock || item.design_lock || '').slice(0, 4000),
+        palette: String(item.palette || '').slice(0, 1000),
+        costume: String(item.costume || '').slice(0, 1000),
+        referenceImageUrl: String(item.referenceImageUrl || item.reference_image_url || '').slice(0, 4 * 1024 * 1024),
+        referenceSource: String(item.referenceSource || item.reference_source || '').slice(0, 2000),
+      })) : [],
+      shots: Array.isArray(project.story.shots) ? project.story.shots.slice(0, 1000).filter(item => item && typeof item === 'object').map((item, index) => ({
+        id: typeof item.id === 'string' && item.id ? item.id.slice(0, 120) : `shot-${index + 1}`,
+        title: String(item.title || `Shot ${String(index + 1).padStart(2, '0')}`).slice(0, 160),
+        description: String(item.description || '').slice(0, 4000),
+        duration: Math.max(0.25, Math.min(120, Number(item.duration) || 4)),
+        startTime: Math.max(0, Math.min(duration, Number(item.startTime ?? item.start_time) || 0)),
+        status: item.status === 'approved' ? 'approved' : 'draft',
+        camera: String(item.camera || '').slice(0, 2000),
+        action: String(item.action || '').slice(0, 2000),
+        narration: String(item.narration || '').slice(0, 4000),
+        dialogue: Array.isArray(item.dialogue) ? item.dialogue.slice(0, 100).filter(line => line && typeof line === 'object').map(line => ({
+          characterId: String(line.characterId || line.character_id || '').slice(0, 120),
+          text: String(line.text || '').slice(0, 2000),
+        })) : [],
+        continuityNotes: String(item.continuityNotes || item.continuity_notes || '').slice(0, 2000),
+        characterIds: Array.isArray(item.characterIds) ? item.characterIds.filter(id => typeof id === 'string').slice(0, 100) : [],
+        referenceImage: String(item.referenceImage || item.reference_image || '').slice(0, 4 * 1024 * 1024),
+      })) : [],
+    } : { logline: '', styleGuide: '', characters: [], shots: [] },
+    updatedAt: Date.now(),
   };
 }
 
@@ -94,8 +164,8 @@ export function createLayer({ name = 'Layer', type = 'shape', visible = true, lo
   };
 }
 
-export function createAudioTrack({ name = 'Audio', src = '', volume = 1, startTime = 0 } = {}) {
-  return { id: crypto.randomUUID(), name, src, volume, startTime, waveform: [] };
+export function createAudioTrack({ name = 'Audio', src = '', volume = 1, startTime = 0, role = 'music' } = {}) {
+  return { id: crypto.randomUUID(), name, src, volume, startTime, role, waveform: [] };
 }
 
 export class AnimationEngine {
@@ -408,9 +478,9 @@ export class AnimationEngine {
       const toMP4 = mp4Mod?.toMP4 ?? mp4Mod.default?.toMP4;
       if (toMP4) mp4Blob = await toMP4(muxerOptions);
       else throw new Error('mp4-muxer has no toMP4 export');
-    } catch (err) {
+    } catch {
       // mp4-muxer is not available on this system — fall back to WebM recording
-      mp4Blob = await this.exportToWebM(width, height, duration, fps);
+      mp4Blob = await this.exportToWebM(width, height, duration, fps, audioBuffer);
     }
     return mp4Blob;
   }
@@ -419,7 +489,7 @@ export class AnimationEngine {
    * Fallback export using MediaRecorder + canvas.captureStream() to produce a WebM video.
    * Used when mp4-muxer is not installed.
    */
-  async exportToWebM(width, height, duration, fps) {
+  async exportToWebM(width, height, duration, fps, audioBuffer = null) {
     // Create an offscreen canvas and capture its stream
     const canvas = document.createElement('canvas');
     canvas.width = width;
@@ -427,6 +497,22 @@ export class AnimationEngine {
     const ctx = canvas.getContext('2d');
 
     const stream = canvas.captureStream(fps);
+    let audioContext = null;
+    let audioSource = null;
+    if (audioBuffer?.samples?.length) {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass && typeof stream.addTrack === 'function') {
+        audioContext = new AudioContextClass();
+        const decoded = audioContext.createBuffer(1, audioBuffer.samples.length, audioBuffer.sampleRate || 44100);
+        const channel = decoded.getChannelData(0);
+        for (let i = 0; i < audioBuffer.samples.length; i++) channel[i] = audioBuffer.samples[i] / 32768;
+        audioSource = audioContext.createBufferSource();
+        audioSource.buffer = decoded;
+        const destination = audioContext.createMediaStreamDestination();
+        audioSource.connect(destination);
+        for (const track of destination.stream.getAudioTracks()) stream.addTrack(track);
+      }
+    }
     const recorder = new MediaRecorder(stream, { mimeType: 'video/webm; codecs=vp9' });
     const chunks = [];
 
@@ -435,10 +521,17 @@ export class AnimationEngine {
     };
 
     return new Promise((resolve, reject) => {
-      recorder.onstop = () => resolve(new Blob(chunks, { type: 'video/webm' }));
-      recorder.onerror = (e) => reject(e.error);
+      const cleanup = async () => {
+        for (const track of stream.getTracks()) track.stop();
+        if (audioContext && audioContext.state !== 'closed') await audioContext.close().catch(() => {});
+      };
+      recorder.onstop = async () => { await cleanup(); resolve(new Blob(chunks, { type: 'video/webm' })); };
+      recorder.onerror = async (e) => { await cleanup(); reject(e.error); };
 
       recorder.start();
+      if (audioSource) {
+        audioContext.resume().then(() => audioSource.start()).catch(error => console.warn('Could not start WebM export audio:', error));
+      }
 
       const totalFrames = Math.ceil(duration * fps);
       const frameDuration = 1000 / fps;
@@ -464,19 +557,55 @@ export class AnimationEngine {
      const sampleRate = 44100;
      const totalSamples = Math.ceil(duration * sampleRate);
      const mixBuffer = new Float32Array(totalSamples);
-
+     const stems = [];
      for (const track of tracks) {
        if (!track.src || track.src.length === 0) continue;
        try {
-         const audioData = await this.decodeAudioFromSrc(track.src);
-         if (!audioData) continue;
-         const startSample = Math.floor((track.startTime || 0) * sampleRate);
-         for (let i = 0; i < audioData.length; i++) {
-           const outIdx = startSample + i;
-           if (outIdx >= totalSamples) break;
-           mixBuffer[outIdx] += audioData[i] * (track.volume || 1);
-         }
+         const samples = await this.decodeAudioFromSrc(track.src);
+         if (!samples?.length) continue;
+         stems.push({
+           track,
+           samples,
+           startSample: Math.max(0, Math.floor((Number(track.startTime) || 0) * sampleRate)),
+           gain: Number.isFinite(Number(track.volume)) ? Math.max(0, Math.min(2, Number(track.volume))) : 1,
+         });
        } catch (err) { console.warn(`Failed to mix track ${track.name}:`, err); }
+     }
+
+     // Use dialogue-track activity as a side-chain signal. Analyze short RMS
+     // windows, then smooth the gain changes to avoid audible pumping/clicks.
+     const dialogueActivity = new Float32Array(Math.ceil(totalSamples / 441)); // 10 ms buckets
+     for (const stem of stems.filter(item => item.track.role === 'dialogue')) {
+       for (let offset = 0; offset < stem.samples.length; offset += 441) {
+         const outputStart = stem.startSample + offset;
+         if (outputStart >= totalSamples) break;
+         const end = Math.min(stem.samples.length, offset + 441, totalSamples - stem.startSample);
+         let energy = 0;
+         for (let index = offset; index < end; index++) energy += stem.samples[index] * stem.samples[index];
+         const rms = end > offset ? Math.sqrt(energy / (end - offset)) : 0;
+         const bucket = Math.floor(outputStart / 441);
+         if (bucket < dialogueActivity.length) dialogueActivity[bucket] = Math.max(dialogueActivity[bucket], rms);
+       }
+     }
+     const duckGain = new Float32Array(dialogueActivity.length);
+     let envelope = 0;
+     const attack = 0.08; // 80 ms
+     const release = 0.35; // 350 ms
+     for (let index = 0; index < dialogueActivity.length; index++) {
+       const target = dialogueActivity[index] >= 0.018 ? 1 : 0;
+       const coefficient = 1 / (target > envelope ? attack : release);
+       envelope += (target - envelope) * Math.min(1, coefficient * 0.01);
+       duckGain[index] = 1 - envelope * 0.68; // reduce music/ambience by about 10 dB
+     }
+
+     for (const stem of stems) {
+       const shouldDuck = stem.track.role === 'music' || stem.track.role === 'ambience';
+       for (let index = 0; index < stem.samples.length; index++) {
+         const outputIndex = stem.startSample + index;
+         if (outputIndex >= totalSamples) break;
+         const sidechain = shouldDuck ? duckGain[Math.floor(outputIndex / 441)] || 1 : 1;
+         mixBuffer[outputIndex] += stem.samples[index] * stem.gain * sidechain;
+       }
      }
 
      let maxVal = 0;
@@ -493,40 +622,38 @@ export class AnimationEngine {
 
    async decodeAudioFromSrc(src) {
      try {
-       if (src.startsWith('data:')) {
-         const match = src.match(/^data:audio\/[^;]+;base64,(.+)$/);
-         if (!match) return null;
-         const binaryString = atob(match[1]);
-         const bytes = new Uint8Array(binaryString.length);
-         for (let i = 0; i < binaryString.length; i++) bytes[i] = binaryString.charCodeAt(i);
-         return this.decodeMP3Bytes(bytes);
-       }
+       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+       if (!AudioContextClass) throw new Error('This browser does not support audio decoding.');
        const response = await fetch(src);
-       if (!response.ok) return null;
-       const arrayBuffer = await response.arrayBuffer();
-       return this.decodeMP3Bytes(new Uint8Array(arrayBuffer));
-     } catch (err) { console.warn('decodeAudioFromSrc failed:', err); return null; }
+       if (!response.ok) throw new Error(`Audio file could not be loaded (${response.status}).`);
+       const encoded = await response.arrayBuffer();
+       const context = new AudioContextClass();
+       try {
+         // Browser decoding supports the actual recorder formats (WebM/Opus,
+         // Ogg, MP3, and WAV) instead of assuming every source is MP3.
+         const decoded = await context.decodeAudioData(encoded.slice(0));
+         const mono = new Float32Array(decoded.length);
+         for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+           const samples = decoded.getChannelData(channel);
+           for (let index = 0; index < decoded.length; index++) mono[index] += samples[index] / decoded.numberOfChannels;
+         }
+         if (decoded.sampleRate === 44100) return mono;
+         const targetLength = Math.ceil(mono.length * 44100 / decoded.sampleRate);
+         const converted = new Float32Array(targetLength);
+         for (let index = 0; index < targetLength; index++) {
+           const sourcePosition = index * decoded.sampleRate / 44100;
+           const before = Math.floor(sourcePosition);
+           const after = Math.min(mono.length - 1, before + 1);
+           const blend = sourcePosition - before;
+           converted[index] = mono[before] * (1 - blend) + mono[after] * blend;
+         }
+         return converted;
+       } finally {
+         await context.close().catch(() => {});
+       }
+     } catch (err) { console.warn('decodeAudioFromSrc failed:', err); throw err; }
    }
 
-   async decodeMP3Bytes(bytes) {
-     try {
-       const decoder = new Lame.Mp3Decoder();
-       const outputSamples = [];
-       decoder.on('format', () => {});
-       decoder.on('data', (data) => { if (data && data.samples) outputSamples.push(new Float32Array(data.samples)); });
-       decoder.write(bytes);
-       decoder.end();
-       if (outputSamples.length === 0) return null;
-       let totalLength = outputSamples.reduce((acc, s) => acc + s.length, await Promise.resolve(0));
-       const resultBuffer = new Float32Array(totalLength);
-       let offset = 0;
-       for (const samples of outputSamples) {
-         resultBuffer.set(samples, offset);
-         offset += samples.length;
-       }
-       return resultBuffer;
-     } catch (err) { console.warn('decodeMP3Bytes failed:', err); return null; }
-   }
 }
 
 export default {

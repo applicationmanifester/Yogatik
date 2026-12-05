@@ -1,5 +1,12 @@
 # Changelog
 
+## [40.0.0] — 2026-12-05: Animation Studio Production
+
+- Adds a portable Animation Studio with character design notes, embedded references, shot approval, and timed storyboard animatics.
+- Adds ComfyUI readiness, per-shot take review, render cancellation, and retained output recovery.
+- Improves audio recording and export with browser codec decoding, track playback, and dialogue-aware music/ambience ducking.
+- Updates web, desktop, browser, Android, and iOS release metadata to 40.0.0.
+
 ## [39.0.0] — 2026-12-05: Creative Media Production
 
 - Integrates ComfyUI motion workflows and audio outputs with the video composer.

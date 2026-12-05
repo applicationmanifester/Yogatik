@@ -5,7 +5,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 
-export default function AudioRecorder({ onAudioRecorded, track }) {
+export default function AudioRecorder({ onAudioRecorded, onClear, track }) {
   const [isRecording, setIsRecording] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
@@ -40,12 +40,16 @@ export default function AudioRecorder({ onAudioRecorded, track }) {
       };
 
       mediaRecorderRef.current.onstop = async () => {
-        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+        const recordedType = mediaRecorderRef.current?.mimeType || audioChunksRef.current[0]?.type || 'audio/webm';
+        const blob = new Blob(audioChunksRef.current, { type: recordedType });
         const arrayBuffer = await blob.arrayBuffer();
-        const base64 = btoa(
-          String.fromCharCode(...new Uint8Array(arrayBuffer))
-        );
-        const dataUrl = `data:audio/webm;base64,${base64}`;
+        const bytes = new Uint8Array(arrayBuffer);
+        let binary = '';
+        for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+          binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+        }
+        const base64 = btoa(binary);
+        const dataUrl = `data:${blob.type || 'audio/webm'};base64,${base64}`;
         if (onAudioRecorded) onAudioRecorded(dataUrl);
       };
 
@@ -127,9 +131,7 @@ export default function AudioRecorder({ onAudioRecorded, track }) {
           <div className="animation-audio-recorder__waveform-heading">
             <span>Waveform</span>
             <button
-              onClick={() => {
-                // Clear audio
-              }}
+              onClick={() => onClear?.()}
               className="animation-audio-recorder__clear"
             >
               Clear
