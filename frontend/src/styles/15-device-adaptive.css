@@ -448,3 +448,142 @@
    - breakpoint unit tests: deviceClass.test.js pins the thresholds quoted
      in this file's header narrative (820 / 1279 / 1919 / 1600).
    ========================================================================== */
+
+/* =======================================================================
+   Message-first composer
+   =======================================================================
+   Keep the draft as the primary surface. Execution controls and model
+   settings follow it in distinct rows so the textarea does not get squeezed
+   between a toolbar and the send actions, especially in narrow chat panes.
+   ======================================================================= */
+.input-area.composer {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.input-area.composer > .composer-context-row {
+  order: 0;
+  min-width: 0;
+}
+
+.input-area.composer > .input-wrapper {
+  order: 1;
+  width: 100%;
+  max-width: var(--chat-max-width, 900px);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+  margin: 0 auto 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.input-area.composer > .input-wrapper > .composer-textarea {
+  order: 0;
+  flex: 0 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 112px;
+  max-height: 260px;
+  box-sizing: border-box;
+  padding: 16px 20px;
+  font-size: 16px;
+  line-height: 1.5;
+  border-radius: 16px;
+  resize: vertical;
+}
+
+.input-area.composer .composer-actions-row {
+  display: flex;
+  width: 100%;
+  min-height: 42px;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.input-area.composer .composer-actions-row .enhance-prompt-btn {
+  margin-right: auto !important;
+}
+
+.input-area.composer .composer-actions-row .voice-dictation-btn,
+.input-area.composer .composer-actions-row .composer-send-btn,
+.input-area.composer .composer-actions-row .perm-mode-btn {
+  flex: 0 0 auto;
+}
+
+.input-area.composer > .upload-area {
+  order: 3;
+  width: 100%;
+  max-width: var(--chat-max-width, 900px);
+  margin: 0 auto;
+}
+
+/* Let the model name use the middle of the toolbar instead of leaving a
+   blank half-row between the picker and its action buttons. */
+.input-area.composer > .upload-area > .model-picker.compact {
+  flex: 1 1 360px;
+  min-width: 0;
+  max-width: none;
+}
+
+.input-area.composer > .upload-area > .model-picker.compact > .model-trigger {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.input-area.composer > .composer-top-bar {
+  order: 2;
+  width: 100%;
+  max-width: var(--chat-max-width, 900px);
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 2px 4px 0;
+}
+
+.input-area.composer > .composer-footer {
+  order: 6;
+  margin: 0 auto;
+}
+
+@media (max-width: 640px) {
+  .input-area.composer {
+    gap: 5px;
+    padding-inline: 12px;
+  }
+
+  .input-area.composer > .input-wrapper {
+    gap: 6px;
+  }
+
+  .input-area.composer > .input-wrapper > .composer-textarea {
+    min-height: 96px;
+    min-width: 100%;
+    padding: 13px 15px;
+    border-radius: 14px;
+  }
+
+  .input-area.composer .composer-actions-row {
+    gap: 6px;
+  }
+
+  .input-area.composer > .composer-top-bar {
+    padding-inline: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Keep the compact, swipeable picker on phones and small split panes. */
+  .input-area.composer > .upload-area > .model-picker.compact {
+    flex: 0 0 210px;
+    max-width: 210px;
+  }
+}

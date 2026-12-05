@@ -82,16 +82,6 @@ describe('reachability', () => {
       // guard now DOES fire if anyone re-adds it unrendered. It was
       // git-tracked, so `git show HEAD:src/components/LivePill.jsx` brings it
       // back — but re-adding it needs a real user, not silence.
-      // ComfyPanel.jsx: removed from PersonalisePanel on request (it read as
-      // depending on an "external API" — it does not, ComfyUI is a local
-      // server on the user's own machine, but the confusion is the point:
-      // an optional local-generation SETUP card in Personalise is not worth
-      // that misreading). The component itself still works and is kept,
-      // unrendered, the same way AdModal.jsx sits here — comfy.js and
-      // tools/localGen.js's local_image_generate/local_video_generate tools
-      // are unaffected and still configure themselves via comfyStatus() if
-      // ComfyUI is already running on its default port.
-      path.join('components', 'ComfyPanel.jsx'),
       // Standalone components with no consumer yet — kept, not deleted.
       path.join('components', 'BotRosterSidebar.jsx'), // bot roster panel
       path.join('components', 'MediaStudio.jsx'),      // standalone media studio
@@ -260,7 +250,6 @@ describe('reachability', () => {
       // Still here on purpose:
       'src/components/MediaStudio.jsx',      // standalone media studio — no consumer yet
       'src/components/MessageList.jsx',      // standalone message list — no consumer yet
-      'src/components/ComfyPanel.jsx',      // removed from PersonalisePanel on request; comfy.js + local_image_generate/local_video_generate still work unattended
       'src/cognitiveCore.js',               // standalone higher-order cognitive architecture
       'src/crypto/index.js',                // standalone cryptographic routines
       'src/security/csp.js',                // standalone CSP security utilities

@@ -148,6 +148,8 @@ import { turbovecTool } from './turbovec'
 import { fprimeTool } from './fprime'
 import { threeuiTool } from './threeui'
 import { manimAnimTool } from './manimEngine'
+import { pixelFxTool } from './pixelFx'
+import { librosaAnalyzeTool } from './librosaAnalysis'
 import { numbatTool } from './numbat'
 import { agentReachTool } from './agentReach'
 import { unlimitedOcrTool } from './unlimitedOcr'
@@ -539,6 +541,8 @@ const ALL_TOOLS = {
   fprime: fprimeTool,
   threeui: threeuiTool,
   manim_anim: manimAnimTool,
+  pixel_fx: pixelFxTool,
+  librosa_analyze: librosaAnalyzeTool,
   numbat: numbatTool,
   agent_reach: agentReachTool,
   unlimited_ocr: unlimitedOcrTool,
@@ -1025,6 +1029,12 @@ export const TOOL_ALIASES = {
   math_anim: 'manim_anim',
   manim_create: 'manim_anim',
   animate_math: 'manim_anim',
+  pixelfx: 'pixel_fx',
+  pixel_effect: 'pixel_fx',
+  pixel_art_effect: 'pixel_fx',
+  analyze_audio: 'librosa_analyze',
+  audio_analysis: 'librosa_analyze',
+  librosa: 'librosa_analyze',
   research: 'deep_research',
   deep_search: 'deep_research',
   // Social & Platform Search
@@ -1518,6 +1528,12 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
   if (/\b(manim|math animation|calculus animation|fourier animation|matrix animation|vector field animation|3b1b|3blue1brown|kinetic math)\b/i.test(text)) {
     scores['manim_anim'] = 260
   }
+  if (/\b(pixelfx|pixel fx|pixel art effect|sprite effect|pixel explosion|pixel spell)\b/i.test(text)) {
+    scores['pixel_fx'] = 260
+  }
+  if (/\b(librosa|analyze audio|audio analysis|beat timestamps|music tempo|spectral centroid|beat sync)\b/i.test(text)) {
+    scores['librosa_analyze'] = 250
+  }
   if (/\b(animated short|story short|cartoon short|remotion|vertical video|9:16|youtube short|tiktok|reel|animation|animate|animated video|cartoon|2d animation|physics simulation|motion graphics)\b/i.test(text)) {
     scores['video_render'] = Math.max(scores['video_render'] || 0, 240)
     scores['image_generate'] = Math.max(scores['image_generate'] || 0, 200)
@@ -1672,7 +1688,7 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
   if (/\b(fprime|f'|nasa|jpl|flight software|cubesat|smallsat|spacecraft|telemetry|telecommand|fpp|avionics|spaceflight|embedded c\+\+)\b/i.test(text)) {
     scores['fprime'] = 220
   }
-  if (/\b(threeui|threejs|three\.js|3d|r3f|react three fiber|webgl|shader|glsl|3d scene|3d hero|3d card|particle wave|torus|canvas 3d)\b/i.test(text)) {
+  if (/\b(threeui|threejs|three\.js|3d|r3f|react three fiber|rapier|rigid body|physics scene|webgl|shader|glsl|3d scene|3d hero|3d card|particle wave|torus|canvas 3d)\b/i.test(text)) {
     scores['threeui'] = 220
   }
   if (/\b(numbat|agent security|agent guard|prompt injection|jailbreak|exfiltration|privilege escalation|behavioral security|agent sandbox|trajectory scan|agent audit)\b/i.test(text)) {

@@ -414,7 +414,7 @@ function RenderedAudio({ result, title = 'Narrated Audio' }) {
           }} />
         : <p className="tool-detail">{gone ? 'This audio was cleared to make room for newer files.' : 'Loading audio…'}</p>}
       <p className="tool-prompt">
-        {result.duration_sec}s · {result.voice || 'elevenlabs/kokoro'}{result.bytes ? ` · ${(result.bytes / 1048576).toFixed(1)} MB` : ''}
+        {result.duration_sec ? `${result.duration_sec}s · ` : ''}{result.voice || (title.startsWith('ComfyUI') ? 'ComfyUI' : 'elevenlabs/kokoro')}{result.bytes ? ` · ${(result.bytes / 1048576).toFixed(1)} MB` : ''}
       </p>
       {src && (
         <a className="small-btn" href={src} download={result.filename || 'audio.wav'}>
@@ -894,15 +894,16 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
     return <RenderedLongVideo result={result} />
   }
 
-  if (tool === 'comfy_workflow' && Array.isArray(result.video_assets) && result.video_assets.length) {
+  if (tool === 'comfy_workflow' && ((Array.isArray(result.video_assets) && result.video_assets.length) || (Array.isArray(result.audio_assets) && result.audio_assets.length))) {
     return (
       <div className="tool-result-card">
-        <div className="tool-result-header"><Film size={14} /> ComfyUI Generated Footage</div>
-        <p className="tool-detail">These generated clips can be composed into a narrated sequence with video_render.</p>
-        {result.video_assets.map((asset, index) => ['image/webp', 'image/gif'].includes(asset.mime)
+        <div className="tool-result-header"><Film size={14} /> ComfyUI Generated Media</div>
+        <p className="tool-detail">Generated clips and audio tracks are saved locally and can be combined with video_render.</p>
+        {(result.video_assets || []).map((asset, index) => ['image/webp', 'image/gif'].includes(asset.mime)
           ? <RenderedLocalVideo key={asset.media_id || index} result={{ ...asset, fps: asset.fps || 6, frames: asset.frames || 0, checkpoint: 'ComfyUI workflow' }} />
           : <RenderedVideo key={asset.media_id || index} result={{ ...asset, duration_sec: asset.duration_sec || 0, resolution: asset.resolution || 'Generated clip', fps: asset.fps || 0 }} />
         )}
+        {(result.audio_assets || []).map((asset, index) => <RenderedAudio key={asset.media_id || `audio-${index}`} result={asset} title={`ComfyUI Audio ${index + 1}`} />)}
       </div>
     )
   }

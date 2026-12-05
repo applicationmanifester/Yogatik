@@ -69,6 +69,46 @@ async function loadImage(url) {
   }
 }
 
+/** Decode a generated or saved audio asset to mono PCM for the video mixer. */
+async function decodeAudioBlob(blob) {
+  const AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext
+  if (!AudioContextCtor) throw new Error('Audio decoding is unavailable in this browser.')
+  const context = new AudioContextCtor()
+  try {
+    const buffer = await context.decodeAudioData(await blob.arrayBuffer())
+    const pcm = new Float32Array(buffer.length)
+    const channels = Math.max(1, buffer.numberOfChannels)
+    for (let channel = 0; channel < channels; channel++) {
+      const samples = buffer.getChannelData(channel)
+      for (let i = 0; i < samples.length; i++) pcm[i] += samples[i] / channels
+    }
+    return { pcm, sampleRate: buffer.sampleRate }
+  } finally {
+    await context.close().catch(() => {})
+  }
+}
+
+function base64AudioBlob(base64, mime = 'audio/wav') {
+  const raw = atob(base64)
+  const bytes = new Uint8Array(raw.length)
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+  return new Blob([bytes], { type: mime })
+}
+
+function resamplePcm(pcm, fromRate, toRate) {
+  if (!pcm?.length || !(fromRate > 0) || !(toRate > 0) || fromRate === toRate) return pcm
+  const length = Math.max(1, Math.round(pcm.length * toRate / fromRate))
+  const out = new Float32Array(length)
+  for (let i = 0; i < length; i++) {
+    const at = i * fromRate / toRate
+    const left = Math.floor(at)
+    const right = Math.min(pcm.length - 1, left + 1)
+    const blend = at - left
+    out[i] = pcm[Math.min(pcm.length - 1, left)] * (1 - blend) + pcm[right] * blend
+  }
+  return out
+}
+
 /** Combine multiple cast reference portraits into one Hunyuan I2V anchor. */
 async function composeCharacterReferences(characters) {
   const referenced = [...new Map((characters || [])
@@ -212,6 +252,15 @@ function prepareVideoScenePrompts(input = {}) {
   if (!Array.isArray(sourceScenes)) {
     throw new Error('The scenes argument must be an array of scene objects or a JSON-encoded array.')
   }
+  const creativeDirections = {
+    'neon-tubes': { canvasStyle: 'neon', prompt: 'Use luminous neon tubing, deep black negative space, saturated cyan and magenta highlights, and deliberate graphic compositions.' },
+    'ink-press': { canvasStyle: 'sketch', prompt: 'Use bold ink contours, tactile paper grain, limited spot colors, high-contrast printmaking, and purposeful editorial framing.' },
+    watercolor: { canvasStyle: 'retro', prompt: 'Use translucent watercolor washes, pigment blooms, visible paper texture, soft edges, and restrained warm colors.' },
+    'paper-cut': { canvasStyle: 'flat', prompt: 'Use layered cut-paper shapes, visible paper fibers, soft cast shadows, and clear dimensional parallax.' },
+    'product-launch': { canvasStyle: 'neon', prompt: 'Use premium product-film lighting, clean negative space, controlled reflections, precise macro details, and confident camera movement.' },
+    'pixel-art': { canvasStyle: 'retro', prompt: 'Use crisp low-resolution pixel art, a restrained palette, stepped motion, and nearest-neighbor edges; avoid blur and anti-aliasing.' },
+  }
+  const selectedDirection = creativeDirections[input.creative_style]
   const scenes = sourceScenes.map((source, index) => {
     const scene = { ...normalizeVideoScene(source, index) }
     if (scene.type !== 'animation') return scene
@@ -222,6 +271,15 @@ function prepareVideoScenePrompts(input = {}) {
     if (!prompt || (!scene.motion_prompt && prompt.split(/\s+/).length < 7 && !SCENE_CUES.test(prompt))) return scene
 
     scene.motion_prompt ||= prompt
+    if (selectedDirection) {
+      scene.style ||= selectedDirection.canvasStyle
+      if (scene.motion_prompt) scene.motion_prompt = `${scene.motion_prompt}. Visual treatment: ${selectedDirection.prompt}`
+    }
+    if (input.shot_recipe && scene.motion_prompt) {
+      const recipe = String(input.shot_recipe).replace(/[-_]+/g, ' ').trim()
+      scene.camera = [scene.camera, recipe].filter(Boolean).join('; ')
+      scene.motion_prompt = `${scene.motion_prompt}. Shot recipe: ${recipe}. Follow the named framing and camera move while keeping the product and readable text unobstructed.`
+    }
     const inferred = inferSceneEnvironment(prompt, scene.environment)
     if (!scene.environment || (scene.environment === 'space' && inferred !== 'space')) scene.environment = inferred
     if (/\b(?:cyberpunk|neon|neon-lit)\b/i.test(prompt)) scene.style ||= 'neon'
@@ -818,6 +876,15 @@ export const videoRenderTool = {
           enum: Object.keys(THEMES),
           description: `Visual color theme preset (${Object.keys(THEMES).join(', ')}). Default dark.`,
         },
+        creative_style: {
+          type: 'string',
+          enum: ['none', 'neon-tubes', 'ink-press', 'watercolor', 'paper-cut', 'product-launch', 'pixel-art'],
+          description: 'Optional code-driven film treatment inspired by Lemo-Opuscar. Applied to generated motion prompts and compatible Canvas scenes; pixel-art effects can be authored with the pixelfx tool.',
+        },
+        shot_recipe: {
+          type: 'string',
+          description: 'Optional Video ShotCraft shot-card name, such as spotlight-sweep, exploded-view, card-stack, or flying-words. Yogatik passes it into camera direction for generated footage.',
+        },
         style: {
           type: 'string',
           enum: ANIMATION_STYLES,
@@ -833,9 +900,13 @@ export const videoRenderTool = {
         },
         speed: { type: 'number', description: 'Speaking speed 0.6-1.5, default 1' },
         narrate: { type: 'boolean', description: 'Set false to render silent even if scenes have narration' },
+        music_prompt: { type: 'string', description: 'Optional prompt for a locally generated original soundtrack (for example, cinematic orchestral adventure with warm strings, 95 BPM). Uses the configured local MusicGen/Stable Audio service when available and is ducked under narration.' },
+        audio_media_id: { type: 'string', description: 'Optional saved audio media_id, such as an audio_asset returned from comfy_workflow. The audio is mixed into this video.' },
+        audio_workflow: { type: 'object', description: 'Optional ComfyUI API-format workflow that generates audio. Its audio output is mixed into the rendered video.' },
+        audio_inputs: { type: 'object', description: 'Optional ComfyUI node input overrides for audio_workflow, keyed by node ID.' },
         soundtrack: {
           type: 'string', enum: ['none', 'ambient', 'march', 'upbeat'],
-          description: "Optional procedural background score ('ambient', 'march', or 'upbeat'), automatically ducked under narration. Default 'none'.",
+          description: "Optional fallback procedural score ('ambient', 'march', or 'upbeat'), automatically ducked under narration. Used when no generated music prompt is provided. Default 'none'.",
         },
         sfx: { type: 'boolean', description: 'Add subtle transition chimes on scene cuts. Default false.' },
       },
@@ -852,7 +923,7 @@ export const videoRenderTool = {
     const [{ paintFrame }, { encodeVideo }, {
       mixPcm, applyEdgeFades, normalizeSpeechPcm, planNarration, captionCues,
       synthesizeBed, synthesizeTransitionSfx, duckPcm, applyReverb,
-    }, { synthesizeScene, cleanForSpeech, SAMPLE_RATE }, { saveMedia },
+    }, { synthesizeScene, cleanForSpeech, SAMPLE_RATE }, { saveMedia, getMedia },
     { World, Body }, { Sprite, WorldSpriteGroup }, { buildLipSyncFromCues }] = await Promise.all([
       import('../video/draw'),
       import('../video/encode'),
@@ -915,7 +986,7 @@ export const videoRenderTool = {
         const matchingCharacters = (args.characters || []).filter(character => (scene.actors || []).some(actor => actor.character_id === character.id))
         const clipFps = 24
         const sceneDuration = Math.max(0.5, Number(scene.duration) || 3)
-        const maxClipSeconds = falApiKey ? 15 : 129 / clipFps
+        const maxClipSeconds = motionProvider === 'fal' ? 15 : 129 / clipFps
         const motionSegments = []
         let coveredSeconds = 0
         let segmentIndex = 0
@@ -953,7 +1024,7 @@ export const videoRenderTool = {
               // Paid Fal generation is used only when explicitly selected.
               if (motionProvider === 'fal' && !falApiKey) {
                 generated = { success: false, error: 'Fal was selected but no Fal API key is saved.' }
-              } else if (falApiKey && !signal?.aborted) {
+              } else if (motionProvider === 'fal' && falApiKey && !signal?.aborted) {
                 try {
                   const { generateFalVideoClip } = await import('./falVideo')
                   let composedReference = null
@@ -1157,6 +1228,7 @@ export const videoRenderTool = {
     let audio = null
     const mixClips = []
     const speechRanges = []
+    const generatedMusic = []
     if (plan) {
       const LEAD = 0.35   // matches planNarration's lead-in
       spec.scenes.forEach((scene, i) => {
@@ -1186,8 +1258,58 @@ export const videoRenderTool = {
         }
       })
     }
+    // Combine user-selected ComfyUI audio workflows, saved generated tracks,
+    // and the local MusicGen/Stable Audio bridge with the same video mix.
+    if (args.audio_media_id) {
+      try {
+        const saved = await getMedia(args.audio_media_id)
+        if (!saved?.blob) throw new Error('Saved audio asset was not found.')
+        generatedMusic.push(await decodeAudioBlob(saved.blob))
+      } catch (error) {
+        warnings.push(`Saved audio could not be loaded (${error?.message || error}).`)
+      }
+    }
+    if (args.audio_workflow) {
+      const { executeComfyWorkflow, cancelComfy } = await import('../comfy')
+      const abortAudio = () => { cancelComfy().catch(() => {}) }
+      signal?.addEventListener('abort', abortAudio, { once: true })
+      try {
+        if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' })
+        onProgress?.('Generating audio with ComfyUI')
+        const result = await executeComfyWorkflow({ workflow: args.audio_workflow, inputs: args.audio_inputs })
+        if (!result.success) throw new Error(result.error || 'ComfyUI audio workflow failed.')
+        const tracks = (result.outputs || []).filter(output =>
+          output.type === 'audio' || output.mime?.startsWith('audio/') || /\.(?:wav|mp3|ogg|m4a|flac|aiff?)$/i.test(output.filename || ''))
+        if (!tracks.length) throw new Error('The ComfyUI workflow completed without an audio output. Use an audio save node such as SaveAudio.')
+        for (const track of tracks) generatedMusic.push(await decodeAudioBlob(base64AudioBlob(track.data, track.mime || 'audio/wav')))
+      } catch (error) {
+        if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' })
+        warnings.push(`ComfyUI audio generation failed (${error?.message || error}).`)
+      } finally {
+        signal?.removeEventListener('abort', abortAudio)
+      }
+    }
+    if (args.music_prompt) {
+      try {
+        onProgress?.('Generating soundtrack')
+        const mediaBridge = globalThis.window?.__YOGATIK_MEDIA__
+        if (!mediaBridge?.musicGenerate) throw new Error('The local MusicGen/Stable Audio service is only available in the desktop app.')
+        const result = await mediaBridge.musicGenerate({
+          prompt: String(args.music_prompt).slice(0, 2000),
+          durationSeconds: Math.min(120, Math.ceil(spec.durationSec)),
+        })
+        if (!result?.success || !result.bytes) throw new Error(result?.error || 'Music generation returned no audio.')
+        generatedMusic.push(await decodeAudioBlob(base64AudioBlob(result.bytes, result.mime || 'audio/wav')))
+      } catch (error) {
+        warnings.push(`Generated soundtrack unavailable (${error?.message || error}).`)
+      }
+    }
+    for (const track of generatedMusic) {
+      const pcm = resamplePcm(track.pcm, track.sampleRate, SAMPLE_RATE)
+      mixClips.push({ pcm: duckPcm(pcm, speechRanges, SAMPLE_RATE), startSec: 0 })
+    }
     const soundtrack = args.soundtrack && args.soundtrack !== 'none' ? args.soundtrack : null
-    if (soundtrack) {
+    if (soundtrack && generatedMusic.length === 0) {
       const rawBed = synthesizeBed(spec.durationSec, SAMPLE_RATE, { style: soundtrack })
       const wetBed = applyReverb(rawBed, SAMPLE_RATE, { mix: 0.22 })
       const ducked = duckPcm(wetBed, speechRanges, SAMPLE_RATE)
@@ -1426,7 +1548,8 @@ export const videoRenderTool = {
           resolution: `${spec.width}x${spec.height}`,
           fps: spec.fps,
           bytes: result.blob.size,
-          narrated: !!result.audio,
+          narrated: clips.some(clip => clip?.pcm?.length > 0),
+          audio_generated: generatedMusic.length > 0,
           render_ms: t.encode_ms,
           visual_quality_note: animationVisualQualityNote(spec.scenes),
         } : {},
@@ -1452,9 +1575,11 @@ export const videoRenderTool = {
       render_ms: t.encode_ms,
       timings: t,
       scenes: spec.scenes.map(s => ({ type: s.type, seconds: Number(s.seconds.toFixed(2)) })),
-      narrated: !!result.audio,
+      narrated: clips.some(clip => clip?.pcm?.length > 0),
+      audio_generated: generatedMusic.length > 0,
+      has_audio: !!result.audio,
       audio_codec: result.audio || null,
-      voice: result.audio ? (VOICES[args.voice] ? args.voice : DEFAULT_VOICE) : null,
+      voice: clips.some(clip => clip?.pcm?.length > 0) ? (VOICES[args.voice] ? args.voice : DEFAULT_VOICE) : null,
       ...(voiceError ? { warning: `Narration unavailable, rendered silent: ${voiceError}` } : {}),
       ...(warnings.length ? { warnings } : {}),
       visual_quality_note: animationVisualQualityNote(spec.scenes),
@@ -1462,9 +1587,10 @@ export const videoRenderTool = {
       // has no URL to quote and must not invent one.
       display: 'The video is already shown to the user with a player and a download button. Do not print a link.',
       note: `Rendered on-device (${result.encoder}). Max ${LIMITS.maxTotalSec}s per video part.` +
-        (result.audio
-          ? ' Narrated by the on-device voice, with burnt-in subtitles; scene lengths were stretched to fit each line.'
-          : ' Silent — add a narration field to a scene to have it spoken.'),
+        (clips.some(clip => clip?.pcm?.length > 0)
+          ? ' Narration includes burnt-in subtitles; scene lengths were stretched to fit each line.'
+          : ' No narration was requested or available.') +
+        (generatedMusic.length ? ' Generated audio is mixed into the soundtrack.' : soundtrack ? ' Procedural music is mixed into the soundtrack.' : ''),
     }
   },
 }
@@ -1540,6 +1666,7 @@ videoRenderTool.execute = async (args, { signal, onProgress } = {}) => {
         fps: meta.fps,
         bytes: meta.bytes || saved.blob.size,
         narrated: !!meta.narrated,
+        audio_generated: !!meta.audio_generated,
         render_ms: meta.render_ms,
         visual_quality_note: meta.visual_quality_note,
       }
@@ -1581,6 +1708,7 @@ videoRenderTool.execute = async (args, { signal, onProgress } = {}) => {
       bytes: result.bytes,
       render_ms: result.render_ms,
       narrated: result.narrated,
+      audio_generated: result.audio_generated,
       warning: result.warning,
       warnings: result.warnings,
       visual_quality_note: result.visual_quality_note,

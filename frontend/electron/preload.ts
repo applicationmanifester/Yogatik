@@ -198,7 +198,7 @@ const api = {
     write: (text: string) =>
       invoke('clipboard:write', { text } as any),
     watch: (enabled: boolean) =>
-      invoke('clipboard:watch', { enabled } as a) as any),
+      invoke('clipboard:watch', { enabled } as any),
   },
 
   // Event subscriptions

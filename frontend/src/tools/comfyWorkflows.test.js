@@ -119,7 +119,7 @@ describe('buildTextToVideoGraph', () => {
     expect(graph['11'].inputs.length).toBe(videoFrames)
     expect(graph['12'].inputs.latent_image).toEqual(['11', 0])
     expect(graph['14']).toMatchObject({ class_type: 'CreateVideo', inputs: { fps } })
-    expect(graph['15']).toMatchObject({ class_type: 'SaveVideo', inputs: { format: 'mp4', codec: 'h264' } })
+    expect(graph['15']).toMatchObject({ class_type: 'SaveVideo', inputs: { format: 'mp4', 'format.codec': 'h264' } })
     expect(outputNodeId).toBe('15')
   })
 
@@ -152,6 +152,18 @@ describe('buildTextToVideoGraph', () => {
     expect(graph['12'].inputs.latent_image).toEqual(['10', 2])
     expect(graph['18'].class_type).toBe('LoadImage')
   })
+
+  it('builds the native Wan 2.1 T2V graph and normalizes latent frame length to 4n+1', () => {
+    const { graph, outputNodeId, width, height, fps, videoFrames, modelFamily } = wf.buildTextToVideoGraph({
+      diffusionModel: 'wan2.1_t2v_1.3B_fp16.safetensors',
+      wanTextEncoder: 'umt5_xxl_fp8_e4m3fn_scaled.safetensors',
+      vae: 'wan_2.1_vae.safetensors', prompt: 'A fox runs through a forest', videoFrames: 80,
+    })
+    expect(graph['38']).toMatchObject({ class_type: 'CLIPLoader', inputs: { type: 'wan', clip_name: 'umt5_xxl_fp8_e4m3fn_scaled.safetensors' } })
+    expect(graph['40']).toMatchObject({ class_type: 'EmptyHunyuanLatentVideo', inputs: { width: 832, height: 480, length: 81 } })
+    expect(graph['50']).toMatchObject({ class_type: 'SaveVideo', inputs: { video: ['49', 0], format: 'mp4', 'format.codec': 'h264' } })
+    expect({ outputNodeId, width, height, fps, videoFrames, modelFamily }).toEqual({ outputNodeId: '50', width: 832, height: 480, fps: 16, videoFrames: 81, modelFamily: 'wan21' })
+  })
 })
 
 describe('parseObjectInfo', () => {
@@ -161,6 +173,7 @@ describe('parseObjectInfo', () => {
       ImageOnlyCheckpointLoader: { input: { required: { ckpt_name: [['svd_xt.safetensors']] } } },
       UNETLoader: { input: { required: { unet_name: [['hunyuan_video_t2v_720p_bf16.safetensors']] } } },
       DualCLIPLoader: { input: { required: { clip_name1: [['clip_l.safetensors']], clip_name2: [['llava_llama3_fp8_scaled.safetensors']] } } },
+      CLIPLoader: { input: { required: { clip_name: [['umt5_xxl_fp8_e4m3fn_scaled.safetensors']] } } },
       VAELoader: { input: { required: { vae_name: [['hunyuan_video_vae_bf16.safetensors']] } } },
       CLIPVisionLoader: { input: { required: { clip_name: [['sigclip_vision_patch14_384.safetensors']] } } },
       EmptyHunyuanLatentVideo: {}, EmptyHunyuanVideo15Latent: {}, HunyuanVideo15ImageToVideo: {}, CLIPVisionEncode: {}, SaveVideo: {}, CreateVideo: {},
@@ -175,6 +188,7 @@ describe('parseObjectInfo', () => {
       diffusionModels: ['hunyuan_video_t2v_720p_bf16.safetensors'],
       textEncoders1: ['clip_l.safetensors'],
       textEncoders2: ['llava_llama3_fp8_scaled.safetensors'],
+      clipModels: ['umt5_xxl_fp8_e4m3fn_scaled.safetensors'],
       vaes: ['hunyuan_video_vae_bf16.safetensors'],
       clipVisionModels: ['sigclip_vision_patch14_384.safetensors'],
       hasHunyuanLatent: true,
@@ -183,6 +197,7 @@ describe('parseObjectInfo', () => {
       hasClipVisionEncode: true,
       hasVideoSave: true,
       hasCreateVideo: true,
+      hasClipLoader: true,
     })
   })
 

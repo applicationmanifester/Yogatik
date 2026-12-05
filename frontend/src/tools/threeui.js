@@ -428,16 +428,80 @@ export function createParticleField(container) {
 }`
 }
 
+/** Generate a React Three Fiber scene with deterministic Rapier rigid bodies. */
+export function generateRapierScene({
+  title = 'Physics Playground',
+  primaryColor = '#38bdf8',
+  secondaryColor = '#f472b6',
+  bodyCount = 8,
+  gravity = -9.81,
+} = {}) {
+  const safeTitle = String(title).replace(/[<>]/g, '')
+  const safeColor = (value, fallback) => /^#[\da-f]{3,8}$/i.test(value) ? value : fallback
+  const colorA = safeColor(primaryColor, '#38bdf8')
+  const colorB = safeColor(secondaryColor, '#f472b6')
+  const count = Math.max(1, Math.min(32, Math.round(Number(bodyCount) || 8)))
+  const safeGravity = Math.max(-30, Math.min(30, Number(gravity) || -9.81))
+  let componentName = safeTitle.replace(/[^a-z0-9]/gi, '') || 'PhysicsPlayground'
+  if (!/^[a-z_$]/i.test(componentName)) componentName = `Physics${componentName}`
+  return `import { Canvas } from '@react-three/fiber'
+import { OrbitControls } from '@react-three/drei'
+import { Physics, RigidBody, CuboidCollider } from '@react-three/rapier'
+import { Suspense } from 'react'
+
+function FallingShapes() {
+  const bodies = Array.from({ length: ${count} }, (_, i) => ({
+    key: i,
+    x: ((i % 4) - 1.5) * 1.15,
+    y: 2 + Math.floor(i / 4) * 1.7,
+    z: (i % 3) * 0.25,
+    color: i % 2 ? '${colorA}' : '${colorB}',
+    sphere: i % 2 === 0,
+  }))
+  return <>
+    {bodies.map((body) => <RigidBody key={body.key} position={[body.x, body.y, body.z]} restitution={0.72} friction={0.55} colliders={body.sphere ? 'ball' : 'cuboid'}>
+      <mesh castShadow receiveShadow>
+        {body.sphere ? <sphereGeometry args={[0.42, 24, 24]} /> : <boxGeometry args={[0.72, 0.72, 0.72]} />}
+        <meshStandardMaterial color={body.color} roughness={0.28} metalness={0.18} />
+      </mesh>
+    </RigidBody>)}
+    <RigidBody type="fixed" colliders={false}>
+      <CuboidCollider position={[0, -0.8, 0]} args={[7, 0.35, 4]} />
+    </RigidBody>
+    <mesh position={[0, -0.8, 0]} receiveShadow>
+      <boxGeometry args={[14, 0.7, 8]} />
+      <meshStandardMaterial color="#111827" roughness={0.8} />
+    </mesh>
+  </>
+}
+
+export default function ${componentName}() {
+  return <div style={{ width: '100%', height: '100%', minHeight: 480, background: '#080b12' }}>
+    <Canvas shadows camera={{ position: [7, 6, 10], fov: 42 }}>
+      <color attach="background" args={['#080b12']} />
+      <ambientLight intensity={0.55} />
+      <directionalLight castShadow position={[5, 9, 4]} intensity={2.1} />
+      <Suspense fallback={null}>
+        <Physics gravity={[0, ${safeGravity}, 0]} colliders="cuboid">
+          <FallingShapes />
+        </Physics>
+      </Suspense>
+      <OrbitControls makeDefault />
+    </Canvas>
+  </div>
+}`
+}
+
 export const threeuiTool = {
   schema: {
     name: 'threeui',
-    description: 'ThreeUI 3D web component and procedural Three.js generator (inspired by MengTo/threeui). Creates interactive 3D hero scenes, glassmorphic tilt cards, custom GLSL particle fields, and procedural PBR icons.',
+    description: 'ThreeUI 3D web component and procedural Three.js generator. Creates interactive hero scenes, glassmorphic tilt cards, GLSL particle fields, procedural PBR icons, and React Three Fiber physics scenes using Rapier.',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['generate_hero', 'generate_card', 'generate_particles', 'list_templates'],
+          enum: ['generate_hero', 'generate_card', 'generate_particles', 'generate_physics_scene', 'list_templates'],
           description: 'Type of 3D component to generate or inspect.',
         },
         type: {
@@ -469,6 +533,8 @@ export const threeuiTool = {
           type: 'number',
           description: 'Number of particles (default: 2000).',
         },
+        bodyCount: { type: 'number', description: 'Number of simulated rigid bodies for generate_physics_scene (1-32, default 8).' },
+        gravity: { type: 'number', description: 'Vertical gravity in m/s² for generate_physics_scene (default -9.81).' },
       },
       required: ['action'],
     },
@@ -484,6 +550,8 @@ export const threeuiTool = {
       primaryColor = '#6366f1',
       secondaryColor = '#ec4899',
       particleCount = 2000,
+      bodyCount = 8,
+      gravity = -9.81,
     } = args
 
     switch (action) {
@@ -530,6 +598,17 @@ export const threeuiTool = {
           success: true,
           action: 'generate_particles',
           code,
+        }
+      }
+
+      case 'generate_physics_scene': {
+        return {
+          success: true,
+          action: 'generate_physics_scene',
+          framework: 'react-three-fiber',
+          dependency: '@react-three/rapier',
+          reactThreeRapierVersion: 'Use @react-three/rapier v1 with React 18 / Fiber 8; use v2 with React 19 / Fiber 9.',
+          code: generateRapierScene({ title, primaryColor, secondaryColor, bodyCount, gravity }),
         }
       }
 

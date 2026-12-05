@@ -45,13 +45,15 @@ export function newTab(winId: number, url?: string): BrowserTab {
     windowId: winId,
     url: validateUrl(url || 'about:blank'),
     title: '',
-    isActive: true,
+    active: true,
     isPinned: false,
     createdAt: Date.now(),
     lastActiveAt: Date.now(),
-    zoomLevel: 1,
+    zoomFactor: 1,
     historyIndex: 0,
     historyLength: 1,
+    suspended: false,
+    history: [],
   }
   tabRegistry.set(tab.id, tab)
   const ids = windowTabs.get(winId) || []
@@ -78,7 +80,6 @@ export function closeTab(tabId: string): boolean {
       const win = BrowserWindow.fromId(tab.windowId)
       if (win && !win.isDestroyed()) win.close()
     }
-    wc.destroy()
   }
 
   tabRegistry.delete(tab.id)
@@ -90,7 +91,7 @@ export function closeTab(tabId: string): boolean {
     const nextTab = getTab(nextTabId2)
     if (nextTab) {
       activeTabPerWindow.set(tab.windowId, nextTabId2)
-      nextTab.isActive = true
+      nextTab.active = true
       const nextWc = webContents.fromId(nextTab.webContentsId)
       if (nextWc && !nextWc.isDestroyed()) nextWc.focus()
     }
@@ -107,10 +108,10 @@ export function switchTab(windowId: number, tabId: string): boolean {
 
   for (const tid of tabs) {
     const t = getTab(tid)
-    if (t) t.isActive = false
+    if (t) t.active = false
   }
 
-  tab.isActive = true
+  tab.active = true
   activeTabPerWindow.set(windowId, tabId)
 
   const wc = webContents.fromId(tab.webContentsId)
@@ -137,26 +138,29 @@ export function getActiveTab(windowId: number): BrowserTab | undefined {
 }
 
 export function attachTab(tabId: string, webContentsId: number, winId: number): void {
-  const existing = getTab(tabId)
+  const existing = tabRegistry.get(tabId)
   if (existing) {
     existing.webContentsId = webContentsId
     existing.windowId = winId
-    tabRegistry.set(tab.id, existing)
+    tabRegistry.set(existing.id, existing)
     return
   }
+
   const tab: BrowserTab = {
     id: tabId,
     webContentsId,
     windowId: winId,
     url: 'about:blank',
     title: '',
-    isActive: true,
+    active: true,
     isPinned: false,
     createdAt: Date.now(),
     lastActiveAt: Date.now(),
-    zoomLevel: 1,
+    zoomFactor: 1,
     historyIndex: 0,
     historyLength: 1,
+    suspended: false,
+    history: [],
   }
   tabRegistry.set(tab.id, tab)
 }
@@ -167,7 +171,6 @@ export function listDownloads(sessionKey?: string): DownloadRecord[] {
   if (!sessionKey) return all
   return all.filter(d => d.sessionKey === sessionKey)
 }
-
 export function cancelDownload(downloadId: string): boolean {
   const dl = downloadRegistry.get(downloadId)
   if (!dl) return false

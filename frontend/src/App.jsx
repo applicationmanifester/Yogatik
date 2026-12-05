@@ -24,6 +24,7 @@ import { startActivityTurn, publishStream, publishStep, endActivityTurn, setActi
 import { summariseToolResults } from './toolSummary'
 import { YogatikLogo } from './components/YogatikLogo'
 import { ToolResultCard, TOOL_ICONS } from './components/ToolResultCard'
+import { ComfyPanel } from './components/ComfyPanel'
 import { ContextMeter } from './components/ContextMeter'
 import { forceSettleAll } from './toolStatus'
 import A11yAnnouncer, { announce, announceAssertive } from './components/A11yAnnouncer'
@@ -5698,14 +5699,8 @@ export default function App() {
                       No API key is needed. Start Ollama and pick any installed model from the provider switcher.
                     </p>
                   </div>
-                  <div className="account-card">
-                    <div className="account-card-head">
-                      <h3>Local ComfyUI instance</h3>
-                    </div>
-                    <p className="account-plan-detail">
-                      Local text-to-image workflows run against <code style={{ color: 'var(--accent, #ff6b35)' }}>http://127.0.0.1:8188</code>.
-                      Start ComfyUI to enable on-device generation with SDXL, Flux or Stable Diffusion 1.5.
-                    </p>
+                  <div className="account-card" style={{ marginTop: 16 }}>
+                    <ComfyPanel />
                   </div>
                   <div className="account-card">
                     <div className="account-card-head">
@@ -7571,7 +7566,7 @@ export default function App() {
               composer, folding the draft in cheaply — the user sees the
               meter turn amber/red BEFORE the model truncates or compacts.
               Clickable to open the detailed Context Breakdown & Token Usage window. */}
-          <div style={{ width: '100%', maxWidth: 'var(--chat-max-width)', margin: '0 auto 4px', boxSizing: 'border-box' }}>
+          <div className="composer-context-row" style={{ width: '100%', maxWidth: 'var(--chat-max-width)', margin: '0 auto 4px', boxSizing: 'border-box' }}>
             <ContextMeter
               messages={conv?.messages || []}
               systemPrompt={activeSystemPrompt}
@@ -7644,6 +7639,7 @@ export default function App() {
                 ? 'Ask about this image… (or just send)'
                 : attachedFile ? `Describe what to do with ${attachedFile.name}...`
                 : (isStreamingHere ? 'Ask another question… will queue and run automatically' : 'Ask anything… (type / for commands) paste or drop an image too')} rows={1} />
+            <div className="composer-actions-row" role="toolbar" aria-label="Message actions">
             {input.trim().length >= 3 && !isStreamingHere && (
               <button
                 type="button"
@@ -7796,6 +7792,7 @@ export default function App() {
                 <Send size={18} />
               </button>
             )}
+            </div>
           </div>
 
           {/* [tv-voice] Hands-free input for the 10-foot UI. Spoken utterances

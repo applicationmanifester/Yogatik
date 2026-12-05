@@ -17,11 +17,12 @@ export function isDesktopWithComfy() {
 /**
  * Probe ComfyUI's install/run state.
  * @returns {{ installed: boolean, running: boolean, root: string|null, port: number,
- *             checkpoints: string[], svdCheckpoints: string[], samplers: string[], schedulers: string[] }}
+ *             checkpoints: string[], svdCheckpoints: string[], samplers: string[], schedulers: string[],
+ *             videoModels: object|null (diffusion models, Hunyuan dual encoders, CLIPLoader encoders, VAEs and video node capabilities), runtime: object|null }}
  */
 export async function comfyStatus() {
   const b = bridge()
-  const empty = { installed: false, running: false, root: null, port: 8188, checkpoints: [], svdCheckpoints: [], samplers: [], schedulers: [], videoModels: null }
+  const empty = { installed: false, running: false, root: null, port: 8188, checkpoints: [], svdCheckpoints: [], samplers: [], schedulers: [], videoModels: null, runtime: null }
   if (!b) return empty
   try { return await b.status() } catch { return empty }
 }
@@ -59,7 +60,7 @@ export async function generateComfyVideo(args) {
   try { return await b.generateVideo(args) } catch (e) { return { success: false, error: e?.message || String(e) } }
 }
 
-/** Native Hunyuan text-to-video. Returns an MP4 clip and its exact duration. */
+/** Native Wan/Hunyuan text-to-video. Returns an MP4 clip and its exact duration. */
 export async function generateComfyTextVideo(args) {
   const b = bridge()
   if (!b) return { success: false, error: 'Local text-to-video generation runs only in the Yogatik desktop app with ComfyUI installed.' }
@@ -91,6 +92,16 @@ export async function executeComfyWorkflow({ workflow, inputs, client_id }) {
   const b = bridge()
   if (!b) return { success: false, error: 'Local workflow execution runs only in the Yogatik desktop app, with ComfyUI installed.' }
   try {
+    if (!workflow || typeof workflow !== 'object' || Array.isArray(workflow)) {
+      return { success: false, error: 'workflow must be a ComfyUI API-format JSON object.' }
+    }
+    if (Array.isArray(workflow.nodes) || Array.isArray(workflow.links)) {
+      return { success: false, error: 'This is a ComfyUI canvas workflow. In ComfyUI, use Save → Export API Format, then pass that JSON to Yogatik.' }
+    }
+    const nodes = Object.values(workflow)
+    if (!nodes.length || nodes.some(node => !node || typeof node.class_type !== 'string' || !node.inputs || typeof node.inputs !== 'object')) {
+      return { success: false, error: 'Invalid ComfyUI API workflow: expected each node to contain class_type and inputs.' }
+    }
     // Apply input overrides to the workflow before sending
     const finalWorkflow = inputs ? applyWorkflowInputs(workflow, inputs) : workflow
     return await b.executeWorkflow({ workflow: finalWorkflow, client_id })
@@ -104,9 +115,9 @@ function applyWorkflowInputs(workflow, inputs) {
   const cloned = JSON.parse(JSON.stringify(workflow))
   for (const [nodeId, nodeInputs] of Object.entries(inputs)) {
     const node = cloned[nodeId]
-    if (node && node.inputs) {
-      Object.assign(node.inputs, nodeInputs)
-    }
+    if (!node || !node.inputs) throw new Error(`Workflow override references missing input node ${nodeId}.`)
+    if (!nodeInputs || typeof nodeInputs !== 'object' || Array.isArray(nodeInputs)) throw new Error(`Workflow overrides for node ${nodeId} must be an object.`)
+    Object.assign(node.inputs, nodeInputs)
   }
   return cloned
 }

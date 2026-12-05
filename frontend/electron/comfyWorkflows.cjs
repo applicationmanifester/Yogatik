@@ -37,6 +37,10 @@ const DEFAULTS = {
     width: 1280, height: 720, videoFrames: 121, fps: 24, shift: 7, guidance: 6,
     steps: 20, sampler: 'euler', scheduler: 'simple',
   },
+  wan21: {
+    width: 832, height: 480, videoFrames: 81, fps: 16, shift: 8, guidance: 6,
+    steps: 30, sampler: 'uni_pc', scheduler: 'simple',
+  },
   animeTxt2Img: {
     width: 832, height: 1216, steps: 30, cfg: 7, sampler: 'euler_ancestral', scheduler: 'karras',
     denoise: 1,
@@ -169,6 +173,7 @@ function buildImg2VidGraph(opts = {}) {
 
 /** Build a native HunyuanVideo text-to-video graph (not a batch of stills). */
 function buildTextToVideoGraph(opts = {}) {
+  if (/wan.*t2v|t2v.*wan/i.test(opts.diffusionModel || '')) return buildWanTextToVideoGraph(opts)
   const isHunyuan15 = /hunyuan.*(?:1[._]?5|15)/i.test(opts.diffusionModel || '')
   const defaults = isHunyuan15 ? DEFAULTS.hunyuan15 : DEFAULTS.textToVideo
   const o = { ...defaults, ...opts }
@@ -204,7 +209,7 @@ function buildTextToVideoGraph(opts = {}) {
       '12': { class_type: 'SamplerCustomAdvanced', inputs: { noise: ['8', 0], guider: ['7', 0], sampler: ['9', 0], sigmas: ['11', 0], latent_image: [isImageToVideo ? '10' : '13', isImageToVideo ? 2 : 0] } },
       '14': { class_type: 'VAEDecode', inputs: { samples: ['12', 0], vae: ['3', 0] } },
       '15': { class_type: 'CreateVideo', inputs: { images: ['14', 0], fps } },
-      '16': { class_type: 'SaveVideo', inputs: { video: ['15', 0], filename_prefix: 'yogatik_video', format: 'mp4', codec: 'h264' } },
+      '16': { class_type: 'SaveVideo', inputs: { video: ['15', 0], filename_prefix: 'yogatik_video', format: 'mp4', 'format.codec': 'h264' } },
     }
     if (isImageToVideo) {
       graph['10'] = { class_type: 'HunyuanVideo15ImageToVideo', inputs: {
@@ -235,10 +240,47 @@ function buildTextToVideoGraph(opts = {}) {
     '12': { class_type: 'SamplerCustomAdvanced', inputs: { noise: ['8', 0], guider: ['7', 0], sampler: ['9', 0], sigmas: ['10', 0], latent_image: ['11', 0] } },
     '13': { class_type: 'VAEDecodeTiled', inputs: { samples: ['12', 0], vae: ['3', 0], tile_size: 256, overlap: 64, temporal_size: 64, temporal_overlap: 8 } },
     '14': { class_type: 'CreateVideo', inputs: { images: ['13', 0], fps } },
-    '15': { class_type: 'SaveVideo', inputs: { video: ['14', 0], filename_prefix: 'yogatik_video', format: 'mp4', codec: 'h264' } },
+    '15': { class_type: 'SaveVideo', inputs: { video: ['14', 0], filename_prefix: 'yogatik_video', format: 'mp4', 'format.codec': 'h264' } },
   }
 
   return { graph, outputNodeId: '15', seed, width, height, fps, videoFrames }
+}
+
+/** Build the ComfyUI core Wan 2.1 text-to-video graph. */
+function buildWanTextToVideoGraph(opts = {}) {
+  const o = { ...DEFAULTS.wan21, ...opts }
+  if (!o.diffusionModel || !o.wanTextEncoder || !o.vae) {
+    throw new Error('diffusionModel, wanTextEncoder, and vae are required Wan model files')
+  }
+  if (!o.prompt || !String(o.prompt).trim()) throw new Error('prompt is required')
+
+  const width = Math.max(256, Math.min(1280, Math.round((Number(o.width) || DEFAULTS.wan21.width) / 16) * 16))
+  const height = Math.max(256, Math.min(1280, Math.round((Number(o.height) || DEFAULTS.wan21.height) / 16) * 16))
+  // Wan latent video lengths must be 4n+1. Keep this normalization here so
+  // callers (including the story renderer) cannot submit an invalid latent.
+  const requestedFrames = Math.max(5, Math.min(161, Math.round(Number(o.videoFrames) || DEFAULTS.wan21.videoFrames)))
+  const videoFrames = Math.round((requestedFrames - 1) / 4) * 4 + 1
+  const fps = Math.max(1, Math.min(60, Math.round(Number(o.fps) || DEFAULTS.wan21.fps)))
+  const seed = Number.isFinite(o.seed) ? Math.max(0, Math.round(o.seed)) : randomSeed()
+  const graph = {
+    '3': { class_type: 'KSampler', inputs: {
+      cfg: Math.max(0, Math.min(20, Number(o.guidance ?? DEFAULTS.wan21.guidance))),
+      denoise: 1, latent_image: ['40', 0], model: ['48', 0], negative: ['7', 0], positive: ['6', 0],
+      sampler_name: o.sampler || DEFAULTS.wan21.sampler, scheduler: o.scheduler || DEFAULTS.wan21.scheduler,
+      seed, steps: Math.max(1, Math.min(100, Math.round(Number(o.steps) || DEFAULTS.wan21.steps))),
+    } },
+    '6': { class_type: 'CLIPTextEncode', inputs: { clip: ['38', 0], text: String(o.prompt) } },
+    '7': { class_type: 'CLIPTextEncode', inputs: { clip: ['38', 0], text: String(o.negativePrompt || '') } },
+    '8': { class_type: 'VAEDecode', inputs: { samples: ['3', 0], vae: ['39', 0] } },
+    '37': { class_type: 'UNETLoader', inputs: { unet_name: o.diffusionModel, weight_dtype: o.weightDtype || 'default' } },
+    '38': { class_type: 'CLIPLoader', inputs: { clip_name: o.wanTextEncoder, device: 'default', type: 'wan' } },
+    '39': { class_type: 'VAELoader', inputs: { vae_name: o.vae } },
+    '40': { class_type: 'EmptyHunyuanLatentVideo', inputs: { width, height, length: videoFrames, batch_size: 1 } },
+    '48': { class_type: 'ModelSamplingSD3', inputs: { model: ['37', 0], shift: Number(o.shift ?? DEFAULTS.wan21.shift) } },
+    '49': { class_type: 'CreateVideo', inputs: { images: ['8', 0], fps } },
+    '50': { class_type: 'SaveVideo', inputs: { video: ['49', 0], filename_prefix: 'yogatik_video', format: 'mp4', 'format.codec': 'h264' } },
+  }
+  return { graph, outputNodeId: '50', seed, width, height, fps, videoFrames, modelFamily: 'wan21' }
 }
 
 /**
@@ -253,12 +295,14 @@ function buildMp4MuxGraph(opts = {}) {
   }
 
   const graph = {
+    '91': { class_type: 'CreateVideo', inputs: { images: ['5', 0], fps: o.fps } },
     '90': {
       class_type: 'SaveVideo',
       inputs: {
-        images: ['5', 0],
+        video: ['91', 0],
         filename_prefix: 'yogatik_mp4',
-        fps: o.fps,
+        format: 'mp4',
+        'format.codec': 'h264',
       },
     },
   }
@@ -328,11 +372,15 @@ function parseObjectInfo(objectInfo) {
     // SVD checkpoints are loaded through a DIFFERENT node with its own list —
     // conflating the two would offer an SD checkpoint where an SVD one is
     // required, and img2vid would fail opaquely mid-run instead of up front.
-    svdCheckpoints: enumAt('ImageOnlyCheckpointLoader', 'ckpt_name'),
+    // ComfyUI's ImageOnlyCheckpointLoader lists ordinary checkpoints too. The
+    // Yogatik SVD graph requires an actual Stable Video Diffusion checkpoint;
+    // filter here so an SD 1.5 checkpoint is never advertised as img2vid-ready.
+    svdCheckpoints: enumAt('ImageOnlyCheckpointLoader', 'ckpt_name').filter(name => /(?:^|[._-])svd(?:[._-]|$)|stable.?video.?diffusion/i.test(name)),
     videoModels: {
       diffusionModels: enumAt('UNETLoader', 'unet_name'),
       textEncoders1: enumAt('DualCLIPLoader', 'clip_name1'),
       textEncoders2: enumAt('DualCLIPLoader', 'clip_name2'),
+      clipModels: enumAt('CLIPLoader', 'clip_name'),
       vaes: enumAt('VAELoader', 'vae_name'),
       clipVisionModels: enumAt('CLIPVisionLoader', 'clip_name'),
       hasHunyuanLatent: !!objectInfo?.EmptyHunyuanLatentVideo,
@@ -341,6 +389,7 @@ function parseObjectInfo(objectInfo) {
       hasClipVisionEncode: !!objectInfo?.CLIPVisionEncode,
       hasVideoSave: !!objectInfo?.SaveVideo,
       hasCreateVideo: !!objectInfo?.CreateVideo,
+      hasClipLoader: !!objectInfo?.CLIPLoader,
     },
     samplers: enumAt('KSampler', 'sampler_name'),
     schedulers: enumAt('KSampler', 'scheduler'),
@@ -353,6 +402,7 @@ module.exports = {
   buildTxt2ImgGraph,
   buildImg2VidGraph,
   buildTextToVideoGraph,
+  buildWanTextToVideoGraph,
   buildMp4MuxGraph,
   buildAnimeTxt2ImgGraph,
   parseObjectInfo,

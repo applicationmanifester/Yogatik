@@ -27,8 +27,8 @@
  *
  * KNOWN_MCP_SERVERS is the SAME curated list McpServers.jsx's preset picker
  * shows (imported from here, not duplicated — this codebase has hit the
- * "two copies, only one wired" bug too many times to add a third list of the
- * same nine servers). `keywords: []` on a preset is deliberate, not an
+ * "two copies, only one wired" bug too many times to add a second list).
+ * `keywords: []` on a preset is deliberate, not an
  * oversight: local_desktop/git_mcp/memory_mcp all duplicate a capability this
  * app already has natively (fs_read/fs_write/terminal_run, git_status/git_diff/git_run,
  * and memory4.js's own four-store memory) — suggesting a competing external
@@ -162,6 +162,17 @@ export const KNOWN_MCP_SERVERS = [
     args: ['-y', '@modelcontextprotocol/server-duckdb'],
     desktopOnly: true,
     keywords: ['duckdb', 'parquet', 'analytics database'],
+  },
+  {
+    id: 'blender_mcp',
+    name: 'Blender MCP (Local)',
+    desc: 'Control an open Blender scene, create objects and materials, and render previews. Requires uv/uvx and the MCP for Blender add-on installed and enabled in Blender.',
+    badge: '3D / Animation',
+    transport: 'stdio',
+    command: 'uvx',
+    args: ['--python', '3.11', 'mcp-for-blender'],
+    desktopOnly: true,
+    keywords: ['blender', 'blender scene', 'blender render', 'bpy', '3d modeling'],
   },
   {
     id: 'google_artemis',

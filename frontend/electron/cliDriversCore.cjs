@@ -176,7 +176,7 @@ function buildAcpInitializeRequest(id = 1) {
         fs: { readTextFile: true, writeTextFile: true },
         terminal: true,
       },
-      clientInfo: { name: 'Yogatik', version: '38.0.0' },
+      clientInfo: { name: 'Yogatik', version: '39.0.0' },
     },
   }) + '\n'
 }

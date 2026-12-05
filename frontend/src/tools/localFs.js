@@ -37,6 +37,7 @@ export const DESKTOP_ONLY_TOOLS = new Set([
   'proc_start', 'proc_output',
   'proc_stop', 'proc_list', 'watch', 'computer_control', 'screen_inspect', 'desktop_action',
   'local_image_generate', 'local_video_generate', 'aider_copilot', 'test_and_heal',
+  'librosa_analyze',
 ])
 
 // The active chat supplies the context for every call. It is injected here, NOT

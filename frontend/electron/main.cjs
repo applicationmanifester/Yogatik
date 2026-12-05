@@ -598,6 +598,7 @@ if (!gotLock) {
       safeReg('Processes', () => registerProcesses())
       safeReg('TerminalSession', () => registerTerminalSession(getWindow))
       safeReg('McpStdio', () => registerMcpStdio())
+      safeReg('Librosa', () => require('./librosa.cjs').registerLibrosaIpc({ resolvePath, rootPathsFor }))
       safeReg('CompanionInput', () => registerCompanionInput())
       safeReg('BrowserControl', () => registerBrowserControl(getWindow))
       safeReg('Companion', () => registerCompanion({ dev: isDev }))

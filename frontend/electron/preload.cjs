@@ -26,6 +26,7 @@ const FS_COMMANDS = new Set([
   'git_file_history', 'git_show_file',
   'watch_start', 'watch_stop', 'watch_changes',
   'mcp_stdio_start', 'mcp_stdio_call', 'mcp_stdio_stop', 'mcp_stdio_list',
+  'librosa:analyze',
 ])
 
 function invoke(cmd, args) {
@@ -510,7 +511,7 @@ contextBridge.exposeInMainWorld('__YOGATIK_OLLAMA__', {
 // Zero-touch ComfyUI manager — local image/video generation. The main process
 // handles detect/spawn/submit/poll/fetch; the renderer only sees bytes.
 contextBridge.exposeInMainWorld('__YOGATIK_COMFY__', {
-  /** { installed, running, root, port, checkpoints, svdCheckpoints, samplers, schedulers } */
+  /** { installed, running, root, port, checkpoints, svdCheckpoints, samplers, schedulers, videoModels, runtime, diagnostics } */
   status: () => ipcRenderer.invoke('comfy:status'),
   /** Point Yogatik at an existing ComfyUI install folder. { ok, status? , error? } */
   setRoot: (root) => ipcRenderer.invoke('comfy:set-root', { root }),

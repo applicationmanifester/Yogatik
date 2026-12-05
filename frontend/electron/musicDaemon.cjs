@@ -52,7 +52,7 @@ function saveConfig() {
 
 function port() { return _config.port || DEFAULT_PORT }
 
-function httpJson(method, urlPath, body) {
+function httpJson(method, urlPath, body, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
     const payload = body ? Buffer.from(JSON.stringify(body)) : null
     const req = http.request({
@@ -69,7 +69,7 @@ function httpJson(method, urlPath, body) {
       })
     })
     req.on('error', reject)
-    req.setTimeout(15000, () => { req.destroy(new Error('Music service request timed out')) })
+    req.setTimeout(timeoutMs, () => { req.destroy(new Error('Music service request timed out')) })
     if (payload) req.write(payload)
     req.end()
   })

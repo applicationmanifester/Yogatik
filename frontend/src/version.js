@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '38.0.0'
+export const APP_VERSION = '39.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 38.0.0 — ComfyUI Video & Reliable Model Orchestration'
+export const APP_CODENAME = 'Yogatik 39.0.0 — Creative Media Production'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,32 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "39.0.0",
+    "title": "Yogatik 39.0.0: Coordinated Animation, Video & Audio",
+    "date": "December 5, 2026",
+    "codename": "Creative Media Production",
+    "isLatest": true,
+    "highlights": [
+      ["ComfyUI Video and Audio", "Connect local ComfyUI motion workflows and generated audio tracks to a single narrated video render."],
+      ["Generated Soundtracks", "Create original soundtrack prompts with the local MusicGen or Stable Audio service, mixed and ducked under narration."],
+      ["Reliable Media Export", "Preview and reuse saved ComfyUI audio/video assets in the integrated media pipeline."]
+    ],
+    "sections": [
+      {
+        "category": "Creative Media",
+        "items": [
+          { "title": "ComfyUI Video and Audio", "description": "Combine ComfyUI video workflows and audio-generation outputs in the video composer." },
+          { "title": "Generated Soundtracks", "description": "Generate prompted music locally and mix it with voice narration and transition effects." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "38.0.0",
     "title": "Yogatik 38.0.0: ComfyUI Video & Reliable Model Orchestration",
     "date": "December 5, 2026",
     "codename": "ComfyUI Video & Reliable Model Orchestration",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Local ComfyUI Video", "Connect Yogatik to a local ComfyUI server and use its installed workflows for prompt-driven video generation."],
       ["More Reliable Multi-LLM Runs", "Run selected models concurrently across provider capacity, show per-model status, and keep completed answers when another run fails."],

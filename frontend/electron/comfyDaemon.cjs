@@ -17,7 +17,7 @@
  * never installing it.
  *
  * IPC surface:
- *   comfy:status         → { installed, running, root, port, checkpoints, svdCheckpoints, samplers, schedulers }
+ *   comfy:status         → { installed, running, root, port, checkpoints, svdCheckpoints, samplers, schedulers, videoModels, runtime, diagnostics }
  *   comfy:set-root        { root } → validate + persist + return status
  *   comfy:start           → spawn the managed process if a root is known and nothing is running
  *   comfy:generate-image   { prompt, negative, width, height, steps, cfg, seed, checkpoint, sampler, scheduler }
@@ -125,7 +125,10 @@ function httpBytes(method, urlPath, headers, bodyBuffer) {
 
 function probeHttp(timeoutMs = 2500) {
   return new Promise((resolve) => {
-    const req = http.request({ host: '127.0.0.1', port: port(), path: '/system_stats', method: 'GET' }, () => resolve(true))
+    const req = http.request({ host: '127.0.0.1', port: port(), path: '/system_stats', method: 'GET' }, (res) => {
+      res.resume()
+      resolve(res.statusCode >= 200 && res.statusCode < 300)
+    })
     req.on('error', () => resolve(false))
     req.setTimeout(timeoutMs, () => { req.destroy(); resolve(false) })
     req.end()
@@ -147,7 +150,7 @@ async function waitForServer(maxMs = 45000, intervalMs = 700) {
  * Resolve how to launch a configured ComfyUI folder. Three layouts, tried in
  * order — a Windows PORTABLE build ships its own interpreter and must use it
  * (the system Python, if any, has none of ComfyUI's dependencies installed);
- * a git-clone-plus-venv layout has one at <root>/venv; anything else falls
+ * a git-clone layout has one at <root>/.venv or <root>/venv; anything else falls
  * back to whatever `python`/`python3` resolves to on PATH, which only works
  * if the user activated their environment before pointing Yogatik at it.
  */
@@ -162,10 +165,10 @@ function resolveEntry(root) {
 
   const directMain = path.join(root, 'main.py')
   if (fs.existsSync(directMain)) {
-    const venvPy = process.platform === 'win32'
-      ? path.join(root, 'venv', 'Scripts', 'python.exe')
-      : path.join(root, 'venv', 'bin', 'python')
-    const python = fs.existsSync(venvPy) ? venvPy : (process.platform === 'win32' ? 'python' : 'python3')
+    const venvCandidates = process.platform === 'win32'
+      ? ['.venv', 'venv', 'env'].map(name => path.join(root, name, 'Scripts', 'python.exe'))
+      : ['.venv', 'venv', 'env'].map(name => path.join(root, name, 'bin', 'python'))
+    const python = venvCandidates.find(candidate => fs.existsSync(candidate)) || (process.platform === 'win32' ? 'python' : 'python3')
     return { python, script: directMain, cwd: root }
   }
   return null
@@ -181,21 +184,26 @@ async function spawnServer(entry) {
     if (await probeHttp()) { log('server already running'); return { ok: true, already: true } }
 
     log(`spawning: ${entry.python} ${entry.script} --listen 127.0.0.1 --port ${port()}`)
-    _daemonProcess = spawn(entry.python, [entry.script, '--listen', '127.0.0.1', '--port', String(port())], {
+    const child = spawn(entry.python, [entry.script, '--listen', '127.0.0.1', '--port', String(port())], {
       cwd: entry.cwd,
       detached: false,
       stdio: 'ignore',
       windowsHide: true,
       env: { ...process.env },
     })
-    _daemonProcess.on('error', err => log(`spawn error: ${err.message}`))
-    _daemonProcess.on('exit', (code, sig) => {
+    _daemonProcess = child
+    child.on('error', err => log(`spawn error: ${err.message}`))
+    child.on('exit', (code, sig) => {
       log(`server exited code=${code} sig=${sig}`)
-      if (_daemonProcess) _daemonProcess = null
+      if (_daemonProcess === child) _daemonProcess = null
     })
 
     const ready = await waitForServer()
-    if (!ready) return { ok: false, error: 'ComfyUI did not come up within 45 seconds. Check that the folder is correct and dependencies are installed.' }
+    if (!ready) {
+      try { child.kill() } catch { /* process may already have exited */ }
+      if (_daemonProcess === child) _daemonProcess = null
+      return { ok: false, error: 'ComfyUI did not come up within 45 seconds. The launch process was stopped. Check the folder, Python environment and startup log.' }
+    }
     log('server ready')
     return { ok: true, already: false }
   })()
@@ -218,14 +226,17 @@ async function submitAndWait(graph, outputNodeId, timeoutMs) {
     try { history = await httpJson('GET', `/history/${promptId}`) } catch { continue }
     const entry = history?.[promptId]
     if (!entry) continue
-    const outputs = entry.outputs?.[outputNodeId]
-    // Different save nodes use different output keys (SaveImage/SaveAnimatedWEBP
-    // use "images"; some video-combine custom nodes use "gifs") — check both
-    // rather than assume the one this build happens to use.
-    const files = outputs?.images || outputs?.gifs || outputs?.videos
-    if (Array.isArray(files) && files.length) return files[0]
     if (entry.status?.status_str === 'error') {
       throw new Error('ComfyUI reported an error while generating. Open the ComfyUI window/log for details.')
+    }
+    const outputs = entry.outputs?.[outputNodeId]
+    // Core and custom save nodes expose different keys for stills, motion,
+    // and generated audio. Accept each common ComfyUI output category.
+    const files = [outputs?.images, outputs?.gifs, outputs?.videos, outputs?.audio]
+      .find(items => Array.isArray(items) && items.length)
+    if (files?.length) return files[0]
+    if (entry.status?.status_str === 'success') {
+      throw new Error(`ComfyUI completed the run but output node ${outputNodeId} did not save a file. Add a Save node to the workflow and retry.`)
     }
   }
   throw new Error(`Timed out waiting for ComfyUI after ${Math.round(timeoutMs / 1000)}s.`)
@@ -261,6 +272,7 @@ async function uploadImage(buffer, mime, filename) {
 async function buildStatus() {
   const running = await probeHttp()
   let checkpoints = [], svdCheckpoints = [], samplers = [], schedulers = [], videoModels = null
+  let runtime = null, capabilitiesError = null, runtimeError = null
   if (running) {
     try {
       const info = await httpJson('GET', '/object_info')
@@ -270,12 +282,26 @@ async function buildStatus() {
       samplers = parsed.samplers
       schedulers = parsed.schedulers
       videoModels = parsed.videoModels
-    } catch { /* server up but object_info failed — report running with empty lists */ }
+    } catch (error) {
+      capabilitiesError = error?.message || 'ComfyUI model/node inventory could not be read.'
+    }
+    try {
+      const stats = await httpJson('GET', '/system_stats')
+      const device = Array.isArray(stats?.devices) ? stats.devices[0] : null
+      runtime = {
+        version: stats?.system?.comfyui_version || null,
+        gpu: device?.name || null,
+        vramTotal: Number.isFinite(device?.vram_total) ? device.vram_total : null,
+        vramFree: Number.isFinite(device?.vram_free) ? device.vram_free : null,
+      }
+    } catch (error) {
+      runtimeError = error?.message || 'ComfyUI hardware details could not be read.'
+    }
   }
   const installed = running || !!(_config.root && await isRootValid(_config.root))
   return {
     installed, running, root: _config.root, port: port(),
-    checkpoints, svdCheckpoints, samplers, schedulers, videoModels,
+    checkpoints, svdCheckpoints, samplers, schedulers, videoModels, runtime, capabilitiesError, runtimeError,
   }
 }
 
@@ -365,14 +391,14 @@ function registerComfyIpc(getWindow) {
         const ext = /jpe?g/i.test(mime) ? 'jpg' : /webp/i.test(mime) ? 'webp' : 'png'
         imageName = await uploadImage(imageBuffer, mime, `yogatik-hunyuan-reference-${Date.now()}.${ext}`)
       }
-      const { graph, outputNodeId, seed, width, height, fps, videoFrames, referenceConditioned } = buildTextToVideoGraph({ ...args, imageName })
+      const { graph, outputNodeId, seed, width, height, fps, videoFrames, referenceConditioned, modelFamily } = buildTextToVideoGraph({ ...args, imageName })
       safeSend(win, 'comfy:progress', { phase: 'queued', kind: 'video' })
       const file = await submitAndWait(graph, outputNodeId, VIDEO_TIMEOUT_MS)
       safeSend(win, 'comfy:progress', { phase: 'fetching', kind: 'video' })
       const { buffer, contentType } = await fetchOutputBytes(file)
       return {
         success: true, bytes: buffer.toString('base64'), mime: contentType || 'video/mp4',
-        filename: file.filename, seed, width, height, fps, frames: videoFrames, reference_conditioned: !!referenceConditioned,
+        filename: file.filename, seed, width, height, fps, frames: videoFrames, reference_conditioned: !!referenceConditioned, model_family: modelFamily || null,
       }
     } catch (e) {
       return { success: false, error: e?.message || String(e) }
@@ -432,6 +458,13 @@ function registerComfyIpc(getWindow) {
     try {
       if (!await probeHttp()) throw new Error('ComfyUI is not running. Call comfy:start first, or start it yourself.')
       if (!workflow || typeof workflow !== 'object') throw new Error('workflow (ComfyUI prompt JSON) is required')
+      if (Array.isArray(workflow.nodes) || Array.isArray(workflow.links)) {
+        throw new Error('This is a ComfyUI canvas workflow. Export it as API Format JSON (Save → Export API Format) before running it in Yogatik.')
+      }
+      const workflowNodes = Object.values(workflow)
+      if (!workflowNodes.length || workflowNodes.some(node => !node || typeof node.class_type !== 'string' || !node.inputs || typeof node.inputs !== 'object')) {
+        throw new Error('Invalid ComfyUI API workflow: expected a node-ID map with class_type and inputs on every node.')
+      }
 
       safeSend(win, 'comfy:progress', { phase: 'queued', kind: 'workflow' })
       const submitted = await httpJson('POST', '/prompt', { prompt: workflow, client_id: client_id || 'yogatik-workflow' })
@@ -447,12 +480,16 @@ function registerComfyIpc(getWindow) {
         try { history = await httpJson('GET', `/history/${promptId}`) } catch { continue }
         const entry = history?.[promptId]
         if (!entry) continue
-        if (entry.outputs) {
-          outputs = Object.values(entry.outputs).flatMap(o => (o.images || o.gifs || o.videos || []))
-          break
-        }
         if (entry.status?.status_str === 'error') {
           throw new Error('ComfyUI reported an error. Open the ComfyUI window/log for details.')
+        }
+        if (entry.outputs) {
+          outputs = Object.values(entry.outputs).flatMap(o => [o.images, o.gifs, o.videos, o.audio]
+            .filter(Array.isArray).flat())
+          break
+        }
+        if (entry.status?.status_str === 'success') {
+          break
         }
       }
       if (!outputs.length) throw new Error('Workflow completed but produced no outputs.')

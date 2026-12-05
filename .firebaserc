@@ -1,5 +1,15 @@
 {
   "projects": {
     "default": "yogatik"
-  }
+  },
+  "targets": {
+    "yogatik": {
+      "hosting": {
+        "web": [
+          "yogatik"
+        ]
+      }
+    }
+  },
+  "etags": {}
 }

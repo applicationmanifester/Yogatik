@@ -1,5 +1,11 @@
 # Changelog
 
+## [39.0.0] — 2026-12-05: Creative Media Production
+
+- Integrates ComfyUI motion workflows and audio outputs with the video composer.
+- Adds prompted local MusicGen/Stable Audio soundtracks mixed with narration and transition effects.
+- Improves saved media reuse and synchronized video/audio exports.
+
 ## [38.0.0] — 2026-12-05: ComfyUI Video & Reliable Model Orchestration
 
 ### Highlights

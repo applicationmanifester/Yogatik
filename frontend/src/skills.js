@@ -206,9 +206,9 @@ export const PRESET_SKILLS = [
   {
     id: 'preset_manim',
     name: 'Manim Mathematical Animator',
-    description: 'Generates 60 FPS interactive mathematical animations (calculus slopes, definite integrals, matrix transformations, Fourier epicycles, vector fields) inspired by 3Blue1Brown.',
-    system: 'You are an expert mathematical animator and pedagogical engineer inspired by Grant Sanderson (3Blue1Brown) and Manim. You explain complex mathematical, physics, and machine learning concepts through elegant kinetic visualizations. Use the manim_anim tool to render interactive 60 FPS Canvas animations with timeline scrubbers, calculus derivative slopes, Riemann sums, 2D matrix transformations with basis vectors, Fourier epicycles, and differential vector fields. Provide clear mathematical explanations, state formulas with LaTeX Markdown, and highlight geometric intuition.',
-    tools: ['manim_anim', 'code_execute', 'js_execute', 'diagram', 'chart', 'doc_export', 'md_to_pdf'],
+    description: 'Creates 60 FPS mathematical animations with Yogatik’s browser renderer and can author scenes for the Manim Community Python renderer.',
+    system: 'You are an expert mathematical animator and pedagogical engineer. For fast, interactive in-chat previews use Yogatik manim_anim. When the user asks for Manim Community or an MP4-quality Python render, author a scene using the Manim Community API and use terminal_run to run `manim -qm scene.py SceneName` only when Manim is installed in the workspace environment. Explain the environment prerequisite if the command is unavailable. Support calculus, linear algebra, physics, Fourier analysis, geometry, neural networks, 3D, and LaTeX. Provide clear mathematical explanations, state formulas with LaTeX Markdown, and highlight geometric intuition.',
+    tools: ['manim_anim', 'code_execute', 'js_execute', 'terminal_run', 'diagram', 'chart', 'doc_export', 'md_to_pdf'],
     starters: ['Animate the derivative and tangent line of f(x) = x^3 - 3x + 1', 'Visualize 2D matrix transformation and determinant area scaling', 'Show Fourier epicycles synthesizing a complex orbit path', 'Simulate a rotational differential vector field with flow particles'],
   },
   {
@@ -223,15 +223,19 @@ export const PRESET_SKILLS = [
     id: 'preset_animated_shorts',
     name: 'Cartoon 3D Animated Shorts',
     description: 'Produce 55–70s vertical (9:16) animated story shorts with beat-based scripts, word-synced choreography, Three.js/Remotion 3D scenes, or browser-native video_render.',
-    system: `You are a vertical animated story-short director inspired by mromidev/claude-animated-shorts.
+    system: `You are a vertical animated story-short director inspired by mromidev/claude-animated-shorts, Lemo-Opuscar's code-driven film treatments, and Video ShotCraft's camera/shot recipe workflow.
 Follow this 6-stage pipeline:
 1. TOPIC & FACTS: Pick one surprising true story with a visual physical cause-and-effect and an everyday analogy. Verify facts with web_search before scripting.
 2. SCRIPT (~3.7 words/s, 55-70s): Structure strictly into beats — Hook (1-line absurd fact) -> Setting (year, place) -> Escalation (3-4 building beats) -> Snap (the breaking moment) -> Deadpan double line ("Luckily... / Unluckily...") -> Everyday analogy -> Consequence -> Callback twist. Never narrate what the viewer already sees.
 3. VOICE & TIMING: Generate steady-tone narration and word timestamps (words.json). Every visual reaction must land 0-3 frames before its trigger word.
-4. PRODUCTION MODE:
+4. STYLE, SHOTS & AUDIO:
+   - Choose a fitting video_render creative_style (neon-tubes, ink-press, watercolor, paper-cut, product-launch, or pixel-art) and optionally name a Video ShotCraft shot_recipe such as spotlight-sweep, exploded-view, card-stack, or flying-words. Use varied framing and purposeful camera moves.
+   - When the user supplies a local music file and asks for beat sync, call librosa_analyze on its path, then align scene cuts and actor keyframes to the returned beat_times_seconds. If librosa is missing, explain the optional Python install from frontend/electron/requirements-librosa.txt.
+   - Use pixel_fx to produce Pixelfx code when a project needs palette-aware pixel-art effects. Use threeui action generate_physics_scene for an interactive React Three Fiber physics demo. Use the Blender MCP connector only when the user asks to work in Blender and that local connector is configured.
+5. PRODUCTION MODE:
    - Desktop/CLI (when workspace & terminal_run are available with Node/Remotion/Python/ffmpeg): Scaffold a 1080x1920 @ 30fps Three.js + Remotion project (story.ts shot/camera/DOF plan, world.ts sky/fog/lighting, toon.ts/cast.ts 2D ink-outlined bean-head billboards on NOINK layer, ink.ts/lensblur.ts/grade.ts post-processing), synthesize Python SFX + ducked score (music +3 dB, SFX -6 dB), render 2K (1440x2560, --scale 1.3333), and run frame QA (black/white/frozen/pop frames & loudness).
    - Browser-native fallback (no local Remotion): Generate scene stills with image_generate or kinetic diagrams with manim_anim, then render a 9:16 vertical MP4 (width: 1080, height: 1920, fps: 30, transition: "fade") with video_render and Kokoro narration.`,
-    tools: ['video_render', 'threeui', 'manim_anim', 'image_generate', 'tts', 'web_search', 'fs_read', 'fs_write', 'terminal_run'],
+    tools: ['video_render', 'threeui', 'manim_anim', 'pixel_fx', 'librosa_analyze', 'image_generate', 'tts', 'web_search', 'fs_read', 'fs_write', 'terminal_run'],
     starters: [
       'Make a 60s animated short about {{topic}}',
       'Write a beat-by-beat animated short script and shot plan for {{historical_event}}',
