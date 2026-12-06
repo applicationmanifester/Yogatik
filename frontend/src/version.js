@@ -32,6 +32,15 @@ export const APP_RELEASES = [
       ["Compact Composer", "Keep persona, RAG, and Multi-LLM controls together while placing review, voice, and send actions below the message field."],
       ["Multi-Platform Release Sync", "Align web, desktop, standalone browser, Android, and iOS version metadata at 40.1.0."],
       ["Release Pages", "Update platform and download pages to the 40.1.0 release." ]
+    ],
+    "sections": [
+      {
+        "category": "Release Improvements",
+        "items": [
+          { "title": "Compact Composer", "description": "Keep persona, RAG, and Multi-LLM controls together, with review, voice, and send actions beneath the message field." },
+          { "title": "Synchronized Downloads", "description": "Align the web, desktop, standalone browser, Android, and iOS version metadata and release links at 40.1.0." }
+        ]
+      }
     ]
   },
   {
