@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Clapperboard, Download, FileDown, FilePlus2, FileUp, Layers3, Pause, Play, Plus, Square, X } from 'lucide-react'
+import { Clapperboard, Download, FileDown, FilePlus2, FileUp, Layers3, Pause, Play, Plus, Redo2, Square, Undo2, X } from 'lucide-react'
 import { createProject, createLayer, createAudioTrack, AnimationEngine, serializeProject, deserializeProject } from './AnimationEngine'
 import { buildProductionRenderArgs } from './productionBrief'
 import { listAnimationProjects, loadAnimationProject, loadLastAnimationProject, saveAnimationProject } from './projectStorage'
@@ -22,6 +22,7 @@ function makeStarterProject() {
 export default function AnimationStudio({ onClose, onExportComplete }) {
   const [initialProject] = useState(() => makeStarterProject())
   const [project, setProject] = useState(initialProject)
+  const [, setHistoryRevision] = useState(0)
   const [projectLibrary, setProjectLibrary] = useState([])
   const [storageReady, setStorageReady] = useState(false)
   const [selectedLayerId, setSelectedLayerId] = useState(initialProject.layers[0]?.id || null)
@@ -46,6 +47,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const [animationResult, setAnimationResult] = useState(null)
   const [comfyReady, setComfyReady] = useState(null)
   const [comfyChecking, setComfyChecking] = useState(false)
+  const [comfyActionBusy, setComfyActionBusy] = useState(false)
   const [shotBusyId, setShotBusyId] = useState(null)
   const [takePreviews, setTakePreviews] = useState({})
   const takePreviewUrlsRef = useRef(new Set())
@@ -55,6 +57,69 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const canvasRef = useRef(null)
   const engineRef = useRef(null)
   const importRef = useRef(null)
+  const historyPastRef = useRef([])
+  const historyFutureRef = useRef([])
+  const historyLastProjectRef = useRef(null)
+  const historySeededRef = useRef(false)
+  const historySkipNextRef = useRef(false)
+  const historyEditAtRef = useRef(0)
+
+  const resetProjectHistory = useCallback((nextProject) => {
+    historyPastRef.current = []
+    historyFutureRef.current = []
+    historyLastProjectRef.current = JSON.stringify(nextProject)
+    historySeededRef.current = true
+    historySkipNextRef.current = true
+    historyEditAtRef.current = 0
+    setHistoryRevision(value => value + 1)
+  }, [])
+
+  const undoProject = useCallback(() => {
+    const snapshot = historyPastRef.current.pop()
+    if (!snapshot) return
+    historyFutureRef.current.push(JSON.stringify(project))
+    historySkipNextRef.current = true
+    setProject(JSON.parse(snapshot))
+    setHistoryRevision(value => value + 1)
+  }, [project])
+
+  const redoProject = useCallback(() => {
+    const snapshot = historyFutureRef.current.pop()
+    if (!snapshot) return
+    historyPastRef.current.push(JSON.stringify(project))
+    historySkipNextRef.current = true
+    setProject(JSON.parse(snapshot))
+    setHistoryRevision(value => value + 1)
+  }, [project])
+
+  const canUndo = historyPastRef.current.length > 0
+  const canRedo = historyFutureRef.current.length > 0
+
+  useEffect(() => {
+    const snapshot = JSON.stringify(project)
+    if (!historySeededRef.current) {
+      historySeededRef.current = true
+      historyLastProjectRef.current = snapshot
+      return
+    }
+    if (historySkipNextRef.current) {
+      historySkipNextRef.current = false
+      historyLastProjectRef.current = snapshot
+      historyEditAtRef.current = 0
+      setHistoryRevision(value => value + 1)
+      return
+    }
+    if (snapshot === historyLastProjectRef.current) return
+    const now = Date.now()
+    if (now - historyEditAtRef.current > 650) {
+      historyPastRef.current.push(historyLastProjectRef.current)
+      if (historyPastRef.current.length > 60) historyPastRef.current.shift()
+    }
+    historyFutureRef.current = []
+    historyEditAtRef.current = now
+    historyLastProjectRef.current = snapshot
+    setHistoryRevision(value => value + 1)
+  }, [project])
 
   useEffect(() => {
     const engine = new AnimationEngine(project, canvasRef)
@@ -80,6 +145,36 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     } finally { setComfyChecking(false) }
   }, [])
 
+  const connectOrStartComfy = useCallback(async () => {
+    setComfyActionBusy(true)
+    setError('')
+    try {
+      const { startComfy, setComfyRoot, isDesktopWithComfy } = await import('../comfy')
+      if (!isDesktopWithComfy()) {
+        setError('ComfyUI video rendering is available in the Yogatik desktop app. This browser can still edit and preview the project.')
+        return
+      }
+      if (!comfyReady?.installed) {
+        const dialog = window.__YOGATIK_DIALOG__
+        if (!dialog?.pickFolder) {
+          setError('Choose the ComfyUI installation folder from Settings → Providers & Keys → ComfyUI video connection.')
+          return
+        }
+        const selected = await dialog.pickFolder({ title: 'Select your ComfyUI folder' })
+        if (!selected?.success || !selected.path) return
+        const configured = await setComfyRoot(selected.path)
+        if (!configured.ok) throw new Error(configured.error || 'That folder does not contain a supported ComfyUI installation.')
+      }
+      const started = await startComfy()
+      if (!started.ok) throw new Error(started.error || 'ComfyUI could not be started. Check the installation and try again.')
+      await refreshComfyReadiness()
+    } catch (comfyError) {
+      setError(comfyError?.message || 'Could not connect to ComfyUI.')
+    } finally {
+      setComfyActionBusy(false)
+    }
+  }, [comfyReady?.installed, refreshComfyReadiness])
+
   useEffect(() => { refreshComfyReadiness() }, [refreshComfyReadiness])
 
   useEffect(() => {
@@ -97,13 +192,14 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         if (!active) return
         setProjectLibrary(library)
         if (saved) {
+          resetProjectHistory(saved)
           setProject(saved)
           setSelectedLayerId(saved.layers[0]?.id || null)
         }
       })
       .finally(() => { if (active) setStorageReady(true) })
     return () => { active = false }
-  }, [])
+  }, [resetProjectHistory])
 
   // Keep an editable recovery copy on-device. A debounce avoids writing on
   // every keystroke while still protecting long sessions from an accidental close.
@@ -153,11 +249,30 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
 
   useEffect(() => {
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') onClose?.()
+      const target = event.target
+      const isEditing = target instanceof HTMLElement && !!target.closest('input, textarea, select, [contenteditable="true"]')
+      if (event.key === 'Escape' && !isEditing) { onClose?.(); return }
+      if (isEditing) return
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) redoProject()
+        else undoProject()
+        return
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        redoProject()
+        return
+      }
+      if (event.code === 'Space' && !event.repeat && !(target instanceof HTMLElement && target.closest('button, a'))) {
+        event.preventDefault()
+        if (isPlaying) { engineRef.current?.pause(); setIsPlaying(false) }
+        else { engineRef.current?.play(); setIsPlaying(true) }
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  }, [onClose, isPlaying, undoProject, redoProject])
 
   const addLayer = useCallback(() => {
     const layer = createLayer({
@@ -381,6 +496,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     try {
       const next = await loadAnimationProject(projectId)
       if (!next) throw new Error('The saved project is missing from local storage.')
+      resetProjectHistory(next)
       engineRef.current?.pause()
       setIsPlaying(false)
       setCurrentTime(0)
@@ -392,6 +508,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
 
   const createNewProject = () => {
     const next = makeStarterProject()
+    resetProjectHistory(next)
     engineRef.current?.pause()
     setIsPlaying(false)
     setCurrentTime(0)
@@ -462,6 +579,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       if (file.size > 10 * 1024 * 1024) throw new Error('Project file exceeds the 10 MB import limit.')
       const next = deserializeProject(await file.text())
       if (!storageReady) throw new Error('Project storage is still loading. Wait a moment and import again.')
+      resetProjectHistory(next)
       engineRef.current?.pause()
       setIsPlaying(false)
       setCurrentTime(0)
@@ -617,6 +735,9 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
             <Square size={14} fill="currentColor" /> <span>Stop</span>
           </button>
           <span className="animation-studio__toolbar-divider" />
+          <button className="animation-button animation-history-button" onClick={undoProject} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo last project edit"><Undo2 size={15} /><span>Undo</span></button>
+          <button className="animation-button animation-history-button" onClick={redoProject} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo project edit"><Redo2 size={15} /><span>Redo</span></button>
+          <span className="animation-studio__toolbar-divider" />
           <select className="animation-project-picker" value={project.id} onChange={event => switchProject(event.target.value)} aria-label="Open saved animation project">
             <option value={project.id}>{project.name || 'Untitled Animation'}</option>
             {projectLibrary.filter(item => item.id !== project.id).map(item => <option key={item.id} value={item.id}>{item.name || 'Untitled Animation'}</option>)}
@@ -733,6 +854,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                 {comfyReady?.desktop
                   ? <p>{comfyReady.running ? 'Connected and running on this desktop.' : comfyReady.installed ? 'Installed, but not currently running.' : 'Desktop ComfyUI is not installed or reachable.'}</p>
                   : <p>Video generation runs through the desktop ComfyUI bridge. This browser can edit, save, and preview projects.</p>}
+                {comfyReady?.desktop && !comfyReady.running && <button type="button" className="animation-comfy-status__connect" onClick={connectOrStartComfy} disabled={comfyActionBusy || comfyChecking}>{comfyActionBusy ? 'Connecting…' : comfyReady.installed ? 'Start ComfyUI' : 'Choose ComfyUI folder'}</button>}
                 {videoModelNames.length > 0 && <p>Installed video components: {videoModelNames.slice(0, 5).join(', ')}{videoModelNames.length > 5 ? ` +${videoModelNames.length - 5} more` : ''}</p>}
                 {comfyReady?.desktop && comfyReady.running && <p>Image checkpoints: {imageCheckpoints.length ? imageCheckpoints.join(', ') : 'none detected'}.</p>}
                 {comfyReady?.desktop && comfyReady.running && <p>Temporal video weights: {[...videoDiffusionWeights, ...svdWeights].length ? [...videoDiffusionWeights, ...svdWeights].join(', ') : 'none installed'}.</p>}
@@ -810,7 +932,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                     </div>
                   </article>
                 ))}
-                {project.story.shots.length === 0 && <p className="animation-empty">Add shots to plan the story before animation. Each shot keeps its timing, notes, and approval state in the project file.</p>}
+                {project.story.shots.length === 0 && <div className="animation-empty-state"><strong>Start with a shot</strong><p>Break the idea into short, editable scenes. Add a beat, camera move, and duration, then preview the sequence before rendering.</p><button type="button" className="animation-button animation-button--play" onClick={addShot}><Plus size={14} /> Add your first shot</button></div>}
               </div>
               <button className="animation-button animation-button--export animation-render-button" onClick={productionBusy ? cancelAnimationRender : renderApprovedShots} disabled={!productionBusy && (!!shotBusyId || !project.story.shots.some(shot => shot.status === 'approved'))}>
                 <Clapperboard size={14} />{productionBusy ? 'Cancel render' : 'Render approved shots'}

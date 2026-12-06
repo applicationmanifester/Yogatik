@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '42.0.0'
+export const APP_VERSION = '43.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 42.0.0 — Agentic Multi-LLM Release'
+export const APP_CODENAME = 'Yogatik 43.0.0 — Animation Studio Workflow'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,34 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "43.0.0",
+    "title": "Yogatik 43.0.0: Animation Studio Workflow",
+    "date": "December 6, 2026",
+    "codename": "Animation Studio Workflow",
+    "isLatest": true,
+    "highlights": [
+      ["Standalone Studio Window", "Open Animation Studio in a dedicated desktop window, with a popup window on the web."],
+      ["Timeline Editing", "Fit the full project, adjust timeline zoom, and scrub without accidentally changing keyframes."],
+      ["Safer Creative Workflow", "Undo or redo edits, use playback shortcuts, and connect or start ComfyUI from the studio."]
+    ],
+    "sections": [
+      {
+        "category": "Animation Studio",
+        "items": [
+          { "title": "Dedicated Workspace", "description": "Open the studio in its own desktop window with a browser popup fallback." },
+          { "title": "Timeline Zoom and Fit", "description": "Fit the full project duration or zoom into detailed keyframe work." },
+          { "title": "Editing Safety", "description": "Undo and redo project edits, and drag the playhead without toggling keyframes." },
+          { "title": "ComfyUI Connection", "description": "Choose a local installation or start ComfyUI from the render readiness panel." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "42.0.0",
     "title": "Yogatik 42.0.0: Agentic Multi-LLM Release",
     "date": "December 6, 2026",
     "codename": "Agentic Multi-LLM Release",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Bounded Agent Delegation", "Let each selected model use tools and delegate specialist work with a shared per-turn budget and recursion guard."],
       ["Multi-Model Coordination", "Share lead-model evidence with reviewers and show per-model progress, results, and failures."],

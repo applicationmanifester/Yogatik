@@ -324,7 +324,7 @@
       <h1>Your private AI, <span class="grad">running on your machine.</span></h1>
       <p>Download the desktop app to chat with local <strong>Ollama</strong> models, and let the agent read, edit and organise files in a folder you choose — plus every tool from the web app. No account, no cloud lock-in.</p>
 
-      <div class="release-meta" id="release-meta">Version <b>v42.0.0</b> · Windows, macOS, and Linux builds published</div>
+      <div class="release-meta" id="release-meta">Version <b>v43.0.0</b> · Windows, macOS, and Linux builds</div>
 
       <div class="platforms">
         <div class="card">
@@ -345,7 +345,7 @@
           <div class="sub">Apple Silicon (arm64)</div>
           <a class="dl" id="mac-dl" data-label="Download for macOS"
              data-note="Open the DMG and drag Yogatik to Applications. If macOS blocks the unsigned app, right-click it and choose Open."
-             href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v42.0.0/Yogatik-42.0.0-arm64.dmg">Download for macOS</a>
+             href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v43.0.0/Yogatik-43.0.0-arm64.dmg">Download for macOS</a>
           <div class="note">Open the DMG and drag Yogatik to Applications. If macOS blocks the unsigned app, right-click it and choose Open.</div>
         </div>
 
@@ -356,8 +356,8 @@
           </div>
           <div class="sub">AppImage &amp; .deb</div>
           <a class="dl" id="linux-dl" data-label="Download for Linux"
-             href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v42.0.0/Yogatik.AppImage">Download for Linux</a>
-          <div class="note">AppImage download · <a href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v42.0.0/Yogatik.deb" style="color:inherit">Debian / Ubuntu .deb</a></div>
+             href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v43.0.0/Yogatik.AppImage">Download for Linux</a>
+          <div class="note">AppImage download · <a href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v43.0.0/Yogatik.deb" style="color:inherit">Debian / Ubuntu .deb</a></div>
         </div>
 
       </div>
@@ -666,11 +666,23 @@
     (function () {
       var RELEASES = [
   {
+    "version": "43.0.0",
+    "title": "Yogatik 43.0.0: Animation Studio Workflow",
+    "date": "December 6, 2026",
+    "codename": "Animation Studio Workflow",
+    "isLatest": true,
+    "highlights": [
+      ["Standalone Studio Window", "Open Animation Studio in its own desktop window, with a browser popup fallback."],
+      ["Timeline Editing", "Fit the project duration, adjust zoom, and scrub without accidentally changing keyframes."],
+      ["Safer Editing", "Undo and redo project edits, use playback shortcuts, and connect or start ComfyUI from the studio."]
+    ]
+  },
+  {
     "version": "42.0.0",
     "title": "Yogatik 42.0.0: Agentic Multi-LLM Release",
     "date": "December 6, 2026",
     "codename": "Agentic Multi-LLM Release",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Bounded Agent Delegation", "Let each selected model use tools and delegate specialist work with a shared per-turn budget and recursion guard."],
       ["Multi-Model Coordination", "Share lead-model evidence with reviewers and show per-model progress, results, and failures."],

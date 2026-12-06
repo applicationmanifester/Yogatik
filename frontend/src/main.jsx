@@ -117,6 +117,7 @@ const isMediaStudio = searchParams.get('media_studio') === '1' || searchParams.g
 const isTrading = searchParams.get('stock_trading') === '1' || searchParams.get('trading') === '1' || hashParams.get('stock_trading') === '1' || hashParams.get('trading') === '1' || winType === 'stock_trading'
 const isTorrent = searchParams.get('torrent_downloader') === '1' || searchParams.get('torrents') === '1' || hashParams.get('torrent_downloader') === '1' || hashParams.get('torrents') === '1' || winType === 'torrent_downloader'
 const isDomainHub = searchParams.get('domain_hub') === '1' || searchParams.get('domainhub') === '1' || hashParams.get('domain_hub') === '1' || hashParams.get('domainhub') === '1' || winType === 'domain_hub'
+const isAnimationStudio = searchParams.get('animation_studio') === '1' || hashParams.get('animation_studio') === '1' || winType === 'animation_studio'
 
 if (isCompanion) document.documentElement.setAttribute('data-companion', '1')
 if (isVideoStudio) document.documentElement.setAttribute('data-video-studio', '1')
@@ -124,12 +125,14 @@ if (isMediaStudio) document.documentElement.setAttribute('data-media-studio', '1
 if (isTrading) document.documentElement.setAttribute('data-stock-trading', '1')
 if (isTorrent) document.documentElement.setAttribute('data-torrent-downloader', '1')
 if (isDomainHub) document.documentElement.setAttribute('data-domain-hub', '1')
+if (isAnimationStudio) document.documentElement.setAttribute('data-animation-studio', '1')
 
 const VideoStudioStandaloneView = React.lazy(() => import('./components/VideoStudioStandaloneView'))
 const MediaStudioStandaloneView = React.lazy(() => import('./components/MediaStudioStandaloneView'))
 const TradingStandaloneView = React.lazy(() => import('./components/TradingStandaloneView'))
 const TorrentStandaloneView = React.lazy(() => import('./components/TorrentStandaloneView'))
 const DomainHubStandaloneView = React.lazy(() => import('./components/DomainHubStandaloneView'))
+const AnimationStudioStandaloneView = React.lazy(() => import('./animation-studio/AnimationStudioStandaloneView'))
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
@@ -155,6 +158,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <TorrentStandaloneView />
           ) : isDomainHub ? (
             <DomainHubStandaloneView />
+          ) : isAnimationStudio ? (
+            <AnimationStudioStandaloneView />
           ) : (
             <App />
           )}

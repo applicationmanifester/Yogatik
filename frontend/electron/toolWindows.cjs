@@ -9,6 +9,12 @@ const fs = require('fs')
 const { safeSend } = require('./safeWindow.cjs')
 
 const TOOL_CONFIGS = {
+  animation_studio: {
+    title: 'Yogatik Animation Studio',
+    queryKey: 'animation_studio',
+    defaultSize: { width: 1680, height: 1050, minWidth: 1120, minHeight: 720 },
+    boundsFile: 'animation-studio-window.json',
+  },
   media_studio: {
     title: 'Yogatik Creative Media Studio (Kling 3, Seedance, Wan, Soul & Flux)',
     queryKey: 'media_studio',

@@ -1,3 +1,10 @@
+## [43.0.0] — 2026-12-06: Animation Studio Workflow
+
+- Open Animation Studio in a dedicated desktop window, with a browser popup fallback.
+- Add timeline zoom and fit controls, plus safer playhead scrubbing that avoids accidental keyframe edits.
+- Add project undo/redo, playback shortcuts, first-shot onboarding, and in-studio ComfyUI connection controls.
+- Synchronize web, desktop, browser, Android, and iOS version metadata at 43.0.0.
+
 ## [42.0.0] — 2026-12-06: Agentic Multi-LLM Release
 
 - Enables bounded tool use and specialist-agent delegation for each selected orchestration candidate when tools are enabled.

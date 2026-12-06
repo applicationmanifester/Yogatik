@@ -1115,6 +1115,23 @@ export default function App() {
     }
   }, [])
 
+  const handleOpenAnimationStudio = useCallback(async () => {
+    if (isDesktop() && window.__YOGATIK_DESKTOP__?.openToolWindow) {
+      try {
+        const result = await window.__YOGATIK_DESKTOP__.openToolWindow('animation_studio')
+        if (result?.success && result?.isOpened !== false) return
+      } catch (openError) {
+        console.warn('[Yogatik] Animation Studio pop-out failed; opening in-app:', openError)
+      }
+      setShowAnimationStudio(true)
+      return
+    }
+    const url = new URL(window.location.href)
+    url.searchParams.set('animation_studio', '1')
+    const popup = window.open(url.toString(), 'yogatik-animation-studio', 'popup=yes,width=1680,height=1050,resizable=yes,scrollbars=no')
+    if (!popup) setShowAnimationStudio(true)
+  }, [])
+
   useEffect(() => { setWorkspaceContext(() => wsCtxRef.current) }, [])
 
   // Load portable config (.yogatik/config.json) on startup
@@ -6624,7 +6641,7 @@ export default function App() {
                     </button>
                     <button
                       className="extensions-item"
-                      onClick={() => { setShowAnimationStudio(true); setExtensionsOpen(false) }}
+                      onClick={() => { handleOpenAnimationStudio(); setExtensionsOpen(false) }}
                       title="Animation Studio — Keyframe animation, particles, camera & MP4 export"
                     >
                       <div className="extensions-item-icon">

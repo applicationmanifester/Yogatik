@@ -318,6 +318,7 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     // Route standalone tool popouts (e.g. window.open('...?torrent_downloader=1')) to native Electron tool windows
     const toolMap = [
+      ['animation_studio=1', 'animation_studio'],
       ['torrent_downloader=1', 'torrent_downloader'],
       ['media_studio=1', 'media_studio'],
       ['stock_trading=1', 'stock_trading'],
