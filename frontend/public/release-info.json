@@ -1,0 +1,9 @@
+{
+  "tag_name": "v42.0.0",
+  "assets": [
+    { "name": "Yogatik-Setup.exe", "size": 176359538 },
+    { "name": "Yogatik-42.0.0-arm64.dmg", "size": 225203739 },
+    { "name": "Yogatik.AppImage", "size": 249169679 },
+    { "name": "Yogatik.deb", "size": 0 }
+  ]
+}

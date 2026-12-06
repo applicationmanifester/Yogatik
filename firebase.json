@@ -131,6 +131,15 @@
         ]
       },
       {
+        "source": "/release-info.json",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
         "source": "/ads.txt",
         "headers": [
           {

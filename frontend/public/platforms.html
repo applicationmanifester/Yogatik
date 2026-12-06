@@ -324,7 +324,7 @@
       <h1>Your private AI, <span class="grad">running on your machine.</span></h1>
       <p>Download the desktop app to chat with local <strong>Ollama</strong> models, and let the agent read, edit and organise files in a folder you choose — plus every tool from the web app. No account, no cloud lock-in.</p>
 
-      <div class="release-meta" id="release-meta" hidden>Checking latest release…</div>
+      <div class="release-meta" id="release-meta">Version <b>v42.0.0</b> · Windows, macOS, and Linux builds published</div>
 
       <div class="platforms">
         <div class="card">
@@ -343,10 +343,10 @@
             macOS
           </div>
           <div class="sub">Apple Silicon (arm64)</div>
-          <a class="dl dl-unavailable" id="mac-dl" aria-disabled="true"
-             data-label="Download for macOS"
-             data-note="Open the DMG and drag Yogatik to Applications. If macOS blocks the unsigned app, right-click it and choose Open.">Build coming soon</a>
-          <div class="note" data-note="Open the DMG and drag Yogatik to Applications. If macOS blocks the unsigned app, right-click it and choose Open.">Not published yet — see the releases page.</div>
+          <a class="dl" id="mac-dl" data-label="Download for macOS"
+             data-note="Open the DMG and drag Yogatik to Applications. If macOS blocks the unsigned app, right-click it and choose Open."
+             href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v42.0.0/Yogatik-42.0.0-arm64.dmg">Download for macOS</a>
+          <div class="note">Open the DMG and drag Yogatik to Applications. If macOS blocks the unsigned app, right-click it and choose Open.</div>
         </div>
 
         <div class="card">
@@ -355,9 +355,9 @@
             Linux
           </div>
           <div class="sub">AppImage &amp; .deb</div>
-          <a class="dl dl-unavailable" id="linux-dl" aria-disabled="true"
-             data-label="Download for Linux">Build coming soon</a>
-          <div class="note">Not published yet — see the releases page.</div>
+          <a class="dl" id="linux-dl" data-label="Download for Linux"
+             href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v42.0.0/Yogatik.AppImage">Download for Linux</a>
+          <div class="note">AppImage download · <a href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v42.0.0/Yogatik.deb" style="color:inherit">Debian / Ubuntu .deb</a></div>
         </div>
 
       </div>
@@ -587,22 +587,16 @@
       var exe = 'https://github.com/' + repo + '/releases/latest/download/Yogatik-Setup.exe';
       b.setAttribute('href', exe);
 
-      // Ask the release what it ACTUALLY contains before offering anything.
-      // The three cards advertise Windows, macOS and Linux, but macOS and Linux
-      // cannot be cross-compiled and only appear once CI publishes them — so a
-      // static link hands those visitors a 404, which is the whole failure this
-      // page exists to avoid. Driven by the live asset list, the cards light up
-      // by themselves when the builds land; no edit here, nothing to forget.
+      // Read the same-origin manifest shipped with this site. GitHub's public
+      // releases API is rate-limited for anonymous visitors; a 403 must never
+      // make already-published installers disappear from the page.
       var WANT = {
         'win-dl': ['Yogatik-Setup.exe'],
         'mac-dl': [],
         'linux-dl': ['Yogatik.AppImage', 'Yogatik.deb'],
       };
 
-      var releaseApi = 'https://api.github.com/repos/' + repo + '/releases';
-      fetch(releaseApi + '/latest', {
-        headers: { Accept: 'application/vnd.github+json' },
-      })
+      fetch('/release-info.json', { cache: 'no-cache' })
         .then(function (r) {
           if (!r.ok) throw new Error(r.status);
           return r.json();
@@ -663,10 +657,8 @@
           });
         })
         .catch(function () {
-          // Offline, rate-limited, or the API is unreachable. Cards keep their
-          // authored state, which is now the SAFE one: Windows live (that asset
-          // is known to exist), mac and Linux pending. The page degrades to the
-          // truth instead of promising a download it cannot confirm.
+          // Keep the checked-in versioned download links visible if the manifest
+          // is temporarily unavailable; cards start in the published state.
         });
     })();
 
