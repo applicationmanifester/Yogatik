@@ -120,6 +120,39 @@ describe('multiLlmOrchestrator — deduplication', () => {
   })
 })
 
+describe('multiLlmOrchestrator — provider usage reporting', () => {
+  it('preserves and aggregates provider input/output usage for candidates and synthesis', async () => {
+    streamMessageMock.mockImplementation(async (body, _onToken, _onSources, onDone) => {
+      onDone?.(body.channel.endsWith(':synthesis') ? 'synthesized answer' : `answer from ${body.model}`, {
+        telemetry: {
+          promptTokens: 100,
+          completionTokens: 20,
+          totalTokens: 120,
+          usageSource: 'provider',
+          usageProvider: body.provider,
+        },
+      })
+    })
+    const onDone = vi.fn()
+    await orchestrateMultiLlm({
+      prompt: 'hi',
+      models: [
+        { provider: 'nvidia', model: 'candidate-a' },
+        { provider: 'nvidia', model: 'candidate-b' },
+      ],
+      onDone,
+    })
+
+    expect(onDone.mock.calls[0][1].telemetry).toMatchObject({
+      promptTokens: 300,
+      completionTokens: 60,
+      totalTokens: 360,
+      usageSource: 'provider',
+      usageProvider: 'nvidia',
+    })
+  })
+})
+
 describe('multiLlmOrchestrator — newlines', () => {
   it('emits real newlines (not literal backslash-n) in the single-survivor header', async () => {
     setupStreamMessage([

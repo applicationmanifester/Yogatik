@@ -7,6 +7,8 @@
  * without requiring expensive or restricted official platform API keys.
  */
 
+import { webSearchTool } from './webSearch.js'
+
 export const SUPPORTED_PLATFORMS = [
   { id: 'twitter', name: 'Twitter / X', type: 'social', urlPattern: /x\.com|twitter\.com/i },
   { id: 'reddit', name: 'Reddit', type: 'community', urlPattern: /reddit\.com/i },
@@ -42,23 +44,31 @@ export async function searchPlatform(platform = 'reddit', query = '', limit = 5)
   // Real-world public endpoints or fallback structures
   if (normPlatform === 'reddit') {
     try {
-      const resp = await fetch(`https://www.reddit.com/search.json?q=${encodeURIComponent(query)}&limit=${limit}`, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) YogatikAgentReach/1.0' },
-        signal: AbortSignal.timeout(3500),
+      // Reddit's unauthenticated .json search is blocked for many clients and
+      // caused browser CORS failures on the hosted app. Use the existing
+      // same-origin/private proxy-backed search engine with a site restriction.
+      const search = await webSearchTool.execute({
+        query,
+        site: 'reddit.com',
+        count: Math.min(12, Math.max(1, Number(limit) || 5)),
+        engines: 'web',
+        fast: true,
       })
-      if (resp.ok) {
-        const data = await resp.json()
-        const posts = (data.data?.children || []).map(child => ({
-          title: child.data.title,
-          subreddit: child.data.subreddit,
-          author: child.data.author,
-          score: child.data.score,
-          numComments: child.data.num_comments,
-          permalink: `https://reddit.com${child.data.permalink}`,
-          selftext: child.data.selftext?.slice(0, 300) || '',
-        }))
-        return { platform: 'reddit', query, total: posts.length, results: posts }
-      }
+      const posts = (search?.results || [])
+        .filter(result => /(^|\.)reddit\.com$/i.test(new URL(result.url).hostname))
+        .map(result => {
+          const subreddit = new URL(result.url).pathname.match(/^\/r\/([^/]+)/i)?.[1] || ''
+          return {
+            title: result.title || '',
+            subreddit,
+            author: '',
+            score: 0,
+            numComments: 0,
+            permalink: result.url,
+            selftext: (result.snippet || '').slice(0, 300),
+          }
+        })
+      return { platform: 'reddit', query, total: posts.length, results: posts }
     } catch {
       // Fallback below
     }
@@ -154,32 +164,10 @@ export async function fetchPost(url = '') {
   const platform = detectPlatform(url)
 
   if (platform === 'reddit') {
-    try {
-      const cleanUrl = url.split('?')[0].replace(/\/$/, '') + '.json'
-      const resp = await fetch(cleanUrl, {
-        headers: { 'User-Agent': 'Mozilla/5.0 YogatikAgentReach/1.0' },
-      })
-      if (resp.ok) {
-        const [postListing, commentListing] = await resp.json()
-        const postData = postListing?.data?.children?.[0]?.data || {}
-        const comments = (commentListing?.data?.children || []).slice(0, 5).map(c => ({
-          author: c.data.author,
-          body: c.data.body?.slice(0, 200),
-          score: c.data.score,
-        }))
-        return {
-          success: true,
-          platform: 'reddit',
-          title: postData.title,
-          author: postData.author,
-          subreddit: postData.subreddit,
-          score: postData.score,
-          content: postData.selftext || postData.url,
-          comments,
-        }
-      }
-    } catch {
-      // Fallback
+    return {
+      success: false,
+      platform: 'reddit',
+      error: 'Reddit requires authenticated API access for structured post and comment data. Open the post in a browser or search Reddit links with web search.',
     }
   }
 

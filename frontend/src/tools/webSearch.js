@@ -375,21 +375,16 @@ export function detectSearchIntent(query) {
   return 'general'
 }
 
-/** Reddit JSON Search — free keyless community & opinion search */
+/** Reddit-domain search via a proxy-backed web index (no unauthenticated API). */
 async function redditSearch(query, count) {
   try {
     const cleanQ = sanitizeSearchQuery(query)
-    const data = await proxyJson(`https://www.reddit.com/search.json?q=${encodeURIComponent(cleanQ)}&limit=${count}`)
-    const children = data?.data?.children || []
-    return children.map(c => {
-      const p = c.data
-      return {
-        title: p.title || '',
-        url: `https://www.reddit.com${p.permalink}`,
-        snippet: (p.selftext || p.title || '').slice(0, 250),
-        engine: 'reddit',
-      }
-    }).filter(r => r.url && r.title)
+    const results = await duckDuckGoSearch(`${cleanQ} site:reddit.com`, count)
+    return results
+      .filter(result => {
+        try { return /(^|\.)reddit\.com$/i.test(new URL(result.url).hostname) } catch { return false }
+      })
+      .map(result => ({ ...result, snippet: (result.snippet || result.title || '').slice(0, 250), engine: 'reddit' }))
   } catch {
     return []
   }
@@ -430,7 +425,9 @@ async function duckDuckGoSearch(query, count) {
   try {
     const cleanQ = sanitizeSearchQuery(query)
     // 1. First attempt: Official DuckDuckGo Instant Answer JSON API (fast, reliable, no bot walls)
-    try {
+    // Site-restricted searches need organic web results, not Instant Answer
+    // summaries; the endpoint does not reliably return Reddit pages for these.
+    if (!/\bsite:reddit\.com\b/i.test(cleanQ)) try {
       const apiUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(cleanQ)}&format=json&no_html=1&skip_disambig=0`
       const data = await proxyJson(apiUrl)
       const results = []
@@ -513,7 +510,7 @@ function withFastTimeout(promise, ms = 2200) {
 
 export const webSearchTool = {
   schema: {
-    description: 'Search the live web across 8 independent free indexes (DuckDuckGo, Google News, Wikipedia, Marginalia, ArXiv, Crossref, Reddit, and Brave), merged and deduplicated. Multi-engine agreement increases result rank.',
+    description: 'Search the live web across independent indexes such as DuckDuckGo, Google News, Wikipedia, Marginalia, ArXiv, Crossref, and Brave. Community queries also include Reddit-domain pages via web search. Results are merged and deduplicated; multi-engine agreement increases rank.',
     parameters: {
       type: 'object',
       properties: {

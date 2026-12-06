@@ -195,7 +195,7 @@ export function diagnoseError(error) {
       category: 'Local Ollama Daemon',
       title: 'Ollama Connection Failed',
       suggestion: isBrowserBlock
-        ? 'Your browser cannot reach local Ollama due to CORS/Private Network restrictions. Launch Ollama with OLLAMA_ORIGINS="*" before starting, or use the Yogatik Desktop App.'
+        ? 'Your browser cannot reach local Ollama because its CORS settings do not allow https://yogatik.web.app. Add that exact origin to OLLAMA_ORIGINS and restart Ollama, or use the Yogatik Desktop App.'
         : 'Could not connect to Ollama on 127.0.0.1:11434. Make sure Ollama is running (`ollama serve`) and the model is downloaded.',
       actionType: 'retry',
       actionLabel: 'Retry Turn',

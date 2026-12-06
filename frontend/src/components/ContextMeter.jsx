@@ -1,8 +1,9 @@
-import React, { memo, useMemo } from 'react'
+import React, { memo, useEffect, useMemo, useState } from 'react'
 import { Activity, Zap } from 'lucide-react'
 import { getModelContextLimits } from '../compaction'
 import {
   estimateConversationTokens,
+  estimateTokensFromText,
   formatTokenCount,
   calculateUsagePercent,
   getUsageColor,
@@ -27,6 +28,9 @@ export const ContextMeter = memo(function ContextMeter({
   input = '',
   provider = 'local',
   model = '',
+  isStreaming = false,
+  liveTextRef = null,
+  liveClientId = null,
   onOpenContextModal = null,
   onClick = null,
   onQuickCompact = null,
@@ -40,7 +44,8 @@ export const ContextMeter = memo(function ContextMeter({
     () => estimateConversationTokens({ messages, systemPrompt, input: '' }),
     [messages, systemPrompt],
   )
-  const estimatedTokens = historyTokens + estimateConversationTokens({ messages: [], systemPrompt: '', input })
+  const [liveOutputTokens, setLiveOutputTokens] = useState(0)
+  const estimatedTokens = historyTokens + estimateConversationTokens({ messages: [], systemPrompt: '', input }) + (isStreaming ? liveOutputTokens : 0)
   const limit = useMemo(() => getModelContextLimit(provider, model), [provider, model])
   const percent = calculateUsagePercent(estimatedTokens, limit)
   const latestUsageMessage = useMemo(
@@ -48,6 +53,23 @@ export const ContextMeter = memo(function ContextMeter({
     [messages],
   )
   const latestUsage = latestUsageMessage?.telemetry || null
+
+  // The assistant stream is stored in a ref so it can update without
+  // rerendering the whole conversation. Sample it here for live usage feedback.
+  useEffect(() => {
+    if (!isStreaming) {
+      setLiveOutputTokens(0)
+      return undefined
+    }
+    const update = () => {
+      const currentText = liveClientId ? liveTextRef?.current?.[liveClientId] || '' : ''
+      const nextTokens = estimateTokensFromText(currentText)
+      setLiveOutputTokens(previous => previous === nextTokens ? previous : nextTokens)
+    }
+    update()
+    const timer = setInterval(update, 200)
+    return () => clearInterval(timer)
+  }, [isStreaming, liveTextRef, liveClientId])
 
   const { inputTokens, outputTokens } = useMemo(() => {
     let out = 0
@@ -60,9 +82,15 @@ export const ContextMeter = memo(function ContextMeter({
     const total = historyTokens + estimateConversationTokens({ messages: [], systemPrompt: '', input })
     return {
       inputTokens: Math.max(0, total - out),
-      outputTokens: out,
+      outputTokens: out + (isStreaming ? liveOutputTokens : 0),
     }
-  }, [messages, historyTokens, input])
+  }, [messages, historyTokens, input, isStreaming, liveOutputTokens])
+
+  const usageLabel = isStreaming
+    ? `Live est. ${formatTokenCount(inputTokens)} in · ${formatTokenCount(liveOutputTokens)} out`
+    : latestUsage
+    ? `${latestUsage.usageProvider || latestUsageMessage?.provider || 'Usage'} ${formatTokenCount(latestUsage.promptTokens)} in · ${formatTokenCount(latestUsage.completionTokens)} out${latestUsage.usageSource === 'partial' ? ` · partial ${latestUsage.providerReportedCalls || 0}/${latestUsage.usageCallCount || 0}` : latestUsage.usageSource === 'provider' ? ' · provider' : ' · est.'}`
+    : `Usage pending · est. ${formatTokenCount(inputTokens)} in / ${formatTokenCount(outputTokens)} out`
 
   const color = getUsageColor(percent)
   const formatTokens = formatTokenCount
@@ -79,12 +107,12 @@ export const ContextMeter = memo(function ContextMeter({
           handleClick()
         }
       } : undefined}
-      data-usage-source={latestUsage?.usageSource || 'unavailable'}
-      title={`Estimated Context Window: ${estimatedTokens.toLocaleString()} / ${limit.toLocaleString()} tokens (${percent}% used). ${latestUsage ? `Latest completed request: ${formatTokens(latestUsage.promptTokens)} input · ${formatTokens(latestUsage.completionTokens)} output (${latestUsage.usageSource === 'provider' ? `reported by ${latestUsage.usageProvider || latestUsageMessage.provider || 'provider'}` : 'estimated; provider usage was unavailable'}).` : `No completed provider usage is saved yet. Conversation input/output estimates: ${formatTokens(inputTokens)} in / ${formatTokens(outputTokens)} out.`}${handleClick ? ' Click to view context usage & token details.' : ''}`}
+      data-usage-source={isStreaming ? 'live-estimated' : latestUsage?.usageSource || 'unavailable'}
+      title={`Estimated Context Window: approximately ${estimatedTokens.toLocaleString()} / ${limit.toLocaleString()} tokens (${percent}% used). ${isStreaming ? `Live request estimate: ${formatTokens(inputTokens)} input · ${formatTokens(liveOutputTokens)} output so far; exact provider usage is reported when the request completes.` : latestUsage ? `Latest completed request: ${formatTokens(latestUsage.promptTokens)} input · ${formatTokens(latestUsage.completionTokens)} output (${latestUsage.usageSource === 'provider' ? `reported by ${latestUsage.usageProvider || latestUsageMessage.provider || 'provider'}` : latestUsage.usageSource === 'partial' ? `provider-reported for ${latestUsage.providerReportedCalls || 0} of ${latestUsage.usageCallCount || 0} model calls; remaining calls estimated` : 'estimated; provider usage was unavailable'}).` : `No completed request usage is saved yet. Current conversation input/output estimates: ${formatTokens(inputTokens)} in / ${formatTokens(outputTokens)} out.`}${handleClick ? ' Click to view context usage & token details.' : ''}`}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: '5px',
+        gap: '6px',
         fontSize: '11px',
         fontWeight: 600,
         color: 'var(--text-secondary, #a6adc8)',
@@ -93,13 +121,14 @@ export const ContextMeter = memo(function ContextMeter({
         borderRadius: '6px',
         border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
         userSelect: 'none',
-        height: '24px',
+        minHeight: '24px',
+        maxWidth: 'min(100%, 620px)',
         cursor: handleClick ? 'pointer' : 'default',
         transition: 'all 0.15s ease'
       }}
     >
       <Activity size={12} style={{ color: color }} />
-      <span>{formatTokens(estimatedTokens)} / {formatTokens(limit)}</span>
+      <span style={{ whiteSpace: 'nowrap' }}>Context est. {formatTokens(estimatedTokens)} / {formatTokens(limit)}</span>
       <div style={{
         width: '28px',
         height: '4px',
@@ -115,6 +144,12 @@ export const ContextMeter = memo(function ContextMeter({
           transition: 'width 0.3s ease'
         }} />
       </div>
+      <span aria-label={isStreaming ? 'Live estimated token usage' : latestUsage ? 'Latest request token usage' : 'Estimated token usage'} style={{
+        borderLeft: '1px solid var(--border-color, rgba(255,255,255,0.16))',
+        paddingLeft: '6px',
+        whiteSpace: 'nowrap',
+        color: !isStreaming && latestUsage?.usageSource === 'provider' ? 'var(--text-secondary, #a6adc8)' : 'var(--text-muted, #8892a6)',
+      }}>{usageLabel}</span>
       {percent >= 50 && onQuickCompact && (
         <button
           type="button"

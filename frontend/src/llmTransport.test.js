@@ -45,6 +45,15 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('streaming', () => {
+  it('reports a missing provider key locally instead of sending a doomed request', async () => {
+    const onError = vi.fn()
+    await streamChat({
+      provider: 'groq', model: 'llama', messages: [{ role: 'user', content: 'hi' }], onError,
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/API key is missing/i) }))
+  })
+
   it('emits tokens as they arrive and settles with the full answer', async () => {
     fetchMock.mockResolvedValue(sseResponse([
       delta({ content: 'Hel' }), delta({ content: 'lo' }), 'data: [DONE]\n\n',

@@ -690,6 +690,11 @@ export async function streamChat({
   // Desktop native Ollama daemon — direct IPC to Node main process (zero browser CORS/CSP issues)
   const isOllamaProvider = provider === 'ollama' || prov?.isOllama || /:11434/i.test(prov?.baseUrl || '')
 
+  if (!apiKey && !prov.noKey && !isOllamaProvider) {
+    onError?.(new Error(`${prov.name || provider} API key is missing. Add a valid key in Provider settings.`))
+    return
+  }
+
   // Hoist temperature flags before the Ollama IPC branch — both that branch
   // and the main HTTP path use them. Declaring them only after the IPC block
   // caused a ReferenceError for every Electron + Ollama user (bug fix).
@@ -1013,10 +1018,24 @@ export async function streamChat({
         ))
         return
       }
+      if (resp.status === 401) {
+        onError?.(new Error(
+          `${prov.name || provider} rejected the API key (401 Unauthorized). ` +
+          `Check that the key is valid, active, and has available credits.`
+        ))
+        return
+      }
+      if (resp.status === 403) {
+        onError?.(new Error(
+          `${prov.name || provider} denied access (403 Forbidden). ` +
+          `Check that this key and account are allowed to use the selected model.`
+        ))
+        return
+      }
       if (resp.status === 503) {
         onError?.(new Error(
-          `The provider is temporarily overloaded or undergoing maintenance (503 Service Unavailable). ` +
-          `Please switch to another model like LLaMA 3.3 70B or retry in a moment.`
+          `${prov.name || provider} is temporarily unavailable or overloaded (503). ` +
+          `Retry shortly or choose another model.`
         ))
         return
       }
@@ -1270,7 +1289,7 @@ export async function streamChat({
         if (isConnError) {
           const isWeb = typeof window !== 'undefined' && window.location?.protocol?.startsWith('http')
           const helpMsg = isWeb
-            ? `Could not reach local Ollama daemon (127.0.0.1:11434). Web browsers restrict web-to-localhost requests (CORS/Private Network restrictions). Launch Ollama with: OLLAMA_ORIGINS="*" ollama serve, or use the Yogatik Desktop App.`
+            ? `Could not reach local Ollama (127.0.0.1:11434): allow https://yogatik.web.app in OLLAMA_ORIGINS and restart Ollama, or use the Yogatik Desktop App.`
             : `Could not reach local Ollama daemon (127.0.0.1:11434). Please ensure Ollama is installed and running ('ollama serve') with model '${cleanModel}'.`
           const wrapped = new Error(helpMsg)
           wrapped.originalError = err
@@ -1286,6 +1305,10 @@ export async function streamChat({
 /** Non-streaming completion (for tool result processing) */
 export async function chatComplete({ provider, apiKey, model, messages, tools, temperature = 0.7, maxTokens, timeoutMs = REQUEST_TIMEOUT, retries }) {
   const prov = getProviders()[provider]
+  if (!prov) throw new Error(`Unknown provider: ${provider}`)
+  if (!apiKey && !prov.noKey && provider !== 'ollama' && !prov.isOllama) {
+    throw new Error(`${prov.name || provider} API key is missing. Add a valid key in Provider settings.`)
+  }
   const cleanModel = normalizeModelName(model) || normalizeModelName(prov?.default) || normalizeModelName(prov?.preferred?.[0]) || (typeof prov?.models?.[0] === 'string' ? prov.models[0] : '')
   const resolvedMax = maxTokens || getModelMaxTokens(cleanModel, 2048)
   const headers = { 'Content-Type': 'application/json' }
@@ -1448,6 +1471,10 @@ export async function fetchLiveModels(providerId, apiKey) {
       } catch (fetchErr) {
         if (isOllamaLike && isHostedHttps) {
           fetchLiveModels._ollamaCooldownUntil = Date.now() + 30000
+          // A CORS-blocked hosted-web request cannot succeed through the
+          // native /api/tags fallback either. That fallback used raw fetch,
+          // bypassed this cooldown, and generated a second console error.
+          return []
         }
         throw fetchErr
       } finally {

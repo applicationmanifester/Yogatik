@@ -882,7 +882,9 @@ function normalizeTurnTelemetry(telemetry, messages = [], content = '') {
     promptTokens,
     completionTokens,
     totalTokens: Number.isFinite(telemetry?.totalTokens) ? telemetry.totalTokens : promptTokens + completionTokens,
-    usageSource: telemetry?.usageSource === 'provider' ? 'provider' : 'estimated',
+    usageSource: telemetry?.usageSource === 'provider' || telemetry?.usageSource === 'partial'
+      ? telemetry.usageSource
+      : 'estimated',
   }
 }
 

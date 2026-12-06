@@ -1,4 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
+const { webSearchMock } = vi.hoisted(() => ({ webSearchMock: vi.fn() }))
+vi.mock('./webSearch.js', () => ({
+  webSearchTool: { execute: (...args) => webSearchMock(...args) },
+}))
 import {
   detectPlatform,
   searchPlatform,
@@ -12,6 +16,7 @@ describe('Agent-Reach Multi-Platform Intelligence Suite', () => {
   const originalFetch = globalThis.fetch
   afterEach(() => {
     globalThis.fetch = originalFetch
+    webSearchMock.mockReset()
   })
 
   it('supports 13+ content, code, video, and social platforms', () => {
@@ -70,6 +75,11 @@ describe('Agent-Reach Multi-Platform Intelligence Suite', () => {
   })
 
   it('agentReachTool executes platform search, post fetch, and platform listing', async () => {
+    webSearchMock.mockResolvedValue({ results: [{
+      title: 'Deep Learning Update',
+      url: 'https://www.reddit.com/r/MachineLearning/comments/123/deep_learning_update/',
+      snippet: 'Details...',
+    }] })
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -92,6 +102,10 @@ describe('Agent-Reach Multi-Platform Intelligence Suite', () => {
     })
     expect(searchRes.success).toBe(true)
     expect(searchRes.platform).toBe('reddit')
+    expect(webSearchMock).toHaveBeenCalledWith(expect.objectContaining({
+      site: 'reddit.com',
+      engines: 'web',
+    }))
 
     const videoRes = await agentReachTool.execute({
       action: 'extract_video',

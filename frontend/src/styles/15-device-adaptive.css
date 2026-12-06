@@ -565,6 +565,18 @@
   margin-left: 0 !important;
 }
 
+/* Keep live context/token usage in the toolbar's open space at the right,
+   alongside strategy controls rather than in a separate row above the draft. */
+.input-area.composer > .composer-top-bar > .composer-context-row {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto !important;
+}
+
+.input-area.composer > .composer-top-bar > .composer-context-row .context-meter-badge {
+  max-width: min(100%, 620px);
+}
+
 .input-area.composer > .composer-footer {
   order: 6;
   margin: 0 auto;

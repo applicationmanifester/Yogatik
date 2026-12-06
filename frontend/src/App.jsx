@@ -7144,6 +7144,20 @@ export default function App() {
               onChangeMaxParallelModels={value => updateChatOrchestration(conv?.clientId, { maxParallelModels: value })}
               disabled={isStreamingHere}
             />
+            <div className="composer-context-row" style={{ width: 'auto', minWidth: 0, maxWidth: '100%', margin: '0 0 0 auto', boxSizing: 'border-box', flex: '0 1 auto' }}>
+              <ContextMeter
+                messages={conv?.messages || []}
+                systemPrompt={activeSystemPrompt}
+                input={input}
+                provider={conv?.provider || provider}
+                model={conv?.model !== undefined ? conv.model : model}
+                isStreaming={isStreamingHere}
+                liveTextRef={streamTextRef}
+                liveClientId={activeClientId}
+                onOpenContextModal={() => setShowContextModal(true)}
+                onQuickCompact={handleCompactHistory}
+              />
+            </div>
           </div>
           <div className="upload-area">
             {/* Active AI Provider Switcher Dropdown */}
@@ -7720,23 +7734,6 @@ export default function App() {
               </button>
             </div>
           )}
-
-          {/* Live context usage: estimated tokens vs the active model's
-              window. Sits here (not the header) so it re-renders with the
-              composer, folding the draft in cheaply — the user sees the
-              meter turn amber/red BEFORE the model truncates or compacts.
-              Clickable to open the detailed Context Breakdown & Token Usage window. */}
-          <div className="composer-context-row" style={{ width: '100%', margin: '0 0 2px', boxSizing: 'border-box' }}>
-            <ContextMeter
-              messages={conv?.messages || []}
-              systemPrompt={activeSystemPrompt}
-              input={input}
-              provider={conv?.provider || provider}
-              model={conv?.model !== undefined ? conv.model : model}
-              onOpenContextModal={() => setShowContextModal(true)}
-              onQuickCompact={handleCompactHistory}
-            />
-          </div>
 
           <div className="input-wrapper" style={{ position: 'relative' }}>
             {showSlashMenu && (

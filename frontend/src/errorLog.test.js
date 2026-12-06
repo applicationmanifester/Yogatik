@@ -22,6 +22,13 @@ describe('error log ring buffer', () => {
 })
 
 describe('diagnoseError', () => {
+  it('suggests the exact hosted origin for local Ollama CORS', () => {
+    const d = diagnoseError('Failed to fetch 127.0.0.1:11434 due to CORS')
+    expect(d.type).toBe('ollama')
+    expect(d.suggestion).toContain('https://yogatik.web.app')
+    expect(d.suggestion).not.toContain('OLLAMA_ORIGINS="*"')
+  })
+
   it('diagnoses auth errors and suggests updating key', () => {
     const d = diagnoseError('401 Unauthorized: Invalid API key provided')
     expect(d.type).toBe('auth')

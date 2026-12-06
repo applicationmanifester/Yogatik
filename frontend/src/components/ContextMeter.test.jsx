@@ -82,7 +82,7 @@ describe('ContextMeter rendering (mounted the way App.jsx does)', () => {
     expect(host.querySelector('.context-meter-badge').getAttribute('title')).toMatch(/Estimated Context Window/)
   })
 
-  it('keeps the context badge location while exposing exact provider input/output usage', async () => {
+  it('keeps the context badge location while visibly separating context estimate and provider input/output', async () => {
     await mount(
       <ContextMeter
         messages={[{
@@ -99,8 +99,48 @@ describe('ContextMeter rendering (mounted the way App.jsx does)', () => {
     )
     const badge = host.querySelector('.context-meter-badge')
     expect(badge?.getAttribute('data-usage-source')).toBe('provider')
+    expect(badge?.textContent).toContain('Context est.')
+    expect(badge?.textContent).toContain('nvidia 1.3k in · 83 out · provider')
     expect(badge?.getAttribute('title')).toContain('1.3k input · 83 output')
     expect(badge?.getAttribute('title')).toContain('reported by nvidia')
+  })
+
+  it('labels mixed multi-model provider usage as partial', async () => {
+    await mount(
+      <ContextMeter messages={[{
+        role: 'assistant',
+        content: 'Done',
+        provider: 'nvidia',
+        telemetry: { promptTokens: 1250, completionTokens: 83, totalTokens: 1333, usageSource: 'partial', usageProvider: 'nvidia', providerReportedCalls: 2, usageCallCount: 3 },
+      }]} systemPrompt="" input="" provider="nvidia" model="nvidia/nemotron" />,
+    )
+    const badge = host.querySelector('.context-meter-badge')
+    expect(badge?.getAttribute('data-usage-source')).toBe('partial')
+    expect(badge?.textContent).toContain('partial 2/3')
+  })
+
+  it('updates live output estimates while the stream is held outside React state', async () => {
+    const liveTextRef = { current: { chat1: '' } }
+    await mount(
+      <ContextMeter
+        messages={[{ role: 'user', content: 'Question' }]}
+        systemPrompt=""
+        input=""
+        provider="nvidia"
+        model="nvidia/nemotron"
+        isStreaming
+        liveTextRef={liveTextRef}
+        liveClientId="chat1"
+      />,
+    )
+    expect(host.querySelector('.context-meter-badge')?.getAttribute('data-usage-source')).toBe('live-estimated')
+    expect(host.textContent).toContain('Live est.')
+    expect(host.textContent).toContain('0 out')
+
+    liveTextRef.current.chat1 = 'x'.repeat(400)
+    await act(async () => new Promise(resolve => setTimeout(resolve, 240)))
+    expect(host.textContent).toContain('106 out')
+    expect(host.querySelector('.context-meter-badge')?.textContent).toContain('Context est.')
   })
 
   it('counts the draft input cheaply as the user types', async () => {

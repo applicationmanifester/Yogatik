@@ -1,5 +1,12 @@
 # Changelog
 
+## [40.2.0] — 2026-12-06: Live Token Usage & Release Sync
+
+- Shows an updating context estimate while a response streams, then labels completed provider token counts separately from estimates.
+- Improves provider-key/model access diagnostics and avoids retrying hosted-browser Ollama calls that fail CORS.
+- Removes unauthenticated Reddit JSON requests in favor of proxy-backed site search.
+- Synchronizes web, desktop, standalone browser, Android, and iOS release metadata at 40.2.0.
+
 ## [40.1.0] — 2026-12-06: Composer Layout & Release Sync
 
 - Keeps persona, RAG, and Multi-LLM controls on one toolbar row and positions review, voice, and send actions beneath the composer.

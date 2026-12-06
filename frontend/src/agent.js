@@ -876,6 +876,46 @@ export async function runAgent({
   let fullContent = ''
   let rounds = resumeCheckpoint?.round || 0
   let lastTelemetry = null
+  let usageCallCount = 0
+  let providerUsageCallCount = 0
+  let providerPromptTokens = 0
+  let providerCompletionTokens = 0
+  const usageProviders = new Set()
+  const recordStreamTelemetry = (telemetry) => {
+    if (!telemetry) return
+    usageCallCount += 1
+    lastTelemetry = { ...telemetry }
+    if (telemetry.usageSource === 'provider' &&
+        Number.isFinite(telemetry.promptTokens) && Number.isFinite(telemetry.completionTokens)) {
+      providerUsageCallCount += 1
+      providerPromptTokens += telemetry.promptTokens
+      providerCompletionTokens += telemetry.completionTokens
+      if (telemetry.usageProvider) usageProviders.add(telemetry.usageProvider)
+      lastTelemetry = {
+        ...lastTelemetry,
+        promptTokens: providerPromptTokens,
+        completionTokens: providerCompletionTokens,
+        totalTokens: providerPromptTokens + providerCompletionTokens,
+        usageSource: providerUsageCallCount === usageCallCount ? 'provider' : 'partial',
+        usageProvider: [...usageProviders].join(', ') || provider,
+        providerReportedCalls: providerUsageCallCount,
+        usageCallCount,
+      }
+    } else if (providerUsageCallCount > 0) {
+      // Keep exact provider counts, but make it clear that at least one call in
+      // this tool/agent turn did not report usage.
+      lastTelemetry = {
+        ...lastTelemetry,
+        promptTokens: providerPromptTokens,
+        completionTokens: providerCompletionTokens,
+        totalTokens: providerPromptTokens + providerCompletionTokens,
+        usageSource: 'partial',
+        usageProvider: [...usageProviders].join(', ') || provider,
+        providerReportedCalls: providerUsageCallCount,
+        usageCallCount,
+      }
+    }
+  }
 
   try {
     // Pre-fetch YouTube transcript/details when a URL is present so every provider
@@ -1273,7 +1313,7 @@ function safelyParseToolArgs(raw) {
         onToolCall: (tc) => { toolCallsToProcess.push(tc) },
         onToolsRejected: toolMode === 'native' ? () => { rejectedTools = true } : null,
         onDone: (telemetry) => {
-          if (telemetry) lastTelemetry = telemetry
+          recordStreamTelemetry(telemetry)
           resolve({ rejectedTools, telemetry })
         },
         onError: async (e) => {

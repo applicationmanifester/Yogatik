@@ -119,6 +119,28 @@ describe('CORS proxy worker hardening', () => {
     }
   })
 
+  it('marks provider HTTP failures as upstream responses without changing their status', async () => {
+    resetRateLimits()
+    const origFetch = globalThis.fetch
+    globalThis.fetch = async () => new Response('provider unavailable', { status: 503 })
+    try {
+      const req = new Request('https://proxy.test/', {
+        method: 'POST',
+        headers: {
+          origin: 'https://yogatik.web.app',
+          'x-target-url': 'https://integrate.api.nvidia.com/v1/chat/completions',
+        },
+        body: '{}',
+      })
+      const res = await worker.fetch(req, { ALLOWED_ORIGINS: 'https://yogatik.web.app' })
+      expect(res.status).toBe(503)
+      expect(res.headers.get('x-yogatik-proxy')).toBe('upstream')
+      expect(res.headers.get('access-control-allow-origin')).toBe('https://yogatik.web.app')
+    } finally {
+      globalThis.fetch = origFetch
+    }
+  })
+
   it('rate-limits a single origin and logs each target', async () => {
     resetRateLimits()
     const origFetch = globalThis.fetch

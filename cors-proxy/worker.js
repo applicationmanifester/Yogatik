@@ -216,6 +216,10 @@ export default {
       
       // Return with CORS headers
       const responseHeaders = new Headers(response.headers);
+      // The shared relay cascade uses this marker to distinguish an upstream
+      // provider failure from a Worker failure, so it won't cool down a healthy
+      // proxy when the provider itself returns 401/403/503.
+      responseHeaders.set('X-Yogatik-Proxy', 'upstream');
       const corsResponseHeaders = corsHeaders(corsOrigin, responseHeaders);
       
       return new Response(response.body, {

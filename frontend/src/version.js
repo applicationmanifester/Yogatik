@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '40.1.0'
+export const APP_VERSION = '40.2.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 40.1.0 — Composer Layout & Release Sync'
+export const APP_CODENAME = 'Yogatik 40.2.0 — Live Token Usage & Release Sync'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,33 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "40.2.0",
+    "title": "Yogatik 40.2.0: Live Token Usage & Release Sync",
+    "date": "December 6, 2026",
+    "codename": "Live Token Usage & Release Sync",
+    "isLatest": true,
+    "highlights": [
+      ["Live Context & Token Usage", "Show a live context estimate and distinguish provider-reported input/output usage from estimates."],
+      ["Provider Error Clarity", "Explain missing keys, access denials, and temporary provider outages while avoiding duplicate hosted Ollama CORS probes."],
+      ["Multi-Platform Release", "Synchronize web, desktop, standalone browser, Android, and iOS build metadata at 40.2.0."]
+    ],
+    "sections": [
+      {
+        "category": "Reliability & Release",
+        "items": [
+          { "title": "Provider Usage Visibility", "description": "Display estimated context use separately from exact or partial token counts returned by model providers." },
+          { "title": "Provider Diagnostics", "description": "Give actionable key and model access errors and reduce noisy hosted-browser requests to local Ollama." },
+          { "title": "Synchronized Builds", "description": "Align the web, desktop, browser, Android, and iOS version metadata and download pages at 40.2.0." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "40.1.0",
     "title": "Yogatik 40.1.0: Composer Layout & Release Sync",
     "date": "December 6, 2026",
     "codename": "Composer Layout & Release Sync",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Compact Composer", "Keep persona, RAG, and Multi-LLM controls together while placing review, voice, and send actions below the message field."],
       ["Multi-Platform Release Sync", "Align web, desktop, standalone browser, Android, and iOS version metadata at 40.1.0."],

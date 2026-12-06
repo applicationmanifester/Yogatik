@@ -298,7 +298,7 @@ async function runSingleModel({
           timer = setTimeout(expire, Math.max(0, Math.min(timeoutMs, deadline - Date.now())))
         }
 
-        const finish = (ok, errMsg = null) => {
+        const finish = (ok, errMsg = null, streamTelemetry = null) => {
           if (settled) return
           settled = true
           clearTimeout(timer)
@@ -312,8 +312,25 @@ async function runSingleModel({
           telemetry.text = text.trim()
           telemetry.error = errMsg
           telemetry.latencyMs = latencyMs
-          telemetry.promptTokens = estimateTokens(prompt || '')
-          telemetry.completionTokens = estimateTokens(text.trim())
+          const hasProviderUsage =
+            (streamTelemetry?.usageSource === 'provider' || streamTelemetry?.usageSource === 'partial') &&
+            Number.isFinite(streamTelemetry.promptTokens) &&
+            Number.isFinite(streamTelemetry.completionTokens)
+          telemetry.promptTokens = hasProviderUsage
+            ? streamTelemetry.promptTokens
+            : estimateTokens(prompt || '')
+          telemetry.completionTokens = hasProviderUsage
+            ? streamTelemetry.completionTokens
+            : estimateTokens(text.trim())
+          telemetry.totalTokens = hasProviderUsage
+            ? (Number.isFinite(streamTelemetry.totalTokens) ? streamTelemetry.totalTokens : telemetry.promptTokens + telemetry.completionTokens)
+            : telemetry.promptTokens + telemetry.completionTokens
+          telemetry.usageSource = hasProviderUsage ? streamTelemetry.usageSource : 'estimated'
+          telemetry.usageProvider = hasProviderUsage ? (streamTelemetry.usageProvider || provider) : undefined
+          if (hasProviderUsage && streamTelemetry.usageSource === 'partial') {
+            telemetry.providerReportedCalls = streamTelemetry.providerReportedCalls
+            telemetry.usageCallCount = streamTelemetry.usageCallCount
+          }
 
           const usageRecord = recordTurnUsage({
             provider,
@@ -375,11 +392,11 @@ async function runSingleModel({
             onToken?.(token)
           },
           sources => { if (!settled) onSources?.(sources) },
-          (finalText) => {
+          (finalText, meta) => {
             if (!text.trim() && typeof finalText === 'string' && finalText.trim()) {
               text = finalText
             }
-            finish(Boolean(text.trim()), text.trim() ? null : "Model returned no answer")
+            finish(Boolean(text.trim()), text.trim() ? null : "Model returned no answer", meta?.telemetry)
           },
           (err) => finish(false, err?.message || String(err || 'Unknown error')),
           status => { if (!settled) onStatus?.(status) },
@@ -484,6 +501,27 @@ function buildSynthesisPrompt(mode, userPrompt, results) {
 
   // Default: 'synthesize'
   return `You are an expert orchestrator synthesizing outputs from ${successful.length} different LLMs. The user asked:\n"${userPrompt}"\n\nHere are the individual model responses:\n\n${responsesBlock}${failedNote}\n\nCombine the strongest insights, code, and reasoning from all models into one cohesive accurate well-structured final answer.`
+}
+
+function aggregateUsage(calls = []) {
+  const completed = calls.filter(call => call && !call.skipped && Number.isFinite(call.promptTokens) && Number.isFinite(call.completionTokens))
+  const reported = completed.filter(call => call.usageSource === 'provider' || call.usageSource === 'partial')
+  const promptTokens = completed.reduce((sum, call) => sum + call.promptTokens, 0)
+  const completionTokens = completed.reduce((sum, call) => sum + call.completionTokens, 0)
+  const allProviderReported = completed.length > 0 && reported.length === completed.length && reported.every(call => call.usageSource === 'provider')
+  const usageSource = reported.length === 0 ? 'estimated' : allProviderReported ? 'provider' : 'partial'
+  const providers = [...new Set(reported.map(call => call.usageProvider || call.provider).filter(Boolean))]
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens: promptTokens + completionTokens,
+    usageSource,
+    usageProvider: providers.length === 1 ? providers[0] : providers.length ? 'multiple providers' : undefined,
+    ...(usageSource === 'partial' ? { providerReportedCalls: reported.length, usageCallCount: completed.length } : {}),
+    modelUsage: completed.map(({ provider, model, promptTokens: input, completionTokens: output, usageSource: source }) => ({
+      provider, model, promptTokens: input, completionTokens: output, usageSource: source || 'estimated',
+    })),
+  }
 }
 
 /**
@@ -648,7 +686,7 @@ async function runOrchestration({
       orchestrated: true,
       mode: 'direct',
       models: [res],
-      telemetry: [res],
+      telemetry: aggregateUsage([res]),
     })
     return res.text
   }
@@ -790,7 +828,7 @@ async function runOrchestration({
       orchestrated: true,
       mode: 'direct-fallback',
       models: results,
-      telemetry: results,
+      telemetry: aggregateUsage(results),
     })
     return header + only.text
   }
@@ -827,7 +865,7 @@ async function runOrchestration({
   onToken?.(finalContent)
   onDone?.(finalContent, {
     orchestrated: true, mode: synthesis.ok ? mode : "synthesis-fallback", taskType, routeScore,
-    models: results, telemetry: [...results, synthesis], confidence,
+    models: results, telemetry: aggregateUsage([...results, synthesis]), confidence,
     lowConfidence: !synthesis.ok || (confidenceThreshold > 0 && confidence < confidenceThreshold),
   })
   return finalContent

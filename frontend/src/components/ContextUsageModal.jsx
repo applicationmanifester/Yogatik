@@ -246,7 +246,11 @@ export function ContextUsageModal({
                 Latest response usage · {latestUsageMessage.provider || provider}{latestUsageMessage.model ? ` / ${latestUsageMessage.model}` : ''}
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-muted, #7a82a5)', marginTop: '3px' }}>
-                {latestUsage.usageSource === 'provider' ? 'Token counts returned by the provider' : 'Estimated because this provider did not return token counts'}
+                {latestUsage.usageSource === 'provider'
+                  ? `Token counts returned by ${latestUsage.usageProvider || latestUsageMessage.provider || 'the provider'}`
+                  : latestUsage.usageSource === 'partial'
+                    ? `Provider counts for ${latestUsage.providerReportedCalls || 0} of ${latestUsage.usageCallCount || 0} model calls; other calls are estimated`
+                    : 'Estimated because the provider did not return token counts'}
               </div>
             </div>
             <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary, #fff)' }}>
