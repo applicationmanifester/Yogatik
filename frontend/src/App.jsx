@@ -2803,8 +2803,14 @@ export default function App() {
       resizeRafRef.current = 0
       const ta = textareaRef.current
       if (ta) {
-        ta.style.height = 'auto'
-        ta.style.height = Math.min(ta.scrollHeight, 280) + 'px'
+        // Let CSS control the compact empty state. Keeping an inline height
+        // after a draft was cleared otherwise leaves a tall blank composer.
+        if (!ta.value) {
+          ta.style.height = ''
+        } else {
+          ta.style.height = 'auto'
+          ta.style.height = Math.min(ta.scrollHeight, 224) + 'px'
+        }
       }
     })
   }, [])
@@ -7262,6 +7268,160 @@ export default function App() {
                 </>
               )}
             </div>
+            <div className="composer-actions-row" role="toolbar" aria-label="Message actions">
+            {input.trim().length >= 3 && !isStreamingHere && (
+              <button
+                type="button"
+                className={`enhance-prompt-btn ${isEnhancing ? 'enhancing' : ''}`}
+                onClick={handleEnhancePrompt}
+                title="✨ Enhance prompt with clear structure & constraints"
+                aria-label="Enhance prompt"
+                disabled={isEnhancing}
+                style={{
+                  background: 'transparent',
+                  color: isEnhancing ? 'var(--accent-color, #ff6b35)' : 'var(--text-secondary, #a6adc8)',
+                  border: 'none', borderRadius: '50%', padding: '6px', cursor: 'pointer',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  marginRight: 4, transition: 'all 0.2s ease',
+                  opacity: isEnhancing ? 0.6 : 1,
+                }}
+              >
+                <Sparkles size={16} />
+              </button>
+            )}
+            {/* ── Permission Mode Selector ──────────────────────────────── */}
+            <div ref={permModeRef} style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              {showPermModeMenu && (
+                <div className="perm-mode-popover" role="menu">
+                  <div className="perm-mode-header">Local Permissions</div>
+                  {(() => {
+                    const PERM_MODES = [
+                      { id: 'review', label: 'Request Review', desc: 'Every command requires approval.', Icon: ShieldAlert },
+                      { id: 'default', label: 'Default', desc: 'Ask before sensitive operations.', Icon: Shield },
+                      { id: 'auto', label: 'Auto', desc: 'Automatically decide if commands run.', Icon: Shield },
+                      { id: 'turbo', label: 'Turbo', desc: 'Run all commands without restrictions.', Icon: ShieldOff },
+                    ]
+                    return PERM_MODES.map(({ id, label, desc, Icon }) => (
+                      <button
+                        type="button"
+                        key={id}
+                        role="menuitem"
+                        className={`perm-mode-item${permissionMode === id ? ' active' : ''}`}
+                        onClick={() => setPermissionMode(id)}
+                      >
+                        <Icon size={16} className="perm-mode-icon" />
+                        <span className="perm-mode-text">
+                          <span className="perm-mode-label">{label}{id === 'turbo' && <span className="perm-mode-badge">Default</span>}</span>
+                          <span className="perm-mode-desc">{desc}</span>
+                        </span>
+                        {permissionMode === id && <span className="perm-mode-check">✓</span>}
+                      </button>
+                    ))
+                  })()}
+                </div>
+              )}
+              <button
+                type="button"
+                className={`perm-mode-btn perm-mode-btn--${permissionMode}`}
+                onClick={() => setShowPermModeMenu(v => !v)}
+                title={`Permission mode: ${permissionMode}`}
+                aria-label="Permission mode"
+                aria-haspopup="true"
+                aria-expanded={showPermModeMenu}
+              >
+                {permissionMode === 'turbo' ? <ShieldOff size={14} /> : permissionMode === 'review' ? <ShieldAlert size={14} /> : <Shield size={14} />}
+                <span className="perm-mode-btn-label">{permissionMode.charAt(0).toUpperCase() + permissionMode.slice(1)}</span>
+                <ChevronDown size={11} className={`perm-mode-chevron${showPermModeMenu ? ' open' : ''}`} />
+              </button>
+            </div>
+            {input.trim() && !isStreamingHere && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Stash current prompt draft onto shelf"
+                aria-label="Stash prompt"
+                onClick={() => {
+                  const key = activeClientId || '__default__'
+                  const next = stashPrompt(key, input)
+                  setPromptStashes(next)
+                  setInput('')
+                  inputRef.current = ''
+                  if (textareaRef.current) textareaRef.current.style.height = 'auto'
+                  showToast('Stashed prompt onto draft shelf')
+                }}
+                style={{ padding: '4px 6px', opacity: 0.75 }}
+              >
+                <Archive size={14} />
+              </button>
+            )}
+            <VoiceDictationButton
+              disabled={isStreamingHere}
+              onTranscript={(spokenText) => {
+                setInput(spokenText)
+                inputRef.current = spokenText
+                setTimeout(() => {
+                  autoResize()
+                  textareaRef.current?.focus()
+                }, 50)
+              }}
+            />
+            {isStreamingHere ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <button
+                  type="button"
+                  className="small-btn"
+                  onClick={() => setFollowUpMode(m => (m === 'queue' ? 'steer' : 'queue'))}
+                  title={`Follow-up behavior: ${followUpMode === 'steer' ? 'Steer (interrupt & redirect immediately)' : 'Queue (wait for turn finish)'}. Ctrl+Enter inverts.`}
+                  style={{ padding: '5px 8px', fontSize: '11px', opacity: 0.9 }}
+                >
+                  {followUpMode === 'steer' ? '⚡ Steer' : '⏳ Queue'}
+                </button>
+                {(input.trim() || attachedFile || attachedImage || contextChips.length > 0) && (
+                  <button
+                    type="button"
+                    className="send-btn queue-btn"
+                    aria-label={followUpMode === 'steer' ? 'Steer agent' : 'Queue message'}
+                    onClick={() => sendRef.current?.()}
+                    title={followUpMode === 'steer' ? 'Interrupt & steer immediately' : 'Queue message to send automatically after current reply'}
+                    style={{
+                      background: followUpMode === 'steer' ? '#0284c7' : 'var(--accent-color, #ff6b35)',
+                      color: '#fff',
+                      borderRadius: '8px',
+                      padding: '6px 12px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 8px rgba(255, 107, 53, 0.3)',
+                    }}
+                  >
+                    <ListPlus size={15} /> {followUpMode === 'steer' ? 'Steer' : 'Queue'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="stop-btn"
+                  aria-label="Stop generating"
+                  onClick={handleStop}
+                  title="Stop generating"
+                >
+                  <Square size={13} fill="currentColor" /> Stop
+                </button>
+              </div>
+            ) : (
+              <button
+                className="send-btn composer-send-btn"
+                aria-label="Send message"
+                onClick={() => sendRef.current?.()}
+                disabled={!input.trim() && !attachedFile && !attachedImage && !contextChips.length}
+              >
+                <Send size={18} />
+              </button>
+            )}
+            </div>
           </div>
           {compareMode && (
             <div className="compare-bar">
@@ -7566,7 +7726,7 @@ export default function App() {
               composer, folding the draft in cheaply — the user sees the
               meter turn amber/red BEFORE the model truncates or compacts.
               Clickable to open the detailed Context Breakdown & Token Usage window. */}
-          <div className="composer-context-row" style={{ width: '100%', maxWidth: 'var(--chat-max-width)', margin: '0 auto 4px', boxSizing: 'border-box' }}>
+          <div className="composer-context-row" style={{ width: '100%', margin: '0 0 2px', boxSizing: 'border-box' }}>
             <ContextMeter
               messages={conv?.messages || []}
               systemPrompt={activeSystemPrompt}
@@ -7639,160 +7799,6 @@ export default function App() {
                 ? 'Ask about this image… (or just send)'
                 : attachedFile ? `Describe what to do with ${attachedFile.name}...`
                 : (isStreamingHere ? 'Ask another question… will queue and run automatically' : 'Ask anything… (type / for commands) paste or drop an image too')} rows={1} />
-            <div className="composer-actions-row" role="toolbar" aria-label="Message actions">
-            {input.trim().length >= 3 && !isStreamingHere && (
-              <button
-                type="button"
-                className={`enhance-prompt-btn ${isEnhancing ? 'enhancing' : ''}`}
-                onClick={handleEnhancePrompt}
-                title="✨ Enhance prompt with clear structure & constraints"
-                aria-label="Enhance prompt"
-                disabled={isEnhancing}
-                style={{
-                  background: 'transparent',
-                  color: isEnhancing ? 'var(--accent-color, #ff6b35)' : 'var(--text-secondary, #a6adc8)',
-                  border: 'none', borderRadius: '50%', padding: '6px', cursor: 'pointer',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  marginRight: 4, transition: 'all 0.2s ease',
-                  opacity: isEnhancing ? 0.6 : 1,
-                }}
-              >
-                <Sparkles size={16} />
-              </button>
-            )}
-            {/* ── Permission Mode Selector ──────────────────────────────── */}
-            <div ref={permModeRef} style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              {showPermModeMenu && (
-                <div className="perm-mode-popover" role="menu">
-                  <div className="perm-mode-header">Local Permissions</div>
-                  {(() => {
-                    const PERM_MODES = [
-                      { id: 'review', label: 'Request Review', desc: 'Every command requires approval.', Icon: ShieldAlert },
-                      { id: 'default', label: 'Default', desc: 'Ask before sensitive operations.', Icon: Shield },
-                      { id: 'auto', label: 'Auto', desc: 'Automatically decide if commands run.', Icon: Shield },
-                      { id: 'turbo', label: 'Turbo', desc: 'Run all commands without restrictions.', Icon: ShieldOff },
-                    ]
-                    return PERM_MODES.map(({ id, label, desc, Icon }) => (
-                      <button
-                        type="button"
-                        key={id}
-                        role="menuitem"
-                        className={`perm-mode-item${permissionMode === id ? ' active' : ''}`}
-                        onClick={() => setPermissionMode(id)}
-                      >
-                        <Icon size={16} className="perm-mode-icon" />
-                        <span className="perm-mode-text">
-                          <span className="perm-mode-label">{label}{id === 'turbo' && <span className="perm-mode-badge">Default</span>}</span>
-                          <span className="perm-mode-desc">{desc}</span>
-                        </span>
-                        {permissionMode === id && <span className="perm-mode-check">✓</span>}
-                      </button>
-                    ))
-                  })()}
-                </div>
-              )}
-              <button
-                type="button"
-                className={`perm-mode-btn perm-mode-btn--${permissionMode}`}
-                onClick={() => setShowPermModeMenu(v => !v)}
-                title={`Permission mode: ${permissionMode}`}
-                aria-label="Permission mode"
-                aria-haspopup="true"
-                aria-expanded={showPermModeMenu}
-              >
-                {permissionMode === 'turbo' ? <ShieldOff size={14} /> : permissionMode === 'review' ? <ShieldAlert size={14} /> : <Shield size={14} />}
-                <span className="perm-mode-btn-label">{permissionMode.charAt(0).toUpperCase() + permissionMode.slice(1)}</span>
-                <ChevronDown size={11} className={`perm-mode-chevron${showPermModeMenu ? ' open' : ''}`} />
-              </button>
-            </div>
-            {input.trim() && !isStreamingHere && (
-              <button
-                type="button"
-                className="icon-btn"
-                title="Stash current prompt draft onto shelf"
-                aria-label="Stash prompt"
-                onClick={() => {
-                  const key = activeClientId || '__default__'
-                  const next = stashPrompt(key, input)
-                  setPromptStashes(next)
-                  setInput('')
-                  inputRef.current = ''
-                  if (textareaRef.current) textareaRef.current.style.height = 'auto'
-                  showToast('Stashed prompt onto draft shelf')
-                }}
-                style={{ padding: '4px 6px', opacity: 0.75 }}
-              >
-                <Archive size={14} />
-              </button>
-            )}
-            <VoiceDictationButton
-              disabled={isStreamingHere}
-              onTranscript={(spokenText) => {
-                setInput(spokenText)
-                inputRef.current = spokenText
-                setTimeout(() => {
-                  autoResize()
-                  textareaRef.current?.focus()
-                }, 50)
-              }}
-            />
-            {isStreamingHere ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <button
-                  type="button"
-                  className="small-btn"
-                  onClick={() => setFollowUpMode(m => (m === 'queue' ? 'steer' : 'queue'))}
-                  title={`Follow-up behavior: ${followUpMode === 'steer' ? 'Steer (interrupt & redirect immediately)' : 'Queue (wait for turn finish)'}. Ctrl+Enter inverts.`}
-                  style={{ padding: '5px 8px', fontSize: '11px', opacity: 0.9 }}
-                >
-                  {followUpMode === 'steer' ? '⚡ Steer' : '⏳ Queue'}
-                </button>
-                {(input.trim() || attachedFile || attachedImage || contextChips.length > 0) && (
-                  <button
-                    type="button"
-                    className="send-btn queue-btn"
-                    aria-label={followUpMode === 'steer' ? 'Steer agent' : 'Queue message'}
-                    onClick={() => sendRef.current?.()}
-                    title={followUpMode === 'steer' ? 'Interrupt & steer immediately' : 'Queue message to send automatically after current reply'}
-                    style={{
-                      background: followUpMode === 'steer' ? '#0284c7' : 'var(--accent-color, #ff6b35)',
-                      color: '#fff',
-                      borderRadius: '8px',
-                      padding: '6px 12px',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      border: 'none',
-                      cursor: 'pointer',
-                      boxShadow: '0 2px 8px rgba(255, 107, 53, 0.3)',
-                    }}
-                  >
-                    <ListPlus size={15} /> {followUpMode === 'steer' ? 'Steer' : 'Queue'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="stop-btn"
-                  aria-label="Stop generating"
-                  onClick={handleStop}
-                  title="Stop generating"
-                >
-                  <Square size={13} fill="currentColor" /> Stop
-                </button>
-              </div>
-            ) : (
-              <button
-                className="send-btn composer-send-btn"
-                aria-label="Send message"
-                onClick={() => sendRef.current?.()}
-                disabled={!input.trim() && !attachedFile && !attachedImage && !contextChips.length}
-              >
-                <Send size={18} />
-              </button>
-            )}
-            </div>
           </div>
 
           {/* [tv-voice] Hands-free input for the 10-foot UI. Spoken utterances

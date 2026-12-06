@@ -551,6 +551,7 @@ export async function addMessage(conversationId, role, content, toolResults = nu
       files: extra.files || undefined,
       model: extra.model || undefined,
       provider: extra.provider || undefined,
+      telemetry: extra.telemetry || undefined,
       toolsUsed: extra.toolsUsed || undefined,
       trace: extra.trace || undefined,
       error: extra.error || undefined,

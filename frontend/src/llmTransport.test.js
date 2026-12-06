@@ -349,6 +349,29 @@ describe('parseProviderError', () => {
 })
 
 describe('modern model limits, OpenAI reasoning params, and retry preservation', () => {
+  it('asks NVIDIA for streamed provider usage and returns the exact prompt/completion counts', async () => {
+    fetchMock.mockResolvedValueOnce(sseResponse([
+      delta({ content: 'ok' }),
+      `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 41, completion_tokens: 2, total_tokens: 43 } })}\n\n`,
+      'data: [DONE]\n\n',
+    ]))
+    const done = vi.fn()
+    await streamChat({
+      provider: 'nvidia', apiKey: 'k', model: 'nvidia/test-model',
+      messages: [{ role: 'user', content: 'hi' }],
+      onToken: () => {}, onDone: done,
+    })
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(sent.stream_options).toEqual({ include_usage: true })
+    expect(done.mock.calls[0][0]).toMatchObject({
+      promptTokens: 41,
+      completionTokens: 2,
+      totalTokens: 43,
+      usageSource: 'provider',
+      usageProvider: 'nvidia',
+    })
+  })
+
   it('returns adaptive maxTokens for modern models including gpt-4.1, claude-sonnet-4, deepseek-reasoner, and o3/o4', () => {
     expect(getModelMaxTokens('gpt-4.1')).toBe(32768)
     expect(getModelMaxTokens('claude-sonnet-4-20250514')).toBe(64000)

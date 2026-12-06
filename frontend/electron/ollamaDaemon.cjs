@@ -470,6 +470,7 @@ function registerOllamaIpc(getWindow) {
     const startTime = Date.now()
     let firstTokenTime = null
     let tokenCount = 0
+    let providerUsage = null
 
     const req = http.request({
       host: '127.0.0.1',
@@ -504,6 +505,18 @@ function registerOllamaIpc(getWindow) {
           if (line.startsWith('data: ')) {
             try {
               const parsed = JSON.parse(line.slice(6))
+              const usage = parsed?.usage
+              if (usage && typeof usage === 'object') {
+                const promptTokens = Number(usage.prompt_tokens ?? usage.input_tokens ?? usage.prompt_eval_count) || 0
+                const completionTokens = Number(usage.completion_tokens ?? usage.output_tokens ?? usage.eval_count) || 0
+                if (promptTokens || completionTokens) {
+                  providerUsage = {
+                    promptTokens,
+                    completionTokens,
+                    totalTokens: Number(usage.total_tokens) || promptTokens + completionTokens,
+                  }
+                }
+              }
               const choice = parsed?.choices?.[0]
               if (!choice) continue
               const delta = choice.delta || {}
@@ -529,7 +542,10 @@ function registerOllamaIpc(getWindow) {
         const ttftMs = firstTokenTime ? firstTokenTime - startTime : durationMs
         const genSec = (Date.now() - (firstTokenTime || startTime)) / 1000
         const tokPerSec = (tokenCount > 0 && genSec > 0.05) ? Math.round((tokenCount / genSec) * 10) / 10 : 0
-        safeSend(win, `ollama:chat-done:${id}`, { ttftMs, tokPerSec, tokenCount, durationMs })
+        safeSend(win, `ollama:chat-done:${id}`, {
+          ttftMs, tokPerSec, tokenCount, durationMs,
+          ...(providerUsage ? { ...providerUsage, usageSource: 'provider', usageProvider: 'ollama' } : {}),
+        })
       })
     })
 

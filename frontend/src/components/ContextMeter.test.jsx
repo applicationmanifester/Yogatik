@@ -82,6 +82,27 @@ describe('ContextMeter rendering (mounted the way App.jsx does)', () => {
     expect(host.querySelector('.context-meter-badge').getAttribute('title')).toMatch(/Estimated Context Window/)
   })
 
+  it('keeps the context badge location while exposing exact provider input/output usage', async () => {
+    await mount(
+      <ContextMeter
+        messages={[{
+          role: 'assistant',
+          content: 'Done',
+          provider: 'nvidia',
+          telemetry: { promptTokens: 1250, completionTokens: 83, totalTokens: 1333, usageSource: 'provider', usageProvider: 'nvidia' },
+        }]}
+        systemPrompt=""
+        input=""
+        provider="nvidia"
+        model="nvidia/nemotron"
+      />,
+    )
+    const badge = host.querySelector('.context-meter-badge')
+    expect(badge?.getAttribute('data-usage-source')).toBe('provider')
+    expect(badge?.getAttribute('title')).toContain('1.3k input · 83 output')
+    expect(badge?.getAttribute('title')).toContain('reported by nvidia')
+  })
+
   it('counts the draft input cheaply as the user types', async () => {
     const messages = [{ role: 'user', content: 'base' }]
     const draft = 'x'.repeat(400)

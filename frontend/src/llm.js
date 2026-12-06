@@ -7,6 +7,7 @@
 import { createReasoningTagger } from './reasoning.js'
 import { isTransientError } from './resilientTransport.js'
 import { budgetFor, effortPatchFor } from './effort.js'
+import { extractUsageFromResponse, extractUsageFromStreamChunk } from './tokenTracker.js'
 
 export const PROVIDERS = {
   nvidia: {
@@ -224,6 +225,18 @@ export const PROVIDERS = {
     keyUrl: 'https://cloud.cerebras.ai',
     pricing: { input: 0, output: 0, currency: 'USD', free: true },
   },
+}
+
+function withProviderUsage(telemetry, usage, provider) {
+  if (!usage) return telemetry
+  return {
+    ...telemetry,
+    promptTokens: usage.promptTokens || 0,
+    completionTokens: usage.completionTokens || 0,
+    totalTokens: usage.totalTokens || (usage.promptTokens || 0) + (usage.completionTokens || 0),
+    usageSource: 'provider',
+    usageProvider: provider,
+  }
 }
 
 /**
@@ -721,7 +734,16 @@ export async function streamChat({
         onDone: (telemetry) => {
           const tail = reasoningTagger.end()
           if (tail) onToken?.(tail)
-          onDone?.(telemetry)
+          const usage = extractUsageFromResponse(telemetry, 'ollama') || (
+            Number.isFinite(telemetry?.promptTokens) || Number.isFinite(telemetry?.completionTokens)
+              ? {
+                  promptTokens: telemetry.promptTokens || 0,
+                  completionTokens: telemetry.completionTokens || 0,
+                  totalTokens: telemetry.totalTokens || (telemetry.promptTokens || 0) + (telemetry.completionTokens || 0),
+                }
+              : null
+          )
+          onDone?.(withProviderUsage(telemetry, usage, 'ollama'))
           resolve()
         },
         onError: (err) => {
@@ -854,6 +876,15 @@ export async function streamChat({
   // Structured output (JSON mode) — only for OpenAI-compatible providers
   if (responseFormat && typeof responseFormat === 'object' && !prov.isAnthropic) {
     body.response_format = responseFormat
+  }
+
+  // Request final SSE usage where these providers document support. NVIDIA
+  // NIM accepts the OpenAI-compatible stream_options field; OpenRouter uses
+  // its own usage.include flag.
+  if (provider === 'nvidia' || provider === 'openai') {
+    body.stream_options = { ...(body.stream_options || {}), include_usage: true }
+  } else if (provider === 'openrouter') {
+    body.usage = { ...(body.usage || {}), include: true }
   }
 
   // ── In-flight deduplication: return the same promise for identical concurrent requests
@@ -1014,6 +1045,7 @@ export async function streamChat({
     let buffer = ''
     let toolCalls = {}
     let sawData = false
+    let providerUsage = null
     // Per-stream: wraps the provider's separate reasoning channel in <think>.
     const reasoningTagger = createReasoningTagger()
 
@@ -1108,6 +1140,20 @@ export async function streamChat({
         sawData = true
         try {
           const parsed = JSON.parse(payload)
+          const chunkUsage = extractUsageFromStreamChunk(parsed, provider)
+          if (chunkUsage) {
+            // Anthropic sends input and output counts in separate events; keep
+            // the latest non-zero side rather than losing the message_start count.
+            providerUsage = {
+              promptTokens: chunkUsage.promptTokens || providerUsage?.promptTokens || 0,
+              completionTokens: chunkUsage.completionTokens || providerUsage?.completionTokens || 0,
+              totalTokens: Math.max(
+                chunkUsage.totalTokens || 0,
+                (chunkUsage.promptTokens || providerUsage?.promptTokens || 0) +
+                (chunkUsage.completionTokens || providerUsage?.completionTokens || 0),
+              ),
+            }
+          }
           const delta = parsed.choices?.[0]?.delta
 
           // Reasoning channel FIRST. Reasoning models stream their scratch-work
@@ -1191,7 +1237,7 @@ export async function streamChat({
     const tokPerSec = (tokenCount > 0 && genDurationSec > 0.05)
       ? Math.round((tokenCount / genDurationSec) * 10) / 10
       : 0
-    const telemetry = { ttftMs, tokPerSec, tokenCount, durationMs }
+    const telemetry = withProviderUsage({ ttftMs, tokPerSec, tokenCount, durationMs }, providerUsage, provider)
 
     onDone?.(telemetry)
   } catch (err) {

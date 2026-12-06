@@ -17,6 +17,7 @@ import { getWorkflows, upsertWorkflow, runWorkflow } from './workflows'
 import { getSkills, upsertSkill } from './skills'
 import { getAgents, upsertAgent } from './agents'
 import { logError } from './errorLog'
+import { estimateConversationTokens } from './tokenEstimator'
 
 import { signInWithGoogle, checkRedirectResult, logOutGoogle, saveUserApiKey, getUserApiKeys, purgePlaintextKeys, authRedirectPending, saveVault, loadVault, getVaultMeta } from './firebaseAuth'
 import { encryptSecret, decryptSecret } from './crypto'
@@ -523,11 +524,12 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
         onSafety: body.onSafety || null,
         onDone: ({ content, sources, aborted, trace, toolResults, watchdogEscalate, checkpoint, telemetry }) => {
           if (sources?.length) onSources?.(sources)
+          const turnTelemetry = normalizeTurnTelemetry(telemetry, body.messages, content)
           recordTurn(pid, mdl, {
-            inTokens: estimateTokens(body.message || ''),
-            outTokens: estimateTokens(content || ''),
+            inTokens: turnTelemetry.promptTokens,
+            outTokens: turnTelemetry.completionTokens,
           })
-          onDone?.(content, { aborted, provider: pid, model: mdl, trace, toolResults, watchdogEscalate, checkpoint: checkpoint || latestCheckpoint, telemetry })
+          onDone?.(content, { aborted, provider: pid, model: mdl, trace, toolResults, watchdogEscalate, checkpoint: checkpoint || latestCheckpoint, telemetry: turnTelemetry })
         },
         onError: (err, checkpoint) => {
           failure = err?.message || String(err)
@@ -584,11 +586,12 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
               onSafety: body.onSafety || null,
               onDone: ({ content, sources, aborted, trace, toolResults, watchdogEscalate, checkpoint, telemetry }) => {
                 if (sources?.length) onSources?.(sources)
+                const turnTelemetry = normalizeTurnTelemetry(telemetry, body.messages, content)
                 recordTurn(pid, fallbackMdl, {
-                  inTokens: estimateTokens(body.message || ''),
-                  outTokens: estimateTokens(content || ''),
+                  inTokens: turnTelemetry.promptTokens,
+                  outTokens: turnTelemetry.completionTokens,
                 })
-                onDone?.(content, { aborted, provider: pid, model: fallbackMdl, trace, toolResults, watchdogEscalate, checkpoint: checkpoint || latestCheckpoint, telemetry })
+                onDone?.(content, { aborted, provider: pid, model: fallbackMdl, trace, toolResults, watchdogEscalate, checkpoint: checkpoint || latestCheckpoint, telemetry: turnTelemetry })
               },
               onError: (err, checkpoint) => {
                 failure = err?.message || String(err)
@@ -867,6 +870,22 @@ export function estimateTokens(text = '') {
   return Math.max(1, Math.round(String(text).length / CHARS_PER_TOKEN))
 }
 
+function normalizeTurnTelemetry(telemetry, messages = [], content = '') {
+  const promptTokens = Number.isFinite(telemetry?.promptTokens)
+    ? telemetry.promptTokens
+    : estimateConversationTokens({ messages: messages || [] })
+  const completionTokens = Number.isFinite(telemetry?.completionTokens)
+    ? telemetry.completionTokens
+    : (Number.isFinite(telemetry?.tokenCount) ? telemetry.tokenCount : estimateTokens(content || ''))
+  return {
+    ...(telemetry || {}),
+    promptTokens,
+    completionTokens,
+    totalTokens: Number.isFinite(telemetry?.totalTokens) ? telemetry.totalTokens : promptTokens + completionTokens,
+    usageSource: telemetry?.usageSource === 'provider' ? 'provider' : 'estimated',
+  }
+}
+
 const today = () => new Date().toISOString().slice(0, 10)
 
 /**
@@ -996,6 +1015,7 @@ export async function saveMessage(conversationId, msg) {
       files: msg.files || undefined,
       model: msg.model || undefined,
       provider: msg.provider || undefined,
+      telemetry: msg.telemetry || undefined,
       toolsUsed: msg.toolsUsed || undefined,
       trace: msg.trace || undefined,
       error: msg.error || undefined,

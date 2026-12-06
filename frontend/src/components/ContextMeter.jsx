@@ -43,6 +43,11 @@ export const ContextMeter = memo(function ContextMeter({
   const estimatedTokens = historyTokens + estimateConversationTokens({ messages: [], systemPrompt: '', input })
   const limit = useMemo(() => getModelContextLimit(provider, model), [provider, model])
   const percent = calculateUsagePercent(estimatedTokens, limit)
+  const latestUsageMessage = useMemo(
+    () => [...messages].reverse().find(message => message?.role === 'assistant' && Number.isFinite(message?.telemetry?.promptTokens) && Number.isFinite(message?.telemetry?.completionTokens)),
+    [messages],
+  )
+  const latestUsage = latestUsageMessage?.telemetry || null
 
   const { inputTokens, outputTokens } = useMemo(() => {
     let out = 0
@@ -74,7 +79,8 @@ export const ContextMeter = memo(function ContextMeter({
           handleClick()
         }
       } : undefined}
-      title={`Estimated Context Window: ${estimatedTokens.toLocaleString()} / ${limit.toLocaleString()} tokens (${percent}% used · ${formatTokens(inputTokens)} in / ${formatTokens(outputTokens)} out)${handleClick ? ' — Click to view context usage & token details' : ''}`}
+      data-usage-source={latestUsage?.usageSource || 'unavailable'}
+      title={`Estimated Context Window: ${estimatedTokens.toLocaleString()} / ${limit.toLocaleString()} tokens (${percent}% used). ${latestUsage ? `Latest completed request: ${formatTokens(latestUsage.promptTokens)} input · ${formatTokens(latestUsage.completionTokens)} output (${latestUsage.usageSource === 'provider' ? `reported by ${latestUsage.usageProvider || latestUsageMessage.provider || 'provider'}` : 'estimated; provider usage was unavailable'}).` : `No completed provider usage is saved yet. Conversation input/output estimates: ${formatTokens(inputTokens)} in / ${formatTokens(outputTokens)} out.`}${handleClick ? ' Click to view context usage & token details.' : ''}`}
       style={{
         display: 'inline-flex',
         alignItems: 'center',

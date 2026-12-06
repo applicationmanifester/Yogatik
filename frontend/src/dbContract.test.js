@@ -96,6 +96,20 @@ function assertContract(row, contract, label) {
 }
 
 describe('persisted row contracts', () => {
+  it('retains provider token usage telemetry after a conversation reload', async () => {
+    const usageConversation = await db.createConversation('Usage telemetry chat', null, 'nvidia', 'nvidia/model')
+    const telemetry = {
+      promptTokens: 1250,
+      completionTokens: 83,
+      totalTokens: 1333,
+      usageSource: 'provider',
+      usageProvider: 'nvidia',
+    }
+    await db.addMessage(usageConversation.id, 'assistant', 'done', null, null, { telemetry })
+    const [stored] = await db.getMessages(usageConversation.id)
+    expect(stored.telemetry).toEqual(telemetry)
+  })
+
   it('a document keeps the fields retrieval depends on', async () => {
     const [doc] = await db.getDocuments()
     assertContract(doc, CONTRACTS.document, 'document')

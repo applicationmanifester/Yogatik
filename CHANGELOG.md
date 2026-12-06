@@ -1,5 +1,10 @@
 # Changelog
 
+## [40.1.0] — 2026-12-06: Composer Layout & Release Sync
+
+- Keeps persona, RAG, and Multi-LLM controls on one toolbar row and positions review, voice, and send actions beneath the composer.
+- Aligns current web, desktop, standalone browser, Android, and iOS release metadata and download pages at 40.1.0.
+
 ## [40.0.0] — 2026-12-05: Animation Studio Production
 
 - Adds a portable Animation Studio with character design notes, embedded references, shot approval, and timed storyboard animatics.

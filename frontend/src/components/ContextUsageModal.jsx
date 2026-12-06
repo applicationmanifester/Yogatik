@@ -33,6 +33,11 @@ export function ContextUsageModal({
   onClearHistory,
 }) {
   const limit = useMemo(() => getModelContextLimit(provider, model), [provider, model])
+  const latestUsageMessage = useMemo(
+    () => [...messages].reverse().find(message => message?.role === 'assistant' && Number.isFinite(message?.telemetry?.promptTokens) && Number.isFinite(message?.telemetry?.completionTokens)),
+    [messages],
+  )
+  const latestUsage = latestUsageMessage?.telemetry || null
 
   const {
     systemTokens,
@@ -223,6 +228,32 @@ export function ContextUsageModal({
 
           <p style={{ fontSize: '12px', color: 'var(--text-secondary, #a6adc8)', lineHeight: 1.5, margin: 0 }}>{status.desc}</p>
         </div>
+
+        {latestUsage && (
+          <div style={{
+            background: 'var(--bg-secondary, rgba(255,255,255,0.04))',
+            border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
+            borderRadius: '10px',
+            padding: '12px 14px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            flexWrap: 'wrap',
+          }}>
+            <div>
+              <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary, #fff)' }}>
+                Latest response usage · {latestUsageMessage.provider || provider}{latestUsageMessage.model ? ` / ${latestUsageMessage.model}` : ''}
+              </div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted, #7a82a5)', marginTop: '3px' }}>
+                {latestUsage.usageSource === 'provider' ? 'Token counts returned by the provider' : 'Estimated because this provider did not return token counts'}
+              </div>
+            </div>
+            <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary, #fff)' }}>
+              {formatTokens(latestUsage.promptTokens)} input · {formatTokens(latestUsage.completionTokens)} output
+            </div>
+          </div>
+        )}
 
         {/* Itemized Token Breakdown */}
         <div style={{

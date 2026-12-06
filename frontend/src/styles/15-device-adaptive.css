@@ -460,24 +460,25 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
+  gap: 2px;
 }
 
 .input-area.composer > .composer-context-row {
   order: 0;
   min-width: 0;
+  max-width: none !important;
 }
 
 .input-area.composer > .input-wrapper {
   order: 1;
   width: 100%;
-  max-width: var(--chat-max-width, 900px);
+  max-width: none;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
-  gap: 8px;
-  margin: 0 auto 2px;
+  gap: 4px;
+  margin: 0 auto;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -490,24 +491,26 @@
   flex: 0 1 auto;
   width: 100%;
   min-width: 0;
-  min-height: 112px;
-  max-height: 260px;
+  min-height: 88px;
+  max-height: 224px;
   box-sizing: border-box;
-  padding: 16px 20px;
+  padding: 13px 18px;
   font-size: 16px;
   line-height: 1.5;
   border-radius: 16px;
-  resize: vertical;
+  resize: none;
 }
 
 .input-area.composer .composer-actions-row {
   display: flex;
-  width: 100%;
-  min-height: 42px;
+  width: auto;
+  flex: 0 0 auto;
+  min-height: 36px;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .input-area.composer .composer-actions-row .enhance-prompt-btn {
@@ -523,8 +526,10 @@
 .input-area.composer > .upload-area {
   order: 3;
   width: 100%;
-  max-width: var(--chat-max-width, 900px);
-  margin: 0 auto;
+  max-width: none;
+  margin: 0;
+  gap: 6px;
+  flex-wrap: nowrap;
 }
 
 /* Let the model name use the middle of the toolbar instead of leaving a
@@ -540,13 +545,24 @@
   justify-content: space-between;
 }
 
+.input-area.composer > .upload-area > .composer-icon-actions {
+  flex: 0 0 auto;
+  margin-left: 0;
+}
+
 .input-area.composer > .composer-top-bar {
   order: 2;
+  flex-wrap: nowrap;
   width: 100%;
-  max-width: var(--chat-max-width, 900px);
+  max-width: none;
   box-sizing: border-box;
-  margin: 0 auto;
-  padding: 2px 4px 0;
+  margin: 0;
+  padding: 0 4px;
+  gap: 6px;
+}
+
+.input-area.composer > .composer-top-bar > :last-child {
+  margin-left: 0 !important;
 }
 
 .input-area.composer > .composer-footer {
@@ -565,9 +581,9 @@
   }
 
   .input-area.composer > .input-wrapper > .composer-textarea {
-    min-height: 96px;
+    min-height: 84px;
     min-width: 100%;
-    padding: 13px 15px;
+    padding: 12px 14px;
     border-radius: 14px;
   }
 
@@ -578,6 +594,10 @@
   .input-area.composer > .composer-top-bar {
     padding-inline: 0;
   }
+
+  .input-area.composer > .upload-area {
+    gap: 5px;
+  }
 }
 
 @media (max-width: 768px) {
@@ -585,5 +605,13 @@
   .input-area.composer > .upload-area > .model-picker.compact {
     flex: 0 0 210px;
     max-width: 210px;
+  }
+
+  .input-area.composer > .upload-area > .composer-icon-actions {
+    margin-left: 0;
+  }
+
+  .input-area.composer .composer-actions-row {
+    margin-left: 0;
   }
 }

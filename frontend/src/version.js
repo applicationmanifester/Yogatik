@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '40.0.0'
+export const APP_VERSION = '40.1.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 40.0.0 — Animation Studio Production'
+export const APP_CODENAME = 'Yogatik 40.1.0 — Composer Layout & Release Sync'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,23 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "40.1.0",
+    "title": "Yogatik 40.1.0: Composer Layout & Release Sync",
+    "date": "December 6, 2026",
+    "codename": "Composer Layout & Release Sync",
+    "isLatest": true,
+    "highlights": [
+      ["Compact Composer", "Keep persona, RAG, and Multi-LLM controls together while placing review, voice, and send actions below the message field."],
+      ["Multi-Platform Release Sync", "Align web, desktop, standalone browser, Android, and iOS version metadata at 40.1.0."],
+      ["Release Pages", "Update platform and download pages to the 40.1.0 release." ]
+    ]
+  },
+  {
     "version": "40.0.0",
     "title": "Yogatik 40.0.0: Animation Studio Production",
     "date": "December 5, 2026",
     "codename": "Animation Studio Production",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Animation Studio", "Plan characters and shots, keep portable projects, preview timed animatics, and review generated takes."],
       ["ComfyUI Shot Workflow", "Inspect desktop ComfyUI readiness, render approved takes, cancel jobs, and retain completed output."],
