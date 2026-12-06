@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '40.2.0'
+export const APP_VERSION = '41.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 40.2.0 — Live Token Usage & Release Sync'
+export const APP_CODENAME = 'Yogatik 41.0.0 — Synchronized Platform Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,31 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "41.0.0",
+    "title": "Yogatik 41.0.0: Synchronized Platform Release",
+    "date": "December 6, 2026",
+    "codename": "Synchronized Platform Release",
+    "isLatest": true,
+    "highlights": [
+      ["Cross-Platform Version Sync", "Align web, desktop, standalone browser, Android, and iOS release metadata and downloads at 41.0.0."],
+      ["Release Downloads", "Publish platform download links against the v41.0.0 release."]
+    ],
+    "sections": [
+      {
+        "category": "Release",
+        "items": [
+          { "title": "Synchronized Platform Builds", "description": "Align the web app, desktop app, browser app, Android, and iOS release versions at 41.0.0." },
+          { "title": "Updated Download Pages", "description": "Point platform downloads and version labels to the v41.0.0 release." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "40.2.0",
     "title": "Yogatik 40.2.0: Live Token Usage & Release Sync",
     "date": "December 6, 2026",
     "codename": "Live Token Usage & Release Sync",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Live Context & Token Usage", "Show a live context estimate and distinguish provider-reported input/output usage from estimates."],
       ["Provider Error Clarity", "Explain missing keys, access denials, and temporary provider outages while avoiding duplicate hosted Ollama CORS probes."],

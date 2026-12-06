@@ -51,6 +51,7 @@ function sendBatched(win, channel, payload) {
 exports.initJournal = initJournal
 const { safeSend, safeWin, alive } = require('./safeWindow.cjs')
 const entitlement = require('./entitlement.cjs')
+const { registerMediaStorageIpc } = require('./mediaStorage.cjs')
 const { registerRootsIpc, rootPathsFor, resolvePath, getTrustState } = require('./roots.cjs')
 const { enableProviderCors } = require('./cors.cjs')
 const { enableAdBlocker } = require('./adBlocker.cjs')
@@ -537,6 +538,7 @@ if (!gotLock) {
     entitlement.load(app.getPath('userData'))
     entitlement.installGate(ipcMain)
     entitlement.registerEntitlementIpc(ipcMain, { shell })
+    registerMediaStorageIpc({ ipcMain })
 
     registerDeepLink({ getWindow })
 

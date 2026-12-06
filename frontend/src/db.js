@@ -179,8 +179,21 @@ const MEDIA_KEEP = 10          // newest disposable outputs; retained projects a
 
 export async function saveMedia({ blob, mime, filename, meta = {} }) {
   const retained = meta.retained ? 1 : 0
+  const resolvedMime = mime || blob?.type || 'application/octet-stream'
+  let storagePath = null
+  // Keep IndexedDB as the in-app preview/cache, while also placing a durable
+  // copy in the ComfyUI shared output folder (or G:\\Animation fallback).
+  // Browser/mobile builds have no Electron bridge and continue using IndexedDB.
+  try {
+    const bridge = globalThis.window?.__YOGATIK_MEDIA__
+    if (bridge?.saveGeneratedMedia && blob?.arrayBuffer) {
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      const result = await bridge.saveGeneratedMedia({ bytes, mime: resolvedMime, filename })
+      if (result?.success) storagePath = result.path
+    }
+  } catch { /* durable disk copy is best effort; preserve the normal DB path */ }
   const id = await db.media.add({
-    blob, mime, filename, meta, retained,
+    blob, mime: resolvedMime, filename, meta: storagePath ? { ...meta, storagePath } : meta, retained,
     ...(meta.projectFingerprint && Number.isInteger(meta.partNumber)
       ? { projectFingerprint: meta.projectFingerprint, partNumber: meta.partNumber }
       : {}),

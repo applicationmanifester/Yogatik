@@ -245,6 +245,20 @@ function animationVisualQualityNote(scenes) {
   return 'This render uses illustrated Canvas characters and environments. Realistic footage requires generated motion clips or a compatible temporal ComfyUI workflow; visual fidelity depends on the installed models and workflow.'
 }
 
+// SD 1.5 image checkpoints can OOM on laptop GPUs when asked for HD frames.
+// Generate a modest plate and let the video compositor scale it to output.
+function localPlateSize(width, height, runtime) {
+  const requestedWidth = Math.max(64, Number(width) || 1280)
+  const requestedHeight = Math.max(64, Number(height) || 720)
+  const vramBytes = Number(runtime?.vramTotal)
+  const maxSide = Number.isFinite(vramBytes) && vramBytes > 0 && vramBytes < 6 * 1024 ** 3 ? 512 : 768
+  const scale = Math.min(1, maxSide / Math.max(requestedWidth, requestedHeight))
+  return {
+    width: Math.max(64, Math.floor((requestedWidth * scale) / 8) * 8),
+    height: Math.max(64, Math.floor((requestedHeight * scale) / 8) * 8),
+  }
+}
+
 const ROUND_OBJECT_PROMPT = /\b(?:ball|balls|sphere|spheres|planet|planets|moon|moons|orb|orbs|bubble|bubbles|marble|marbles)\b/i
 const SCENE_CUES = /\b(?:cinematic|scene|setting|street|shop|cafe|café|coffee|rain|neon|city|tokyo|forest|mountain|ocean|underwater|desert|spaceship|galaxy|interior|exterior|sunset|night|morning)\b/i
 
@@ -732,10 +746,11 @@ export const videoRenderTool = {
         },
         motion_provider: { type: 'string', enum: ['auto', 'comfy', 'fal'], description: 'Animation motion backend. Defaults to comfy and uses local ComfyUI only. auto also prefers local ComfyUI. fal explicitly selects paid remote Kling generation and requires a saved Fal API key.' },
         motion_model: { type: 'string', enum: ['kling-3-pro', 'kling-3-standard'], description: 'Fal Kling quality tier used only when motion_provider is explicitly set to fal. Provider pricing applies.' },
+        video_memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], description: 'ComfyUI temporal-video memory profile. auto adapts latent size, frames, steps and text-encoder placement to detected hardware; quality keeps requested/default settings.' },
         scenes: {
           type: 'array',
           description:
-            'Ordered scenes. Each: {type, duration (seconds)} plus its own fields. Long stories can use hundreds or thousands of short scenes. Yogatik renders them sequentially as downloadable video parts and reuses completed parts when the exact same storyboard is rerun. Two hours at 30 seconds per scene is about 240 scenes. For generated footage, Yogatik chains reference-conditioned clips across each long scene; if the backend stops early, the final frame holds and the result reports the uncovered duration. Output remains a set of ordered parts. ' +
+          'Ordered scenes. Each: {type, duration (seconds)} plus its own fields. Long stories can use hundreds or thousands of short scenes. Yogatik renders them sequentially as recoverable parts and can assemble those parts into one MP4 on desktop. Generated footage is split into short model windows; reference-conditioned models continue from the prior final frame, while text-to-video-only models can drift between shots. If a model stops early, Yogatik reports the uncovered duration rather than claiming full motion. ' +
             'animation: define a top-level characters[] cast bible with stable IDs, appearance, and optional reference_image_url, then reference the cast with actors[].character_id in every scene so appearance carries across shot boundaries and output parts. Override pose, expression, position and keyframes per scene. Add motion_prompt for generated temporal footage. By default, motion_provider comfy uses local ComfyUI only; auto also prefers local models. fal must be explicitly selected to use paid remote generation. Long scenes chain short clips and reuse final-frame references. Without a usable motion backend, generated location plates and illustrated animation are used with a quality warning. ' +
             'title/outro: text, subtitle. text: heading, bullets[]. ' +
             'image: image_url, caption, motion (in|out|left|right|up|none). ' +
@@ -1063,7 +1078,10 @@ export const videoRenderTool = {
     ])
     const wantsSpeech = args.narrate !== false &&
       (args.scenes || []).some(s => cleanForSpeech(s?.narration) || (Array.isArray(s?.dialogue) && s.dialogue.some(line => cleanForSpeech(line?.text))))
-    let clips = []
+    // Preserve the scene index even when one character voice fails. A failed
+    // voice must not shift later dialogue onto the wrong scene or erase all
+    // narration that already rendered successfully.
+    let clips = new Array((args.scenes || []).length).fill(null)
     let voiceError = null
     const warnings = []
     const t = { narration_ms: 0, images_ms: 0, encode_ms: 0 }
@@ -1206,6 +1224,7 @@ export const videoRenderTool = {
                       reference_image_url: referenceImage,
                       frames: clipFrames,
                       fps: clipFps,
+                      memory_mode: args.video_memory_mode || 'auto',
                       retain: false,
                     })
                   }
@@ -1215,7 +1234,7 @@ export const videoRenderTool = {
                 }
               }
               if (!generated?.success && !signal?.aborted && motionProvider !== 'fal') {
-                generated = await localTextVideoGenTool.execute({ prompt: segmentPrompt, frames: clipFrames, fps: clipFps, retain: false })
+                generated = await localTextVideoGenTool.execute({ prompt: segmentPrompt, frames: clipFrames, fps: clipFps, memory_mode: args.video_memory_mode || 'auto', retain: false })
               }
 
               // Older desktop installs without Hunyuan weights can still use
@@ -1248,7 +1267,8 @@ export const videoRenderTool = {
                   scene.lighting ? `Lighting: ${scene.lighting}.` : '',
                   (scene.style || args.style) ? `Art direction: ${scene.style || args.style}.` : 'Natural cinematic color, coherent perspective, believable materials and fine environmental detail.',
                 ].filter(Boolean).join(' ')
-                const environmentStill = await localImageGenTool.execute({ prompt: environmentPrompt, width: args.width || 1280, height: args.height || 720 })
+                const plateSize = localPlateSize(args.width, args.height, status.runtime)
+                const environmentStill = await localImageGenTool.execute({ prompt: environmentPrompt, ...plateSize })
                 if (environmentStill.success && environmentStill.display_url && !signal?.aborted) {
                   environmentPlateUrl = environmentStill.display_url
                 } else if (environmentStill.display_url?.startsWith('blob:')) {
@@ -1280,7 +1300,7 @@ export const videoRenderTool = {
             }
           const actualDuration = Number(generated.duration_sec) || (Number(generated.frames) > 0 && Number(generated.fps) > 0 ? Number((generated.frames / generated.fps).toFixed(2)) : clipSeconds)
             const videoUrl = generated.media_id ? null : generated.video_url
-            motionSegments.push({ video_url: videoUrl, media_id: generated.media_id ? String(generated.media_id) : null, fps: Number(generated.fps) || clipFps, duration_sec: actualDuration, frames: generated.frames, provider: generated.provider || 'comfy', model: generated.model_family || generated.model || null, seed: Number.isFinite(generated.seed) ? generated.seed : null })
+            motionSegments.push({ video_url: videoUrl, media_id: generated.media_id ? String(generated.media_id) : null, fps: Number(generated.fps) || clipFps, duration_sec: actualDuration, frames: generated.frames, provider: generated.provider || 'comfy', model: generated.model_family || generated.model || null, seed: Number.isFinite(generated.seed) ? generated.seed : null, memory_mode: generated.memory_mode || null })
             if (generated.media_id && generated.video_url?.startsWith('blob:')) URL.revokeObjectURL(generated.video_url)
             coveredSeconds += Math.max(1 / clipFps, actualDuration)
             segmentIndex++
@@ -1344,10 +1364,20 @@ export const videoRenderTool = {
               pauseAfter: line.pause_after,
             })
           }
-          if (!lines.length) { clips.push(null); continue }
+          if (!lines.length) continue
 
           for (const [lineIndex, line] of lines.entries()) {
-            const result = await synthesizeScene(line.text, { voice: line.voice, speed: line.speed })
+            let result
+            try {
+              result = await synthesizeScene(line.text, { voice: line.voice, speed: line.speed })
+            } catch (error) {
+              const speaker = line.speakerName ? ` for ${line.speakerName}` : ''
+              const message = `Scene ${sceneIndex + 1}: voice generation${speaker} failed (${error?.message || error}); other narration will be preserved.`
+              voiceError ||= error?.message || String(error)
+              warnings.push(message)
+              continue
+            }
+            if (!result?.pcm?.length) continue
             const pcm = resamplePcm(result.pcm, result.sampleRate || SAMPLE_RATE, sampleRate)
             speechParts.push(pcm)
             for (const cue of result.cues || captionCues(line.text, result.seconds)) {
@@ -1366,23 +1396,24 @@ export const videoRenderTool = {
               }
             }
           }
+          if (!speechParts.some(part => part.length)) continue
           const totalSamples = speechParts.reduce((total, part) => total + part.length, 0)
           const combined = new Float32Array(totalSamples)
           let offset = 0
           for (const part of speechParts) { combined.set(part, offset); offset += part.length }
           const normalized = applyEdgeFades(normalizeSpeechPcm(combined), sampleRate)
-          clips.push({ pcm: normalized, sampleRate, seconds: normalized.length / sampleRate, cues, speakerCues })
+          clips[sceneIndex] = { pcm: normalized, sampleRate, seconds: normalized.length / sampleRate, cues, speakerCues }
         }
       } catch (e) {
-        // A voice that will not load must not cost the user their video.
+        // A scene-level audio problem must not erase narration already made.
         voiceError = e?.message || String(e)
-        clips = []
+        warnings.push(`Narration stopped early (${voiceError}); successfully generated speech was retained.`)
       }
     }
 
     t.narration_ms = Math.round(performance.now() - mark)
 
-    const plan = clips.length
+    const plan = clips.some(clip => clip?.pcm?.length)
       ? planNarration(args.scenes.map((s, i) => ({
         seconds: Number(s.duration) || 0,
         speechSec: clips[i]?.seconds || 0,
@@ -1751,6 +1782,7 @@ export const videoRenderTool = {
           bytes: result.blob.size,
           narrated: clips.some(clip => clip?.pcm?.length > 0),
           audio_generated: generatedMusic.length > 0,
+          has_audio: !!audio,
           render_ms: t.encode_ms,
           visual_quality_note: animationVisualQualityNote(spec.scenes),
         } : {},
@@ -1773,6 +1805,7 @@ export const videoRenderTool = {
       resolution: `${spec.width}x${spec.height}`,
       fps: spec.fps,
       bytes: result.blob.size,
+      video_memory_mode: args.video_memory_mode || 'auto',
       render_ms: t.encode_ms,
       timings: t,
       scenes: spec.scenes.map(s => ({ type: s.type, seconds: Number(s.seconds.toFixed(2)) })),
@@ -1782,14 +1815,14 @@ export const videoRenderTool = {
         visual_prompt: scene.motion_prompt || scene.visual_prompt || '',
         camera: scene.camera || '',
         characters: (scene.actors || []).map(actor => actor.character_id).filter(Boolean),
-        takes: (scene._motionSegments || []).map(({ provider, model, seed, fps, frames, duration_sec, media_id }) => ({ provider, model, seed, fps, frames, duration_sec, media_id })),
+        takes: (scene._motionSegments || []).map(({ provider, model, seed, fps, frames, duration_sec, media_id, memory_mode }) => ({ provider, model, seed, fps, frames, duration_sec, media_id, memory_mode })),
       })),
       narrated: clips.some(clip => clip?.pcm?.length > 0),
       audio_generated: generatedMusic.length > 0,
       has_audio: !!result.audio,
       audio_codec: result.audio || null,
       voice: clips.some(clip => clip?.pcm?.length > 0) ? (VOICES[args.voice] ? args.voice : DEFAULT_VOICE) : null,
-      ...(voiceError ? { warning: `Narration unavailable, rendered silent: ${voiceError}` } : {}),
+      ...(voiceError ? { warning: `Some narration could not be generated (${voiceError}); successfully rendered speech and music were preserved.` } : {}),
       ...(warnings.length ? { warnings } : {}),
       visual_quality_note: animationVisualQualityNote(spec.scenes),
       // The app renders a player and a download button from media_id; the model
@@ -1799,6 +1832,7 @@ export const videoRenderTool = {
         (clips.some(clip => clip?.pcm?.length > 0)
           ? ' Narration includes burnt-in subtitles; scene lengths were stretched to fit each line.'
           : ' No narration was requested or available.') +
+        ` ComfyUI motion profile: ${args.video_memory_mode || 'auto'}.` +
         (generatedMusic.length ? ' Generated audio is mixed into the soundtrack.' : soundtrack ? ' Procedural music is mixed into the soundtrack.' : ''),
     }
   },
@@ -1916,6 +1950,7 @@ videoRenderTool.execute = async (args, { signal, onProgress } = {}) => {
       fps: result.fps,
       bytes: result.bytes,
       render_ms: result.render_ms,
+      video_memory_mode: result.video_memory_mode,
       narrated: result.narrated,
       audio_generated: result.audio_generated,
       warning: result.warning,
@@ -1944,8 +1979,8 @@ videoRenderTool.execute = async (args, { signal, onProgress } = {}) => {
     part_count: parts.length,
     resumed_parts: resumedParts,
     parts,
-    display: 'The long-form animation is ready as ordered video parts. Each part has its own player and download button.',
-    note: `Rendered ${parts.length} ordered parts totaling ${Number((completedSeconds / 60).toFixed(1))} minutes.`,
+    display: 'The long-form animation is ready as recoverable video parts. On desktop, use the assembly action to create one MP4 with smoothed picture and audio joins.',
+    note: `Rendered ${parts.length} recoverable parts totaling ${Number((completedSeconds / 60).toFixed(1))} minutes. Desktop can assemble them into one MP4 with smoothed picture and audio joins.`,
     visual_quality_note: combinedPartQualityNote(parts, scenes),
   }
   } finally {

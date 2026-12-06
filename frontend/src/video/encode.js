@@ -113,8 +113,8 @@ async function pickAudioCodec(sampleRate) {
  *
  * Buffering rather than muxing directly is deliberate: the muxer must be told
  * up front whether the file has an audio track, and a declared-but-empty track
- * produces a broken MP4. Encoding first means a narration failure degrades to
- * a silent video instead of a corrupt one.
+ * produces a broken MP4. If narration cannot be encoded, the caller retries
+ * with MediaRecorder or receives an explicit error instead of a silent MP4.
  */
 async function encodeAudioChunks({ pcm, sampleRate, codec }) {
   const CHUNK = 1024
@@ -207,16 +207,20 @@ async function encodeWithWebCodecs({ canvas, drawFrame, totalFrames, fps, audio,
   const codec = await pickCodec(base)
   if (!codec) throw new Error('No supported video encoder configuration (tried AV1, VP9, H.264)')
 
-  // Narration is encoded before the muxer exists, so its failure can only cost
-  // the audio track — never the video.
+  // Encode narration before creating the muxer so a failed track cannot leave
+  // an empty audio entry in the MP4. Fail this path when no usable audio codec
+  // is available so encodeVideo can try MediaRecorder instead of silently
+  // dropping character dialogue.
   let audioCodec = audio?.pcm?.length ? await pickAudioCodec(audio.sampleRate) : null
   let audioChunks = null
+  if (audio?.pcm?.length && !audioCodec) {
+    throw new Error('This device cannot encode the narration audio with WebCodecs; trying the MediaRecorder audio path.')
+  }
   if (audioCodec) {
     try {
       audioChunks = await encodeAudioChunks({ pcm: audio.pcm, sampleRate: audio.sampleRate, codec: audioCodec })
     } catch (e) {
-      console.warn('Audio encode failed — rendering silent:', e)
-      audioCodec = null
+      throw new Error(`WebCodecs could not encode narration audio: ${e?.message || e}`)
     }
   }
 
@@ -311,6 +315,10 @@ async function encodeWithMediaRecorder({ canvas, drawFrame, totalFrames, fps, au
   const stream = canvas.captureStream(0)
   const track = stream.getVideoTracks()[0]
   const narration = attachNarration(stream, audio)
+  if (audio?.pcm?.length && !narration) {
+    for (const streamTrack of stream.getTracks()) streamTrack.stop()
+    throw new Error('Narration is ready, but this browser could not attach it to the video recording. Enable audio capture and try again.')
+  }
   const mime = pickRecorderMime()
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrateFor(canvas.width, canvas.height, fps) })
 

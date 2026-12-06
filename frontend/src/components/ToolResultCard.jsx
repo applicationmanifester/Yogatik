@@ -271,13 +271,60 @@ function LongVideoPlaylist({ parts }) {
         {status === 'Film finished' ? 'Play again from start' : 'Play all parts in order'}
       </button>
       {error && <p className="tool-detail" role="alert">{error}</p>}
-      <p className="tool-detail">Plays one saved part at a time and advances automatically. The downloads remain separate files.</p>
+      <p className="tool-detail">Plays the saved parts in order. Use “Assemble and save one MP4” below to create one file with smoothed picture and audio joins.</p>
     </div>
   )
 }
 
 function RenderedLongVideo({ result }) {
   const [openPart, setOpenPart] = React.useState(null)
+  const [assemblyStatus, setAssemblyStatus] = React.useState('')
+  const [assembledFile, setAssembledFile] = React.useState(null)
+
+  const assembleMovie = async () => {
+    const mediaBridge = globalThis.window?.__YOGATIK_MEDIA__
+    if (!mediaBridge?.joinGeneratedVideos) {
+      setAssemblyStatus('Single-file assembly is available in the Yogatik desktop app.')
+      return
+    }
+    setAssemblyStatus('Preparing rendered parts…')
+    setAssembledFile(null)
+    try {
+      const inputs = []
+      for (const [index, part] of result.parts.entries()) {
+        setAssemblyStatus(`Preparing part ${index + 1} of ${result.parts.length}…`)
+        const saved = part.media_id ? await getMedia(part.media_id) : null
+        if (!saved?.blob) throw new Error(`Part ${index + 1} is missing from local media storage.`)
+        let filePath = saved.meta?.storagePath
+        if (!filePath && mediaBridge.saveGeneratedMedia) {
+          const written = await mediaBridge.saveGeneratedMedia({
+            bytes: new Uint8Array(await saved.blob.arrayBuffer()),
+            mime: saved.mime || part.mime || 'video/mp4',
+            filename: part.filename || `yogatik-part-${index + 1}.mp4`,
+          })
+          if (written?.success) filePath = written.path
+        }
+        if (!filePath) throw new Error(`Could not locate part ${index + 1} in the Yogatik media folder.`)
+        const dimensions = String(part.resolution || saved.meta?.resolution || '').match(/^(\d+)x(\d+)$/i)
+        inputs.push({
+          path: filePath,
+          duration_sec: Number(part.duration_sec) || Number(saved.meta?.duration_sec) || 0,
+          has_audio: saved.meta?.has_audio ?? Boolean(saved.meta?.narrated || saved.meta?.audio_generated),
+          width: dimensions ? Number(dimensions[1]) : undefined,
+          height: dimensions ? Number(dimensions[2]) : undefined,
+          fps: Number(part.fps || saved.meta?.fps) || 30,
+        })
+      }
+      setAssemblyStatus('Combining video and audio into one MP4…')
+      const assembled = await mediaBridge.joinGeneratedVideos({ parts: inputs })
+      if (!assembled?.success) throw new Error(assembled?.error || 'The video parts could not be combined.')
+      setAssembledFile(assembled)
+      setAssemblyStatus('Single MP4 is ready.')
+    } catch (error) {
+      setAssemblyStatus(error?.message || 'Could not assemble the full video.')
+    }
+  }
+
   const downloadManifest = () => {
     const manifest = {
       title: 'Yogatik long-form animation',
@@ -306,6 +353,18 @@ function RenderedLongVideo({ result }) {
         <p className="tool-detail" role="status">Some parts could not be saved for reload. Download them before closing this chat.</p>
       )}
       {result.parts.length > 1 && <LongVideoPlaylist parts={result.parts} />}
+      {result.parts.length > 1 && <div style={{ display: 'grid', gap: 6, marginBottom: 10 }}>
+        <button type="button" className="small-btn" onClick={assembleMovie} disabled={/^Preparing|^Combining/.test(assemblyStatus)}>
+          <Film size={12} /> {/^Preparing|^Combining/.test(assemblyStatus) ? assemblyStatus : 'Assemble and save one MP4'}
+        </button>
+        {assemblyStatus && <p className="tool-detail" role="status">{assemblyStatus}</p>}
+        {assembledFile?.path && <div className="tool-detail" style={{ overflowWrap: 'anywhere' }}>
+          Saved to <code>{assembledFile.path}</code> · {(assembledFile.bytes / 1048576).toFixed(1)} MB
+          <button type="button" className="small-btn" onClick={() => globalThis.window?.__YOGATIK_DESKTOP__?.showItemInFolder?.(assembledFile.path)} style={{ marginLeft: 8 }}>
+            <ExternalLink size={12} /> Show in folder
+          </button>
+        </div>}
+      </div>}
       <button type="button" className="small-btn" onClick={downloadManifest} style={{ marginBottom: 10 }}>
         <FileDown size={12} /> Download edit manifest
       </button>

@@ -293,6 +293,8 @@ async function buildStatus() {
         gpu: device?.name || null,
         vramTotal: Number.isFinite(device?.vram_total) ? device.vram_total : null,
         vramFree: Number.isFinite(device?.vram_free) ? device.vram_free : null,
+        ramTotal: Number.isFinite(stats?.system?.ram_total) ? stats.system.ram_total : null,
+        ramFree: Number.isFinite(stats?.system?.ram_free) ? stats.system.ram_free : null,
       }
     } catch (error) {
       runtimeError = error?.message || 'ComfyUI hardware details could not be read.'

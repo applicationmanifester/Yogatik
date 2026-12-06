@@ -1,3 +1,8 @@
+## [41.0.0] — 2026-12-06: Synchronized Platform Release
+
+- Aligns web, desktop, browser, Android, and iOS version metadata at 41.0.0.
+- Updates platform and download pages for the v41.0.0 release.
+
 # Changelog
 
 ## [40.2.0] — 2026-12-06: Live Token Usage & Release Sync

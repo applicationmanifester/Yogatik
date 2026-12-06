@@ -240,10 +240,72 @@ function chooseVideoModel(available, requested, pattern, label) {
   return found
 }
 
+const GIB = 1024 ** 3
+
+/**
+ * Size each temporal render for the machine that will run it. ComfyUI manages
+ * diffusion-weight offload itself; keeping text encoders on CPU and reducing
+ * latent area/frame count lowers the peak working set without changing the
+ * complete storyboard or final edit resolution.
+ */
+function resolveVideoMemoryPlan({ runtime, mode = 'auto', width, height, frames, fps, steps, isWan = false } = {}) {
+  const vram = Number(runtime?.vramTotal)
+  const freeRam = Number(runtime?.ramFree)
+  const requestedMode = ['auto', 'balanced', 'low-vram', 'quality'].includes(mode) ? mode : 'auto'
+  const profile = requestedMode === 'auto'
+    ? (Number.isFinite(vram) && vram > 0 && vram <= 6 * GIB ? 'low-vram'
+      : Number.isFinite(vram) && vram <= 10 * GIB ? 'balanced' : 'quality')
+    : requestedMode
+
+  if (profile === 'quality') {
+    return {
+      profile,
+      width: width || (isWan ? 832 : 848),
+      height: height || 480,
+      frames,
+      fps,
+      steps,
+      textEncoderDevice: 'default',
+      cpuOffload: false,
+      note: 'Quality profile uses the requested clip dimensions and frame count.',
+    }
+  }
+
+  const limits = profile === 'low-vram'
+    ? { width: 384, height: 256, frames: 17, fps: 8, steps: 12 }
+    : { width: 512, height: 288, frames: 33, fps: 12, steps: 16 }
+  const sourceWidth = Math.max(256, Number(width) || (isWan ? 832 : 848))
+  const sourceHeight = Math.max(256, Number(height) || 480)
+  const scale = Math.min(1, limits.width / sourceWidth, limits.height / sourceHeight)
+  const safeWidth = Math.max(256, Math.floor(sourceWidth * scale / 16) * 16)
+  const safeHeight = Math.max(256, Math.floor(sourceHeight * scale / 16) * 16)
+  const requestedFrames = Math.max(isWan ? 5 : 9, Number(frames) || limits.frames)
+  const frameLimit = Math.min(requestedFrames, limits.frames)
+  const normalizedFrames = isWan
+    ? Math.max(5, Math.round((frameLimit - 1) / 4) * 4 + 1)
+    : Math.max(9, frameLimit)
+  const requestedFps = Math.max(1, Number(fps) || limits.fps)
+  const requestedSteps = Math.max(1, Number(steps) || limits.steps)
+  const lowRam = Number.isFinite(freeRam) && freeRam > 0 && freeRam < 8 * GIB
+  return {
+    profile,
+    width: safeWidth,
+    height: safeHeight,
+    frames: normalizedFrames,
+    fps: Math.min(requestedFps, limits.fps),
+    steps: Math.min(requestedSteps, limits.steps),
+    textEncoderDevice: 'cpu',
+    cpuOffload: true,
+    note: lowRam
+      ? `${profile} profile; text encoder on CPU. Free system RAM is under 8 GB, so ComfyUI may still run out of memory loading this model.`
+      : `${profile} profile; text encoder on CPU, ${safeWidth}×${safeHeight}, ${normalizedFrames} frames, ${Math.min(requestedSteps, limits.steps)} steps.`,
+  }
+}
+
 export const localTextVideoGenTool = {
   schema: {
     description:
-      'Generate a native MP4 clip with ComfyUI temporal video latents, not a batch of still images. Supports Wan 2.1 text-to-video and Hunyuan text-to-video, plus Hunyuan Video 1.5 reference-conditioned image-to-video. Wan needs its diffusion model, UMT5 encoder, VAE, and ComfyUI core video nodes installed; Hunyuan reference mode needs SigCLIP. Check comfy_status first. Returns a short clip; speed and quality depend on model files and hardware. Save its media_id and compose it with video_render.',
+      'Generate a native MP4 clip with ComfyUI temporal video latents, not a batch of still images. Supports Wan 2.1 text-to-video (including GGUF through ComfyUI-GGUF), Hunyuan text-to-video, plus Hunyuan Video 1.5 reference-conditioned image-to-video. Wan needs its diffusion model, UMT5 encoder, VAE, and ComfyUI core video nodes installed; Hunyuan reference mode needs SigCLIP. Check comfy_status first. Returns a short clip; speed and quality depend on model files and hardware. Save its media_id and compose it with video_render.',
     parameters: {
       type: 'object',
       properties: {
@@ -260,12 +322,14 @@ export const localTextVideoGenTool = {
         frames: { type: 'number', description: 'Generated frames (default 81 for Wan 2.1, 121 for Hunyuan 1.5, or 73 for earlier Hunyuan; Wan lengths are normalized to 4n+1).' },
         fps: { type: 'number', description: 'Output frame rate (default 16 fps for Wan 2.1 and 24 fps for Hunyuan).' },
         steps: { type: 'number', description: 'Sampling steps (default 20).' },
+        memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], description: 'auto adapts to detected GPU VRAM; balanced and low-vram use CPU text-encoder loading with smaller latent clips; quality keeps requested/default settings.' },
+        weight_dtype: { type: 'string', enum: ['default', 'fp8_e4m3fn', 'fp8_e4m3fn_fast', 'fp8_e5m2'], description: 'Optional ComfyUI diffusion-model load dtype. Use only when compatible with the selected model and GPU.' },
         seed: { type: 'number', description: 'Optional reproducible seed.' },
       },
       required: ['prompt'],
     },
   },
-  async execute({ prompt, diffusion_model, clip_l, text_encoder, wan_text_encoder, vae, negative_prompt, reference_image_url, width, height, frames, fps, steps, seed, retain = true } = {}) {
+  async execute({ prompt, diffusion_model, clip_l, text_encoder, wan_text_encoder, vae, negative_prompt, reference_image_url, width, height, frames, fps, steps, memory_mode = 'auto', weight_dtype, seed, retain = true } = {}) {
     if (!isDesktopWithComfy()) return DESKTOP_ONLY
     if (typeof prompt !== 'string' || !prompt.trim()) return { success: false, error: 'prompt is required' }
     const status = await comfyStatus()
@@ -279,7 +343,13 @@ export const localTextVideoGenTool = {
     try {
       const diffusionModels = models.diffusionModels || []
       const wanModels = diffusionModels.filter(name => /wan.*t2v|t2v.*wan/i.test(name))
-      const requestedWan = /wan.*t2v|t2v.*wan/i.test(diffusion_model || '')
+      const requestedWan = /wan.*t2v|t2v.*wan/i.test(diffusion_model || '') || /wan.*\.gguf$/i.test(diffusion_model || '')
+      if (requestedWan && !wanModels.length) {
+        const ggufRequested = /\.gguf$/i.test(diffusion_model || '')
+        return { success: false, error: ggufRequested
+          ? 'ComfyUI does not currently expose a Wan GGUF loader/model. Install ComfyUI-GGUF, put the Wan .gguf file in the shared models/unet folder, restart ComfyUI, then refresh comfy_status.'
+          : 'No Wan text-to-video diffusion model is visible to ComfyUI. Put the model in the shared models/diffusion_models folder and refresh comfy_status.' }
+      }
       const hasReferencePipeline = reference_image_url && models.hasHunyuan15ImageToVideo && models.hasClipVisionEncode && models.clipVisionModels?.length
       const h15ImageModel = hasReferencePipeline && diffusionModels.some(name => /hunyuan.*(?:1[._]?5|15).*i2v/i.test(name))
       const h15TextModel = models.hasHunyuan15Latent && diffusionModels.some(name => /hunyuan.*(?:1[._]?5|15).*t2v/i.test(name))
@@ -320,6 +390,18 @@ export const localTextVideoGenTool = {
     if (reference_image_url && selected.modelFamily) {
       return { success: false, error: 'Wan 2.1 text-to-video does not use a reference image in Yogatik’s built-in workflow. Select an installed Hunyuan Video 1.5 I2V model for reference-conditioned video.' }
     }
+    const isWan = !!selected.modelFamily
+    const isHunyuan15 = /hunyuan.*(?:1[._]?5|15)/i.test(selected.diffusionModel)
+    const memoryPlan = resolveVideoMemoryPlan({
+      runtime: status.runtime,
+      mode: memory_mode,
+      width: width || (isWan ? 832 : isHunyuan15 ? 1280 : 848),
+      height: height || (isWan ? 480 : isHunyuan15 ? 720 : 480),
+      frames: frames || (isWan ? 81 : isHunyuan15 ? 121 : 73),
+      fps: fps || (isWan ? 16 : 24),
+      steps: steps || 20,
+      isWan,
+    })
     let imageBytes, imageMime
     if (referenceConditioned) {
       try {
@@ -334,13 +416,16 @@ export const localTextVideoGenTool = {
         return { success: false, error: `Could not prepare the Hunyuan reference image: ${error.message}` }
       }
     }
-    const isHunyuan15 = /hunyuan.*(?:1[._]?5|15)/i.test(selected.diffusionModel)
     const res = await generateComfyTextVideo({
       ...selected, prompt, imageBytes, imageMime,
-      videoFrames: frames || (selected.modelFamily ? 81 : isHunyuan15 ? 121 : 73),
-      width: width || (selected.modelFamily ? 832 : isHunyuan15 ? 1280 : 848),
-      height: height || (selected.modelFamily ? 480 : isHunyuan15 ? 720 : 480),
-      fps: fps || (selected.modelFamily ? 16 : undefined), steps, seed, negativePrompt: negative_prompt,
+      videoFrames: memoryPlan.frames || (selected.modelFamily ? 81 : isHunyuan15 ? 121 : 73),
+      width: memoryPlan.width || (selected.modelFamily ? 832 : isHunyuan15 ? 1280 : 848),
+      height: memoryPlan.height || (selected.modelFamily ? 480 : isHunyuan15 ? 720 : 480),
+      fps: memoryPlan.fps || (selected.modelFamily ? 16 : undefined),
+      steps: memoryPlan.steps || steps,
+      weightDtype: weight_dtype,
+      textEncoderDevice: memoryPlan.textEncoderDevice,
+      seed, negativePrompt: negative_prompt,
     })
     if (!res.success) return { success: false, error: res.error || 'Local text-to-video generation failed.' }
     const mime = res.mime || 'video/mp4'
@@ -368,7 +453,9 @@ export const localTextVideoGenTool = {
       bytes: blob.size,
       reference_conditioned: !!res.reference_conditioned,
       model_family: selected.modelFamily || (isHunyuan15 ? 'Hunyuan Video 1.5' : 'Hunyuan Video'),
-      note: `Generated a ${duration}s ${selected.modelFamily || 'HunyuanVideo'} MP4 clip locally${res.reference_conditioned ? ' from a reference image' : ''}. Pass its video_url or media_id to video_render.`,
+      memory_mode: memoryPlan.profile,
+      memory_plan: { requested_mode: memory_mode, profile: memoryPlan.profile, text_encoder_device: memoryPlan.textEncoderDevice, width: res.width, height: res.height, frames: res.frames, fps: res.fps, steps: memoryPlan.steps },
+      note: `Generated a ${duration}s ${selected.modelFamily || 'HunyuanVideo'} MP4 clip locally${res.reference_conditioned ? ' from a reference image' : ''} using the ${memoryPlan.profile} memory profile. ${memoryPlan.note} Pass its video_url or media_id to video_render.`,
     }
   },
 }

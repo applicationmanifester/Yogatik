@@ -493,9 +493,17 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const selectedLayer = project.layers.find((layer) => layer.id === selectedLayerId)
   const formatTime = (seconds) => `${Math.floor(seconds / 60)}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`
   const videoModelCaps = comfyReady?.text_video_models && typeof comfyReady.text_video_models === 'object' ? comfyReady.text_video_models : null
+  const isModelFilename = (name) => typeof name === 'string' && !!name.trim() && !/^put[_ -]/i.test(name.trim())
+  const videoDiffusionWeights = (videoModelCaps?.diffusionModels || []).filter(name => isModelFilename(name) && /wan|hunyuan/i.test(name))
+  const svdWeights = (comfyReady?.svd_checkpoints || []).filter(isModelFilename)
+  const imageCheckpoints = (comfyReady?.checkpoints || []).filter(isModelFilename)
   const videoModelNames = videoModelCaps
-    ? [...(videoModelCaps.diffusionModels || []), ...(videoModelCaps.textEncoders1 || []), ...(videoModelCaps.textEncoders2 || [])]
+    ? [...(videoModelCaps.diffusionModels || []), ...(videoModelCaps.textEncoders1 || []), ...(videoModelCaps.textEncoders2 || [])].filter(isModelFilename)
     : []
+  const comfyRuntime = comfyReady?.runtime
+  const vramTotalGB = Number(comfyRuntime?.vramTotal) > 0 ? (Number(comfyRuntime.vramTotal) / 1024 ** 3).toFixed(1) : null
+  const ramTotalGB = Number(comfyRuntime?.ramTotal) > 0 ? (Number(comfyRuntime.ramTotal) / 1024 ** 3).toFixed(1) : null
+  const ramFreeGB = Number(comfyRuntime?.ramFree) > 0 ? (Number(comfyRuntime.ramFree) / 1024 ** 3).toFixed(1) : null
 
   return (
     <section className="animation-studio" role="dialog" aria-modal="true" aria-labelledby="animation-studio-title">
@@ -594,6 +602,11 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                   ? <p>{comfyReady.running ? 'Connected and running on this desktop.' : comfyReady.installed ? 'Installed, but not currently running.' : 'Desktop ComfyUI is not installed or reachable.'}</p>
                   : <p>Video generation runs through the desktop ComfyUI bridge. This browser can edit, save, and preview projects.</p>}
                 {videoModelNames.length > 0 && <p>Installed video components: {videoModelNames.slice(0, 5).join(', ')}{videoModelNames.length > 5 ? ` +${videoModelNames.length - 5} more` : ''}</p>}
+                {comfyReady?.desktop && comfyReady.running && <p>Image checkpoints: {imageCheckpoints.length ? imageCheckpoints.join(', ') : 'none detected'}.</p>}
+                {comfyReady?.desktop && comfyReady.running && <p>Temporal video weights: {[...videoDiffusionWeights, ...svdWeights].length ? [...videoDiffusionWeights, ...svdWeights].join(', ') : 'none installed'}.</p>}
+                {comfyRuntime?.gpu && <p>Hardware: {comfyRuntime.gpu}{vramTotalGB ? ` · ${vramTotalGB} GB VRAM` : ''}{ramTotalGB ? ` · ${ramFreeGB || 'unknown'} / ${ramTotalGB} GB system RAM free/total` : ''}.</p>}
+                {comfyReady?.desktop && comfyReady.running && !videoDiffusionWeights.length && !svdWeights.length && <p className="animation-comfy-status__warning">ComfyUI’s video workflow nodes are available, but no temporal video model weights are installed. The installed image checkpoint only supports still-image plates and illustrated motion. The low-VRAM profile can reduce the working set after compatible video weights are installed.</p>}
+                {comfyReady?.desktop && comfyReady.running && vramTotalGB && Number(vramTotalGB) < 8 && <p className="animation-comfy-status__warning">This GPU is below Wan 2.1 1.3B’s published 8.19 GB VRAM requirement. CPU text-encoder offload and smaller clips can help, but will be slower and do not guarantee a successful render.</p>}
                 {videoModelCaps && <p>Workflow support: {[
                   videoModelCaps.hasHunyuanLatent && 'Hunyuan',
                   videoModelCaps.hasHunyuan15Latent && 'Hunyuan 1.5',

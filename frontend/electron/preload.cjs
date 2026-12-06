@@ -691,6 +691,8 @@ contextBridge.exposeInMainWorld('__YOGATIK_RUST__', {
 
 // Media generation bridge — ComfyUI video / music / TTS
 contextBridge.exposeInMainWorld('__YOGATIK_MEDIA__', {
+  saveGeneratedMedia: (payload) => ipcRenderer.invoke('media:save-generated', payload),
+  joinGeneratedVideos: (payload) => ipcRenderer.invoke('media:join-generated-videos', payload),
   // ── ComfyUI video ──────────────────────────────────────────────────────
   comfyStatus: () => ipcRenderer.invoke('comfy:status'),
   comfySetRoot: (root) => ipcRenderer.invoke('comfy:set-root', { root }),

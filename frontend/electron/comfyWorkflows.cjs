@@ -197,7 +197,7 @@ function buildTextToVideoGraph(opts = {}) {
     if (isImageToVideo && !o.clipVisionModel) throw new Error('clipVisionModel is required for Hunyuan Video 1.5 image-to-video')
     const graph = {
       '1': { class_type: 'UNETLoader', inputs: { unet_name: o.diffusionModel, weight_dtype: o.weightDtype || 'default' } },
-      '2': { class_type: 'DualCLIPLoader', inputs: { clip_name1: o.clipL, clip_name2: o.textEncoder, type: 'hunyuan_video_15', device: 'default' } },
+      '2': { class_type: 'DualCLIPLoader', inputs: { clip_name1: o.clipL, clip_name2: o.textEncoder, type: 'hunyuan_video_15', device: o.textEncoderDevice || 'default' } },
       '3': { class_type: 'VAELoader', inputs: { vae_name: o.vae } },
       '4': { class_type: 'CLIPTextEncode', inputs: { text: String(o.prompt), clip: ['2', 0] } },
       '5': { class_type: 'CLIPTextEncode', inputs: { text: String(o.negativePrompt || ''), clip: ['2', 0] } },
@@ -227,7 +227,7 @@ function buildTextToVideoGraph(opts = {}) {
 
   const graph = {
     '1': { class_type: 'UNETLoader', inputs: { unet_name: o.diffusionModel, weight_dtype: o.weightDtype || 'default' } },
-    '2': { class_type: 'DualCLIPLoader', inputs: { clip_name1: o.clipL, clip_name2: o.textEncoder, type: 'hunyuan_video', device: 'default' } },
+    '2': { class_type: 'DualCLIPLoader', inputs: { clip_name1: o.clipL, clip_name2: o.textEncoder, type: 'hunyuan_video', device: o.textEncoderDevice || 'default' } },
     '3': { class_type: 'VAELoader', inputs: { vae_name: o.vae } },
     '4': { class_type: 'CLIPTextEncode', inputs: { text: String(o.prompt), clip: ['2', 0] } },
     '5': { class_type: 'FluxGuidance', inputs: { conditioning: ['4', 0], guidance } },
@@ -272,8 +272,13 @@ function buildWanTextToVideoGraph(opts = {}) {
     '6': { class_type: 'CLIPTextEncode', inputs: { clip: ['38', 0], text: String(o.prompt) } },
     '7': { class_type: 'CLIPTextEncode', inputs: { clip: ['38', 0], text: String(o.negativePrompt || '') } },
     '8': { class_type: 'VAEDecode', inputs: { samples: ['3', 0], vae: ['39', 0] } },
-    '37': { class_type: 'UNETLoader', inputs: { unet_name: o.diffusionModel, weight_dtype: o.weightDtype || 'default' } },
-    '38': { class_type: 'CLIPLoader', inputs: { clip_name: o.wanTextEncoder, device: 'default', type: 'wan' } },
+    '37': {
+      class_type: /\.gguf$/i.test(o.diffusionModel) ? 'UnetLoaderGGUF' : 'UNETLoader',
+      inputs: /\.gguf$/i.test(o.diffusionModel)
+        ? { unet_name: o.diffusionModel }
+        : { unet_name: o.diffusionModel, weight_dtype: o.weightDtype || 'default' },
+    },
+    '38': { class_type: 'CLIPLoader', inputs: { clip_name: o.wanTextEncoder, device: o.textEncoderDevice || 'default', type: 'wan' } },
     '39': { class_type: 'VAELoader', inputs: { vae_name: o.vae } },
     '40': { class_type: 'EmptyHunyuanLatentVideo', inputs: { width, height, length: videoFrames, batch_size: 1 } },
     '48': { class_type: 'ModelSamplingSD3', inputs: { model: ['37', 0], shift: Number(o.shift ?? DEFAULTS.wan21.shift) } },
@@ -367,6 +372,7 @@ function parseObjectInfo(objectInfo) {
       return Array.isArray(arr) ? arr : []
     } catch { return [] }
   }
+  const ggufDiffusionModels = enumAt('UnetLoaderGGUF', 'unet_name')
   return {
     checkpoints: enumAt('CheckpointLoaderSimple', 'ckpt_name'),
     // SVD checkpoints are loaded through a DIFFERENT node with its own list —
@@ -377,7 +383,9 @@ function parseObjectInfo(objectInfo) {
     // filter here so an SD 1.5 checkpoint is never advertised as img2vid-ready.
     svdCheckpoints: enumAt('ImageOnlyCheckpointLoader', 'ckpt_name').filter(name => /(?:^|[._-])svd(?:[._-]|$)|stable.?video.?diffusion/i.test(name)),
     videoModels: {
-      diffusionModels: enumAt('UNETLoader', 'unet_name'),
+      diffusionModels: [...new Set([...enumAt('UNETLoader', 'unet_name'), ...ggufDiffusionModels])],
+      ggufDiffusionModels,
+      hasGgufUnet: ggufDiffusionModels.length > 0,
       textEncoders1: enumAt('DualCLIPLoader', 'clip_name1'),
       textEncoders2: enumAt('DualCLIPLoader', 'clip_name2'),
       clipModels: enumAt('CLIPLoader', 'clip_name'),
