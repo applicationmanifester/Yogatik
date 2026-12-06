@@ -12,6 +12,15 @@
  * Dynamic imports break the tools ↔ api ↔ agent cycle.
  */
 
+export function takeAgentTasksWithinBudget(tasks, budget) {
+  if (!budget || !Number.isFinite(budget.remaining)) return { tasks, budgetLimited: false }
+  const available = Math.max(0, Math.floor(budget.remaining))
+  if (available === 0) return { tasks: [], budgetLimited: false, error: 'The shared orchestration agent budget is exhausted for this turn.' }
+  const selected = tasks.slice(0, available)
+  budget.remaining = available - selected.length
+  return { tasks: selected, budgetLimited: selected.length < tasks.length }
+}
+
 export const spawnAgentsTool = {
   schema: {
     description:
@@ -60,6 +69,11 @@ export const spawnAgentsTool = {
     if (!Array.isArray(tasks) || tasks.length === 0) {
       return { success: false, error: 'Provide a non-empty tasks array.' }
     }
+    const delegationBudget = opts?.ctx?.agentDelegationBudget
+    const bounded = takeAgentTasksWithinBudget(tasks, delegationBudget)
+    if (bounded.error) return { success: false, delegated: 0, error: bounded.error }
+    const budgetLimited = bounded.budgetLimited
+    tasks = bounded.tasks
     const [{ streamMessage }, { getAgentById }, { getToolNames }, { runAgentPool }, isolation, localFs, { getSessionBlackboard }, { resolveTaskWaves, enrichTaskWithUpstream }, controlPlane] = await Promise.all([
       import('../api'), import('../agents'), import('./index'), import('../agentPool'),
       import('../agentIsolation'), import('./localFs'), import('../agentBlackboard'),
@@ -106,6 +120,7 @@ export const spawnAgentsTool = {
       const systemWithGov = govProfile?.standingInstructions
         ? `${baseSystem}\n\n[Standing Instructions]\n${govProfile.standingInstructions}`
         : baseSystem
+      const boundedSystem = `${systemWithGov}\n\nDelegation boundary: you are a child specialist in a bounded team. Complete this assigned task with your available tools; do not attempt spawn_agents or crew_orchestrator.`
 
       const startTime = Date.now()
       let text = ''
@@ -117,7 +132,7 @@ export const spawnAgentsTool = {
             messages: [],
             provider: def?.provider || undefined,
             model: def?.model || undefined,
-            system_prompt: systemWithGov,
+            system_prompt: boundedSystem,
             use_tools: true,
             use_web_search: !isFreshContext && (!def?.tools?.length || def.tools.includes('web_search')),
             disabledTools: [...disabled],
@@ -194,7 +209,10 @@ export const spawnAgentsTool = {
       delegated: finalOrderedResults.length,
       wavesCount: waves.length,
       results: finalOrderedResults,
-      note: 'Synthesize these specialist results into one coherent answer for the user.',
+      budgetRemaining: Number.isFinite(delegationBudget?.remaining) ? delegationBudget.remaining : undefined,
+      note: budgetLimited
+        ? 'The shared orchestration agent budget limited this batch. Synthesize completed specialist results and mention omitted sub-tasks if relevant.'
+        : 'Synthesize these specialist results into one coherent answer for the user.',
     }
   },
 }

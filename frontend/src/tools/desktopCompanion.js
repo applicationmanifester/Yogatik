@@ -8,6 +8,7 @@
 import { describeWithoutModel } from '../vision/source'
 import { proxyFetch } from './http'
 import { captureWebScreenFrame, isScreenCaptureSupported } from '../pipCompanion'
+import { runComputerAction, runScreenInspection } from './computerUseCoordination'
 
 /** Check if running inside Yogatik Desktop with Companion capabilities */
 export function hasCompanionCapabilities() {
@@ -18,8 +19,16 @@ export function hasCompanionCapabilities() {
  * 1. Screen Inspect Tool
  * Captures live screen frame and active application metadata.
  */
-export async function executeScreenInspect(args = {}) {
-  const { focus = 'all', includeOcr = true } = args
+export function executeScreenInspect(args = {}) {
+  if (typeof window !== 'undefined') {
+    window.__YOGATIK_COMPANION_INPUT__?.setScreenFrame?.({})
+    window.__YOGATIK_COMPANION__?.invalidateControls?.()
+  }
+  return runScreenInspection(() => performScreenInspect(args))
+}
+
+async function performScreenInspect(args = {}) {
+  const { includeOcr = true } = args
 
   if (typeof window === 'undefined' || !window.__YOGATIK_COMPANION__) {
     // Browser mode: use HTML5 getDisplayMedia screen & tab capture
@@ -40,9 +49,10 @@ export async function executeScreenInspect(args = {}) {
           activeTitle: frame.sourceLabel || document.title,
           screenWidth: frame.width,
           screenHeight: frame.height,
+          coordinateSpace: 'screenshot_pixels',
           hasImage: true,
           dataUrl: frame.dataUrl,
-          ocrPreview: ocrSummary ? ocrSummary.slice(0, 800) : undefined,
+          ocrPreview: ocrSummary ? ocrSummary.slice(0, 4000) : undefined,
           message: `Captured live browser tab/screen frame (${frame.width}x${frame.height}) via Web Screen Stream.`,
         }
       } catch (e) {
@@ -74,6 +84,26 @@ export async function executeScreenInspect(args = {}) {
       return { success: false, error: screenRes.error || 'Failed to capture desktop screen' }
     }
 
+    window.__YOGATIK_COMPANION_INPUT__?.setScreenFrame?.({
+      imageWidth: screenRes.width,
+      imageHeight: screenRes.height,
+      displayWidth: screenRes.displayWidth,
+      displayHeight: screenRes.displayHeight,
+      displayOriginX: screenRes.displayOriginX,
+      displayOriginY: screenRes.displayOriginY,
+    })
+
+    let controls = []
+    let accessibilityError
+    if (typeof window.__YOGATIK_COMPANION__.inspectControls === 'function') {
+      const controlResult = await window.__YOGATIK_COMPANION__.inspectControls(activeWindow?.pid)
+      if (controlResult?.success) {
+        controls = (controlResult.controls || []).map(({ runtimeId: _runtimeId, ...control }) => control)
+      } else {
+        accessibilityError = controlResult?.error
+      }
+    }
+
     let ocrSummary = ''
     if (includeOcr && screenRes.dataUrl) {
       try {
@@ -90,9 +120,23 @@ export async function executeScreenInspect(args = {}) {
       pid: activeWindow?.pid,
       screenWidth: screenRes.width,
       screenHeight: screenRes.height,
+      displayWidth: screenRes.displayWidth,
+      displayHeight: screenRes.displayHeight,
+      displayOriginX: screenRes.displayOriginX,
+      displayOriginY: screenRes.displayOriginY,
+      coordinateSpace: 'screenshot_pixels',
+      accessibilityTree: controls.length
+        ? `Fresh refs expire after an action, the next screen inspection, or 30 seconds.\n${controls.map(control =>
+            `${control.role} "${control.name || ''}"${control.isPassword ? ' [password field]' : ''} [${control.ref}]` +
+            `${control.automationId ? ` {id: ${control.automationId}}` : ''}${control.focused ? ' [focused]' : ''}`,
+          ).join('\n')}`
+        : accessibilityError ? `Accessibility inspection unavailable: ${accessibilityError}` : 'No accessible interactive controls found in the foreground app.',
+      accessibilityControlCount: controls.length,
+      accessibilityTruncated: Boolean(controls.length >= 80),
+      accessibilityError,
       hasImage: Boolean(screenRes.dataUrl),
       dataUrl: screenRes.dataUrl, // thumbnail dataUrl
-      ocrPreview: ocrSummary ? ocrSummary.slice(0, 800) : undefined,
+      ocrPreview: ocrSummary ? ocrSummary.slice(0, 4000) : undefined,
       message: `Captured foreground window [${activeWindow?.appName}]: "${activeWindow?.title}" (${screenRes.width}x${screenRes.height})`,
     }
   } catch (err) {
@@ -104,7 +148,15 @@ export async function executeScreenInspect(args = {}) {
  * 2. Desktop Action Tool
  * Executes synthetic keyboard input, hotkey combinations, app launches, or clipboard copying.
  */
-export async function executeDesktopAction(args = {}) {
+export function executeDesktopAction(args = {}) {
+  return runComputerAction(async () => {
+    const result = await performDesktopAction(args)
+    if (typeof window !== 'undefined') window.__YOGATIK_COMPANION_INPUT__?.invalidateScreenFrame?.()
+    return result
+  })
+}
+
+async function performDesktopAction(args = {}) {
   const { action, text, keys, targetUrl, targetApp } = args
 
   if (!hasCompanionCapabilities()) {

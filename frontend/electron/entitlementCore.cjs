@@ -161,6 +161,8 @@ const CHANNELS = {
   'desktop:openVlc': P(CAP.CONTROL),
   'companion:move': P(CAP.CONTROL), 'companion:click': P(CAP.CONTROL),
   'companion:scroll': P(CAP.CONTROL), 'companion:key': P(CAP.CONTROL),
+  'companion:inspectControls': P(CAP.CONTROL), 'companion:clickRef': P(CAP.CONTROL),
+  'companion:typeRef': P(CAP.CONTROL), 'companion:invalidateControls': P(CAP.CONTROL),
   // Reads what OTHER applications copied — no web equivalent exists.
   'clipboard:read': P(CAP.CONTROL), 'clipboard:history': P(CAP.CONTROL),
   'clipboard:clear': P(CAP.CONTROL),

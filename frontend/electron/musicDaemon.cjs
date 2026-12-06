@@ -107,30 +107,31 @@ async function buildStatus() {
 function registerMusicIpc(getWindow) {
   ipcMain.handle('music:status', async () => buildStatus())
 
-  ipcMain.handle('music:generate', async (_e, args = {}) => {
-    const win = getWindow?.()
-    try {
-      if (!await probeHttp()) throw new Error('Music service is not running. Start it first (music:start) or point music:set-root at it.')
-      safeSend(win, 'music:progress', { phase: 'queued', kind: 'music' })
-      const res = await httpJson('POST', '/generate', {
-        prompt: args.prompt || '',
-        durationSeconds: Math.max(1, Math.min(120, Math.round(Number(args.durationSeconds) || 15))),
-        genre: args.genre || '',
-        bpm: args.bpm ? Math.round(Number(args.bpm)) : undefined,
-        seed: args.seed != null ? Math.round(Number(args.seed)) : undefined,
-      }, MUSIC_TIMEOUT_MS)
-      safeSend(win, 'music:progress', { phase: 'done', kind: 'music' })
-      return {
-        success: true,
-        bytes: res.bytes || '',
-        mime: res.mime || 'audio/wav',
-        filename: res.filename || `yogatik-music-${Date.now()}.wav`,
-        durationSeconds: args.durationSeconds || 15,
-      }
-    } catch (e) {
-      return { success: false, error: e?.message || String(e) }
+async function generateMusic(args = {}, win) {
+  try {
+    if (!await probeHttp()) throw new Error('Music service is not running. Start it first (music:start) or point music:set-root at it.')
+    safeSend(win, 'music:progress', { phase: 'queued', kind: 'music' })
+    const res = await httpJson('POST', '/generate', {
+      prompt: args.prompt || '',
+      durationSeconds: Math.max(1, Math.min(120, Math.round(Number(args.durationSeconds) || 15))),
+      genre: args.genre || '',
+      bpm: args.bpm ? Math.round(Number(args.bpm)) : undefined,
+      seed: args.seed != null ? Math.round(Number(args.seed)) : undefined,
+    }, MUSIC_TIMEOUT_MS)
+    safeSend(win, 'music:progress', { phase: 'done', kind: 'music' })
+    return {
+      success: true,
+      bytes: res.bytes || '',
+      mime: res.mime || 'audio/wav',
+      filename: res.filename || `yogatik-music-${Date.now()}.wav`,
+      durationSeconds: args.durationSeconds || 15,
     }
-  })
+  } catch (e) {
+    return { success: false, error: e?.message || String(e) }
+  }
+}
+
+  ipcMain.handle('music:generate', async (_e, args = {}) => generateMusic(args, getWindow?.()))
 
   ipcMain.handle('music:extend', async (_e, args = {}) => {
     const win = getWindow?.()
@@ -178,4 +179,4 @@ function destroyMusicDaemon() {
   }
 }
 
-module.exports = { loadConfig, registerMusicIpc, destroyMusicDaemon }
+module.exports = { loadConfig, registerMusicIpc, destroyMusicDaemon, generateMusic }

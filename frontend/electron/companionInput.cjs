@@ -12,9 +12,116 @@
 // Renderer bridge: window.__YOGATIK_COMPANION_INPUT__.{click,move,scroll,key}
 
 const { ipcMain } = require('electron')
-const { exec } = require('child_process')
+const { exec, execFile } = require('child_process')
 
 const isWin = process.platform === 'win32'
+let controlRefEpoch = 0
+let controlRefs = new Map()
+
+function invalidateControlRefs() {
+  controlRefs.clear()
+}
+
+function runPowerShell(script, env = {}, timeout = 10000) {
+  return new Promise((resolve) => {
+    execFile('powershell', ['-NoProfile', '-NonInteractive', '-STA', '-Command', script], {
+      windowsHide: true,
+      timeout,
+      env: { ...process.env, ...env },
+      maxBuffer: 2 * 1024 * 1024,
+    }, (err, stdout, stderr) => {
+      if (err) return resolve({ success: false, error: stderr?.trim() || err.message || 'Windows UI Automation failed.' })
+      try { resolve({ success: true, value: JSON.parse(stdout.trim() || 'null') }) }
+      catch { resolve({ success: false, error: `Windows UI Automation returned invalid data: ${stdout.slice(0, 300)}` }) }
+    })
+  })
+}
+
+const INSPECT_CONTROLS_SCRIPT = String.raw`
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$targetPid = 0
+[void][int]::TryParse($env:YOGATIK_UIA_PID, [ref]$targetPid)
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+$queue = [System.Collections.Generic.Queue[object]]::new()
+if ($targetPid -gt 0) {
+  $rootChildren = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+  foreach ($child in $rootChildren) { try { if ($child.Current.ProcessId -eq $targetPid) { $queue.Enqueue($child) } } catch {} }
+} else { $queue.Enqueue($root) }
+$wanted = @('Button','Edit','CheckBox','RadioButton','ComboBox','List','ListItem','MenuItem','MenuBar','Tab','TabItem','Hyperlink','Slider','Spinner','TreeItem','DataItem','SplitButton')
+$items = [System.Collections.Generic.List[object]]::new()
+$scanned = 0
+while ($queue.Count -gt 0 -and $scanned -lt 1800 -and $items.Count -lt 80) {
+  $element = $queue.Dequeue()
+  $scanned++
+  try {
+    $current = $element.Current
+    $role = $current.ControlType.ProgrammaticName.Replace('ControlType.','')
+    if (-not $current.IsOffscreen -and $current.IsEnabled -and $wanted -contains $role -and -not $current.BoundingRectangle.IsEmpty) {
+      $runtimeId = [string]::Join(',', $element.GetRuntimeId())
+      $items.Add(@{
+        role = $role
+        name = ([string]$current.Name).Substring(0, [Math]::Min(100, ([string]$current.Name).Length))
+        automationId = ([string]$current.AutomationId).Substring(0, [Math]::Min(60, ([string]$current.AutomationId).Length))
+        isPassword = [bool]$current.IsPassword
+        focused = [bool]$current.HasKeyboardFocus
+        runtimeId = $runtimeId
+      })
+    }
+    $child = $walker.GetFirstChild($element)
+    while ($null -ne $child) { $queue.Enqueue($child); $child = $walker.GetNextSibling($child) }
+  } catch {}
+}
+ConvertTo-Json -InputObject @($items) -Depth 5 -Compress
+`
+
+function resolveControlScript(action) {
+  if (action === 'click') return String.raw`
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$wanted = $env:YOGATIK_UIA_RUNTIME_ID
+$targetPid = [int]$env:YOGATIK_UIA_PID
+Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);' -Name UiaForeground -Namespace Yogatik -ErrorAction SilentlyContinue
+$foregroundPid = [uint32]0
+[void][Yogatik.UiaForeground]::GetWindowThreadProcessId([Yogatik.UiaForeground]::GetForegroundWindow(), [ref]$foregroundPid)
+if ($foregroundPid -ne $targetPid) { throw 'Foreground app changed. Inspect the screen again before acting.' }
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+$all = $root.FindAll([System.Windows.Automation.TreeScope]::Subtree, [System.Windows.Automation.Condition]::TrueCondition)
+$target = $null
+foreach ($element in $all) { try { if ($element.Current.ProcessId -eq $targetPid -and [string]::Join(',', $element.GetRuntimeId()) -eq $wanted) { $target = $element; break } } catch {} }
+if ($null -eq $target) { throw 'That control reference is stale. Inspect the screen again.' }
+try { $target.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+catch {
+  $bounds = $target.Current.BoundingRectangle
+  if ($bounds.IsEmpty) { throw 'The control has no usable click action or screen position.' }
+  Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);' -Name UiaPointer -Namespace Yogatik -ErrorAction SilentlyContinue
+  [void][Yogatik.UiaPointer]::SetCursorPos([int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2))
+  [Yogatik.UiaPointer]::mouse_event(0x02,0,0,0,0); [Yogatik.UiaPointer]::mouse_event(0x04,0,0,0,0)
+}
+'{"success":true}'
+`
+  return String.raw`
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$wanted = $env:YOGATIK_UIA_RUNTIME_ID
+$targetPid = [int]$env:YOGATIK_UIA_PID
+Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);' -Name UiaForeground -Namespace Yogatik -ErrorAction SilentlyContinue
+$foregroundPid = [uint32]0
+[void][Yogatik.UiaForeground]::GetWindowThreadProcessId([Yogatik.UiaForeground]::GetForegroundWindow(), [ref]$foregroundPid)
+if ($foregroundPid -ne $targetPid) { throw 'Foreground app changed. Inspect the screen again before acting.' }
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+$all = $root.FindAll([System.Windows.Automation.TreeScope]::Subtree, [System.Windows.Automation.Condition]::TrueCondition)
+$target = $null
+foreach ($element in $all) { try { if ($element.Current.ProcessId -eq $targetPid -and [string]::Join(',', $element.GetRuntimeId()) -eq $wanted) { $target = $element; break } } catch {} }
+if ($null -eq $target) { throw 'That control reference is stale. Inspect the screen again.' }
+if ($target.Current.IsPassword) { throw 'Refusing to set a password field through UI Automation. Focus it and type using the normal keyboard path.' }
+try { $target.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($env:YOGATIK_UIA_TEXT) }
+catch { throw 'This control does not expose a writable value. Click its reference, then type with desktop_action.' }
+'{"success":true}'
+`
+}
 
 // Named keys → SendKeys tokens. Only these are emittable.
 const KEYS = {
@@ -64,9 +171,73 @@ function psUser32(body, timeout = 4000) {
 const int = (v) => Math.round(Number(v) || 0)
 
 function registerCompanionInput() {
+  ipcMain.handle('companion:invalidateControls', () => {
+    invalidateControlRefs()
+    return { success: true }
+  })
+
+  ipcMain.handle('companion:inspectControls', async (_e, pid) => {
+    invalidateControlRefs()
+    controlRefEpoch++
+    if (!isWin) return { success: false, error: 'Accessible control inspection is Windows-only in this build.' }
+    const targetPid = Number(pid)
+    if (!Number.isInteger(targetPid) || targetPid <= 0) {
+      return { success: false, error: 'Could not identify the foreground app process for accessibility inspection.' }
+    }
+    const result = await runPowerShell(INSPECT_CONTROLS_SCRIPT, {
+      YOGATIK_UIA_PID: String(targetPid),
+    })
+    if (!result.success) return result
+    const elements = Array.isArray(result.value) ? result.value : result.value ? [result.value] : []
+    controlRefs = new Map()
+    const controls = elements.map((element, index) => {
+      const ref = `uia_${controlRefEpoch}_${index + 1}`
+      controlRefs.set(ref, { runtimeId: element.runtimeId, pid: targetPid, createdAt: Date.now() })
+      return { ...element, ref }
+    })
+    return {
+      success: true,
+      controls,
+      truncated: controls.length >= 80,
+    }
+  })
+
+  ipcMain.handle('companion:clickRef', async (_e, ref) => {
+    if (!isWin) return { success: false, error: 'Accessible control actions are Windows-only in this build.' }
+    const target = controlRefs.get(String(ref || ''))
+    if (!target || Date.now() - target.createdAt > 30000) {
+      invalidateControlRefs()
+      return { success: false, stale: true, error: 'Unknown, expired, or stale control reference. Inspect the screen again.' }
+    }
+    const result = await runPowerShell(resolveControlScript('click'), {
+      YOGATIK_UIA_RUNTIME_ID: target.runtimeId,
+      YOGATIK_UIA_PID: String(target.pid),
+    })
+    invalidateControlRefs()
+    return result.success ? { success: true, action: 'click_ref', ref } : { ...result, stale: /stale/i.test(result.error || '') }
+  })
+
+  ipcMain.handle('companion:typeRef', async (_e, { ref, text } = {}) => {
+    if (!isWin) return { success: false, error: 'Accessible control actions are Windows-only in this build.' }
+    if (typeof text !== 'string') return { success: false, error: 'text is required for type_ref.' }
+    const target = controlRefs.get(String(ref || ''))
+    if (!target || Date.now() - target.createdAt > 30000) {
+      invalidateControlRefs()
+      return { success: false, stale: true, error: 'Unknown, expired, or stale control reference. Inspect the screen again.' }
+    }
+    const result = await runPowerShell(resolveControlScript('type'), {
+      YOGATIK_UIA_RUNTIME_ID: target.runtimeId,
+      YOGATIK_UIA_PID: String(target.pid),
+      YOGATIK_UIA_TEXT: text,
+    }, 15000)
+    invalidateControlRefs()
+    return result.success ? { success: true, action: 'type_ref', ref, length: text.length } : { ...result, stale: /stale/i.test(result.error || '') }
+  })
+
   ipcMain.handle('companion:move', async (_e, { x, y } = {}) => {
     if (!isWin) return { success: false, error: 'Mouse control is Windows-only in this build.' }
     const ok = await psUser32(`[W.U]::SetCursorPos(${int(x)}, ${int(y)})`)
+    invalidateControlRefs()
     return { success: ok, x: int(x), y: int(y) }
   })
 
@@ -77,27 +248,32 @@ function registerCompanionInput() {
     const move = (x != null && y != null) ? `[W.U]::SetCursorPos(${int(x)}, ${int(y)}); ` : ''
     const clickOnce = `[W.U]::mouse_event(${down},0,0,0,0); [W.U]::mouse_event(${up},0,0,0,0); `
     const ok = await psUser32(move + clickOnce + (double ? clickOnce : ''))
+    invalidateControlRefs()
     return { success: ok, button, double: !!double }
   })
 
-  ipcMain.handle('companion:scroll', async (_e, { amount = -3 } = {}) => {
+  ipcMain.handle('companion:scroll', async (_e, { amount = -3, x, y } = {}) => {
     if (!isWin) return { success: false, error: 'Scroll control is Windows-only in this build.' }
     // WHEEL 0x0800; positive = up. One notch = 120.
     const delta = int(amount) * 120
-    const ok = await psUser32(`[W.U]::mouse_event(0x0800,0,0,[uint32]${delta >>> 0},0)`)
-    return { success: ok, amount: int(amount) }
+    const move = (x != null && y != null) ? `[W.U]::SetCursorPos(${int(x)}, ${int(y)}); ` : ''
+    const ok = await psUser32(move + `[W.U]::mouse_event(0x0800,0,0,[uint32]${delta >>> 0},0)`)
+    invalidateControlRefs()
+    return { success: ok, amount: int(amount), ...(x != null && y != null ? { x: int(x), y: int(y) } : {}) }
   })
 
   ipcMain.handle('companion:key', async (_e, combo) => {
     if (!isWin) return { success: false, error: 'Key control is Windows-only in this build.' }
     const keys = buildSendKeys(combo)
     if (!keys) return { success: false, error: `Unsupported key combo: ${combo}` }
-    return new Promise((resolve) => {
+    const result = await new Promise((resolve) => {
       // keys comes only from the fixed vocabulary above — safe to interpolate.
       exec(`powershell -NoProfile -NonInteractive -Command "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${keys}')"`,
         { timeout: 4000, windowsHide: true }, (err) => resolve({ success: !err, combo }))
     })
+    invalidateControlRefs()
+    return result
   })
 }
 
-module.exports = { registerCompanionInput, buildSendKeys }
+module.exports = { registerCompanionInput, buildSendKeys, INSPECT_CONTROLS_SCRIPT, invalidateControlRefs }

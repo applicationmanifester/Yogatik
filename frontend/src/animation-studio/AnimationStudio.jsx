@@ -5,6 +5,7 @@ import { buildProductionRenderArgs } from './productionBrief'
 import { listAnimationProjects, loadAnimationProject, loadLastAnimationProject, saveAnimationProject } from './projectStorage'
 import Timeline from './Timeline'
 import AudioRecorder from './AudioRecorder'
+import { generateComfyAudio, muxComfyVideoAudio, generateComfyAnimation } from '../comfy'
 import './animation-studio.css'
 
 function makeStarterProject() {
@@ -36,6 +37,13 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const [productionError, setProductionError] = useState('')
   const [productionNote, setProductionNote] = useState('')
   const [musicPrompt, setMusicPrompt] = useState('')
+  const [audioMode, setAudioMode] = useState('tts') // 'tts' | 'music'
+  const [audioText, setAudioText] = useState('')
+  const [audioPrompt, setAudioPrompt] = useState('')
+  const [audioBusy, setAudioBusy] = useState(false)
+  const [audioResult, setAudioResult] = useState(null)
+  const [animationBusy, setAnimationBusy] = useState(false)
+  const [animationResult, setAnimationResult] = useState(null)
   const [comfyReady, setComfyReady] = useState(null)
   const [comfyChecking, setComfyChecking] = useState(false)
   const [shotBusyId, setShotBusyId] = useState(null)
@@ -505,6 +513,79 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const ramTotalGB = Number(comfyRuntime?.ramTotal) > 0 ? (Number(comfyRuntime.ramTotal) / 1024 ** 3).toFixed(1) : null
   const ramFreeGB = Number(comfyRuntime?.ramFree) > 0 ? (Number(comfyRuntime.ramFree) / 1024 ** 3).toFixed(1) : null
 
+  const handleGenerateAudio = async () => {
+    if (!audioText.trim() && !audioPrompt.trim()) {
+      setError('Enter text for TTS or a prompt for music generation.')
+      return
+    }
+    if (!comfyReady?.desktop && !comfyReady?.running) {
+      setError('Audio generation requires the Yogatik desktop app with local TTS/music services.')
+      return
+    }
+    setAudioBusy(true)
+    setError('')
+    try {
+      const payload = {
+        mode: audioMode,
+        ...(audioMode === 'music' ? { prompt: audioPrompt, durationSeconds: project.duration } : { text: audioText }),
+      }
+      const result = await generateComfyAudio(payload)
+      if (result.success) {
+        setAudioResult(result)
+        setError('')
+      } else {
+        setError(result.error || 'Audio generation failed.')
+      }
+    } catch (e) {
+      setError(e?.message || 'Audio generation failed.')
+    } finally {
+      setAudioBusy(false)
+    }
+  }
+
+  const handleGenerateAnimation = async () => {
+    if (!comfyReady?.desktop || !comfyReady.running) {
+      setError('Animation generation requires desktop ComfyUI running on this machine.')
+      return
+    }
+    setAnimationBusy(true)
+    setError('')
+    try {
+      const result = await generateComfyAnimation({
+        videoPrompt: project.story.logline || project.story.styleGuide || 'A cinematic animation scene',
+        videoMode: 'txt2vid',
+        videoDuration: project.duration,
+        videoFps: project.fps,
+        videoWidth: project.width,
+        videoHeight: project.height,
+        audioMode: audioMode,
+        audioText: audioMode === 'tts' ? audioText : '',
+        audioPrompt: audioMode === 'music' ? audioPrompt : '',
+        audioDurationSeconds: project.duration,
+      })
+      if (result.success) {
+        setAnimationResult(result)
+        setError('')
+        if (result.animationPath) {
+          addAudioTrack({
+            id: `anim-${Date.now()}`,
+            name: result.filename,
+            src: result.animationPath,
+            role: 'dialogue',
+            startTime: 0,
+            volume: 1,
+          })
+        }
+      } else {
+        setError(result.error || 'Animation generation failed.')
+      }
+    } catch (e) {
+      setError(e?.message || 'Animation generation failed.')
+    } finally {
+      setAnimationBusy(false)
+    }
+  }
+
   return (
     <section className="animation-studio" role="dialog" aria-modal="true" aria-labelledby="animation-studio-title">
       <header className="animation-studio__header">
@@ -549,6 +630,57 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
           </button>
           <input ref={importRef} type="file" accept=".json,.yogatik-animation.json,application/json" onChange={importProjectFile} hidden aria-label="Import animation project file" />
           <span className="animation-studio__toolbar-divider" />
+          <label className="animation-audio-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '12px', opacity: 0.85 }}>
+            Audio:{' '}
+            <select
+              value={audioMode}
+              onChange={(event) => setAudioMode(event.target.value)}
+              className="animation-select"
+              style={{ minWidth: '120px', padding: '4px 8px', fontSize: '12px' }}
+            >
+              <option value="tts">Text-to-Speech</option>
+              <option value="music">Music</option>
+            </select>
+          </label>
+          <div className="animation-audio-input" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {audioMode === 'tts' ? (
+              <input
+                type="text"
+                value={audioText}
+                onChange={(event) => setAudioText(event.target.value)}
+                placeholder="Narration / dialogue text…"
+                className="animation-input"
+                style={{ padding: '4px 8px', fontSize: '12px' }}
+                disabled={audioBusy || animationBusy}
+              />
+            ) : (
+              <input
+                type="text"
+                value={audioPrompt}
+                onChange={(event) => setAudioPrompt(event.target.value)}
+                placeholder="Music style / mood prompt…"
+                className="animation-input"
+                style={{ padding: '4px 8px', fontSize: '12px' }}
+                disabled={audioBusy || animationBusy}
+              />
+            )}
+            <button
+              className={`animation-button ${audioBusy ? 'animation-button--busy' : ''}`}
+              onClick={handleGenerateAudio}
+              disabled={audioBusy || animationBusy}
+              style={{ minWidth: '140px' }}
+            >
+              {audioBusy ? 'Generating audio…' : 'Generate Audio'}
+            </button>
+          </div>
+          <button
+            className={`animation-button animation-button--generate animation-button--export ${animationBusy ? 'animation-button--busy' : ''}`}
+            onClick={handleGenerateAnimation}
+            disabled={!comfyReady?.desktop || !comfyReady.running || animationBusy || audioBusy}
+            style={{ minWidth: '170px' }}
+          >
+            {animationBusy ? 'Rendering Animation…' : 'Generate Video + Audio'}
+          </button>
           <button className="animation-button animation-button--export" onClick={handleExport} disabled={isExporting}>
             <Download size={15} /> <span>{isExporting ? `Exporting ${Math.round(exportProgress * 100)}%` : 'Export MP4'}</span>
           </button>

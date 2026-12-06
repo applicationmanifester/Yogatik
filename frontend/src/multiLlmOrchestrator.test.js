@@ -318,15 +318,15 @@ describe('multiLlmOrchestrator — tools off by default', () => {
     expect(body.use_tools).toBe(false)
   })
 
-  it('does NOT force-disable spawn_agents and crew_orchestrator in sub-calls', async () => {
+  it('disables delegation when model tools are turned off', async () => {
     setupStreamMessage([{ text: 'ok' }])
     await orchestrateMultiLlm({
       prompt: 'hi',
       models: [{ provider: 'groq', model: 'm1' }],
     })
     const body = streamMessageMock.mock.calls[0][0]
-    expect(body.disabledTools).not.toContain('spawn_agents')
-    expect(body.disabledTools).not.toContain('crew_orchestrator')
+    expect(body.disabledTools).toContain('spawn_agents')
+    expect(body.disabledTools).toContain('crew_orchestrator')
   })
 })
 
@@ -346,7 +346,7 @@ describe('multiLlmOrchestrator — attachments forwarded', () => {
     expect(body.visualContext).toBe(visualContext)
   })
 
-  it('forwards workspace scope to all candidates and enables tools for the lead', async () => {
+  it('preserves workspace scope and enables configured tools for every candidate', async () => {
     setupStreamMessage([{ text: 'model A' }, { text: 'model B' }, { text: 'synthesized' }])
     await orchestrateMultiLlm({
       prompt: 'inspect this workspace',
@@ -360,9 +360,12 @@ describe('multiLlmOrchestrator — attachments forwarded', () => {
       conversationId: 'chat-1',
     })
     for (const [index, [body]] of streamMessageMock.mock.calls.slice(0, 2).entries()) {
-      expect(body.tools).toBe(index === 0)
-      expect(body.use_tools).toBe(index === 0)
+      expect(body.tools).toBe(true)
+      expect(body.use_tools).toBe(true)
       expect(body.use_web_search).toBe(true)
+      expect(body.disabledTools).not.toContain('spawn_agents')
+      expect(body.disabledTools).toContain('crew_orchestrator')
+      expect(body.agentDelegationBudget).toMatchObject({ remaining: 4, max: 4, totalMax: 8 })
       expect(body.projectId).toBe('project-1')
       expect(body.conversationId).toBe('chat-1')
     }
@@ -370,40 +373,156 @@ describe('multiLlmOrchestrator — attachments forwarded', () => {
 })
 
 describe('multiLlmOrchestrator — specialist handoff', () => {
-  it.each(['specialists', 'synthesize'])('starts every selected NVIDIA model together in %s mode and hands off findings', async mode => {
-    const running = new Map()
+  it.each(['specialists', 'synthesize'])('runs the tool lead before tool-enabled reviewers in %s mode and shares its evidence', async mode => {
+    let leadFinished = false
+    const delegationBudgets = []
     streamMessageMock.mockImplementation(async (body, _token, _sources, done, _error, _status, _stream, _tools, toolResult) => {
-      if (body.channel.endsWith(':review')) {
-        expect(body.tools).toBe(false)
-        expect(body.message).toContain('lead finding')
-        expect(body.message).toContain('primary finding')
-        expect(body.message).toContain('verified excerpt')
-        done('cross-check correction')
-      } else if (body.channel.endsWith(':synthesis')) {
+      if (body.channel.endsWith(':synthesis')) {
         expect(body.message).toContain('verification finding')
-        if (mode === 'specialists') expect(body.message).toContain('cross-check correction')
+        expect(body.messages).toEqual([{ role: 'user', content: 'Earlier context' }])
         done('final answer')
-      } else {
-        await new Promise(resolve => running.set(body.model, finding => {
-          if (body.tools) toolResult('web_search', { results: [{ url: 'https://example.test/article', snippet: 'verified excerpt' }] })
-          done(finding)
-          resolve()
-        }))
+        return
       }
+      if (body.model === 'lead') {
+        expect(body.tools).toBe(true)
+        expect(leadFinished).toBe(false)
+        delegationBudgets.push(body.agentDelegationBudget)
+        expect(body.agentDelegationBudget).toMatchObject({ remaining: 2, max: 2, totalMax: 8 })
+        toolResult('web_search', { results: [{ url: 'https://example.test/article', snippet: 'verified excerpt' }] })
+        done('lead finding')
+        leadFinished = true
+        return
+      }
+      expect(leadFinished).toBe(true)
+      expect(body.tools).toBe(true)
+      expect(body.use_web_search).toBe(true)
+      expect(body.disabledTools).not.toContain('spawn_agents')
+      expect(body.disabledTools).toContain('crew_orchestrator')
+      delegationBudgets.push(body.agentDelegationBudget)
+      expect(body.agentDelegationBudget).toMatchObject({ remaining: 2, max: 2, totalMax: 8 })
+      expect(body.system_prompt).toContain('lead finding')
+      expect(body.system_prompt).toContain('verified excerpt')
+      done(`${body.model} finding`)
     })
     const onActivity = vi.fn()
-    const run = orchestrateMultiLlm({
+    await expect(orchestrateMultiLlm({
       prompt: 'Investigate and verify the headlines', mode, tools: true, useWebSearch: true,
       activeProvider: 'nvidia', activeModel: 'lead',
+      messages: [{ role: 'user', content: 'Earlier context' }],
       models: ['lead', 'primary', 'verification', 'queued'].map(model => ({ provider: 'nvidia', model })),
       onModelActivity: onActivity,
+    })).resolves.toBe('final answer')
+    expect(streamMessageMock).toHaveBeenCalledTimes(5)
+    expect(new Set(delegationBudgets).size).toBe(4)
+    expect(delegationBudgets.reduce((sum, budget) => sum + budget.max, 0)).toBe(8)
+    expect(onActivity.mock.calls.some(([activity]) => activity.role === 'Tool and evidence lead')).toBe(true)
+  })
+
+  it('shares tool-lead failures with tool-enabled reviewers so they do not invent evidence', async () => {
+    setupStreamMessage([{ throws: new Error('403 Forbidden') }, { text: 'No live evidence was available.' }])
+    await orchestrateMultiLlm({
+      prompt: 'Research this claim and report the evidence',
+      mode: 'specialists', tools: true, useWebSearch: true,
+      models: [{ provider: 'groq', model: 'lead' }, { provider: 'nvidia', model: 'reviewer' }],
     })
-    await vi.waitFor(() => expect([...running.keys()]).toEqual(['lead', 'primary', 'verification', 'queued']))
-    running.get('primary')('primary finding')
-    running.get('queued')('alternative finding')
-    running.get('verification')('verification finding')
-    running.get('lead')('lead finding')
-    await expect(run).resolves.toBe('final answer')
-    expect(streamMessageMock).toHaveBeenCalledTimes(mode === 'specialists' ? 6 : 5)
+    expect(streamMessageMock).toHaveBeenCalledTimes(2)
+    const reviewer = streamMessageMock.mock.calls[1][0]
+    expect(reviewer.tools).toBe(true)
+    expect(reviewer.disabledTools).not.toContain('spawn_agents')
+    expect(reviewer.system_prompt).toContain('toolLeadStatus')
+    expect(reviewer.system_prompt).toContain('failed or returned no answer')
+    expect(reviewer.system_prompt).toContain('403 Forbidden')
+  })
+})
+
+describe('multiLlmOrchestrator — adaptive team planning', () => {
+  it('routes a simple question directly to the active selected model', async () => {
+    setupStreamMessage([{ text: 'four' }])
+    const onDone = vi.fn()
+    await orchestrateMultiLlm({
+      prompt: 'What is 2 + 2?', mode: 'specialists',
+      adaptiveSimplePrompts: true,
+      activeProvider: 'groq', activeModel: 'm2',
+      models: [{ provider: 'groq', model: 'm1' }, { provider: 'groq', model: 'm2' }], onDone,
+    })
+    expect(streamMessageMock).toHaveBeenCalledTimes(1)
+    expect(streamMessageMock.mock.calls[0][0].model).toBe('m2')
+    expect(onDone.mock.calls[0][1]).toMatchObject({ mode: 'adaptive-direct', reason: 'simple-task' })
+  })
+
+  it('runs every selected model on a simple prompt unless the fast path is enabled', async () => {
+    setupStreamMessage([{ text: 'answer A' }, { text: 'answer B' }, { text: 'combined answer' }])
+    await orchestrateMultiLlm({
+      prompt: 'What is 2 + 2?', mode: 'specialists',
+      models: [{ provider: 'groq', model: 'm1' }, { provider: 'nvidia', model: 'm2' }],
+    })
+    expect(streamMessageMock).toHaveBeenCalledTimes(3)
+    expect(streamMessageMock.mock.calls.slice(0, 2).map(([body]) => body.model)).toEqual(['m1', 'm2'])
+  })
+
+  it('limits same-provider fan-out to the configured safe default', async () => {
+    let active = 0
+    let peak = 0
+    streamMessageMock.mockImplementation(async (body, _token, _sources, onDone) => {
+      active++
+      peak = Math.max(peak, active)
+      await new Promise(resolve => setTimeout(resolve, 5))
+      onDone?.(body.channel.endsWith(':synthesis') ? 'combined' : `answer from ${body.model}`)
+      active--
+    })
+    await orchestrateMultiLlm({
+      prompt: 'Compare the four approaches and identify the trade-offs', mode: 'synthesize',
+      models: ['m1', 'm2', 'm3', 'm4'].map(model => ({ provider: 'nvidia', model })),
+    })
+    expect(peak).toBe(2)
+  })
+
+  it('keeps explicit compare mode multi-model, caps oversized teams, and prefers provider diversity', async () => {
+    setupStreamMessage([
+      { text: 'candidate from provider A' }, { text: 'candidate from provider B' },
+      { text: 'candidate from provider C' }, { text: 'candidate from provider D' },
+      { text: 'synthesized result' },
+    ])
+    const models = [
+      { provider: 'groq', model: 'm1' }, { provider: 'groq', model: 'm2' },
+      { provider: 'nvidia', model: 'm3' }, { provider: 'openrouter', model: 'm4' },
+      { provider: 'anthropic', model: 'm5' },
+    ]
+    const onDone = vi.fn()
+    const onStatus = vi.fn()
+    await orchestrateMultiLlm({ prompt: 'Compare these implementation approaches and identify risks', mode: 'synthesize', models, onDone, onStatus })
+    expect(streamMessageMock).toHaveBeenCalledTimes(5)
+    expect(streamMessageMock.mock.calls.slice(0, 4).map(([body]) => body.provider)).toEqual(['groq', 'nvidia', 'openrouter', 'anthropic'])
+    expect(onStatus.mock.calls.some(([status]) => status.includes('4 of 5 selected'))).toBe(true)
+    expect(onDone.mock.calls[0][1]).toMatchObject({ selectedModelCount: 5, usedModelCount: 4, omittedModels: [{ provider: 'groq', model: 'm2' }] })
+  })
+
+  it('allows the per-chat cap to include a larger intentionally selected team', async () => {
+    setupStreamMessage([
+      ...Array.from({ length: 11 }, (_, index) => ({ text: `candidate ${index}` })),
+      { text: 'combined result' },
+    ])
+    const onDone = vi.fn()
+    const models = Array.from({ length: 11 }, (_, index) => ({ provider: `provider-${index}`, model: `model-${index}` }))
+    await orchestrateMultiLlm({
+      prompt: 'Compare these eleven candidate strategies and their risks',
+      mode: 'synthesize', models, maxCandidates: 11, onDone,
+    })
+    expect(streamMessageMock).toHaveBeenCalledTimes(12)
+    expect(onDone.mock.calls[0][1]).toMatchObject({ selectedModelCount: 11, usedModelCount: 11, omittedModels: [] })
+  })
+
+  it('keeps conversation and persona context in the final synthesis call', async () => {
+    setupStreamMessage([{ text: 'candidate A' }, { text: 'candidate B' }, { text: 'final answer' }])
+    const history = [{ role: 'user', content: 'Earlier request details' }, { role: 'assistant', content: 'Earlier response' }]
+    await orchestrateMultiLlm({
+      prompt: 'Compare the options for the same project', mode: 'synthesize',
+      messages: history, systemPrompt: 'Answer as a concise product engineer.',
+      models: [{ provider: 'groq', model: 'm1' }, { provider: 'nvidia', model: 'm2' }],
+    })
+    const synthesis = streamMessageMock.mock.calls.at(-1)[0]
+    expect(synthesis.messages).toEqual(history)
+    expect(synthesis.system_prompt).toContain('concise product engineer')
+    expect(synthesis.system_prompt).toContain('do not call tools')
   })
 })

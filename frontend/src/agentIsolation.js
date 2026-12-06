@@ -32,13 +32,15 @@ export function planIsolation(parentId, agentIds = [], { isolate = false } = {})
 }
 
 /**
- * Tools a sub-agent may not use. spawn_agents is always removed (no recursion);
+ * Tools a sub-agent may not use. Both delegation entry points are always
+ * removed (no recursive agent trees);
  * an ISOLATED agent additionally cannot grant itself folders, since being able
  * to widen its own access would defeat the isolation.
  */
 export function mergeIsolatedDisabled(disabled = [], { isolated = false } = {}) {
   const out = new Set(disabled || [])
   out.add('spawn_agents')
+  out.add('crew_orchestrator')
   if (isolated) out.add('fs_add_folder')
   return [...out]
 }

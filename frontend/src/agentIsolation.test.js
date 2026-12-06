@@ -46,14 +46,17 @@ describe('planIsolation', () => {
 })
 
 describe('mergeIsolatedDisabled', () => {
-  it('always disables spawn_agents to prevent recursion', () => {
-    expect(mergeIsolatedDisabled([])).toContain('spawn_agents')
+  it('always disables both delegation entry points to prevent recursion', () => {
+    const disabled = mergeIsolatedDisabled([])
+    expect(disabled).toContain('spawn_agents')
+    expect(disabled).toContain('crew_orchestrator')
   })
 
   it('keeps the caller-supplied disabled list', () => {
     const out = mergeIsolatedDisabled(['weather'])
     expect(out).toContain('weather')
     expect(out).toContain('spawn_agents')
+    expect(out).toContain('crew_orchestrator')
   })
 
   it('additionally blocks folder granting for an isolated agent — a sub-agent must not widen its own access', () => {

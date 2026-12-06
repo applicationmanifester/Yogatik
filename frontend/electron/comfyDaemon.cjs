@@ -32,8 +32,8 @@
 
 'use strict'
 
-const { ipcMain } = require('electron')
-const { spawn } = require('child_process')
+const { ipcMain, app } = require('electron')
+const { spawn, execSync } = require('child_process')
 const http = require('http')
 const fs = require('fs')
 const path = require('path')
@@ -44,13 +44,20 @@ const {
   buildTextToVideoGraph,
   buildMp4MuxGraph,
   buildAnimeTxt2ImgGraph,
+  buildAudioGraph,
+  buildAnimationGraph,
   ANIME_PRESETS,
   parseObjectInfo,
 } = require('./comfyWorkflows.cjs')
+const ttsDaemon = require('./ttsDaemon.cjs')
+const musicDaemon = require('./musicDaemon.cjs')
+const MP4Muxer = require('mp4-muxer')
 
 const DEFAULT_PORT = 8188
 const IMAGE_TIMEOUT_MS = 3 * 60 * 1000
 const VIDEO_TIMEOUT_MS = 10 * 60 * 1000
+const AUDIO_TIMEOUT_MS = 10 * 60 * 1000
+const ANIMATION_TIMEOUT_MS = 15 * 60 * 1000
 const POLL_INTERVAL_MS = 900
 
 function log(msg) { console.log(`[comfy] ${msg}`) }
@@ -517,6 +524,264 @@ function registerComfyIpc(getWindow) {
       return { success: true, outputs: fetched, prompt_id: promptId }
     } catch (e) {
       return { success: false, error: e?.message || String(e) }
+    }
+  })
+
+  /* ── animation video + audio helpers ─────────────────────────────────── */
+
+  /**
+   * Save base64-encoded audio/video bytes to a file under the ComfyUI output
+   * directory (or a custom root if configured).
+   */
+  function saveBase64Bytes(bytesBase64, outputDir, filename) {
+    const dir = outputDir || (_config.root || path.join(app.getPath('userData'), 'yogatik-output'))
+    fs.mkdirSync(dir, { recursive: true })
+    const fullPath = path.join(dir, filename)
+    const buf = Buffer.from(bytesBase64, 'base64')
+    fs.writeFileSync(fullPath, buf)
+    return fullPath
+  }
+
+  /**
+   * Mux a video file and an audio file into a single MP4 animation using
+   * mp4-muxer (pure JS — no system ffmpeg required).
+   * Falls back to ffmpeg exec if available for broader codec support.
+   */
+  async function muxVideoAudio(videoPath, audioPath, outputPath, opts = {}) {
+    const { crf = 23, preset = 'medium', audioBitrate = '128k' } = opts
+    const ext = path.extname(outputPath).toLowerCase()
+
+    // Prefer ffmpeg if available on the system for robust codec handling.
+    let ffmpegPath = null
+    try {
+      execSync('ffmpeg -version', { stdio: 'ignore' })
+      ffmpegPath = 'ffmpeg'
+    } catch { /* ffmpeg not installed */ }
+
+    if (ffmpegPath) {
+      const args = [
+        '-y', '-i', videoPath, '-i', audioPath,
+        '-c:v', 'libx264', '-crf', String(crf), '-preset', preset,
+        '-c:a', 'aac', '-b:a', audioBitrate,
+        '-shortest',
+        outputPath,
+      ]
+      execSync(`"${ffmpegPath}" ${args.map(a => `"${a}"`).join(' ')}`, { stdio: 'ignore' })
+      return { success: true, outputPath }
+    }
+
+    // Pure-JS fallback via mp4-muxer. Works best when video is already H.264
+    // MP4 and audio is AAC/MP3; re-encode may be needed for other codecs.
+    return new Promise((resolve, reject) => {
+      try {
+        const muxer = new MP4Muxer({ width: 1280, height: 720 })
+        const videoTrack = muxer.addTrack({ type: 'video', codec: 'avc1', width: 1280, height: 720 })
+        const audioTrack = muxer.addTrack({ type: 'audio', codec: 'mp4a', sampleRate: 44100, channelCount: 2 })
+
+        const videoData = fs.readFileSync(videoPath)
+        const audioData = audioPath ? fs.readFileSync(audioPath) : null
+
+        muxer.writeSample(videoTrack, { data: videoData, duration: 1, flags: { keyframe: true } })
+        if (audioData) muxer.writeSample(audioTrack, { data: audioData, duration: 1 })
+
+        const buf = muxer.getBufferedData()
+        fs.mkdirSync(path.dirname(outputPath), { recursive: true })
+        fs.writeFileSync(outputPath, Buffer.concat(buf))
+        resolve({ success: true, outputPath })
+      } catch (e) {
+        reject(new Error(`mp4-muxer failed: ${e?.message || String(e)}`))
+      }
+    })
+  }
+
+  /* ── IPC handlers ───────────────────────────────────────────────────── */
+
+  /**
+   * comfy:generate-audio
+   * Generate an audio track via TTS (speak) or Music daemon.
+   * Args: { mode: 'tts'|'music', prompt/text, voiceId?, durationSeconds?, genre?, bpm?, seed?, outputName?, saveDir? }
+   */
+  ipcMain.handle('comfy:generate-audio', async (_e, args = {}) => {
+    const win = getWindow?.()
+    const mode = String(args.mode || 'tts')
+    const outputName = args.outputName || `yogatik-audio-${mode}-${Date.now()}.wav`
+    const saveDir = args.saveDir || (_config.root || path.join(app.getPath('userData'), 'yogatik-output'))
+
+    try {
+      let result
+      if (mode === 'tts') {
+        result = await ttsDaemon.speakTts({
+          text: args.text || args.prompt || '',
+          voiceId: args.voiceId || null,
+          speed: args.speed,
+          pitch: args.pitch,
+          ssml: args.ssml || false,
+        }, win)
+      } else if (mode === 'music') {
+        result = await musicDaemon.generateMusic({
+          prompt: args.prompt || '',
+          durationSeconds: args.durationSeconds || 15,
+          genre: args.genre || '',
+          bpm: args.bpm,
+          seed: args.seed,
+        }, win)
+      } else {
+        throw new Error("audio mode must be 'tts' or 'music'")
+      }
+
+      if (!result.success) throw new Error(result.error || 'audio generation failed')
+
+      const savedPath = saveBase64Bytes(result.bytes, saveDir, outputName)
+      safeSend(win, 'comfy:progress', { phase: 'done', kind: 'audio', mode })
+      return {
+        success: true,
+        mode,
+        audioPath: savedPath,
+        filename: path.basename(savedPath),
+        mime: result.mime || 'audio/wav',
+        bytes: result.bytes,
+      }
+    } catch (e) {
+      safeSend(win, 'comfy:progress', { phase: 'error', kind: 'audio', mode })
+      return { success: false, error: e?.message || String(e), mode }
+    }
+  })
+
+  /**
+   * comfy:mux-video-audio
+   * Combine a generated video with an audio track into a final animation MP4.
+   * Args: { videoPath, audioPath?, outputName?, crf?, preset?, audioBitrate? }
+   */
+  ipcMain.handle('comfy:mux-video-audio', async (_e, args = {}) => {
+    const win = getWindow?.()
+    if (!args.videoPath) throw new Error('videoPath is required for muxing')
+    if (!fs.existsSync(args.videoPath)) throw new Error(`video file not found: ${args.videoPath}`)
+    if (args.audioPath && !fs.existsSync(args.audioPath)) throw new Error(`audio file not found: ${args.audioPath}`)
+
+    const outputName = args.outputName || `yogatik-animation-${Date.now()}.mp4`
+    const saveDir = args.saveDir || (_config.root || path.join(app.getPath('userData'), 'yogatik-output'))
+    const outputPath = path.join(saveDir, outputName)
+
+    try {
+      safeSend(win, 'comfy:progress', { phase: 'muxing', kind: 'animation' })
+      const result = await muxVideoAudio(args.videoPath, args.audioPath || null, outputPath, {
+        crf: args.crf,
+        preset: args.preset,
+        audioBitrate: args.audioBitrate,
+      })
+      safeSend(win, 'comfy:progress', { phase: 'done', kind: 'animation' })
+      return { success: true, animationPath: result.outputPath, filename: path.basename(result.outputPath) }
+    } catch (e) {
+      safeSend(win, 'comfy:progress', { phase: 'error', kind: 'animation' })
+      return { success: false, error: e?.message || String(e) }
+    }
+  })
+
+  /**
+   * comfy:generate-animation
+   * Full pipeline: generate video via ComfyUI → generate audio via TTS/Music
+   * → mux into final animation MP4.
+   * Args: { videoPrompt?, videoMode?, audioMode, audioPrompt/text, ... }
+   */
+  ipcMain.handle('comfy:generate-animation', async (_e, args = {}) => {
+    const win = getWindow?.()
+    const results = { video: null, audio: null, animation: null }
+
+    try {
+      // Step 1 — Generate video via ComfyUI
+      safeSend(win, 'comfy:progress', { phase: 'video', kind: 'animation' })
+
+      let videoGraph
+      if (args.videoMode === 'img2vid' && args.imageFile) {
+        videoGraph = buildImg2VidGraph({
+          checkpoint: args.checkpoint,
+          imageName: args.imageFile,
+          seed: args.videoSeed,
+          fps: args.videoFps || 16,
+          width: args.videoWidth || 576,
+          height: args.videoHeight || 320,
+        })
+      } else {
+        videoGraph = buildTextToVideoGraph({
+          diffusionModel: args.diffusionModel || '',
+          clipL: args.clipL || '',
+          textEncoder: args.textEncoder || '',
+          vae: args.vae || '',
+          prompt: args.videoPrompt || 'A cinematic animation scene',
+          videoFrames: args.videoDuration ? Math.round(args.videoDuration * (args.videoFps || 16)) : 80,
+          fps: args.videoFps || 16,
+          width: args.videoWidth || 576,
+          height: args.videoHeight || 320,
+          seed: args.videoSeed,
+        })
+      }
+
+      const submitResult = await submitAndWait(videoGraph)
+      if (!submitResult.success) throw new Error(`video generation failed: ${submitResult.error}`)
+      results.video = submitResult
+
+      // Download video output bytes from ComfyUI /view endpoint
+      const firstOutput = submitResult.outputs?.[0]
+      if (!firstOutput) throw new Error('video generation produced no outputs')
+      const viewBytes = await fetchOutputBytes(firstOutput.filename, firstOutput.subfolder || '', firstOutput.type || 'output')
+
+      // Save video to local file
+      const saveDir = args.saveDir || (_config.root || path.join(app.getPath('userData'), 'yogatik-output'))
+      fs.mkdirSync(saveDir, { recursive: true })
+      const videoFilename = firstOutput.filename || `yogatik-video-${Date.now()}.mp4`
+      const videoPath = path.join(saveDir, videoFilename)
+      fs.writeFileSync(videoPath, viewBytes.buffer)
+
+      // Step 2 — Generate audio via TTS/Music daemon
+      safeSend(win, 'comfy:progress', { phase: 'audio', kind: 'animation' })
+      const audioMode = args.audioMode || 'tts'
+      let audioResult
+      if (audioMode === 'music') {
+        audioResult = await musicDaemon.generateMusic({
+          prompt: args.audioPrompt || '',
+          durationSeconds: args.audioDurationSeconds || 15,
+          genre: args.audioGenre || '',
+          bpm: args.audioBpm,
+          seed: args.audioSeed,
+        }, win)
+      } else {
+        audioResult = await ttsDaemon.speakTts({
+          text: args.audioText || args.audioPrompt || '',
+          voiceId: args.audioVoiceId || null,
+          speed: args.audioSpeed,
+          pitch: args.audioPitch,
+          ssml: args.audioSsml || false,
+        }, win)
+      }
+      if (!audioResult.success) throw new Error(`audio generation failed: ${audioResult.error}`)
+      results.audio = audioResult
+
+      // Save audio to file
+      const audioFilename = `yogatik-animation-audio-${Date.now()}.wav`
+      const audioPath = saveBase64Bytes(audioResult.bytes, saveDir, audioFilename)
+
+      // Step 3 — Mux video + audio into final animation MP4
+      safeSend(win, 'comfy:progress', { phase: 'muxing', kind: 'animation' })
+      const animFilename = `yogatik-animation-${Date.now()}.mp4`
+      const animPath = path.join(saveDir, animFilename)
+      const muxResult = await muxVideoAudio(videoPath, audioPath, animPath, {
+        crf: args.crf,
+        preset: args.preset,
+        audioBitrate: args.audioBitrate,
+      })
+      results.animation = muxResult
+
+      safeSend(win, 'comfy:progress', { phase: 'done', kind: 'animation' })
+      return {
+        success: true,
+        animationPath: muxResult.outputPath,
+        filename: path.basename(muxResult.outputPath),
+        video: results.video,
+        audio: results.audio,
+      }
+    } catch (e) {
+      safeSend(win, 'comfy:progress', { phase: 'error', kind: 'animation' })
+      return { success: false, error: e?.message || String(e), video: results.video, audio: results.audio }
     }
   })
 

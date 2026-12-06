@@ -94,7 +94,7 @@ import { AdSenseBanner } from './components/AdSenseBanner'
 import { TagModal } from './components/TagModal'
 import { FolderModal } from './components/FolderModal'
 import MultiLlmPicker from './components/MultiLlmPicker'
-import { DEFAULT_MAX_PARALLEL_MODELS, DEFAULT_ORCHESTRATION_MODE, orchestrateMultiLlm, stopMultiLlm } from './multiLlmOrchestrator'
+import { DEFAULT_MAX_CANDIDATE_MODELS, DEFAULT_MAX_PARALLEL_MODELS, DEFAULT_ORCHESTRATION_MODE, orchestrateMultiLlm, stopMultiLlm } from './multiLlmOrchestrator'
 import { getImpeccableSystemPrompt } from './impeccableContext'
 import { safeLazy } from './utils/safeLazy'
 import { prewarmToolsFromInput } from './tools/toolPrewarm'
@@ -2619,6 +2619,9 @@ export default function App() {
       lockModel: Boolean(c.settings?.lockModel),
       selectedLlms: Array.isArray(c.settings?.selectedLlms) ? c.settings.selectedLlms : [],
       orchestrationMode: c.settings?.orchestrationMode || DEFAULT_ORCHESTRATION_MODE,
+      maxCandidates: c.settings?.maxCandidates ?? c.maxCandidates ?? DEFAULT_MAX_CANDIDATE_MODELS,
+      adaptiveSimplePrompts: Boolean(c.settings?.adaptiveSimplePrompts ?? c.adaptiveSimplePrompts),
+      maxParallelModels: c.settings?.maxParallelModels ?? c.maxParallelModels ?? DEFAULT_MAX_PARALLEL_MODELS,
       messages: i === 0 && first ? (first.messages || []).map(hydrate) : [],
     }))
     const filtered = mapped.filter(c => c.title || (c.messages && c.messages.length))
@@ -3009,6 +3012,9 @@ export default function App() {
       systemPrompt: '',
       selectedLlms: [],
       orchestrationMode: DEFAULT_ORCHESTRATION_MODE,
+      maxCandidates: DEFAULT_MAX_CANDIDATE_MODELS,
+      adaptiveSimplePrompts: false,
+      maxParallelModels: DEFAULT_MAX_PARALLEL_MODELS,
     }
 
     setConversations(prev => {
@@ -3087,6 +3093,9 @@ export default function App() {
       lockModel: Boolean(full.settings?.lockModel),
       selectedLlms: Array.isArray(full.settings?.selectedLlms) ? full.settings.selectedLlms : [],
       orchestrationMode: full.settings?.orchestrationMode || DEFAULT_ORCHESTRATION_MODE,
+      maxCandidates: full.settings?.maxCandidates ?? full.maxCandidates ?? DEFAULT_MAX_CANDIDATE_MODELS,
+      adaptiveSimplePrompts: Boolean(full.settings?.adaptiveSimplePrompts ?? full.adaptiveSimplePrompts),
+      maxParallelModels: full.settings?.maxParallelModels ?? full.maxParallelModels ?? DEFAULT_MAX_PARALLEL_MODELS,
       messages: (full.messages || []).map(hydrate),
     }
     setConversations(prev => {
@@ -4314,6 +4323,8 @@ export default function App() {
             models: turnLlms,
             mode: turnOrchestrationMode,
             maxParallelModels: targetConv.maxParallelModels ?? DEFAULT_MAX_PARALLEL_MODELS,
+            maxCandidates: targetConv.maxCandidates ?? DEFAULT_MAX_CANDIDATE_MODELS,
+            adaptiveSimplePrompts: targetConv.adaptiveSimplePrompts ?? false,
             chatId: targetClientId,
             systemPrompt: getSystemPrompt(finalText, targetConv.systemPrompt, usePersona, roots),
             temperature: useTemp,
@@ -7142,6 +7153,10 @@ export default function App() {
               onChangeMode={value => updateChatOrchestration(conv?.clientId, { orchestrationMode: value })}
               maxParallelModels={conv?.maxParallelModels ?? DEFAULT_MAX_PARALLEL_MODELS}
               onChangeMaxParallelModels={value => updateChatOrchestration(conv?.clientId, { maxParallelModels: value })}
+              maxCandidates={conv?.maxCandidates ?? DEFAULT_MAX_CANDIDATE_MODELS}
+              onChangeMaxCandidates={value => updateChatOrchestration(conv?.clientId, { maxCandidates: value })}
+              adaptiveSimplePrompts={conv?.adaptiveSimplePrompts ?? false}
+              onChangeAdaptiveSimplePrompts={value => updateChatOrchestration(conv?.clientId, { adaptiveSimplePrompts: value })}
               disabled={isStreamingHere}
             />
             <div className="composer-context-row" style={{ width: 'auto', minWidth: 0, maxWidth: '100%', margin: '0 0 0 auto', boxSizing: 'border-box', flex: '0 1 auto' }}>

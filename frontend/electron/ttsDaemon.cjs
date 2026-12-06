@@ -104,31 +104,32 @@ async function buildStatus() {
 function registerTtsIpc(getWindow) {
   ipcMain.handle('tts:status', async () => buildStatus())
 
-  ipcMain.handle('tts:speak', async (_e, args = {}) => {
-    const win = getWindow?.()
-    try {
-      if (!await probeHttp()) throw new Error('TTS service is not running. Start it first (tts:start).')
-      if (!args.text || !String(args.text).trim()) throw new Error('text is required')
-      safeSend(win, 'tts:progress', { phase: 'queued', kind: 'tts' })
-      const res = await httpJson('POST', '/speak', {
-        text: String(args.text),
-        voiceId: args.voiceId || '',
-        speed: args.speed != null ? Number(args.speed) : 1.0,
-        pitch: args.pitch != null ? Number(args.pitch) : 1.0,
-        ssml: args.ssml || false,
-      }, TTS_TIMEOUT_MS)
-      safeSend(win, 'tts:progress', { phase: 'done', kind: 'tts' })
-      return {
-        success: true,
-        bytes: res.bytes || '',
-        mime: res.mime || 'audio/wav',
-        filename: res.filename || `yogatik-tts-${Date.now()}.wav`,
-        voiceId: args.voiceId || '',
-      }
-    } catch (e) {
-      return { success: false, error: e?.message || String(e) }
+async function speakTts(args = {}, win) {
+  try {
+    if (!await probeHttp()) throw new Error('TTS service is not running. Start it first (tts:start).')
+    if (!args.text || !String(args.text).trim()) throw new Error('text is required')
+    safeSend(win, 'tts:progress', { phase: 'queued', kind: 'tts' })
+    const res = await httpJson('POST', '/speak', {
+      text: String(args.text),
+      voiceId: args.voiceId || '',
+      speed: args.speed != null ? Number(args.speed) : 1.0,
+      pitch: args.pitch != null ? Number(args.pitch) : 1.0,
+      ssml: args.ssml || false,
+    }, TTS_TIMEOUT_MS)
+    safeSend(win, 'tts:progress', { phase: 'done', kind: 'tts' })
+    return {
+      success: true,
+      bytes: res.bytes || '',
+      mime: res.mime || 'audio/wav',
+      filename: res.filename || `yogatik-tts-${Date.now()}.wav`,
+      voiceId: args.voiceId || '',
     }
-  })
+  } catch (e) {
+    return { success: false, error: e?.message || String(e) }
+  }
+}
+
+  ipcMain.handle('tts:speak', async (_e, args = {}) => speakTts(args, getWindow?.()))
 
   ipcMain.handle('tts:clone-voice', async (_e, args = {}) => {
     const win = getWindow?.()
@@ -179,4 +180,4 @@ function destroyTtsDaemon() {
   }
 }
 
-module.exports = { loadConfig, registerTtsIpc, destroyTtsDaemon }
+module.exports = { loadConfig, registerTtsIpc, destroyTtsDaemon, speakTts }

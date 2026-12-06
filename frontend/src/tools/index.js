@@ -213,11 +213,10 @@ export const screenInspectTool = {
     type: 'function',
     function: {
       name: 'screen_inspect',
-      description: 'Capture the desktop screen and inspect the active foreground application window (title, process, visual UI context, and OCR text). Use when the user asks to analyze what is on their screen, monitor an external app, or read active desktop state.',
+      description: 'Capture the current desktop display and inspect foreground application metadata, screenshot, OCR, and Windows UI Automation controls. Controls are returned with fresh uia_* refs that can be clicked or filled with computer_control. On vision-capable models the screenshot is also provided directly for visual reasoning. Use before OS-level actions.',
       parameters: {
         type: 'object',
         properties: {
-          focus: { type: 'string', description: 'Target focus area: "all" (entire primary screen) or "active_window"' },
           includeOcr: { type: 'boolean', description: 'Whether to extract OCR text from the capture (default: true)' },
         },
       },

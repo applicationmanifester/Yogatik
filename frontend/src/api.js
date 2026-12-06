@@ -496,6 +496,7 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
         // native `tools` array that breaks the small WebLLM engine.
         toolsEnabled: body.tools !== false && body.use_tools !== false,
         maxRounds: body.maxRounds ?? null,
+        agentDelegationBudget: body.agentDelegationBudget || null,
         initialToolMode,
         webEnabled: body.use_web_search !== false,
         // A caller (e.g. a sub-agent) can scope tools further via body.disabledTools.

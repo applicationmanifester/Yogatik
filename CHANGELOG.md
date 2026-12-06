@@ -1,3 +1,8 @@
+## [42.0.0] — 2026-12-06: Agentic Multi-LLM Release
+
+- Enables bounded tool use and specialist-agent delegation for each selected orchestration candidate when tools are enabled.
+- Shares lead-model evidence with reviewer models and gives every candidate a fair delegation budget with recursion guards.
+- Synchronizes current web, desktop, standalone browser, Android, and iOS version metadata and download pages at 42.0.0.
 ## [41.0.0] — 2026-12-06: Synchronized Platform Release
 
 - Aligns web, desktop, browser, Android, and iOS version metadata at 41.0.0.

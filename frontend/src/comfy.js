@@ -81,6 +81,27 @@ export function onComfyProgress(cb) {
   return b.onProgress(cb)
 }
 
+/** Generate an audio track via TTS or Music daemon. Returns { success, audioPath, filename, mime, bytes?, error? }. */
+export async function generateComfyAudio(args) {
+  const b = bridge()
+  if (!b) return { success: false, error: 'Audio generation runs only in the Yogatik desktop app.' }
+  try { return await b.generateAudio(args) } catch (e) { return { success: false, error: e?.message || String(e) } }
+}
+
+/** Mux a video file and an audio file into a final animation MP4. Returns { success, animationPath, filename, error? }. */
+export async function muxComfyVideoAudio(args) {
+  const b = bridge()
+  if (!b) return { success: false, error: 'Video+Audio muxing runs only in the Yogatik desktop app.' }
+  try { return await b.muxVideoAudio(args) } catch (e) { return { success: false, error: e?.message || String(e) } }
+}
+
+/** Full animation pipeline: generate video → generate audio → mux into final MP4. */
+export async function generateComfyAnimation(args) {
+  const b = bridge()
+  if (!b) return { success: false, error: 'Animation pipeline runs only in the Yogatik desktop app.' }
+  try { return await b.generateAnimation(args) } catch (e) { return { success: false, error: e?.message || String(e) } }
+}
+
 /**
  * Execute an arbitrary ComfyUI workflow JSON (raw /prompt format).
  * @param {object} workflow - Full ComfyUI prompt JSON

@@ -110,6 +110,8 @@ contextBridge.exposeInMainWorld('__YOGATIK_COMPANION__', {
   captureScreen: () => ipcRenderer.invoke('desktop:captureScreen'),
   snapshotWindow: () => ipcRenderer.invoke('desktop:snapshotWindow'),
   getActiveWindow: () => ipcRenderer.invoke('desktop:getActiveWindow'),
+  inspectControls: (pid) => ipcRenderer.invoke('companion:inspectControls', pid),
+  invalidateControls: () => ipcRenderer.invoke('companion:invalidateControls'),
   onWindowSnapshot: (cb) => {
     const handler = (_e, payload) => { try { cb(payload) } catch { /* ignore */ } }
     ipcRenderer.on('window-snapshot', handler)
@@ -130,11 +132,89 @@ contextBridge.exposeInMainWorld('__YOGATIK_COMPANION__', {
 })
 
 // Precise cross-app input for the companion (mouse click/move/scroll, keys).
+// The model points into the last screen_inspect image; convert those image
+// pixels to the primary display's physical pixel coordinates before dispatch.
+let computerScreenFrame = null
+function screenFrameError() {
+  if (!computerScreenFrame) return 'Inspect the screen before using mouse or keyboard controls; there is no current screenshot frame.'
+  if (Date.now() - computerScreenFrame.capturedAt > 30000) return 'The screen screenshot is more than 30 seconds old. Inspect it again before acting.'
+  return null
+}
+function toDisplayPoint(x, y) {
+  const frame = computerScreenFrame
+  const frameError = screenFrameError()
+  if (frameError) return { error: frameError }
+  const imageX = Number(x)
+  const imageY = Number(y)
+  if (!Number.isFinite(imageX) || !Number.isFinite(imageY) || imageX < 0 || imageY < 0 || imageX >= frame.imageWidth || imageY >= frame.imageHeight) {
+    return { error: `Coordinates must fall inside the latest ${frame.imageWidth}x${frame.imageHeight} screen screenshot.` }
+  }
+  return {
+    x: frame.displayOriginX + Math.round(imageX * frame.displayWidth / frame.imageWidth),
+    y: frame.displayOriginY + Math.round(imageY * frame.displayHeight / frame.imageHeight),
+  }
+}
 contextBridge.exposeInMainWorld('__YOGATIK_COMPANION_INPUT__', {
-  move: (x, y) => ipcRenderer.invoke('companion:move', { x, y }),
-  click: (opts) => ipcRenderer.invoke('companion:click', opts || {}),
-  scroll: (amount) => ipcRenderer.invoke('companion:scroll', { amount }),
-  key: (combo) => ipcRenderer.invoke('companion:key', combo),
+  setScreenFrame: (frame) => {
+    const imageWidth = Number(frame?.imageWidth)
+    const imageHeight = Number(frame?.imageHeight)
+    const displayWidth = Number(frame?.displayWidth)
+    const displayHeight = Number(frame?.displayHeight)
+    const displayOriginX = Number(frame?.displayOriginX) || 0
+    const displayOriginY = Number(frame?.displayOriginY) || 0
+    const capturedAt = Number(frame?.capturedAt)
+    computerScreenFrame = [imageWidth, imageHeight, displayWidth, displayHeight, displayOriginX, displayOriginY, capturedAt]
+      .every(Number.isFinite) && imageWidth > 0 && imageHeight > 0 && displayWidth > 0 && displayHeight > 0
+      ? { imageWidth, imageHeight, displayWidth, displayHeight, displayOriginX, displayOriginY, capturedAt }
+      : null
+    return Boolean(computerScreenFrame)
+  },
+  invalidateScreenFrame: () => { computerScreenFrame = null; return true },
+  move: async (x, y) => {
+    const point = toDisplayPoint(x, y)
+    if (point.error) return { success: false, error: point.error }
+    const result = await ipcRenderer.invoke('companion:move', point)
+    computerScreenFrame = null
+    return result
+  },
+  click: async (opts = {}) => {
+    const point = toDisplayPoint(opts.x, opts.y)
+    if (point.error) return { success: false, error: point.error }
+    const result = await ipcRenderer.invoke('companion:click', { ...opts, ...point })
+    computerScreenFrame = null
+    return result
+  },
+  clickRef: async (ref) => {
+    const result = await ipcRenderer.invoke('companion:clickRef', ref)
+    computerScreenFrame = null
+    return result
+  },
+  typeRef: async (ref, text) => {
+    const result = await ipcRenderer.invoke('companion:typeRef', { ref, text })
+    computerScreenFrame = null
+    return result
+  },
+  scroll: async (amount, x, y) => {
+    if (x == null && y == null) {
+      const frameError = screenFrameError()
+      if (frameError) return { success: false, error: frameError }
+      const result = await ipcRenderer.invoke('companion:scroll', { amount })
+      computerScreenFrame = null
+      return result
+    }
+    const point = toDisplayPoint(x, y)
+    if (point.error) return { success: false, error: point.error }
+    const result = await ipcRenderer.invoke('companion:scroll', { amount, ...point })
+    computerScreenFrame = null
+    return result
+  },
+  key: async (combo) => {
+    const frameError = screenFrameError()
+    if (frameError) return { success: false, error: frameError }
+    const result = await ipcRenderer.invoke('companion:key', combo)
+    computerScreenFrame = null
+    return result
+  },
 })
 
 // Local search sidecar bridge
@@ -709,6 +789,10 @@ contextBridge.exposeInMainWorld('__YOGATIK_MEDIA__', {
     ipcRenderer.on('comfy:progress', handler)
     return () => ipcRenderer.removeListener('comfy:progress', handler)
   },
+  // ── Animation video + audio ───────────────────────────────────────────
+  comfyGenerateAudio: (args) => ipcRenderer.invoke('comfy:generate-audio', args),
+  comfyMuxVideoAudio: (args) => ipcRenderer.invoke('comfy:mux-video-audio', args),
+  comfyGenerateAnimation: (args) => ipcRenderer.invoke('comfy:generate-animation', args),
   // ── Music ──────────────────────────────────────────────────────────────
   musicStatus: () => ipcRenderer.invoke('music:status'),
   musicSetRoot: (root) => ipcRenderer.invoke('music:set-root', { root }),

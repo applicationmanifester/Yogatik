@@ -77,7 +77,7 @@ const {
   registerTerminalSession, stopAllTerminals, runBlock: runTerminalBlock,
 } = require('./terminalSession.cjs')
 const { registerMcpStdio, killAllMcpStdio } = require('./mcpStdio.cjs')
-const { registerCompanionInput } = require('./companionInput.cjs')
+const { registerCompanionInput, invalidateControlRefs } = require('./companionInput.cjs')
 const { registerBrowserControl, destroyAllSessions } = require('./browserControl.cjs')
 const { registerCompanion, toggle: toggleCompanion, destroy: destroyCompanion, isVisible: isCompanionVisible, sendToCompanion } = require('./companionWindow.cjs')
 const { registerBgProcessIpc, killAllBgProcesses } = require('./bgProcesses.cjs')
@@ -97,6 +97,7 @@ let _ttsReg = null
 let _castReg = null
 let _torrentReg = null
 let _videoStudioReg = null
+let _movieReg = null
 let _toolWindowsReg = null
 
 function getOllamaReg() {
@@ -126,6 +127,10 @@ function getTorrentReg() {
 function getVideoStudioReg() {
   if (!_videoStudioReg) _videoStudioReg = require('./videoStudioWindow.cjs')
   return _videoStudioReg
+}
+function getMovieReg() {
+  if (!_movieReg) _movieReg = require('./movieBridge.cjs')
+  return _movieReg
 }
 function getToolWindowsReg() {
   if (!_toolWindowsReg) _toolWindowsReg = require('./toolWindows.cjs')
@@ -613,6 +618,7 @@ if (!gotLock) {
       safeReg('Tts', () => { const m = getTtsReg(); m.loadConfig?.(app.getPath('userData')); m.registerTtsIpc?.(getWindow) })
       safeReg('Cast', () => getCastReg().registerCastIpc?.())
       safeReg('VideoStudio', () => getVideoStudioReg().registerVideoStudioIpc?.({ dev: isDev, getMainWindow: getWindow }))
+      safeReg('Movie', () => getMovieReg().registerMovieIpc?.(getWindow))
     })
 
     // Start the local search sidecar WITHOUT awaiting it.
@@ -898,8 +904,15 @@ if (!gotLock) {
           types: ['screen', 'window'],
           thumbnailSize: { width: 1920, height: 1080 },
         })
-        const primary = sources.find(s => s.id.startsWith('screen:')) || sources[0]
+        const primaryDisplay = screen.getPrimaryDisplay()
+        const primaryPrefix = `screen:${primaryDisplay?.id}`
+        const primary = sources.find(s => s.id === primaryPrefix || s.id.startsWith(`${primaryPrefix}:`))
+          || sources.find(s => s.id.startsWith('screen:'))
+          || sources[0]
         if (!primary) return { success: false, error: 'No screen source found' }
+        const sourceDisplayId = /^screen:(\d+)(?::|$)/.exec(primary.id)?.[1]
+        const display = screen.getAllDisplays().find(d => String(d.id) === sourceDisplayId) || primaryDisplay
+        const scaleFactor = display?.scaleFactor || 1
         const dataUrl = primary.thumbnail.toDataURL('image/jpeg', 85)
         return {
           success: true,
@@ -907,6 +920,13 @@ if (!gotLock) {
           dataUrl,
           width: primary.thumbnail.getSize().width,
           height: primary.thumbnail.getSize().height,
+          // computer_control coordinates are mapped from this screenshot's
+          // thumbnail pixels to the primary display's physical pixel space.
+          displayWidth: Math.round((display?.size?.width || 0) * scaleFactor),
+          displayHeight: Math.round((display?.size?.height || 0) * scaleFactor),
+          displayOriginX: Math.round((display?.bounds?.x || 0) * scaleFactor),
+          displayOriginY: Math.round((display?.bounds?.y || 0) * scaleFactor),
+          capturedAt: Date.now(),
         }
       } catch (err) {
         return { success: false, error: err.message }
@@ -1039,24 +1059,31 @@ if (!gotLock) {
     ipcMain.handle('desktop:executeAction', async (_, action) => {
       const { type, text, keys, targetUrl, targetApp } = action || {}
       const { execFile } = require('child_process')
+      invalidateControlRefs()
+      const sendKeys = (value) => new Promise((resolve) => {
+        execFile(
+          'powershell',
+          ['-NoProfile', '-NonInteractive', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($env:YOGATIK_SENDKEYS_TEXT)'],
+          {
+            windowsHide: true,
+            timeout: 15000,
+            env: { ...process.env, YOGATIK_SENDKEYS_TEXT: value },
+          },
+          (err) => resolve(err
+            ? { success: false, error: err.message || 'Windows input dispatch failed.' }
+            : { success: true }),
+        )
+      })
       try {
         if (type === 'type' && typeof text === 'string' && text.length > 0) {
           // Send keystrokes via Windows Forms SendKeys without shell interpolation
           const escaped = text.replace(/[{}+^%~()]/g, '{$&}')
-          execFile(
-            'powershell',
-            ['-NoProfile', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($env:YOGATIK_SENDKEYS_TEXT)'],
-            { windowsHide: true, env: { ...process.env, YOGATIK_SENDKEYS_TEXT: escaped } }
-          )
-          return { success: true, action: 'type', text }
+          const result = await sendKeys(escaped)
+          return { ...result, action: 'type', ...(result.success ? { text } : {}) }
         }
         if (type === 'hotkey' && typeof keys === 'string' && /^[a-zA-Z0-9+^%~{}() ]{1,64}$/.test(keys)) {
-          execFile(
-            'powershell',
-            ['-NoProfile', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($env:YOGATIK_SENDKEYS_TEXT)'],
-            { windowsHide: true, env: { ...process.env, YOGATIK_SENDKEYS_TEXT: keys } }
-          )
-          return { success: true, action: 'hotkey', keys }
+          const result = await sendKeys(keys)
+          return { ...result, action: 'hotkey', ...(result.success ? { keys } : {}) }
         }
         if (type === 'clipboard' && typeof text === 'string' && text.length > 0) {
           clipboard.writeText(text)

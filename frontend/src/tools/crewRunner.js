@@ -69,6 +69,7 @@ async function streamAgent(agentId, prompt, priorContext = '', sessionId = 'defa
   const systemWithGov = govProfile?.standingInstructions
     ? `${baseSystem}\n\n[Standing Instructions]\n${govProfile.standingInstructions}`
     : baseSystem
+  const boundedSystem = `${systemWithGov}\n\nDelegation boundary: you are a child specialist in a bounded crew. Complete this assigned task with your available tools; do not attempt spawn_agents or crew_orchestrator.`
 
   const startTime = Date.now()
   let doneMeta = null
@@ -79,7 +80,7 @@ async function streamAgent(agentId, prompt, priorContext = '', sessionId = 'defa
         messages: [],
         provider: def?.provider || undefined,
         model: def?.model || undefined,
-        system_prompt: systemWithGov,
+        system_prompt: boundedSystem,
         use_tools: true,
         use_web_search: true,
         disabledTools: [...disabled],

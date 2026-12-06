@@ -464,7 +464,7 @@ const LOCAL_MAX_TURNS = 6
  */
 function stripImage(result) {
   if (!result || typeof result !== 'object') return result
-  const { image, images, video_url, pdf_data_url, pptx_data_url, data_url, ...rest } = result
+  const { image, images, video_url, pdf_data_url, pptx_data_url, data_url, dataUrl, ...rest } = result
   return rest
 }
 
@@ -580,6 +580,7 @@ function collectSources(result) {
 export async function runAgent({
   provider, apiKey, model, history = [], userMessage, userImage = null, visualContext = null,
   toolsEnabled = true, webEnabled = true, disabledTools = [], persona = null, temperature = 0.7, maxTokens = null, signal,
+  agentDelegationBudget = null,
   conversationId = null, projectId = null,
   modelCanSee = false, localVisionEnabled = true, maxRounds: explicitMaxRounds = null,
   onToken, onStatus, onToolStart, onToolResult, onDone, onError, onSources,
@@ -593,7 +594,11 @@ export async function runAgent({
   nudgeRetryStepMs = 5000,
   transportRetries,
 }) {
-  const executionCtx = { conversationId: conversationId || null, projectId: projectId || null }
+  const executionCtx = {
+    conversationId: conversationId || null,
+    projectId: projectId || null,
+    agentDelegationBudget,
+  }
   // Multimodal callers (e.g. Live Cascade with camera/screen frames) pass an
   // array of content parts `[{ type: 'text', text }, { type: 'image_url', ... }]`.
   // Extract the plain text once so string helpers never crash with `o.match is not a function`.
@@ -1714,7 +1719,7 @@ function safelyParseToolArgs(raw) {
               : await executeTool(tc.name, args, {
                 signal,
                 ...(tc.name === 'video_render' ? { onProgress: (status) => onStatus?.(status) } : {}),
-                ...(executionCtx.conversationId || executionCtx.projectId ? { ctx: executionCtx } : {})
+                ...(executionCtx.conversationId || executionCtx.projectId || executionCtx.agentDelegationBudget ? { ctx: executionCtx } : {})
               })
             seenCalls.set(sig, result)
             return settleOne(i, tc, result)
@@ -1895,7 +1900,11 @@ function safelyParseToolArgs(raw) {
       // Any tool that produced a frame gets it shown to the model as an actual
       // image part — the only way a vision model can read it.
       const frames = modelCanSee
-        ? results.flatMap(r => (r?.images?.length ? r.images : r?.image ? [r.image] : []))
+        ? results.flatMap(r => {
+            if (r?.images?.length) return r.images
+            const frame = r?.image || r?.dataUrl || r?.data_url
+            return frame ? [frame] : []
+          })
         : []
       if (frames.length) {
         messages.push({

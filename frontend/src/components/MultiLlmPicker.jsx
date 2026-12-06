@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Layers, ChevronDown, X, Search } from 'lucide-react'
-import { DEFAULT_MAX_PARALLEL_MODELS, DEFAULT_ORCHESTRATION_MODE, ORCHESTRATION_MODES } from '../multiLlmOrchestrator'
+import { DEFAULT_MAX_CANDIDATE_MODELS, DEFAULT_MAX_DELEGATED_AGENTS, DEFAULT_MAX_PARALLEL_MODELS, DEFAULT_ORCHESTRATION_MODE, MAX_CANDIDATE_MODELS, ORCHESTRATION_MODES } from '../multiLlmOrchestrator'
 
 /**
  * MultiLlmPicker — Two-column Multi-Provider & Multi-LLM Orchestration popover.
@@ -17,6 +17,10 @@ export default function MultiLlmPicker({
   onChangeMode,
   maxParallelModels = DEFAULT_MAX_PARALLEL_MODELS,
   onChangeMaxParallelModels,
+  maxCandidates = DEFAULT_MAX_CANDIDATE_MODELS,
+  onChangeMaxCandidates,
+  adaptiveSimplePrompts = false,
+  onChangeAdaptiveSimplePrompts,
   disabled = false,
 }) {
   const [open, setOpen] = useState(false)
@@ -136,7 +140,7 @@ export default function MultiLlmPicker({
                 color: activeCount >= 2 ? 'var(--accent, #ff6b35)' : 'inherit',
                 fontWeight: 600,
               }}>
-                {activeCount} LLM{activeCount === 1 ? '' : 's'} · {providerCount} Provider{providerCount === 1 ? '' : 's'}
+                {activeCount} LLM{activeCount === 1 ? '' : 's'} · {providerCount} Provider{providerCount === 1 ? '' : 's'} · up to {maxCandidates} per turn
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -169,19 +173,43 @@ export default function MultiLlmPicker({
             {activeMode?.desc || 'Choose models to compare answers, then combine the strongest result.'}
           </div>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px' }}>
-            <span>Parallel models per provider</span>
-            <input
-              type="number"
-              min="0"
-              step="1"
-              value={maxParallelModels}
-              onChange={event => onChangeMaxParallelModels?.(Math.max(0, Math.floor(Number(event.target.value) || 0)))}
-              aria-label="Parallel models per provider, zero means unlimited"
-              style={{ width: '72px', padding: '4px 6px', borderRadius: '6px', border: '1px solid rgba(128,128,128,0.3)', background: 'transparent', color: 'inherit' }}
-            />
-            <span style={{ opacity: 0.7 }}>{maxParallelModels > 0 ? 'models' : 'Unlimited'}</span>
+          <div style={{ fontSize: '11px', lineHeight: 1.45, opacity: 0.72 }}>
+            When tools are enabled, every candidate can use them and spawn specialist agents. One lead runs first; reviewers then run with the lead’s findings. Delegation gets a fair share of the {DEFAULT_MAX_DELEGATED_AGENTS}-task default budget (at least one task per candidate), and child agents cannot delegate again. Models outside the team cap are shown as skipped.
+          </div>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '11px' }}>
+            <input type="checkbox" checked={adaptiveSimplePrompts} onChange={event => onChangeAdaptiveSimplePrompts?.(event.target.checked)} />
+            <span>Use the active model for simple prompts <span style={{ opacity: 0.7 }}>(skip multi-model review to save time and calls)</span></span>
           </label>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px' }}>
+              <span>Max models per turn</span>
+              <input
+                type="number"
+                min="2"
+                max={MAX_CANDIDATE_MODELS}
+                step="1"
+                value={maxCandidates}
+                onChange={event => onChangeMaxCandidates?.(Math.max(2, Math.min(MAX_CANDIDATE_MODELS, Math.floor(Number(event.target.value) || DEFAULT_MAX_CANDIDATE_MODELS))))}
+                aria-label="Maximum candidate models per orchestration turn"
+                style={{ width: '58px', padding: '4px 6px', borderRadius: '6px', border: '1px solid rgba(128,128,128,0.3)', background: 'transparent', color: 'inherit' }}
+              />
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px' }}>
+              <span>Parallel per provider</span>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={maxParallelModels}
+                onChange={event => onChangeMaxParallelModels?.(Math.max(0, Math.floor(Number(event.target.value) || 0)))}
+                aria-label="Parallel models per provider, zero means unlimited"
+                style={{ width: '58px', padding: '4px 6px', borderRadius: '6px', border: '1px solid rgba(128,128,128,0.3)', background: 'transparent', color: 'inherit' }}
+              />
+              <span style={{ opacity: 0.7 }}>{maxParallelModels > 0 ? 'models' : 'Unlimited'}</span>
+            </label>
+          </div>
 
           {/* Selected Chips */}
           {activeCount > 0 && (

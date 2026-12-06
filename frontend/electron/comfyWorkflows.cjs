@@ -404,6 +404,71 @@ function parseObjectInfo(objectInfo) {
   }
 }
 
+/**
+ * Build an audio graph for ComfyUI. Supports three modes:
+ *   - 'tts'   — external: route to ttsDaemon (Piper / MeloTTS / Fish Speech)
+ *   - 'music' — external: route to musicDaemon (MusicGen / Stable Audio Open)
+ *   - 'load'  — ComfyUI native LoadAudio → SaveAudio (needs ComfyUI-Audio custom nodes)
+ *
+ * ComfyUI CORE has no audio-generation nodes, so 'tts' and 'music' return
+ * external: true and let the daemon call the dedicated TTS/music daemons.
+ * Returns { graph, outputNodeId, external, mode, ... }.
+ */
+function buildAudioGraph(opts = {}) {
+  const mode = String(opts.mode || 'tts')
+  if (!['tts', 'music', 'load'].includes(mode)) {
+    throw new Error("audio mode must be 'tts', 'music', or 'load'")
+  }
+
+  // External modes — no ComfyUI graph; the daemon calls ttsDaemon/musicDaemon.
+  if (mode === 'tts' || mode === 'music') {
+    return {
+      graph: null,
+      outputNodeId: null,
+      external: true,
+      mode,
+      prompt: String(opts.prompt || ''),
+      voice: opts.voice || null,
+      duration: opts.duration || null,
+      seed: Number.isFinite(opts.seed) ? Math.max(0, Math.round(opts.seed)) : randomSeed(),
+    }
+  }
+
+  // 'load' mode — ComfyUI native LoadAudio → SaveAudio graph.
+  const graph = {
+    '1': { class_type: 'LoadAudio', inputs: { audio: opts.audioFile || '' } },
+    '2': {
+      class_type: 'SaveAudio',
+      inputs: { audio: ['1', 0], filename_prefix: 'yogatik_audio' },
+    },
+  }
+
+  return { graph, outputNodeId: '2', external: false, mode }
+}
+
+/**
+ * Build an animation graph that pairs a generated video with an audio track.
+ *
+ * ComfyUI core cannot mux video+audio into MP4 without the VideoHelperSuite
+ * custom node, which is not assumed to be installed. So this returns
+ * external: true and lets the daemon mux via mp4-muxer (pure JS, already a
+ * dependency) or ffmpeg if available.
+ *
+ * Returns { graph, outputNodeId, external, videoFile, audioFile }.
+ */
+function buildAnimationGraph(opts = {}) {
+  const { videoFile, audioFile } = opts
+  if (!videoFile) throw new Error('videoFile is required for animation graph')
+
+  return {
+    graph: null,
+    outputNodeId: null,
+    external: true,
+    videoFile,
+    audioFile: audioFile || null,
+  }
+}
+
 module.exports = {
   DEFAULTS,
   ANIME_PRESETS,
@@ -413,6 +478,8 @@ module.exports = {
   buildWanTextToVideoGraph,
   buildMp4MuxGraph,
   buildAnimeTxt2ImgGraph,
+  buildAudioGraph,
+  buildAnimationGraph,
   parseObjectInfo,
   randomSeed,
 }

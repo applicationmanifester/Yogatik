@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '41.0.0'
+export const APP_VERSION = '42.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 41.0.0 — Synchronized Platform Release'
+export const APP_CODENAME = 'Yogatik 42.0.0 — Agentic Multi-LLM Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,21 +23,23 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
-    "version": "41.0.0",
-    "title": "Yogatik 41.0.0: Synchronized Platform Release",
+    "version": "42.0.0",
+    "title": "Yogatik 42.0.0: Agentic Multi-LLM Release",
     "date": "December 6, 2026",
-    "codename": "Synchronized Platform Release",
+    "codename": "Agentic Multi-LLM Release",
     "isLatest": true,
     "highlights": [
-      ["Cross-Platform Version Sync", "Align web, desktop, standalone browser, Android, and iOS release metadata and downloads at 41.0.0."],
-      ["Release Downloads", "Publish platform download links against the v41.0.0 release."]
+      ["Bounded Agent Delegation", "Let each selected model use tools and delegate specialist work with a shared per-turn budget and recursion guard."],
+      ["Multi-Model Coordination", "Share lead-model evidence with reviewers and show per-model progress, results, and failures."],
+      ["Cross-Platform Release", "Synchronize web, desktop, browser, Android, and iOS metadata and downloads at 42.0.0."]
     ],
     "sections": [
       {
-        "category": "Release",
+        "category": "Orchestration & Release",
         "items": [
-          { "title": "Synchronized Platform Builds", "description": "Align the web app, desktop app, browser app, Android, and iOS release versions at 41.0.0." },
-          { "title": "Updated Download Pages", "description": "Point platform downloads and version labels to the v41.0.0 release." }
+          { "title": "Tool-Enabled Model Runs", "description": "Selected candidates can use tools and bounded specialist agents when tools are enabled." },
+          { "title": "Synchronized Platform Builds", "description": "Align web, desktop, browser, Android, and iOS version metadata at 42.0.0." },
+          { "title": "Updated Download Pages", "description": "Point platform downloads and version labels to the v42.0.0 release." }
         ]
       }
     ]
