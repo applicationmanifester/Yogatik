@@ -23,6 +23,17 @@ const { writeFileAtomic } = require('./fsCore.cjs')
 // preload's __TAURI__.core.invoke('fs_write', ...) actually reaches disk.
 registerFsBridge()
 
+let _ollamaReg = null
+let _comfyReg = null
+let _diffusionReg = null
+let _musicReg = null
+let _ttsReg = null
+let _castReg = null
+let _torrentReg = null
+let _videoStudioReg = null
+let _movieReg = null
+let _toolWindowsReg = null
+
 // ── Register optional daemon IPC handlers ───────────────────────────────
 // Lazy-loads ComfyUI, Music, and TTS daemon modules and registers their
 // ipcMain.handle channels. Uses a getWindow callback so handlers work
@@ -140,16 +151,7 @@ const windowState = require('./windowState.cjs')
 // These are NOT required at top level so cold start stays fast and memory
 // stays low until the user actually opens a companion window, starts Ollama,
 // ComfyUI, music, TTS, cast, torrent, video studio, or tool windows.
-let _ollamaReg = null
-let _comfyReg = null
-let _diffusionReg = null
-let _musicReg = null
-let _ttsReg = null
-let _castReg = null
-let _torrentReg = null
-let _videoStudioReg = null
-let _movieReg = null
-let _toolWindowsReg = null
+// (Registry variables declared near top of file before registerDaemonIpc().)
 
 function getOllamaReg() {
   if (!_ollamaReg) _ollamaReg = require('./ollamaDaemon.cjs')
