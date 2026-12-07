@@ -239,6 +239,9 @@ function animationVisualQualityNote(scenes) {
     const backend = providers.includes('fal') ? 'Paid Fal Kling video generation' : 'Locally installed motion generation'
     return `Scenes with motion clips use generated footage plates from ${backend}; long generated scenes chain short clips, using each previous final frame as the next reference when reference-conditioned image-to-video is available. User-supplied short source clips hold their final frame unless looping is enabled. Other character/environment animation is illustrated on Canvas. Character consistency, action fidelity and image quality depend on the selected model and supplied references.`
   }
+  if (scenes.some(scene => scene?._generatedIllustrationPlate)) {
+    return 'This render uses generated keyframe illustration plates with smooth Ken Burns camera motion because no temporal video model was available. Realistic moving characters require a compatible temporal video workflow.'
+  }
   if (scenes.some(scene => scene?._generatedEnvironmentPlate)) {
     return 'This render uses generated environment plates with illustrated, animated Canvas characters because no temporal video model was available. Generated backdrops add location detail, while character motion and appearance remain stylized. Realistic moving characters require a compatible temporal video workflow.'
   }
@@ -475,7 +478,7 @@ async function decodeMotionFrame(scene, timeSec) {
 }
 
 /** Turn a generated clip's final decoded frame into a reference for the next shot. */
-async function extractMotionReference(videoUrl) {
+async function extractMotionReference(videoUrl, sourceFps = 24) {
   if (!videoUrl || typeof document === 'undefined') return null
   const video = document.createElement('video')
   let temporaryUrl = null
@@ -506,7 +509,8 @@ async function extractMotionReference(videoUrl) {
       await loadSource(temporaryUrl)
     }
     if (!Number.isFinite(video.duration) || video.duration <= 0) return null
-    const end = Math.max(0, video.duration - 1 / 24)
+    const frameStep = 1 / Math.max(1, Number(sourceFps) || 24)
+    const end = Math.max(0, video.duration - frameStep)
     if (Math.abs(video.currentTime - end) > 1e-4) {
       await new Promise((resolve, reject) => {
         video.onseeked = resolve
@@ -1255,24 +1259,38 @@ export const videoRenderTool = {
                 if (still.display_url?.startsWith('blob:')) URL.revokeObjectURL(still.display_url)
               }
 
-              // If only image generation is available, retain a location-only
-              // plate behind the animated Canvas cast instead of a flat preset.
+              // If only image generation is available, generate a full keyframe
+              // illustration plate (with Ken Burns motion) or a background-only
+              // plate behind animated Canvas actors when requested.
               if (!generated.success && !signal?.aborted && motionProvider !== 'fal' && status?.running && status.checkpoints?.length && !scene.image_url) {
-                const environmentPrompt = [
-                  'Create a detailed cinematic environment background plate only. No people, characters, animals, text, signs, or logos.',
-                  animationStylePrompt(scene.style || args.style),
-                  scene.environment ? `Setting: ${scene.environment}.` : '',
-                  scene.motion_prompt ? `Use this story context only to guide the location mood and environmental details; do not depict its characters or actions: ${scene.motion_prompt}.` : '',
-                  scene.camera ? `Composition: ${scene.camera}.` : 'Wide establishing composition with clear foreground, middle distance, and background.',
-                  scene.lighting ? `Lighting: ${scene.lighting}.` : '',
-                  (scene.style || args.style) ? `Art direction: ${scene.style || args.style}.` : 'Natural cinematic color, coherent perspective, believable materials and fine environmental detail.',
-                ].filter(Boolean).join(' ')
+                const wantsBackgroundOnly = (scene.plate_mode || args.plate_mode) === 'background_only'
+                const sceneStyle = scene.style || args.style
                 const plateSize = localPlateSize(args.width, args.height, status.runtime)
-                const environmentStill = await localImageGenTool.execute({ prompt: environmentPrompt, ...plateSize })
-                if (environmentStill.success && environmentStill.display_url && !signal?.aborted) {
-                  environmentPlateUrl = environmentStill.display_url
-                } else if (environmentStill.display_url?.startsWith('blob:')) {
-                  URL.revokeObjectURL(environmentStill.display_url)
+                const platePrompt = wantsBackgroundOnly
+                  ? [
+                    'Create a detailed cinematic environment background plate only. No people, characters, animals, text, signs, or logos.',
+                    animationStylePrompt(sceneStyle),
+                    scene.environment ? `Setting: ${scene.environment}.` : '',
+                    scene.motion_prompt ? `Use this story context only to guide the location mood and environmental details; do not depict its characters or actions: ${scene.motion_prompt}.` : '',
+                    scene.camera ? `Composition: ${scene.camera}.` : 'Wide establishing composition with clear foreground, middle distance, and background.',
+                    scene.lighting ? `Lighting: ${scene.lighting}.` : '',
+                    sceneStyle ? `Art direction: ${sceneStyle}.` : 'Natural cinematic color, coherent perspective, believable materials and fine environmental detail.',
+                  ].filter(Boolean).join(' ')
+                  : prompt
+                const keyframeStill = await localImageGenTool.execute({
+                  prompt: platePrompt,
+                  ...plateSize,
+                  ...(sceneStyle === 'anime' ? { anime_preset: args.anime_preset || 'anime_modern' } : {}),
+                })
+                if (keyframeStill.success && keyframeStill.display_url && !signal?.aborted) {
+                  environmentPlateUrl = keyframeStill.display_url
+                  if (!wantsBackgroundOnly) {
+                    scene._generatedIllustrationPlate = true
+                    scene.motion_clip_overlay = false
+                    scene.motion = scene.motion || ['in', 'out', 'left', 'right'][index % 4]
+                  }
+                } else if (keyframeStill.display_url?.startsWith('blob:')) {
+                  URL.revokeObjectURL(keyframeStill.display_url)
                 }
               }
             } catch (error) {
@@ -1284,7 +1302,7 @@ export const videoRenderTool = {
               break
             }
             if (generated.reference_conditioned && generated.video_url) {
-              const nextReference = await extractMotionReference(generated.video_url)
+              const nextReference = await extractMotionReference(generated.video_url, generated.fps || clipFps)
               if (nextReference) {
                 const previousReferences = new Set(continuityKeys.map(key => continuityImages.get(key)).filter(Boolean))
                 if (castKey) {

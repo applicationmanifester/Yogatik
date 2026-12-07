@@ -1,177 +1,498 @@
 // ============================================================================
-// Yogatik Animation Studio — Timeline Component
-// Keyframe timeline editor with layer rows, playhead, and clip editing
+// Yogatik Animation Studio — Virtualized timeline for long-form projects
 // ============================================================================
 
-import { useState, useRef, useCallback, useEffect } from 'react';
-import { Minus, Plus, ScanLine } from 'lucide-react';
+import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
+import { Diamond, Minus, Plus, ScanLine } from 'lucide-react';
 
 const ROW_HEIGHT = 44;
-const HEADER_HEIGHT = 44;
-const LEFT_GUTTER = 40;
-const MIN_ZOOM = 24;
+const AUDIO_ROW_HEIGHT = 34;
+const HEADER_HEIGHT = 36;
+const LEFT_GUTTER = 148;
+const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 320;
 
-export default function Timeline({ project, onUpdate, selectedLayerId, onSelectLayer, currentTime = 0, onSeek }) {
+function getTimelinePalette(canvas) {
+  const host = canvas?.closest('.animation-studio') || document.documentElement;
+  const styles = typeof window !== 'undefined' && host ? window.getComputedStyle(host) : null;
+  const theme = document.documentElement.getAttribute('data-theme') || document.body.getAttribute('data-theme');
+  const isLight = theme === 'light';
+  const isContrast = theme === 'contrast';
+
+  if (isContrast) {
+    return {
+      bg: '#000000',
+      gutterBg: '#080808',
+      headerBg: '#101010',
+      rowAlt: '#0a0a0a',
+      rowSelected: 'rgba(255, 255, 0, 0.14)',
+      gridMajor: '#555555',
+      gridMinor: '#2a2a2a',
+      border: '#ffffff',
+      text: '#ffffff',
+      muted: '#e5e5e5',
+      accent: '#ffff00',
+      keyframeFill: '#ffff00',
+      keyframeActive: '#00ffff',
+      keyframeStroke: '#000000',
+      audioTint: '#38bdf8',
+      fontSans: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      fontMono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    };
+  }
+
+  if (isLight) {
+    return {
+      bg: '#f8fafc',
+      gutterBg: '#f1f5f9',
+      headerBg: '#eef2f7',
+      rowAlt: '#f3f6fb',
+      rowSelected: 'rgba(224, 79, 24, 0.08)',
+      gridMajor: '#cbd5e1',
+      gridMinor: '#e2e8f0',
+      border: '#cbd5e1',
+      text: '#0f172a',
+      muted: '#64748b',
+      accent: styles?.getPropertyValue('--as-accent')?.trim() || '#e04f18',
+      keyframeFill: '#ffffff',
+      keyframeActive: '#e04f18',
+      keyframeStroke: '#0f172a',
+      audioTint: '#0d9488',
+      fontSans: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      fontMono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    };
+  }
+
+  return {
+    bg: '#0a0f1c',
+    gutterBg: '#101728',
+    headerBg: '#131c31',
+    rowAlt: '#0d1424',
+    rowSelected: 'rgba(255, 107, 53, 0.11)',
+    gridMajor: 'rgba(148, 163, 184, 0.22)',
+    gridMinor: 'rgba(148, 163, 184, 0.09)',
+    border: 'rgba(148, 163, 184, 0.2)',
+    text: '#e8edf7',
+    muted: '#8b9bb4',
+    accent: styles?.getPropertyValue('--as-accent')?.trim() || '#ff6b35',
+    keyframeFill: '#f8fafc',
+    keyframeActive: '#ff6b35',
+    keyframeStroke: '#0a0f1c',
+    audioTint: '#2dd4bf',
+    fontSans: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    fontMono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+  };
+}
+
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  if (w <= 0 || h <= 0) return;
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+export default function Timeline({ project, onUpdate, selectedLayerId, onSelectLayer, currentTime = 0, onSeek, onAddKeyframeAtPlayhead }) {
   const [isDragging, setIsDragging] = useState(false);
   const [zoom, setZoom] = useState(100);
+  const [scrollLeft, setScrollLeft] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState(800);
+  const [themeRevision, setThemeRevision] = useState(0);
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const pendingClickRef = useRef(null);
-
   const pxPerSecond = zoom;
+  const audioTracks = useMemo(() => project.audioTracks || [], [project.audioTracks]);
+  const totalLayerHeight = Math.max(ROW_HEIGHT, project.layers.length * ROW_HEIGHT);
+  const totalAudioHeight = audioTracks.length * AUDIO_ROW_HEIGHT;
+  const contentWidth = Math.max(viewportWidth, Math.ceil(project.duration * pxPerSecond + LEFT_GUTTER + 32));
+  const contentHeight = Math.max(HEADER_HEIGHT + ROW_HEIGHT, HEADER_HEIGHT + totalLayerHeight + totalAudioHeight);
 
-  // Draw timeline grid and keyframes
   const drawTimeline = useCallback(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const scroller = containerRef.current;
+    if (!canvas || !scroller) return;
+
+    const palette = getTimelinePalette(canvas);
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const width = Math.max(1, scroller.clientWidth);
+    const height = Math.max(HEADER_HEIGHT + ROW_HEIGHT, contentHeight);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
     const ctx = canvas.getContext('2d');
-    const width = Math.max(containerRef.current?.clientWidth || 0, Math.ceil(project.duration * pxPerSecond + LEFT_GUTTER));
-    const height = Math.max(HEADER_HEIGHT + ROW_HEIGHT, project.layers.length * ROW_HEIGHT + HEADER_HEIGHT);
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const left = scroller.scrollLeft;
+    const right = left + width;
 
-    canvas.width = width;
-    canvas.height = height;
-
-    // Background
-    ctx.fillStyle = '#0f172a';
+    // Base surface
+    ctx.fillStyle = palette.bg;
     ctx.fillRect(0, 0, width, height);
 
-    // Header
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(0, 0, width, HEADER_HEIGHT);
-
-    // Time ruler
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '12px Inter';
-    ctx.textAlign = 'center';
-    const labelStep = Math.max(1, Math.ceil(48 / pxPerSecond));
-    for (let i = 0; i <= project.duration; i++) {
-      const x = i * pxPerSecond;
-      if (i % labelStep === 0 || i === project.duration) ctx.fillText(`${i}s`, x + LEFT_GUTTER, HEADER_HEIGHT / 2 + 4);
-      ctx.beginPath();
-      ctx.moveTo(x + LEFT_GUTTER, HEADER_HEIGHT);
-      ctx.lineTo(x + LEFT_GUTTER, height);
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-
-    // Layer rows
+    // Alternating rows + selection highlight across track area
     project.layers.forEach((layer, index) => {
       const y = HEADER_HEIGHT + index * ROW_HEIGHT;
-      ctx.fillStyle = layer.locked ? '#475569' : layer.visible ? '#ffffff' : '#64748b';
-      ctx.font = '13px Inter';
-      ctx.textAlign = 'left';
-      ctx.fillText(layer.name, 48, y + ROW_HEIGHT / 2 + 5);
+      if (selectedLayerId === layer.id) {
+        ctx.fillStyle = palette.rowSelected;
+        ctx.fillRect(LEFT_GUTTER, y, width - LEFT_GUTTER, ROW_HEIGHT);
+      } else if (index % 2 === 1) {
+        ctx.fillStyle = palette.rowAlt;
+        ctx.fillRect(LEFT_GUTTER, y, width - LEFT_GUTTER, ROW_HEIGHT);
+      }
+      ctx.strokeStyle = palette.gridMinor;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, y + ROW_HEIGHT - 0.5);
+      ctx.lineTo(width, y + ROW_HEIGHT - 0.5);
+      ctx.stroke();
+    });
 
-      // Layer bar
-      const barStart = (layer.startTime || 0) * pxPerSecond + LEFT_GUTTER;
-      const barWidth = ((layer.endTime || project.duration) - (layer.startTime || 0)) * pxPerSecond;
-      ctx.fillStyle = layer.color || '#ff6b35';
-      ctx.globalAlpha = layer.visible ? 0.8 : 0.3;
-      ctx.fillRect(barStart, y + 8, barWidth, ROW_HEIGHT - 16);
-      ctx.globalAlpha = 1;
+    audioTracks.forEach((track, idx) => {
+      const y = HEADER_HEIGHT + totalLayerHeight + idx * AUDIO_ROW_HEIGHT;
+      ctx.fillStyle = idx % 2 === 0 ? palette.rowAlt : palette.bg;
+      ctx.fillRect(LEFT_GUTTER, y, width - LEFT_GUTTER, AUDIO_ROW_HEIGHT);
+      ctx.strokeStyle = palette.gridMinor;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, y + AUDIO_ROW_HEIGHT - 0.5);
+      ctx.lineTo(width, y + AUDIO_ROW_HEIGHT - 0.5);
+      ctx.stroke();
+    });
 
-      // Keyframes
-      layer.keyframes.forEach((kf) => {
-        const kx = kf.time * pxPerSecond + LEFT_GUTTER;
-        ctx.fillStyle = selectedLayerId === layer.id ? '#6366f1' : '#f8fafc';
+    // Ruler header background
+    ctx.fillStyle = palette.headerBg;
+    ctx.fillRect(0, 0, width, HEADER_HEIGHT);
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, HEADER_HEIGHT - 0.5);
+    ctx.lineTo(width, HEADER_HEIGHT - 0.5);
+    ctx.stroke();
+
+    // Vertical time ticks & ruler labels
+    const labelStep = Math.max(1, Math.ceil(64 / pxPerSecond));
+    const firstSecond = Math.max(0, Math.floor((left - LEFT_GUTTER) / pxPerSecond / labelStep) * labelStep);
+    const lastSecond = Math.min(project.duration, Math.ceil((right - LEFT_GUTTER) / pxPerSecond));
+    const minorDivisions = pxPerSecond >= 80 ? 4 : pxPerSecond >= 35 ? 2 : 1;
+
+    ctx.font = `600 10.5px ${palette.fontMono}`;
+    ctx.textAlign = 'center';
+    for (let second = firstSecond; second <= lastSecond; second += labelStep) {
+      const x = second * pxPerSecond + LEFT_GUTTER - left;
+      if (x >= LEFT_GUTTER - 2) {
+        // Major tick in ruler
+        ctx.strokeStyle = palette.gridMajor;
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.arc(kx, y + ROW_HEIGHT / 2, 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 2;
+        ctx.moveTo(x + 0.5, HEADER_HEIGHT - 10);
+        ctx.lineTo(x + 0.5, height);
         ctx.stroke();
+
+        ctx.fillStyle = palette.muted;
+        ctx.fillText(formatRuler(second), Math.max(LEFT_GUTTER + 14, x), 16);
+      }
+
+      if (minorDivisions > 1 && second < project.duration) {
+        for (let sub = 1; sub < minorDivisions; sub += 1) {
+          const subTime = second + (labelStep * sub) / minorDivisions;
+          if (subTime > project.duration) break;
+          const sx = subTime * pxPerSecond + LEFT_GUTTER - left;
+          if (sx < LEFT_GUTTER) continue;
+          ctx.strokeStyle = palette.gridMinor;
+          ctx.beginPath();
+          ctx.moveTo(sx + 0.5, HEADER_HEIGHT - 5);
+          ctx.lineTo(sx + 0.5, height);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Track bars & keyframes
+    project.layers.forEach((layer, index) => {
+      const y = HEADER_HEIGHT + index * ROW_HEIGHT;
+      const start = Number(layer.startTime) || 0;
+      const end = Number.isFinite(Number(layer.endTime)) ? Number(layer.endTime) : project.duration;
+      const barStart = start * pxPerSecond + LEFT_GUTTER - left;
+      const barEnd = end * pxPerSecond + LEFT_GUTTER - left;
+
+      if (barEnd >= LEFT_GUTTER && barStart <= width) {
+        const clampedStart = Math.max(LEFT_GUTTER + 2, barStart);
+        const clampedEnd = Math.min(width - 2, barEnd);
+        const barW = Math.max(4, clampedEnd - clampedStart);
+        const barColor = layer.color || '#ff6b35';
+
+        ctx.save();
+        ctx.globalAlpha = layer.visible ? (selectedLayerId === layer.id ? 0.34 : 0.22) : 0.09;
+        ctx.fillStyle = barColor;
+        drawRoundedRect(ctx, clampedStart, y + 7, barW, ROW_HEIGHT - 14, 6);
+        ctx.fill();
+        ctx.globalAlpha = layer.visible ? 0.72 : 0.28;
+        ctx.strokeStyle = barColor;
+        ctx.lineWidth = selectedLayerId === layer.id ? 1.5 : 1;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      layer.keyframes.forEach((kf) => {
+        const x = kf.time * pxPerSecond + LEFT_GUTTER - left;
+        if (x < LEFT_GUTTER - 8 || x > width + 8) return;
+        const cy = y + ROW_HEIGHT / 2;
+        const isAtPlayhead = Math.abs(kf.time - currentTime) < 0.08;
+        const size = isAtPlayhead ? 6 : 5;
+
+        ctx.save();
+        ctx.translate(x, cy);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = isAtPlayhead || selectedLayerId === layer.id ? palette.keyframeActive : palette.keyframeFill;
+        ctx.fillRect(-size, -size, size * 2, size * 2);
+        ctx.strokeStyle = palette.keyframeStroke;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(-size, -size, size * 2, size * 2);
+        ctx.restore();
       });
     });
 
-    // Playhead
-    if (currentTime >= 0) {
-      const x = currentTime * pxPerSecond + LEFT_GUTTER;
-      ctx.strokeStyle = '#ff6b35';
-      ctx.lineWidth = 3;
+    // Audio track lane bars
+    audioTracks.forEach((track, idx) => {
+      const y = HEADER_HEIGHT + totalLayerHeight + idx * AUDIO_ROW_HEIGHT;
+      const start = Math.max(0, Number(track.startTime) || 0);
+      const end = track.loop ? project.duration : Math.min(project.duration, start + Math.max(1.5, Math.min(12, project.duration - start)));
+      const barStart = start * pxPerSecond + LEFT_GUTTER - left;
+      const barEnd = end * pxPerSecond + LEFT_GUTTER - left;
+      if (barEnd >= LEFT_GUTTER && barStart <= width) {
+        const clampedStart = Math.max(LEFT_GUTTER + 2, barStart);
+        const clampedEnd = Math.min(width - 2, barEnd);
+        const barW = Math.max(6, clampedEnd - clampedStart);
+        ctx.save();
+        ctx.globalAlpha = 0.22;
+        ctx.fillStyle = palette.audioTint;
+        drawRoundedRect(ctx, clampedStart, y + 6, barW, AUDIO_ROW_HEIGHT - 12, 5);
+        ctx.fill();
+        ctx.globalAlpha = 0.7;
+        ctx.strokeStyle = palette.audioTint;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
+      }
+    });
+
+    // Sticky Left Gutter (drawn over horizontal track content so names never collide!)
+    ctx.fillStyle = palette.gutterBg;
+    ctx.fillRect(0, HEADER_HEIGHT, LEFT_GUTTER, height - HEADER_HEIGHT);
+    ctx.fillStyle = palette.headerBg;
+    ctx.fillRect(0, 0, LEFT_GUTTER, HEADER_HEIGHT);
+
+    // Gutter label
+    ctx.fillStyle = palette.muted;
+    ctx.font = `700 10px ${palette.fontSans}`;
+    ctx.textAlign = 'left';
+    ctx.fillText('TRACKS', 12, HEADER_HEIGHT / 2 + 4);
+
+    // Gutter border
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(LEFT_GUTTER - 0.5, 0);
+    ctx.lineTo(LEFT_GUTTER - 0.5, height);
+    ctx.stroke();
+
+    // Layer labels inside gutter
+    project.layers.forEach((layer, index) => {
+      const y = HEADER_HEIGHT + index * ROW_HEIGHT;
+      if (selectedLayerId === layer.id) {
+        ctx.fillStyle = palette.rowSelected;
+        ctx.fillRect(0, y, LEFT_GUTTER - 1, ROW_HEIGHT - 1);
+      }
+      // Color swatch dot
+      ctx.fillStyle = layer.color || '#ff6b35';
+      ctx.globalAlpha = layer.visible ? 1 : 0.35;
+      drawRoundedRect(ctx, 12, y + ROW_HEIGHT / 2 - 5, 10, 10, 3);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Layer name
+      ctx.fillStyle = layer.locked ? palette.muted : layer.visible ? palette.text : palette.muted;
+      ctx.font = `${selectedLayerId === layer.id ? '650' : '500'} 12px ${palette.fontSans}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(layer.name || 'Layer', 28, y + ROW_HEIGHT / 2 + 4, LEFT_GUTTER - 62);
+
+      // Keyframe count badge
+      ctx.fillStyle = palette.muted;
+      ctx.font = `600 10px ${palette.fontMono}`;
+      ctx.textAlign = 'right';
+      ctx.fillText(`${layer.keyframes.length}k`, LEFT_GUTTER - 10, y + ROW_HEIGHT / 2 + 4);
+
+      ctx.strokeStyle = palette.gridMinor;
       ctx.beginPath();
-      ctx.moveTo(x, HEADER_HEIGHT);
-      ctx.lineTo(x, height);
+      ctx.moveTo(0, y + ROW_HEIGHT - 0.5);
+      ctx.lineTo(LEFT_GUTTER, y + ROW_HEIGHT - 0.5);
       ctx.stroke();
+    });
+
+    // Audio track labels inside gutter
+    audioTracks.forEach((track, idx) => {
+      const y = HEADER_HEIGHT + totalLayerHeight + idx * AUDIO_ROW_HEIGHT;
+      ctx.fillStyle = palette.audioTint;
+      drawRoundedRect(ctx, 12, y + AUDIO_ROW_HEIGHT / 2 - 4, 8, 8, 2);
+      ctx.fill();
+
+      ctx.fillStyle = palette.muted;
+      ctx.font = `500 11px ${palette.fontSans}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(track.name || 'Audio', 26, y + AUDIO_ROW_HEIGHT / 2 + 4, LEFT_GUTTER - 36);
+
+      ctx.strokeStyle = palette.gridMinor;
+      ctx.beginPath();
+      ctx.moveTo(0, y + AUDIO_ROW_HEIGHT - 0.5);
+      ctx.lineTo(LEFT_GUTTER, y + AUDIO_ROW_HEIGHT - 0.5);
+      ctx.stroke();
+    });
+
+    // Playhead line + cap
+    const playheadX = currentTime * pxPerSecond + LEFT_GUTTER - left;
+    if (playheadX >= LEFT_GUTTER - 1 && playheadX <= width + 6) {
+      ctx.save();
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(playheadX, HEADER_HEIGHT - 4);
+      ctx.lineTo(playheadX, height);
+      ctx.stroke();
+
+      // Scrubber cap in ruler
+      ctx.fillStyle = palette.accent;
+      ctx.beginPath();
+      ctx.moveTo(playheadX - 6, 4);
+      ctx.lineTo(playheadX + 6, 4);
+      ctx.lineTo(playheadX + 6, 12);
+      ctx.lineTo(playheadX, 19);
+      ctx.lineTo(playheadX - 6, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
-  }, [project, selectedLayerId, currentTime, pxPerSecond]);
+  }, [audioTracks, contentHeight, currentTime, project, pxPerSecond, selectedLayerId, totalLayerHeight]);
+
+  useEffect(() => { drawTimeline(); }, [drawTimeline, scrollLeft, viewportWidth, themeRevision]);
 
   useEffect(() => {
-    drawTimeline()
-    const node = containerRef.current
-    if (!node || typeof ResizeObserver === 'undefined') return undefined
-    const observer = new ResizeObserver(drawTimeline)
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [drawTimeline])
+    const observer = new MutationObserver(() => setThemeRevision(v => v + 1));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    observer.observe(document.body, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
 
-  // Handle mouse events for adding keyframes
-  const handleMouseDown = useCallback((e) => {
-    const rect = canvasRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    pendingClickRef.current = { clientX: e.clientX, clientY: e.clientY, x, y }
-    const time = Math.max(0, Math.min(project.duration, (x - LEFT_GUTTER) / pxPerSecond))
-    onSeek?.(time)
-    setIsDragging(true);
-  }, [project.duration, pxPerSecond, onSeek]);
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!node || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => {
+      setViewportWidth(node.clientWidth || 800);
+      drawTimeline();
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [drawTimeline]);
 
-  const handleMouseMove = useCallback((e) => {
-    if (!isDragging) return;
+  const getTimeAt = useCallback((clientX) => {
+    const rect = containerRef.current.getBoundingClientRect();
+    const x = clientX - rect.left + containerRef.current.scrollLeft;
+    return Math.max(0, Math.min(project.duration, (x - LEFT_GUTTER) / pxPerSecond));
+  }, [project.duration, pxPerSecond]);
+
+  const handleMouseDown = useCallback((event) => {
     const rect = canvasRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const time = Math.max(0, Math.min(project.duration, (x - LEFT_GUTTER) / pxPerSecond));
-    onSeek?.(time)
-  }, [isDragging, pxPerSecond, project.duration, onSeek]);
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    pendingClickRef.current = { clientX: event.clientX, clientY: event.clientY, x, y };
+    if (x >= LEFT_GUTTER) {
+      onSeek?.(getTimeAt(event.clientX));
+      setIsDragging(true);
+    } else if (y > HEADER_HEIGHT && y <= HEADER_HEIGHT + totalLayerHeight) {
+      const layerIndex = Math.floor((y - HEADER_HEIGHT) / ROW_HEIGHT);
+      const layer = project.layers[layerIndex];
+      if (layer) onSelectLayer(layer.id);
+    }
+  }, [getTimeAt, onSeek, onSelectLayer, project.layers, totalLayerHeight]);
+
+  const handleMouseMove = useCallback((event) => {
+    if (isDragging) onSeek?.(getTimeAt(event.clientX));
+  }, [getTimeAt, isDragging, onSeek]);
 
   const handleMouseUp = useCallback((event) => {
-    const start = pendingClickRef.current
-    pendingClickRef.current = null
-    const point = event?.changedTouches?.[0] || event
-    if (start && point && Math.hypot(point.clientX - start.clientX, point.clientY - start.clientY) < 5 && start.y > HEADER_HEIGHT && start.x > LEFT_GUTTER) {
-      const layerIndex = Math.floor((start.y - HEADER_HEIGHT) / ROW_HEIGHT)
-      const layer = project.layers[layerIndex]
+    const start = pendingClickRef.current;
+    pendingClickRef.current = null;
+    const point = event?.changedTouches?.[0] || event;
+    if (
+      start &&
+      point &&
+      Math.hypot(point.clientX - start.clientX, point.clientY - start.clientY) < 5 &&
+      start.y > HEADER_HEIGHT &&
+      start.y <= HEADER_HEIGHT + totalLayerHeight &&
+      start.x >= LEFT_GUTTER
+    ) {
+      const layerIndex = Math.floor((start.y - HEADER_HEIGHT) / ROW_HEIGHT);
+      const layer = project.layers[layerIndex];
       if (layer) {
-        onSelectLayer(layer.id)
-        const time = Math.max(0, Math.min(project.duration, (start.x - LEFT_GUTTER) / pxPerSecond))
-        const existingIdx = layer.keyframes.findIndex((kf) => Math.abs(kf.time - time) < 0.1)
+        onSelectLayer(layer.id);
+        const time = getTimeAt(start.clientX);
+        const existingIdx = layer.keyframes.findIndex(kf => Math.abs(kf.time - time) < Math.max(0.01, 6 / pxPerSecond));
         const keyframes = existingIdx >= 0
           ? layer.keyframes.filter((_, index) => index !== existingIdx)
-          : [...layer.keyframes, { time, value: { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0 }, easing: 'easeInOut' }].sort((a, b) => a.time - b.time)
-        onUpdate({ ...project, layers: project.layers.map((item) => item.id === layer.id ? { ...item, keyframes } : item), updatedAt: Date.now() })
+          : [...layer.keyframes, { time, value: { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0 }, easing: 'easeInOut' }].sort((a, b) => a.time - b.time);
+        onUpdate({ ...project, layers: project.layers.map(item => item.id === layer.id ? { ...item, keyframes } : item), updatedAt: Date.now() });
       }
     }
     setIsDragging(false);
-  }, [project, pxPerSecond, onUpdate, onSelectLayer]);
+  }, [getTimeAt, onUpdate, onSelectLayer, project, pxPerSecond, totalLayerHeight]);
 
   return (
     <section className="animation-panel animation-timeline">
       <div className="animation-panel__heading animation-timeline__heading">
-        <span className="animation-timeline__title">TIMELINE <span>{project.duration}s <i>·</i> {project.fps} fps</span></span>
+        <span className="animation-timeline__title">
+          TIMELINE
+          <span className="animation-timeline__badge">{formatRuler(project.duration)} <i>·</i> {project.fps} fps</span>
+          <span className="animation-timeline__hint">Click row to add/remove keyframe · Drag ruler to scrub</span>
+        </span>
         <div className="animation-timeline__tools" aria-label="Timeline zoom controls">
-          <button type="button" onClick={() => setZoom(value => Math.max(MIN_ZOOM, Math.round(value / 1.25)))} title="Zoom out" aria-label="Zoom out timeline" disabled={zoom <= MIN_ZOOM}><Minus size={14} /></button>
-          <span>{Math.round(zoom)} px/s</span>
-          <button type="button" onClick={() => setZoom(value => Math.min(MAX_ZOOM, Math.round(value * 1.25)))} title="Zoom in" aria-label="Zoom in timeline" disabled={zoom >= MAX_ZOOM}><Plus size={14} /></button>
+          {onAddKeyframeAtPlayhead && (
+            <button type="button" className="animation-timeline__kf-btn" onClick={onAddKeyframeAtPlayhead} title="Add keyframe at playhead for selected layer" disabled={!selectedLayerId}>
+              <Diamond size={12} /> <span>Keyframe</span>
+            </button>
+          )}
+          <button type="button" onClick={() => setZoom(value => Math.max(MIN_ZOOM, value / 1.25))} title="Zoom out" aria-label="Zoom out timeline" disabled={zoom <= MIN_ZOOM}><Minus size={14} /></button>
+          <span>{zoom >= 1 ? `${Math.round(zoom)} px/s` : `${zoom.toFixed(1)} px/s`}</span>
+          <button type="button" onClick={() => setZoom(value => Math.min(MAX_ZOOM, value * 1.25))} title="Zoom in" aria-label="Zoom in timeline" disabled={zoom >= MAX_ZOOM}><Plus size={14} /></button>
           <button type="button" onClick={() => {
-            const available = Math.max(1, (containerRef.current?.clientWidth || 800) - LEFT_GUTTER - 16);
-            setZoom(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.floor(available / Math.max(0.25, project.duration)))))
+            const available = Math.max(1, (containerRef.current?.clientWidth || 800) - LEFT_GUTTER - 24);
+            setZoom(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, available / Math.max(1, project.duration))));
           }} title="Fit the full project" aria-label="Fit timeline to project"><ScanLine size={14} /></button>
         </div>
       </div>
-      <div
-        className="animation-timeline__scroller"
-        ref={containerRef}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseUp}
-        onTouchStart={(event) => handleMouseDown(event.touches[0])}
-        onTouchMove={(event) => { if (isDragging) handleMouseMove(event.touches[0]) }}
-        onTouchEnd={handleMouseUp}
-      >
-        <canvas ref={canvasRef} className="animation-timeline__canvas" />
+      <div className="animation-timeline__scroller" ref={containerRef} onScroll={event => setScrollLeft(event.currentTarget.scrollLeft)}
+        onMouseDown={handleMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={handleMouseUp}
+        onTouchStart={event => handleMouseDown(event.touches[0])} onTouchMove={event => { if (isDragging) handleMouseMove(event.touches[0]); }} onTouchEnd={handleMouseUp}>
+        <div className="animation-timeline__surface" style={{ width: contentWidth, height: contentHeight }}>
+          <canvas ref={canvasRef} className="animation-timeline__canvas" />
+        </div>
       </div>
     </section>
   );
+}
+
+function formatRuler(value) {
+  const seconds = Math.floor(Math.max(0, value));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainder = seconds % 60;
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}` : `${minutes}:${String(remainder).padStart(2, '0')}`;
 }

@@ -12,7 +12,7 @@
  * the existing tools would make their schemas lie about what always works.
  */
 
-import { comfyStatus, generateComfyImage, generateComfyVideo, generateComfyTextVideo, isDesktopWithComfy } from '../comfy'
+import { comfyStatus, generateComfyImage, generateComfyAnimeImage, generateComfyVideo, generateComfyTextVideo, isDesktopWithComfy } from '../comfy'
 import { fetchImage } from './imageGen'
 import { proxyFetch } from './http'
 import { saveMedia } from '../db'
@@ -98,11 +98,12 @@ export const localImageGenTool = {
         checkpoint: { type: 'string', description: 'Checkpoint filename to use (default: the first one ComfyUI reports installed).' },
         sampler: { type: 'string', description: 'Sampler name (default: euler). See comfy_status for what this install supports.' },
         scheduler: { type: 'string', description: 'Scheduler name (default: normal).' },
+        anime_preset: { type: 'string', enum: ['anime_90s', 'anime_modern', 'manga_panel'], description: 'Optional anime illustration preset (uses anime-tuned sampler, steps, and negative prompt).' },
       },
       required: ['prompt'],
     },
   },
-  async execute({ prompt, negative, width, height, steps, cfg, seed, checkpoint, sampler, scheduler } = {}) {
+  async execute({ prompt, negative, width, height, steps, cfg, seed, checkpoint, sampler, scheduler, anime_preset } = {}) {
     if (!isDesktopWithComfy()) return DESKTOP_ONLY
     if (typeof prompt !== 'string' || !prompt.trim()) return { success: false, error: 'prompt is required' }
 
@@ -118,13 +119,24 @@ export const localImageGenTool = {
 
     let resolvedCheckpoint
     try {
-      resolvedCheckpoint = await pickCheckpoint(checkpoint, status.checkpoints, 'image')
+      const animePreferred = anime_preset && status.checkpoints?.find(c => /anime|anything|meina|counterfeit|pony|illustrious/i.test(c))
+      resolvedCheckpoint = await pickCheckpoint(checkpoint || animePreferred, status.checkpoints, 'image')
     } catch (e) {
       return { success: false, error: e.message }
     }
 
-    const res = await generateComfyImage({
-      prompt, negative, width, height, steps, cfg, seed, sampler, scheduler,
+    const animeDirectives = {
+      anime_90s: '90s anime style, cel shaded, retro aesthetic, film grain',
+      anime_modern: 'modern anime style, detailed anime illustration, clean lineart, vibrant lighting',
+      manga_panel: 'manga panel style, black and white line art, screentone, high contrast ink',
+    }
+    const finalPrompt = anime_preset && animeDirectives[anime_preset]
+      ? `${prompt}, ${animeDirectives[anime_preset]}`
+      : prompt
+
+    const genFn = anime_preset ? generateComfyAnimeImage : generateComfyImage
+    const res = await genFn({
+      prompt: finalPrompt, negative, width, height, steps, cfg, seed, sampler, scheduler,
       checkpoint: resolvedCheckpoint,
     })
     if (!res.success) return { success: false, error: res.error || 'Local image generation failed.' }

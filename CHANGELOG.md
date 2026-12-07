@@ -1,3 +1,11 @@
+## [44.0.0] — 2026-12-07: Generalist 30 fps Video & ComfyUI Continuity
+
+- Enforce smooth 30 fps constant frame rate (CFR) cadence with RIFE / minterpolate, FFmpeg 9.1 `-fps_mode cfr`, and zero-recompression muxing across ComfyUI and FFmpeg exports.
+- Add last-frame continuity upload chaining, deterministic seed management, LoRA chaining, camera-motion constraints, boundary SSIM validation, and optional `xfade` transitions.
+- Make the video pipeline generalist across genres and hardware tiers: narrative prose script parsing, single-frame ComfyUI + supersampled Ken Burns motion, source-clip slicing, procedural fallback, and burnt-in SRT subtitles.
+- Add equal-power music crossfades, sidechain speech ducking, EBU R128 loudness normalization, and true-peak limiting.
+- Synchronize web, desktop, standalone browser, Android, and iOS release metadata and downloads at 44.0.0.
+
 ## [43.0.0] — 2026-12-06: Animation Studio Workflow
 
 - Open Animation Studio in a dedicated desktop window, with a browser popup fallback.

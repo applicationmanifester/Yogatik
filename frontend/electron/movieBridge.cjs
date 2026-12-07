@@ -80,9 +80,9 @@ function registerMovieIpc(getWindowFn) {
 
   ipcMain.handle('movie:feature:start', async (_e, {
     scriptPath,
-    width = 3840,
-    height = 2160,
-    fps = 60,
+    width = 1920,
+    height = 1080,
+    fps = 30,
     durationHours = 3,
     output = 'feature_master.mp4',
     comfyUrl = 'http://127.0.0.1:8188',
@@ -91,6 +91,8 @@ function registerMovieIpc(getWindowFn) {
     if (activeProc) {
       return { ok: false, error: 'A feature render is already running' }
     }
+    outAccum = ''
+    errAccum = ''
 
     const prjRoot = path.join(pipelineRoot(), '..', '..')
     const py = resolvePython()

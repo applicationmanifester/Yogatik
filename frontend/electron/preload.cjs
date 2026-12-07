@@ -599,6 +599,8 @@ contextBridge.exposeInMainWorld('__YOGATIK_COMFY__', {
   start: () => ipcRenderer.invoke('comfy:start'),
   /** txt2img. Returns { success, bytes (base64), mime, filename, seed, width, height } */
   generateImage: (args) => ipcRenderer.invoke('comfy:generate-image', args || {}),
+  /** anime txt2img. Returns { success, bytes (base64), mime, filename, seed, width, height } */
+  generateImageAnime: (args) => ipcRenderer.invoke('comfy:generate-image-anime', args || {}),
   /** img2vid (Stable Video Diffusion). Returns { success, bytes (base64 WEBP), mime, filename, seed, fps, frames } */
   generateVideo: (args) => ipcRenderer.invoke('comfy:generate-video', args || {}),
   /** Hunyuan text-to-video. Returns an MP4 clip plus generation settings. */

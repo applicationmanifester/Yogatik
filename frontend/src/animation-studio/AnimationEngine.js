@@ -20,6 +20,17 @@ const EASING = {
   },
 };
 
+async function pickAnimationCodec(config) {
+  const codecs = ['avc1.42001f', 'avc1.4d002a', 'vp09.00.10.08', 'av01.0.04M.08'];
+  for (const codec of codecs) {
+    try {
+      const result = await VideoEncoder.isConfigSupported({ ...config, codec });
+      if (result.supported) return codec;
+    } catch { /* probe the next widely supported profile */ }
+  }
+  return null;
+}
+
 export function interpolate(from, to, t, easing = 'linear') {
   const ease = EASING[easing] || EASING.linear;
   const et = ease(t);
@@ -63,10 +74,12 @@ export function sampleKeyframes(keyframes, time, defaultValue, easing = 'linear'
 }
 
 export function createProject({ width = 1280, height = 720, fps = 30, duration = 10 } = {}) {
+  const safeDuration = Math.max(1, Math.min(10_800, Number(duration) || 10));
+  const safeFps = Math.max(1, Math.min(120, Number(fps) || 30));
   return {
     id: crypto.randomUUID(),
     name: 'Untitled Animation',
-    width, height, fps, duration,
+    width, height, fps: safeFps, duration: safeDuration,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     layers: [],
@@ -95,7 +108,7 @@ export function deserializeProject(input) {
   if (!project || typeof project !== 'object' || Array.isArray(project)) throw new Error('Project file must contain an animation project object.');
   if (!Array.isArray(project.layers) || !Array.isArray(project.audioTracks)) throw new Error('Project file is missing its layers or audio tracks.');
   const width = Number(project.width), height = Number(project.height), fps = Number(project.fps), duration = Number(project.duration);
-  if (![width, height, fps, duration].every(Number.isFinite) || width < 16 || height < 16 || width > 8192 || height > 8192 || fps < 1 || fps > 120 || duration <= 0 || duration > 3600) {
+  if (![width, height, fps, duration].every(Number.isFinite) || width < 16 || height < 16 || width > 8192 || height > 8192 || fps < 1 || fps > 120 || duration <= 0 || duration > 10_800) {
     throw new Error('Project dimensions, frame rate, or duration are outside supported limits.');
   }
   const ids = new Set();
@@ -122,6 +135,9 @@ export function deserializeProject(input) {
         costume: String(item.costume || '').slice(0, 1000),
         referenceImageUrl: String(item.referenceImageUrl || item.reference_image_url || '').slice(0, 4 * 1024 * 1024),
         referenceSource: String(item.referenceSource || item.reference_source || '').slice(0, 2000),
+        voiceId: String(item.voiceId || item.voice_id || '').slice(0, 160),
+        voiceSpeed: Math.max(0.5, Math.min(2, Number(item.voiceSpeed ?? item.voice_speed) || 1)),
+        voicePitch: Math.max(0.5, Math.min(2, Number(item.voicePitch ?? item.voice_pitch) || 1)),
       })) : [],
       shots: Array.isArray(project.story.shots) ? project.story.shots.slice(0, 1000).filter(item => item && typeof item === 'object').map((item, index) => ({
         id: typeof item.id === 'string' && item.id ? item.id.slice(0, 120) : `shot-${index + 1}`,
@@ -136,6 +152,8 @@ export function deserializeProject(input) {
         dialogue: Array.isArray(item.dialogue) ? item.dialogue.slice(0, 100).filter(line => line && typeof line === 'object').map(line => ({
           characterId: String(line.characterId || line.character_id || '').slice(0, 120),
           text: String(line.text || '').slice(0, 2000),
+          startOffset: Math.max(0, Math.min(120, Number(line.startOffset ?? line.start_offset) || 0)),
+          audioTrackId: String(line.audioTrackId || line.audio_track_id || '').slice(0, 120),
         })) : [],
         continuityNotes: String(item.continuityNotes || item.continuity_notes || '').slice(0, 2000),
         characterIds: Array.isArray(item.characterIds) ? item.characterIds.filter(id => typeof id === 'string').slice(0, 100) : [],
@@ -146,14 +164,14 @@ export function deserializeProject(input) {
   };
 }
 
-export function createLayer({ name = 'Layer', type = 'shape', visible = true, locked = false } = {}) {
+export function createLayer({ name = 'Layer', type = 'shape', visible = true, locked = false, duration = 10 } = {}) {
   return {
     id: crypto.randomUUID(),
     name, type, visible, locked,
     opacity: 1,
     keyframes: [],
     startTime: 0,
-    endTime: 10,
+    endTime: Math.max(1, Math.min(10_800, Number(duration) || 10)),
     zIndex: 0,
     color: '#ff6b35',
     shapeType: 'rect',
@@ -164,8 +182,8 @@ export function createLayer({ name = 'Layer', type = 'shape', visible = true, lo
   };
 }
 
-export function createAudioTrack({ name = 'Audio', src = '', volume = 1, startTime = 0, role = 'music' } = {}) {
-  return { id: crypto.randomUUID(), name, src, volume, startTime, role, waveform: [] };
+export function createAudioTrack({ id = crypto.randomUUID(), name = 'Audio', src = '', volume = 1, startTime = 0, role = 'music', characterId = '', shotId = '', dialogueLineId = '', loop = false, fadeIn = 0, fadeOut = 0 } = {}) {
+  return { id, name, src, volume, startTime, role, characterId, shotId, dialogueLineId, loop, fadeIn, fadeOut, waveform: [] };
 }
 
 export class AnimationEngine {
@@ -427,62 +445,176 @@ export class AnimationEngine {
        duration = this.project.duration,
        audioTracks = this.project.audioTracks,
        onProgress = this.onExportProgress,
+       fileHandle = null,
+       signal,
      } = options;
+     if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
+       throw new Error('This app runtime does not provide offline video encoding. Use the latest Yogatik desktop app or Chromium-based browser.');
+     }
+     if (!fileHandle && duration > 60) {
+       throw new Error('Long exports need direct-to-disk saving. Use a Chromium desktop runtime, where Yogatik can stream the MP4 to a file instead of consuming system memory.');
+     }
 
+     const canvas = this.canvasRef.current;
+     if (!canvas || !this.ctx) throw new Error('The animation preview canvas is unavailable. Reopen the studio and try again.');
      const totalFrames = Math.ceil(duration * fps);
-     const frames = [];
-     const frameDuration = 1 / fps;
-
-     // Export is synchronous per frame, so all image layers must be decoded
-     // before the first frame is sampled or the file would omit them.
-     await this.preloadImages();
-
-     for (let i = 0; i < totalFrames; i++) {
-       const time = i * frameDuration;
-       this.renderFrame(time);
-       const imageData = this.ctx.getImageData(0, 0, width, height);
-       frames.push(imageData.data);
-
-       if (onProgress) {
-         onProgress((i + 1) / totalFrames);
+     const frameDurationUs = 1_000_000 / fps;
+     let writable = null;
+     let muxer = null;
+     let encoder = null;
+     let audioEncoder = null;
+     let encodeError = null;
+     let audioEncodeError = null;
+     const previousTime = this.currentTime;
+     try {
+       await this.preloadImages();
+       if (signal?.aborted) throw Object.assign(new Error('Export cancelled.'), { name: 'AbortError' });
+       const mp4 = await import('mp4-muxer');
+       const audioStems = [];
+       const audioSampleRate = 44_100;
+       let decodedAudioSamples = 0;
+       for (const track of audioTracks || []) {
+         if (!track.src) continue;
+         const samples = await this.decodeAudioFromSrc(track.src);
+         if (!samples?.length) continue;
+         if (samples.length > audioSampleRate * 600) throw new Error(`Audio asset “${track.name || 'Audio'}” is longer than 10 minutes. Trim it to a shorter source and enable Loop for music/ambience.`);
+         decodedAudioSamples += samples.length;
+         if (decodedAudioSamples > audioSampleRate * 1800) throw new Error('The combined audio source clips exceed 30 minutes. Shorten or reuse loopable music/ambience clips to keep long-form rendering memory-safe.');
+         audioStems.push({ track, samples, startSample: Math.max(0, Math.round((Number(track.startTime) || 0) * audioSampleRate)), gain: Math.max(0, Math.min(2, Number(track.volume) || 0)) });
        }
+       if (audioStems.length && typeof AudioEncoder === 'undefined') throw new Error('This runtime cannot encode audio into MP4. Use a current Chromium desktop runtime with WebCodecs audio support.');
+       if (fileHandle) writable = await fileHandle.createWritable();
+       const target = fileHandle
+         ? new mp4.FileSystemWritableFileStreamTarget(writable)
+         : new mp4.ArrayBufferTarget();
+       const codec = await pickAnimationCodec({ width, height, framerate: fps, bitrate: Math.min(24_000_000, Math.max(2_000_000, width * height * fps * 0.12)) });
+       if (!codec) throw new Error('This device has no supported MP4 video encoder for the selected dimensions and frame rate.');
+       const muxerCodec = /^avc/i.test(codec) ? 'avc' : /^vp09/i.test(codec) ? 'vp9' : /^av01/i.test(codec) ? 'av1' : 'avc';
+       let audioCodec = null;
+       if (audioStems.length) {
+         try {
+           const supported = await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: audioSampleRate, numberOfChannels: 1, bitrate: 128_000 });
+           if (supported.supported) audioCodec = 'aac';
+         } catch { /* report a useful error below */ }
+         if (!audioCodec) throw new Error('This device cannot encode AAC audio for MP4. Try the latest Yogatik desktop build or export without audio.');
+       }
+       muxer = new mp4.Muxer({
+         target,
+         video: { codec: muxerCodec, width, height, frameRate: fps },
+         ...(audioCodec ? { audio: { codec: audioCodec, numberOfChannels: 1, sampleRate: audioSampleRate } } : {}),
+         fastStart: fileHandle ? 'fragmented' : 'in-memory',
+       });
+       encoder = new VideoEncoder({
+         output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+         error: error => { encodeError = error; },
+       });
+       if (audioCodec) {
+         audioEncoder = new AudioEncoder({
+           output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+           error: error => { audioEncodeError = error; },
+         });
+         audioEncoder.configure({ codec: 'mp4a.40.2', sampleRate: audioSampleRate, numberOfChannels: 1, bitrate: 128_000 });
+       }
+       encoder.configure({ codec, width, height, framerate: fps, bitrate: Math.min(24_000_000, Math.max(2_000_000, width * height * fps * 0.12)), latencyMode: 'quality' });
+       const keyFrameInterval = Math.max(1, Math.round(fps * 2));
+       const audioTotalSamples = audioStems.length ? Math.ceil(duration * audioSampleRate) : 0;
+       let frameIndex = 0;
+       let dialogueEnvelope = 0;
+       const samplesPerBlock = audioSampleRate; // interleave tracks in bounded one-second windows
+       for (let sampleStart = 0; sampleStart < Math.max(totalFrames ? duration : 0, audioStems.length ? duration : 0) * audioSampleRate; sampleStart += samplesPerBlock) {
+         if (signal?.aborted) throw Object.assign(new Error('Export cancelled.'), { name: 'AbortError' });
+         if (encodeError || audioEncodeError) throw encodeError || audioEncodeError;
+         const timeEnd = (sampleStart + samplesPerBlock) / audioSampleRate;
+         while (frameIndex < totalFrames && frameIndex / fps < timeEnd) {
+           this.renderFrame(frameIndex / fps);
+           const frame = new VideoFrame(canvas, { timestamp: Math.round(frameIndex * frameDurationUs), duration: Math.round(frameDurationUs) });
+           try { encoder.encode(frame, { keyFrame: frameIndex % keyFrameInterval === 0 }); } finally { frame.close(); }
+           frameIndex++;
+           while (encoder.encodeQueueSize > 6) await new Promise(resolve => setTimeout(resolve, 0));
+         }
+
+         if (audioStems.length && sampleStart < audioTotalSamples) {
+           const sampleEnd = Math.min(audioTotalSamples, sampleStart + samplesPerBlock);
+           const count = sampleEnd - sampleStart;
+           const dialogue = new Float32Array(count);
+           const background = new Float32Array(count);
+           const effects = new Float32Array(count);
+           for (const stem of audioStems) {
+             const isDialogue = stem.track.role === 'dialogue';
+             const isMusicBed = stem.track.role === 'music' || stem.track.role === 'ambience';
+             const loop = !!stem.track.loop && stem.samples.length > 0;
+             const fadeInSamples = Math.max(0, Number(stem.track.fadeIn) || 0) * audioSampleRate;
+             const fadeOutSamples = Math.max(0, Number(stem.track.fadeOut) || 0) * audioSampleRate;
+             const blockSourceStart = sampleStart - stem.startSample;
+             const firstActiveSample = Math.max(0, -blockSourceStart);
+             const lastActiveSample = loop ? count : Math.min(count, stem.samples.length - blockSourceStart);
+             for (let offset = firstActiveSample; offset < lastActiveSample; offset++) {
+               const sourceOffset = blockSourceStart + offset;
+               const local = loop ? sourceOffset % stem.samples.length : sourceOffset;
+               let gain = stem.gain;
+               // Fade only once when a looping bed begins, not at every loop boundary.
+               if (fadeInSamples > 0) gain *= Math.min(1, sourceOffset / fadeInSamples);
+               if (fadeOutSamples > 0) {
+                 const sourceRemain = loop ? Infinity : stem.samples.length - local;
+                 const projectRemain = audioTotalSamples - sampleStart - offset;
+                 gain *= Math.min(1, sourceRemain / fadeOutSamples, projectRemain / fadeOutSamples);
+               }
+               const value = stem.samples[local] * gain;
+               if (isDialogue) dialogue[offset] += value;
+               else if (isMusicBed) background[offset] += value;
+               else effects[offset] += value;
+             }
+           }
+           const samplesPerDuckWindow = 441;
+           const mixed = new Float32Array(count);
+           for (let offset = 0; offset < count; offset += samplesPerDuckWindow) {
+             const end = Math.min(count, offset + samplesPerDuckWindow);
+             let energy = 0;
+             for (let index = offset; index < end; index++) energy += dialogue[index] * dialogue[index];
+             const rms = Math.sqrt(energy / Math.max(1, end - offset));
+             const target = rms >= 0.018 ? 1 : 0;
+             const coefficient = 1 / (target > dialogueEnvelope ? 0.08 : 0.35);
+             dialogueEnvelope += (target - dialogueEnvelope) * Math.min(1, coefficient * ((end - offset) / samplesPerDuckWindow) * 0.01);
+             const duck = 1 - dialogueEnvelope * 0.68;
+             for (let index = offset; index < end; index++) {
+               const raw = dialogue[index] + background[index] * duck + effects[index];
+               mixed[index] = raw / (1 + Math.max(0, Math.abs(raw) - 0.85) * 0.45);
+             }
+           }
+           for (let offset = 0; offset < mixed.length; offset += 4096) {
+             if (audioEncodeError) throw audioEncodeError;
+             const slice = mixed.subarray(offset, Math.min(mixed.length, offset + 4096));
+             const audioData = new AudioData({
+               format: 'f32-planar', sampleRate: audioSampleRate, numberOfFrames: slice.length, numberOfChannels: 1,
+               timestamp: Math.round(((sampleStart + offset) / audioSampleRate) * 1e6), data: slice.slice(),
+             });
+             audioEncoder.encode(audioData);
+             audioData.close();
+             while (audioEncoder.encodeQueueSize > 12) await new Promise(resolve => setTimeout(resolve, 0));
+           }
+         }
+         const completedFrames = Math.min(frameIndex, totalFrames);
+         onProgress?.(Math.min(1, Math.max(completedFrames / Math.max(1, totalFrames), (sampleStart + samplesPerBlock) / Math.max(1, duration * audioSampleRate))));
+       }
+       await encoder.flush();
+       if (audioEncoder) await audioEncoder.flush();
+       if (encodeError) throw encodeError;
+       if (audioEncodeError) throw audioEncodeError;
+       muxer.finalize();
+       if (writable) {
+         await writable.close();
+         writable = null;
+         return { savedToFile: true, frames: totalFrames, mime: 'video/mp4' };
+       }
+       return { blob: new Blob([target.buffer], { type: 'video/mp4' }), frames: totalFrames, mime: 'video/mp4' };
+     } catch (error) {
+       if (writable) { await writable.abort().catch(() => {}); writable = null; }
+       throw error;
+     } finally {
+       try { if (encoder && encoder.state !== 'closed') encoder.close(); } catch { /* encoder already closed */ }
+       try { if (audioEncoder && audioEncoder.state !== 'closed') audioEncoder.close(); } catch { /* encoder already closed */ }
+       this.renderFrame(previousTime);
      }
-
-     let audioBuffer = null;
-     if (audioTracks && audioTracks.length > 0) {
-       audioBuffer = await this.mixAudioTracks(audioTracks, duration);
-     }
-
-     const muxerOptions = {
-       width,
-       height,
-       fps,
-       frames,
-       codec: 'avc1',
-     };
-
-     if (audioBuffer) {
-       muxerOptions.audioTrack = {
-         samples: audioBuffer.samples,
-         sampleRate: audioBuffer.sampleRate,
-         channelCount: audioBuffer.channelCount,
-         bitDepth: audioBuffer.bitDepth || 16,
-       };
-     }
-
-    let mp4Blob;
-    try {
-      // mp4-muxer exposes Muxer/StreamTarget etc. (no `toMP4` named export in
-      // this version); access safely and fall back to WebM when unavailable.
-      const mp4Mod = await import('mp4-muxer');
-      const toMP4 = mp4Mod?.toMP4 ?? mp4Mod.default?.toMP4;
-      if (toMP4) mp4Blob = await toMP4(muxerOptions);
-      else throw new Error('mp4-muxer has no toMP4 export');
-    } catch {
-      // mp4-muxer is not available on this system — fall back to WebM recording
-      mp4Blob = await this.exportToWebM(width, height, duration, fps, audioBuffer);
-    }
-    return mp4Blob;
   }
 
   /**

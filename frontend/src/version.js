@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '43.0.0'
+export const APP_VERSION = '44.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 43.0.0 — Animation Studio Workflow'
+export const APP_CODENAME = 'Yogatik 44.0.0 — Generalist 30 fps Video & ComfyUI Continuity'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,34 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "44.0.0",
+    "title": "Yogatik 44.0.0: Generalist 30 fps Video & ComfyUI Continuity",
+    "date": "December 7, 2026",
+    "codename": "Generalist 30 fps Video & ComfyUI Continuity",
+    "isLatest": true,
+    "highlights": [
+      ["30 fps CFR Continuity Pipeline", "Enforce constant 30 fps timestamps, RIFE/minterpolate frame interpolation, last-frame ComfyUI conditioning, and deterministic seeds across shots."],
+      ["Generalist Video Modes", "Create cinematic, documentary, anime, explainer, or source-clip videos from any prose script, screenplay, or storyboard with adaptive GPU/Ken Burns rendering and burnt-in SRT subtitles."],
+      ["Audio Continuity & Mastering", "Add equal-power music crossfades, sidechain speech ducking, EBU R128 loudness normalization, and true-peak limiting across multi-scene renders."]
+    ],
+    "sections": [
+      {
+        "category": "Video & ComfyUI Pipeline",
+        "items": [
+          { "title": "30 fps Constant Frame Rate", "description": "Eliminate dropped/duplicated frames, double-encoding, and timestamp drift across ComfyUI and FFmpeg 9.1 exports." },
+          { "title": "Visual Continuity & Transitions", "description": "Chain last-frame references, LoRA locks, camera-motion constraints, SSIM boundary validation, and optional xfade dissolves." },
+          { "title": "Generalist Creation Modes", "description": "Support temporal video diffusion, single-frame ComfyUI + supersampled Ken Burns motion, source-clip slicing, and narrative prose script parsing." },
+          { "title": "Synchronized Audio & Subtitles", "description": "Maintain timeline-accurate dialogue cues, sidechain-ducked beds, -16 LUFS normalization, and optional burnt-in SRT subtitles." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "43.0.0",
     "title": "Yogatik 43.0.0: Animation Studio Workflow",
     "date": "December 6, 2026",
     "codename": "Animation Studio Workflow",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Standalone Studio Window", "Open Animation Studio in a dedicated desktop window, with a popup window on the web."],
       ["Timeline Editing", "Fit the full project, adjust timeline zoom, and scrub without accidentally changing keyframes."],

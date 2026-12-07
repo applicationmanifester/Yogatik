@@ -33,7 +33,7 @@
 'use strict'
 
 const { ipcMain, app } = require('electron')
-const { spawn, execSync } = require('child_process')
+const { spawn, execFileSync } = require('child_process')
 const http = require('http')
 const fs = require('fs')
 const path = require('path')
@@ -542,31 +542,91 @@ function registerComfyIpc(getWindow) {
     return fullPath
   }
 
+  function resolveFfmpegBin() {
+    if (process.env.YOGATIK_FFMPEG_BIN && fs.existsSync(process.env.YOGATIK_FFMPEG_BIN)) {
+      return process.env.YOGATIK_FFMPEG_BIN
+    }
+    const exe = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
+    const localAppData = process.env.LOCALAPPDATA || ''
+    if (localAppData) {
+      const yogatikFfmpeg = path.join(localAppData, 'Yogatik', 'ffmpeg')
+      if (fs.existsSync(yogatikFfmpeg)) {
+        try {
+          for (const entry of fs.readdirSync(yogatikFfmpeg, { withFileTypes: true })) {
+            if (entry.isDirectory()) {
+              const candidate = path.join(yogatikFfmpeg, entry.name, 'bin', exe)
+              if (fs.existsSync(candidate)) return candidate
+            }
+          }
+        } catch { /* ignore */ }
+      }
+    }
+    try {
+      execFileSync(exe, ['-version'], { stdio: 'ignore' })
+      return exe
+    } catch {
+      return null
+    }
+  }
+
   /**
    * Mux a video file and an audio file into a single MP4 animation using
-   * mp4-muxer (pure JS — no system ffmpeg required).
-   * Falls back to ffmpeg exec if available for broader codec support.
+   * ffmpeg (preferred, enforces 30fps CFR + loudnorm + faststart) or mp4-muxer.
    */
   async function muxVideoAudio(videoPath, audioPath, outputPath, opts = {}) {
-    const { crf = 23, preset = 'medium', audioBitrate = '128k' } = opts
-    const ext = path.extname(outputPath).toLowerCase()
+    const {
+      crf = 18,
+      preset = 'medium',
+      audioBitrate = '192k',
+      targetFps = 30,
+      sourceFps = null,
+      interpolate = false,
+      copyVideo = false,
+      normalizeAudio = true,
+    } = opts
 
-    // Prefer ffmpeg if available on the system for robust codec handling.
-    let ffmpegPath = null
-    try {
-      execSync('ffmpeg -version', { stdio: 'ignore' })
-      ffmpegPath = 'ffmpeg'
-    } catch { /* ffmpeg not installed */ }
+    const ffmpegPath = resolveFfmpegBin()
 
     if (ffmpegPath) {
-      const args = [
-        '-y', '-i', videoPath, '-i', audioPath,
-        '-c:v', 'libx264', '-crf', String(crf), '-preset', preset,
-        '-c:a', 'aac', '-b:a', audioBitrate,
-        '-shortest',
-        outputPath,
-      ]
-      execSync(`"${ffmpegPath}" ${args.map(a => `"${a}"`).join(' ')}`, { stdio: 'ignore' })
+      fs.mkdirSync(path.dirname(outputPath), { recursive: true })
+      const args = ['-y', '-i', videoPath]
+      if (audioPath) args.push('-i', audioPath)
+      args.push('-map', '0:v:0')
+      if (audioPath) args.push('-map', '1:a:0')
+
+      if (copyVideo) {
+        args.push('-c:v', 'copy')
+      } else {
+        const fpsInt = Math.max(1, Math.round(Number(targetFps) || 30))
+        const shouldInterpolate = interpolate && (!sourceFps || Number(sourceFps) < fpsInt - 0.5)
+        const vf = shouldInterpolate
+          ? `minterpolate=fps=${fpsInt}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,setsar=1`
+          : `fps=${fpsInt},setsar=1`
+        args.push(
+          '-vf', vf,
+          '-fps_mode', 'cfr',
+          '-video_track_timescale', String(fpsInt * 1000),
+          '-c:v', 'libx264',
+          '-crf', String(crf),
+          '-preset', preset,
+          '-pix_fmt', 'yuv420p',
+        )
+      }
+
+      if (audioPath) {
+        const audioFilters = ['aresample=async=1:first_pts=0']
+        if (normalizeAudio) audioFilters.push('loudnorm=I=-16:TP=-1.5:LRA=11', 'alimiter=limit=0.95')
+        args.push(
+          '-af', audioFilters.join(','),
+          '-c:a', 'aac',
+          '-b:a', audioBitrate,
+          '-ar', '48000',
+          '-ac', '2',
+          '-shortest',
+        )
+      }
+      args.push('-movflags', '+faststart', outputPath)
+      execFileSync(ffmpegPath, args, { stdio: 'ignore' })
       return { success: true, outputPath }
     }
 
@@ -716,19 +776,16 @@ function registerComfyIpc(getWindow) {
         })
       }
 
-      const submitResult = await submitAndWait(videoGraph)
-      if (!submitResult.success) throw new Error(`video generation failed: ${submitResult.error}`)
-      results.video = submitResult
+      const file = await submitAndWait(videoGraph.graph, videoGraph.outputNodeId, VIDEO_TIMEOUT_MS)
+      results.video = { filename: file.filename, seed: videoGraph.seed, fps: videoGraph.fps, frames: videoGraph.videoFrames }
 
       // Download video output bytes from ComfyUI /view endpoint
-      const firstOutput = submitResult.outputs?.[0]
-      if (!firstOutput) throw new Error('video generation produced no outputs')
-      const viewBytes = await fetchOutputBytes(firstOutput.filename, firstOutput.subfolder || '', firstOutput.type || 'output')
+      const viewBytes = await fetchOutputBytes(file)
 
       // Save video to local file
       const saveDir = args.saveDir || (_config.root || path.join(app.getPath('userData'), 'yogatik-output'))
       fs.mkdirSync(saveDir, { recursive: true })
-      const videoFilename = firstOutput.filename || `yogatik-video-${Date.now()}.mp4`
+      const videoFilename = file.filename || `yogatik-video-${Date.now()}.mp4`
       const videoPath = path.join(saveDir, videoFilename)
       fs.writeFileSync(videoPath, viewBytes.buffer)
 
@@ -768,6 +825,9 @@ function registerComfyIpc(getWindow) {
         crf: args.crf,
         preset: args.preset,
         audioBitrate: args.audioBitrate,
+        sourceFps: videoGraph.fps,
+        targetFps: args.targetFps || 30,
+        interpolate: args.interpolate !== false,
       })
       results.animation = muxResult
 

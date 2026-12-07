@@ -227,7 +227,7 @@ const KNOWN_SCENE_FIELDS = new Set([
   'quote', 'author', 'metric', 'label',
   'environment', 'actors', 'particles', 'gravity', 'style', 'bodies', 'objects', 'sprites', 'events', 'gravityX', 'subSteps',
   'template', 'animationType', 'formula', 'primaryColor', 'secondaryColor',
-  'reveal', 'shake', 'lipsync', 'transition', 'transition_duration', 'story_beat', 'emotional_turn', 'continuity_notes',
+  'reveal', 'shake', 'lipsync', 'transition', 'transition_duration', 'story_beat', 'emotional_turn', 'continuity_notes', 'plate_mode',
 ])
 const CONTENT_FIELDS = [
   'text', 'subtitle', 'heading', 'bullets', 'steps', 'image_url', 'motion_clip_url', 'motion_clip_media_id', 'url', 'caption', 'data',

@@ -3,7 +3,8 @@
 // Browser MediaRecorder-based audio capture with WAV export and waveform preview
 // ============================================================================
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Mic, Pause, Play, Square, Trash2 } from 'lucide-react';
 
 export default function AudioRecorder({ onAudioRecorded, onClear, track }) {
   const [isRecording, setIsRecording] = useState(false);
@@ -14,6 +15,7 @@ export default function AudioRecorder({ onAudioRecorded, onClear, track }) {
   const audioChunksRef = useRef([]);
   const timerRef = useRef(null);
   const streamRef = useRef(null);
+  const waveformCanvasRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -23,6 +25,77 @@ export default function AudioRecorder({ onAudioRecorded, onClear, track }) {
       }
     };
   }, []);
+
+  useEffect(() => {
+    const canvas = waveformCanvasRef.current;
+    if (!canvas || !track?.src) return undefined;
+    let cancelled = false;
+
+    const drawBars = (peaks) => {
+      if (cancelled || !canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const width = Math.max(180, Math.round(rect.width || 280));
+      const height = Math.max(36, Math.round(rect.height || 44));
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      const barCount = peaks.length;
+      const gap = 2;
+      const barWidth = Math.max(2, (width - gap * (barCount - 1)) / barCount);
+      const midY = height / 2;
+      const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+      ctx.fillStyle = isLight ? '#e04f18' : '#ff6b35';
+
+      for (let i = 0; i < barCount; i += 1) {
+        const amp = Math.max(0.1, Math.min(1, peaks[i]));
+        const barH = Math.max(4, amp * (height - 10));
+        const x = i * (barWidth + gap);
+        ctx.globalAlpha = 0.45 + amp * 0.55;
+        ctx.fillRect(x, midY - barH / 2, barWidth, barH);
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    const fallbackPeaks = Array.from({ length: 42 }, (_, idx) => 0.25 + 0.55 * Math.abs(Math.sin(idx * 0.55) * Math.cos(idx * 0.23)));
+    drawBars(fallbackPeaks);
+
+    const AudioCtx = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+    if (AudioCtx && track.src.startsWith('data:')) {
+      fetch(track.src)
+        .then(res => res.arrayBuffer())
+        .then(buf => {
+          const audioCtx = new AudioCtx();
+          return audioCtx.decodeAudioData(buf).finally(() => audioCtx.close().catch(() => {}));
+        })
+        .then((decoded) => {
+          if (cancelled || !decoded) return;
+          const data = decoded.getChannelData(0);
+          const bins = 48;
+          const step = Math.max(1, Math.floor(data.length / bins));
+          const peaks = [];
+          for (let i = 0; i < bins; i += 1) {
+            let max = 0;
+            const start = i * step;
+            const end = Math.min(data.length, start + step);
+            for (let j = start; j < end; j += 1) {
+              const abs = Math.abs(data[j]);
+              if (abs > max) max = abs;
+            }
+            peaks.push(max);
+          }
+          const peakMax = Math.max(0.05, ...peaks);
+          drawBars(peaks.map(v => v / peakMax));
+        })
+        .catch(() => { /* keep fallback decorative waveform */ });
+    }
+
+    return () => { cancelled = true; };
+  }, [track?.src]);
 
   const startRecording = useCallback(async () => {
     setError('');
@@ -88,39 +161,51 @@ export default function AudioRecorder({ onAudioRecorded, onClear, track }) {
   const formatTime = (seconds) => {
     const m = Math.floor(seconds / 60);
     const s = Math.floor(seconds % 60);
-    return `${m}:${s.toString().padStart(2, '0')}`;
+    const tenths = Math.floor((seconds % 1) * 10);
+    return `${m}:${s.toString().padStart(2, '0')}.${tenths}`;
   };
 
   return (
     <div className="animation-audio-recorder">
       <div className="animation-audio-recorder__heading">
-        <span>{track?.name || 'Audio Track'}</span>
-        <span className="animation-audio-recorder__time">{formatTime(recordingTime)}</span>
+        <span className="animation-audio-recorder__title">
+          <Mic size={13} />
+          <span>{track?.name || 'Voice Recorder'}</span>
+        </span>
+        <span className={`animation-audio-recorder__time${isRecording && !isPaused ? ' is-live' : ''}`}>
+          {isRecording && <span className="animation-audio-recorder__dot" />}
+          {formatTime(recordingTime)}
+        </span>
       </div>
 
       <div className="animation-audio-recorder__controls">
         {!isRecording ? (
           <button
+            type="button"
             onClick={startRecording}
             className="animation-audio-recorder__button animation-audio-recorder__button--record"
             disabled={typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia}
           >
-            <span className={`animation-audio-recorder__dot${isRecording ? ' is-recording' : ''}`} />
-            Record Audio
+            <Mic size={13} />
+            <span>Record Voice</span>
           </button>
         ) : (
           <>
             <button
+              type="button"
               onClick={togglePause}
               className="animation-audio-recorder__button"
             >
-              {isPaused ? 'Resume' : 'Pause'}
+              {isPaused ? <Play size={13} /> : <Pause size={13} />}
+              <span>{isPaused ? 'Resume' : 'Pause'}</span>
             </button>
             <button
+              type="button"
               onClick={stopRecording}
               className="animation-audio-recorder__button animation-audio-recorder__button--stop"
             >
-              Stop
+              <Square size={12} fill="currentColor" />
+              <span>Stop</span>
             </button>
           </>
         )}
@@ -129,19 +214,19 @@ export default function AudioRecorder({ onAudioRecorded, onClear, track }) {
       {track && track.src && (
         <div className="animation-audio-recorder__waveform">
           <div className="animation-audio-recorder__waveform-heading">
-            <span>Waveform</span>
+            <span>Latest capture · {track.name}</span>
             <button
+              type="button"
               onClick={() => onClear?.()}
               className="animation-audio-recorder__clear"
+              title="Remove latest recording"
             >
-              Clear
+              <Trash2 size={12} />
+              <span>Clear</span>
             </button>
           </div>
           <div className="animation-audio-recorder__waveform-track">
-            <canvas />
-            <div>
-              Audio loaded: {track.name}
-            </div>
+            <canvas ref={waveformCanvasRef} />
           </div>
         </div>
       )}

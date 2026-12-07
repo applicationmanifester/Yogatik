@@ -50,6 +50,16 @@ export async function generateComfyImage(args) {
   try { return await b.generateImage(args) } catch (e) { return { success: false, error: e?.message || String(e) } }
 }
 
+/** Anime-tuned txt2img via ComfyUI. Falls back to generateImage if preload lacks generateImageAnime. */
+export async function generateComfyAnimeImage(args) {
+  const b = bridge()
+  if (!b) return { success: false, error: 'Local anime image generation runs only in the Yogatik desktop app, with ComfyUI installed.' }
+  try {
+    const fn = typeof b.generateImageAnime === 'function' ? b.generateImageAnime : b.generateImage
+    return await fn(args)
+  } catch (e) { return { success: false, error: e?.message || String(e) } }
+}
+
 /**
  * img2vid (Stable Video Diffusion). Returns { success, bytes (base64 WEBP), mime,
  * filename, seed, fps, frames, error? }.

@@ -5,7 +5,7 @@
  * orbits, keyframed characters, particles) on-device with zero backend.
  */
 
-import { resolveEase } from './timeline'
+import { resolveEase, kenBurns, coverFit } from './timeline'
 import { World, Body } from './physics'
 
 const px = (n) => `${Math.round(n)}px`
@@ -1162,19 +1162,24 @@ export function drawAnimation(ctx, scene, t, { W, H, theme, style: specStyle, mo
   }
   const env = scene.environment || (style === 'blueprint' ? 'grid' : 'stage')
   if (scene._motionFrame || scene._image) {
-    // A generated/user-provided environment plate gives this scene detailed
-    // texture while the deterministic Canvas actors remain fully animatable.
+    // A generated/user-provided plate gives this scene detailed texture;
+    // apply optional Ken Burns motion on still plates so shots stay dynamic.
     const image = scene._motionFrame || scene._image
-    const scale = Math.max(W / image.width, H / image.height)
-    const width = image.width * scale
-    const height = image.height * scale
-    ctx.drawImage(image, (W - width) / 2, (H - height) / 2, width, height)
+    if (!scene._motionFrame && scene.motion && scene.motion !== 'none') {
+      const box = coverFit(image.width, image.height, W, H, kenBurns(t, scene.motion))
+      ctx.drawImage(image, box.x, box.y, box.w, box.h)
+    } else {
+      const scale = Math.max(W / image.width, H / image.height)
+      const width = image.width * scale
+      const height = image.height * scale
+      ctx.drawImage(image, (W - width) / 2, (H - height) / 2, width, height)
+    }
   } else {
     drawEnvironment(ctx, env, t, { W, H, theme })
   }
-  // A full generated video plate already depicts its characters. Let callers
-  // disable the deterministic Canvas cast when compositing to prevent doubles.
-  if (scene._motionFrame && scene.motion_clip_overlay === false) return
+  // A full generated video or illustration plate already depicts its characters.
+  // Let callers disable the deterministic Canvas cast when compositing to prevent doubles.
+  if ((scene._motionFrame || scene._generatedIllustrationPlate) && scene.motion_clip_overlay === false) return
   if (scene.particles) drawParticles(ctx, scene.particles, t, { W, H, theme })
 
   const sceneSec = scene.seconds || 6

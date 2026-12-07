@@ -1,6 +1,6 @@
 name: Build web app and desktop apps (Windows, macOS, Linux)
 
-# Manual run (Actions tab -> Run workflow) or on a version tag like v43.0.0.
+# Manual run (Actions tab -> Run workflow) or on a version tag like v44.0.0.
 #
 # WHY A MATRIX: macOS installers cannot be cross-compiled — electron-builder
 # needs a real macOS runner to produce a .dmg, and AppImage/deb want Linux
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish into, e.g. v43.0.0. Leave blank for desktop-latest.'
+        description: 'Release tag to publish into, e.g. v44.0.0. Leave blank for desktop-latest.'
         required: false
         default: ''
   push:

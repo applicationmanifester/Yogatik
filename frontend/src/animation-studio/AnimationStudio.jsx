@@ -1,23 +1,67 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Clapperboard, Download, FileDown, FilePlus2, FileUp, Layers3, Pause, Play, Plus, Redo2, Square, Undo2, X } from 'lucide-react'
-import { createProject, createLayer, createAudioTrack, AnimationEngine, serializeProject, deserializeProject } from './AnimationEngine'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  CheckCircle2,
+  Circle,
+  Clapperboard,
+  Cpu,
+  Diamond,
+  Download,
+  Eye,
+  EyeOff,
+  FileDown,
+  FilePlus2,
+  FileUp,
+  Film,
+  ImagePlus,
+  Layers3,
+  Lock,
+  Music,
+  Pause,
+  Play,
+  Plus,
+  Redo2,
+  RefreshCw,
+  Repeat,
+  Shapes,
+  SkipBack,
+  Sparkles,
+  Square,
+  Trash2,
+  Type,
+  Undo2,
+  Unlock,
+  Users,
+  Volume2,
+  X,
+} from 'lucide-react'
+import {
+  createProject,
+  createLayer,
+  createAudioTrack,
+  AnimationEngine,
+  sampleKeyframes,
+  serializeProject,
+  deserializeProject,
+} from './AnimationEngine'
 import { buildProductionRenderArgs } from './productionBrief'
 import { listAnimationProjects, loadAnimationProject, loadLastAnimationProject, saveAnimationProject } from './projectStorage'
 import Timeline from './Timeline'
 import AudioRecorder from './AudioRecorder'
-import { generateComfyAudio, muxComfyVideoAudio, generateComfyAnimation } from '../comfy'
+import { generateComfyAudio, generateComfyAnimation } from '../comfy'
 import './animation-studio.css'
 
 function makeStarterProject() {
   const project = createProject()
-  const layer = createLayer({ name: 'Shape 1', type: 'shape', color: '#ff6b35' })
+  const layer = createLayer({ name: 'Shape 1', type: 'shape', color: '#ff6b35', duration: project.duration })
   layer.keyframes = [
-    { time: 0, value: { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0 } },
-    { time: 2, value: { x: project.width / 2 + 200, y: project.height / 2, scale: 1.5, rotation: 45 } },
-    { time: 5, value: { x: project.width / 2 - 100, y: project.height / 2 + 100, scale: 1, rotation: -30 } },
+    { time: 0, value: { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0 }, easing: 'easeInOut' },
+    { time: 2, value: { x: project.width / 2 + 200, y: project.height / 2, scale: 1.5, rotation: 45 }, easing: 'easeInOut' },
+    { time: 5, value: { x: project.width / 2 - 100, y: project.height / 2 + 100, scale: 1, rotation: -30 }, easing: 'easeInOut' },
   ]
   return { ...project, layers: [layer] }
 }
+
+const LAYER_PALETTE = ['#ff6b35', '#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4']
 
 export default function AnimationStudio({ onClose, onExportComplete }) {
   const [initialProject] = useState(() => makeStarterProject())
@@ -26,10 +70,13 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const [projectLibrary, setProjectLibrary] = useState([])
   const [storageReady, setStorageReady] = useState(false)
   const [selectedLayerId, setSelectedLayerId] = useState(initialProject.layers[0]?.id || null)
+  const [inspectorTab, setInspectorTab] = useState('story') // 'story' | 'scene' | 'audio' | 'render'
   const [isPlaying, setIsPlaying] = useState(false)
+  const [loopPlayback, setLoopPlayback] = useState(true)
   const [currentTime, setCurrentTime] = useState(0)
   const [isExporting, setIsExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
+  const exportControllerRef = useRef(null)
   const [error, setError] = useState('')
   const [saveState, setSaveState] = useState('Saved locally')
   const [productionBusy, setProductionBusy] = useState(false)
@@ -43,6 +90,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const [audioPrompt, setAudioPrompt] = useState('')
   const [audioBusy, setAudioBusy] = useState(false)
   const [audioResult, setAudioResult] = useState(null)
+  const [dialogueAudioBusy, setDialogueAudioBusy] = useState('')
   const [animationBusy, setAnimationBusy] = useState(false)
   const [animationResult, setAnimationResult] = useState(null)
   const [comfyReady, setComfyReady] = useState(null)
@@ -53,8 +101,14 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const takePreviewUrlsRef = useRef(new Set())
   const activeRenderRef = useRef(null)
   const [animaticIndex, setAnimaticIndex] = useState(-1)
-  const animaticShots = useMemo(() => [...project.story.shots].sort((a, b) => Number(a.startTime || 0) - Number(b.startTime || 0)), [project.story.shots])
+  const animaticShots = useMemo(
+    () => [...project.story.shots].sort((a, b) => Number(a.startTime || 0) - Number(b.startTime || 0)),
+    [project.story.shots],
+  )
   const canvasRef = useRef(null)
+  const audioImportRef = useRef(null)
+  const audioElementsRef = useRef(new Map())
+  const audioStartTimersRef = useRef(new Set())
   const engineRef = useRef(null)
   const importRef = useRef(null)
   const historyPastRef = useRef([])
@@ -63,6 +117,66 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const historySeededRef = useRef(false)
   const historySkipNextRef = useRef(false)
   const historyEditAtRef = useRef(0)
+
+  const stopAudioTracks = useCallback(() => {
+    for (const timer of audioStartTimersRef.current) window.clearTimeout(timer)
+    audioStartTimersRef.current.clear()
+    for (const audio of audioElementsRef.current.values()) {
+      audio.pause()
+      audio.currentTime = 0
+    }
+  }, [])
+
+  const startAudioTracks = useCallback((atTime = 0) => {
+    for (const timer of audioStartTimersRef.current) window.clearTimeout(timer)
+    audioStartTimersRef.current.clear()
+    for (const track of project.audioTracks) {
+      const audio = audioElementsRef.current.get(track.id)
+      if (!audio) continue
+      audio.pause()
+      audio.loop = !!track.loop
+      audio.volume = Math.max(0, Math.min(1, Number(track.volume ?? 1)))
+      const offset = atTime - Math.max(0, Number(track.startTime) || 0)
+      const begin = () => {
+        if (!engineRef.current?.isPlaying) return
+        try { audio.currentTime = Math.max(0, offset) } catch { /* metadata may still be loading */ }
+        audio.play().catch(() => {})
+      }
+      if (offset >= 0) begin()
+      else {
+        const timer = window.setTimeout(
+          () => { audioStartTimersRef.current.delete(timer); begin() },
+          Math.min(2_147_000_000, -offset * 1000),
+        )
+        audioStartTimersRef.current.add(timer)
+      }
+    }
+  }, [project.audioTracks])
+
+  const playProject = useCallback(() => {
+    engineRef.current?.play()
+    setIsPlaying(true)
+    startAudioTracks(engineRef.current?.currentTime || 0)
+  }, [startAudioTracks])
+
+  const pauseProject = useCallback(() => {
+    engineRef.current?.pause()
+    setIsPlaying(false)
+    stopAudioTracks()
+  }, [stopAudioTracks])
+
+  const stopProject = useCallback(() => {
+    engineRef.current?.stop()
+    stopAudioTracks()
+    setCurrentTime(0)
+    setIsPlaying(false)
+  }, [stopAudioTracks])
+
+  const seekProject = useCallback((time) => {
+    engineRef.current?.seek(time)
+    setCurrentTime(time)
+    if (engineRef.current?.isPlaying) startAudioTracks(time)
+  }, [startAudioTracks])
 
   const resetProjectHistory = useCallback((nextProject) => {
     historyPastRef.current = []
@@ -124,6 +238,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   useEffect(() => {
     const engine = new AnimationEngine(project, canvasRef)
     engineRef.current = engine
+    engine.loop = loopPlayback
     engine.init()
     engine.setPhysics(project)
     engine.renderFrame(0)
@@ -131,9 +246,13 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       engine.pause()
       if (engineRef.current === engine) engineRef.current = null
     }
-  // Mount the renderer once; project edits update its data in the next effect.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Mount the renderer once; project edits update its data in the next effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    if (engineRef.current) engineRef.current.loop = loopPlayback
+  }, [loopPlayback])
 
   const refreshComfyReadiness = useCallback(async () => {
     setComfyChecking(true)
@@ -201,8 +320,6 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     return () => { active = false }
   }, [resetProjectHistory])
 
-  // Keep an editable recovery copy on-device. A debounce avoids writing on
-  // every keystroke while still protecting long sessions from an accidental close.
   useEffect(() => {
     if (!storageReady) return undefined
     setSaveState('Saving…')
@@ -222,10 +339,13 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     if (!isPlaying) return undefined
     const timer = window.setInterval(() => {
       const engine = engineRef.current
-      if (engine) setCurrentTime(engine.currentTime)
+      if (engine) {
+        setCurrentTime(engine.currentTime)
+        if (!engine.isPlaying) { setIsPlaying(false); stopAudioTracks() }
+      }
     }, 80)
     return () => window.clearInterval(timer)
-  }, [isPlaying])
+  }, [isPlaying, stopAudioTracks])
 
   useEffect(() => {
     if (animaticIndex < 0) return undefined
@@ -245,7 +365,9 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     for (const url of takePreviewUrlsRef.current) URL.revokeObjectURL(url)
     takePreviewUrlsRef.current.clear()
     activeRenderRef.current?.abort()
-  }, [])
+    exportControllerRef.current?.abort()
+    stopAudioTracks()
+  }, [stopAudioTracks])
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -266,36 +388,39 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       }
       if (event.code === 'Space' && !event.repeat && !(target instanceof HTMLElement && target.closest('button, a'))) {
         event.preventDefault()
-        if (isPlaying) { engineRef.current?.pause(); setIsPlaying(false) }
-        else { engineRef.current?.play(); setIsPlaying(true) }
+        if (isPlaying) pauseProject()
+        else playProject()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose, isPlaying, undoProject, redoProject])
+  }, [onClose, isPlaying, undoProject, redoProject, pauseProject, playProject])
 
-  const addLayer = useCallback(() => {
+  const addLayer = useCallback((type = 'shape') => {
+    const color = LAYER_PALETTE[project.layers.length % LAYER_PALETTE.length]
     const layer = createLayer({
-      name: `Layer ${project.layers.length + 1}`,
-      type: 'shape',
-      color: ['#ff6b35', '#6366f1', '#10b981', '#f59e0b', '#ec4899'][project.layers.length % 5],
+      name: type === 'text' ? `Title ${project.layers.length + 1}` : `Shape ${project.layers.length + 1}`,
+      type,
+      duration: project.duration,
     })
-    layer.keyframes = [{ time: 0, value: { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0 } }]
+    layer.color = color
+    if (type === 'text') layer.textContent = 'Yogatik Studio'
+    layer.keyframes = [{ time: 0, value: { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0 }, easing: 'easeInOut' }]
     setProject((previous) => ({
       ...previous,
       layers: [...previous.layers, { ...layer, zIndex: previous.layers.length }],
       updatedAt: Date.now(),
     }))
     setSelectedLayerId(layer.id)
-  }, [project.layers.length, project.width, project.height])
+    setInspectorTab('scene')
+  }, [project.layers.length, project.width, project.height, project.duration])
 
   const removeLayer = useCallback((id) => {
-    setProject((previous) => ({
-      ...previous,
-      layers: previous.layers.filter((layer) => layer.id !== id),
-      updatedAt: Date.now(),
-    }))
-    setSelectedLayerId(null)
+    setProject((previous) => {
+      const remaining = previous.layers.filter((layer) => layer.id !== id)
+      setSelectedLayerId(current => (current === id ? remaining[0]?.id || null : current))
+      return { ...previous, layers: remaining, updatedAt: Date.now() }
+    })
   }, [])
 
   const updateLayer = useCallback((id, updates) => {
@@ -306,10 +431,64 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     }))
   }, [])
 
-  const addAudioTrack = useCallback((src) => {
-    const track = createAudioTrack({ name: `Audio ${project.audioTracks.length + 1}`, src, role: 'music' })
-    setProject((previous) => ({ ...previous, audioTracks: [...previous.audioTracks, track] }))
-  }, [project.audioTracks.length])
+  const selectedLayer = project.layers.find((layer) => layer.id === selectedLayerId) || null
+
+  const activeLayerTransform = useMemo(() => {
+    if (!selectedLayer) return null
+    const relTime = Math.max(0, currentTime - (Number(selectedLayer.startTime) || 0))
+    const sampled = sampleKeyframes(
+      selectedLayer.keyframes,
+      relTime,
+      { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0 },
+      'easeInOut',
+    )
+    const matchedKf = selectedLayer.keyframes.find(kf => Math.abs(kf.time - relTime) < 0.08)
+    return {
+      relTime,
+      matchedKf,
+      x: Math.round(sampled.x ?? project.width / 2),
+      y: Math.round(sampled.y ?? project.height / 2),
+      scale: Number((sampled.scale ?? 1).toFixed(2)),
+      rotation: Math.round(sampled.rotation ?? 0),
+      easing: matchedKf?.easing || 'easeInOut',
+    }
+  }, [currentTime, project.height, project.width, selectedLayer])
+
+  const upsertKeyframeAtTime = useCallback((layerId, patch = {}) => {
+    const target = project.layers.find(l => l.id === layerId)
+    if (!target) return
+    const relTime = Math.max(0, Number((currentTime - (Number(target.startTime) || 0)).toFixed(2)))
+    const current = sampleKeyframes(
+      target.keyframes,
+      relTime,
+      { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0 },
+      'easeInOut',
+    )
+    const nextValue = {
+      x: patch.x !== undefined ? Number(patch.x) : Math.round(current.x ?? project.width / 2),
+      y: patch.y !== undefined ? Number(patch.y) : Math.round(current.y ?? project.height / 2),
+      scale: patch.scale !== undefined ? Number(patch.scale) : Number((current.scale ?? 1).toFixed(2)),
+      rotation: patch.rotation !== undefined ? Number(patch.rotation) : Math.round(current.rotation ?? 0),
+    }
+    const existingIdx = target.keyframes.findIndex(kf => Math.abs(kf.time - relTime) < 0.08)
+    const easing = patch.easing || (existingIdx >= 0 ? target.keyframes[existingIdx].easing : 'easeInOut') || 'easeInOut'
+    const nextKeyframes = existingIdx >= 0
+      ? target.keyframes.map((kf, idx) => idx === existingIdx ? { ...kf, value: nextValue, easing } : kf)
+      : [...target.keyframes, { time: relTime, value: nextValue, easing }].sort((a, b) => a.time - b.time)
+    updateLayer(layerId, { keyframes: nextKeyframes })
+  }, [currentTime, project.height, project.layers, project.width, updateLayer])
+
+  const removeLayerKeyframe = useCallback((layerId, kfTime) => {
+    const target = project.layers.find(l => l.id === layerId)
+    if (!target) return
+    updateLayer(layerId, { keyframes: target.keyframes.filter(kf => Math.abs(kf.time - kfTime) > 0.001) })
+  }, [project.layers, updateLayer])
+
+  const addAudioTrack = useCallback((src, options = {}) => {
+    const track = createAudioTrack({ name: `Audio ${project.audioTracks.length + 1}`, src, role: 'music', startTime: currentTime, ...options })
+    setProject((previous) => ({ ...previous, audioTracks: [...previous.audioTracks, track], updatedAt: Date.now() }))
+    return track
+  }, [project.audioTracks.length, currentTime])
 
   const updateAudioTrack = (trackId, updates) => setProject(previous => ({
     ...previous,
@@ -322,6 +501,56 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     audioTracks: previous.audioTracks.filter(track => track.id !== trackId),
     updatedAt: Date.now(),
   }))
+
+  const readAudioFile = async (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = () => reject(new Error('Could not read the selected audio file.'))
+    reader.readAsDataURL(file)
+  })
+
+  const importAudioFile = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!file.type.startsWith('audio/')) { setError('Choose an audio file such as WAV, MP3, OGG, or M4A.'); return }
+    if (file.size > 25 * 1024 * 1024) { setError('Audio imports are limited to 25 MB per source. Use a compressed source and loop it for long music beds.'); return }
+    try {
+      const src = await readAudioFile(file)
+      addAudioTrack(src, { name: file.name.replace(/\.[^.]+$/, ''), role: 'effects', startTime: currentTime })
+      setError('')
+    } catch (fileError) { setError(fileError?.message || 'Audio import failed.') }
+  }
+
+  const generateDialogueAudio = async (shotId, lineIndex) => {
+    const shot = project.story.shots.find(item => item.id === shotId)
+    const line = shot?.dialogue?.[lineIndex]
+    const character = project.story.characters.find(item => item.id === line?.characterId)
+    if (!line?.text?.trim() || !character) { setError('Choose a character and enter their dialogue before generating voice audio.'); return }
+    const busyId = `${shotId}:${lineIndex}`
+    setDialogueAudioBusy(busyId)
+    setError('')
+    try {
+      const result = await generateComfyAudio({ mode: 'tts', text: line.text.trim(), voiceId: character.voiceId || '', speed: Number(character.voiceSpeed) || 1, pitch: Number(character.voicePitch) || 1, outputName: `${(character.name || 'character').replace(/[^\w-]+/g, '_')}-dialogue-${Date.now()}.wav` })
+      if (!result.success || !result.bytes) throw new Error(result.error || 'The voice service returned no audio data.')
+      const src = `data:${result.mime || 'audio/wav'};base64,${result.bytes}`
+      const id = line.audioTrackId || crypto.randomUUID()
+      const shotIndex = animaticShots.findIndex(item => item.id === shotId)
+      const shotStart = animaticShots.slice(0, Math.max(0, shotIndex)).reduce((sum, item) => sum + Math.max(0.25, Number(item.duration) || 4), 0)
+      const track = createAudioTrack({
+        id, name: `${character.name || 'Character'} · ${shot.title || 'Dialogue'}`, src, role: 'dialogue',
+        startTime: Math.max(0, shotStart + Number(line.startOffset || 0)),
+        characterId: character.id, shotId, dialogueLineId: `${shotId}:${lineIndex}`,
+      })
+      setProject(previous => ({
+        ...previous,
+        audioTracks: [...previous.audioTracks.filter(item => item.id !== id), track],
+        story: { ...previous.story, shots: previous.story.shots.map(item => item.id === shotId ? { ...item, dialogue: (item.dialogue || []).map((entry, index) => index === lineIndex ? { ...entry, audioTrackId: id } : entry) } : item) },
+        updatedAt: Date.now(),
+      }))
+    } catch (voiceError) { setError(voiceError?.message || 'Could not generate this character’s voice.') }
+    finally { setDialogueAudioBusy('') }
+  }
 
   const updateStory = (field, value) => setProject(previous => ({
     ...previous,
@@ -346,6 +575,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       story: { ...previous.story, shots: [...previous.story.shots, shot] },
       updatedAt: Date.now(),
     }))
+    setInspectorTab('story')
   }
 
   const updateShot = (shotId, field, value) => setProject(previous => ({
@@ -498,6 +728,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       if (!next) throw new Error('The saved project is missing from local storage.')
       resetProjectHistory(next)
       engineRef.current?.pause()
+      stopAudioTracks()
       setIsPlaying(false)
       setCurrentTime(0)
       setProject(next)
@@ -510,6 +741,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     const next = makeStarterProject()
     resetProjectHistory(next)
     engineRef.current?.pause()
+    stopAudioTracks()
     setIsPlaying(false)
     setCurrentTime(0)
     setProject(next)
@@ -581,6 +813,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       if (!storageReady) throw new Error('Project storage is still loading. Wait a moment and import again.')
       resetProjectHistory(next)
       engineRef.current?.pause()
+      stopAudioTracks()
       setIsPlaying(false)
       setCurrentTime(0)
       setProject(next)
@@ -594,30 +827,75 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const handleExport = async () => {
     const engine = engineRef.current
     if (!engine || isExporting) return
+    let fileHandle = null
+    if (project.duration > 60 && typeof window.showSaveFilePicker === 'function') {
+      try {
+        fileHandle = await window.showSaveFilePicker({
+          suggestedName: `${project.name.trim().replace(/[^\w-]+/g, '_') || 'animation'}.mp4`,
+          types: [{ description: 'MP4 video', accept: { 'video/mp4': ['.mp4'] } }],
+        })
+      } catch (pickerError) {
+        if (pickerError?.name === 'AbortError') return
+        setError(pickerError?.message || 'Could not open the output file. Choose a writable location and try again.')
+        return
+      }
+    }
+    const controller = new AbortController()
+    exportControllerRef.current = controller
     setIsExporting(true)
     setError('')
     try {
-      const blob = await engine.exportToMP4({ onProgress: setExportProgress })
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `${project.name.trim().replace(/[^\w-]+/g, '_') || 'animation'}.mp4`
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      onExportComplete?.(blob)
+      const result = await engine.exportToMP4({ onProgress: setExportProgress, fileHandle, signal: controller.signal })
+      if (result.savedToFile) {
+        setSaveState('Saved locally')
+      } else if (result.blob) {
+        const url = URL.createObjectURL(result.blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = `${project.name.trim().replace(/[^\w-]+/g, '_') || 'animation'}.mp4`
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+        onExportComplete?.(result.blob)
+      }
     } catch (exportError) {
+      if (exportError?.name === 'AbortError') return
       console.error('Animation export failed:', exportError)
       setError(exportError?.message || 'MP4 export could not be completed.')
     } finally {
+      if (exportControllerRef.current === controller) exportControllerRef.current = null
       setIsExporting(false)
       setExportProgress(0)
     }
   }
 
-  const selectedLayer = project.layers.find((layer) => layer.id === selectedLayerId)
-  const formatTime = (seconds) => `${Math.floor(seconds / 60)}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`
+  const formatTime = (seconds, showTenths = false) => {
+    const safe = Math.max(0, Number(seconds) || 0)
+    const total = Math.floor(safe)
+    const hours = Math.floor(total / 3600)
+    const minutes = Math.floor((total % 3600) / 60)
+    const remainder = total % 60
+    const tenths = Math.floor((safe % 1) * 10)
+    const base = hours
+      ? `${hours}:${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
+      : `${minutes}:${String(remainder).padStart(2, '0')}`
+    return showTenths ? `${base}.${tenths}` : base
+  }
+
+  const updateDuration = (rawValue) => {
+    const duration = Math.max(1, Math.min(10_800, Number(rawValue) || 1))
+    setProject(previous => ({
+      ...previous,
+      duration,
+      layers: previous.layers.map(layer => ({
+        ...layer,
+        endTime: Math.min(duration, Number(layer.endTime) === Number(previous.duration) ? duration : Number(layer.endTime) || duration),
+      })),
+      updatedAt: Date.now(),
+    }))
+  }
+
   const videoModelCaps = comfyReady?.text_video_models && typeof comfyReady.text_video_models === 'object' ? comfyReady.text_video_models : null
   const isModelFilename = (name) => typeof name === 'string' && !!name.trim() && !/^put[_ -]/i.test(name.trim())
   const videoDiffusionWeights = (videoModelCaps?.diffusionModels || []).filter(name => isModelFilename(name) && /wan|hunyuan/i.test(name))
@@ -645,14 +923,22 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     try {
       const payload = {
         mode: audioMode,
-        ...(audioMode === 'music' ? { prompt: audioPrompt, durationSeconds: project.duration } : { text: audioText }),
+        ...(audioMode === 'music'
+          ? { prompt: audioPrompt, durationSeconds: Math.min(120, project.duration), outputName: `yogatik-music-${Date.now()}.wav` }
+          : { text: audioText, outputName: `yogatik-narration-${Date.now()}.wav` }),
       }
       const result = await generateComfyAudio(payload)
-      if (result.success) {
+      if (result.success && result.bytes) {
         setAudioResult(result)
+        addAudioTrack(`data:${result.mime || 'audio/wav'};base64,${result.bytes}`, {
+          name: result.filename || (audioMode === 'music' ? 'Generated soundtrack' : 'Generated narration'),
+          role: audioMode === 'music' ? 'music' : 'dialogue',
+          loop: audioMode === 'music',
+          startTime: currentTime,
+        })
         setError('')
       } else {
-        setError(result.error || 'Audio generation failed.')
+        setError(result.error || 'Audio generation returned no audio data.')
       }
     } catch (e) {
       setError(e?.message || 'Audio generation failed.')
@@ -676,7 +962,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         videoFps: project.fps,
         videoWidth: project.width,
         videoHeight: project.height,
-        audioMode: audioMode,
+        audioMode,
         audioText: audioMode === 'tts' ? audioText : '',
         audioPrompt: audioMode === 'music' ? audioPrompt : '',
         audioDurationSeconds: project.duration,
@@ -684,16 +970,6 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       if (result.success) {
         setAnimationResult(result)
         setError('')
-        if (result.animationPath) {
-          addAudioTrack({
-            id: `anim-${Date.now()}`,
-            name: result.filename,
-            src: result.animationPath,
-            role: 'dialogue',
-            startTime: 0,
-            volume: 1,
-          })
-        }
       } else {
         setError(result.error || 'Animation generation failed.')
       }
@@ -704,13 +980,31 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     }
   }
 
+  const approvedShotsCount = project.story.shots.filter(shot => shot.status === 'approved').length
+  const comfyBadgeState = comfyChecking ? 'checking' : comfyReady?.running ? 'ready' : comfyReady?.installed ? 'stopped' : 'offline'
+  const comfyBadgeLabel = comfyChecking
+    ? 'Checking engine…'
+    : comfyReady?.running
+      ? 'ComfyUI Ready'
+      : comfyReady?.installed
+        ? 'ComfyUI Stopped'
+        : comfyReady?.desktop
+          ? 'ComfyUI Offline'
+          : 'Desktop Engine'
+
   return (
     <section className="animation-studio" role="dialog" aria-modal="true" aria-labelledby="animation-studio-title">
       <header className="animation-studio__header">
         <div className="animation-studio__identity">
-          <div className="animation-studio__mark" aria-hidden="true"><Clapperboard size={19} /></div>
+          <div className="animation-studio__mark" aria-hidden="true"><Clapperboard size={18} /></div>
           <div className="animation-studio__title-group">
-            <label className="animation-studio__project-label" htmlFor="animation-project-name">Project</label>
+            <div className="animation-studio__title-row">
+              <label className="animation-studio__project-label" htmlFor="animation-project-name">Project</label>
+              <span className={`animation-save-pill is-${saveState === 'Save failed' ? 'error' : saveState === 'Saving…' ? 'saving' : 'saved'}`}>
+                <span className="animation-save-pill__dot" />
+                {saveState}
+              </span>
+            </div>
             <input
               id="animation-project-name"
               className="animation-studio__project-name"
@@ -719,94 +1013,86 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
               aria-labelledby="animation-studio-title"
             />
             <span id="animation-studio-title" className="animation-studio__project-meta">
-              {project.width} × {project.height} <span>·</span> {project.fps} fps <span>·</span> {project.duration}s <span>·</span> {saveState}
+              <span className="animation-meta-chip">{project.width} × {project.height}</span>
+              <label className="animation-meta-field">
+                FPS
+                <select
+                  aria-label="Project frame rate"
+                  value={project.fps}
+                  onChange={event => setProject(previous => ({ ...previous, fps: Number(event.target.value), updatedAt: Date.now() }))}
+                >
+                  <option value="24">24</option>
+                  <option value="25">25</option>
+                  <option value="30">30</option>
+                  <option value="48">48</option>
+                  <option value="60">60</option>
+                </select>
+              </label>
+              <label className="animation-meta-field">
+                Duration
+                <input
+                  aria-label="Project duration in seconds"
+                  type="number"
+                  min="1"
+                  max="10800"
+                  step="1"
+                  value={project.duration}
+                  onChange={event => updateDuration(event.target.value)}
+                />
+                <em>s</em>
+              </label>
             </span>
           </div>
         </div>
 
-        <div className="animation-studio__toolbar" aria-label="Playback and export controls">
-          <button className="animation-button animation-button--play" onClick={() => { engineRef.current?.play(); setIsPlaying(true) }} disabled={isPlaying}>
-            <Play size={15} fill="currentColor" /> <span>Play</span>
-          </button>
-          <button className="animation-button" onClick={() => { engineRef.current?.pause(); setIsPlaying(false) }} disabled={!isPlaying}>
-            <Pause size={15} fill="currentColor" /> <span>Pause</span>
-          </button>
-          <button className="animation-button" onClick={() => { engineRef.current?.stop(); setCurrentTime(0); setIsPlaying(false) }}>
-            <Square size={14} fill="currentColor" /> <span>Stop</span>
-          </button>
-          <span className="animation-studio__toolbar-divider" />
-          <button className="animation-button animation-history-button" onClick={undoProject} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo last project edit"><Undo2 size={15} /><span>Undo</span></button>
-          <button className="animation-button animation-history-button" onClick={redoProject} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo project edit"><Redo2 size={15} /><span>Redo</span></button>
-          <span className="animation-studio__toolbar-divider" />
-          <select className="animation-project-picker" value={project.id} onChange={event => switchProject(event.target.value)} aria-label="Open saved animation project">
-            <option value={project.id}>{project.name || 'Untitled Animation'}</option>
-            {projectLibrary.filter(item => item.id !== project.id).map(item => <option key={item.id} value={item.id}>{item.name || 'Untitled Animation'}</option>)}
-          </select>
-          <button className="animation-button" onClick={createNewProject} title="Start a separate animation project"><FilePlus2 size={15} /><span>New</span></button>
-          <button className="animation-button" onClick={exportProjectFile} title="Export an editable Yogatik project file">
-            <FileDown size={15} /><span>Project</span>
-          </button>
-          <button className="animation-button" onClick={() => importRef.current?.click()} title="Import an editable Yogatik project file">
-            <FileUp size={15} /><span>Import</span>
-          </button>
-          <input ref={importRef} type="file" accept=".json,.yogatik-animation.json,application/json" onChange={importProjectFile} hidden aria-label="Import animation project file" />
-          <span className="animation-studio__toolbar-divider" />
-          <label className="animation-audio-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '12px', opacity: 0.85 }}>
-            Audio:{' '}
-            <select
-              value={audioMode}
-              onChange={(event) => setAudioMode(event.target.value)}
-              className="animation-select"
-              style={{ minWidth: '120px', padding: '4px 8px', fontSize: '12px' }}
-            >
-              <option value="tts">Text-to-Speech</option>
-              <option value="music">Music</option>
-            </select>
-          </label>
-          <div className="animation-audio-input" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {audioMode === 'tts' ? (
-              <input
-                type="text"
-                value={audioText}
-                onChange={(event) => setAudioText(event.target.value)}
-                placeholder="Narration / dialogue text…"
-                className="animation-input"
-                style={{ padding: '4px 8px', fontSize: '12px' }}
-                disabled={audioBusy || animationBusy}
-              />
-            ) : (
-              <input
-                type="text"
-                value={audioPrompt}
-                onChange={(event) => setAudioPrompt(event.target.value)}
-                placeholder="Music style / mood prompt…"
-                className="animation-input"
-                style={{ padding: '4px 8px', fontSize: '12px' }}
-                disabled={audioBusy || animationBusy}
-              />
-            )}
-            <button
-              className={`animation-button ${audioBusy ? 'animation-button--busy' : ''}`}
-              onClick={handleGenerateAudio}
-              disabled={audioBusy || animationBusy}
-              style={{ minWidth: '140px' }}
-            >
-              {audioBusy ? 'Generating audio…' : 'Generate Audio'}
+        <div className="animation-studio__toolbar" aria-label="Project and export controls">
+          <div className="animation-toolbar-group" role="group" aria-label="History">
+            <button type="button" className="animation-button animation-button--ghost" onClick={undoProject} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo last project edit">
+              <Undo2 size={14} /><span>Undo</span>
+            </button>
+            <button type="button" className="animation-button animation-button--ghost" onClick={redoProject} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo project edit">
+              <Redo2 size={14} /><span>Redo</span>
             </button>
           </div>
+
+          <div className="animation-toolbar-group" role="group" aria-label="Project files">
+            <select className="animation-project-picker" value={project.id} onChange={event => switchProject(event.target.value)} aria-label="Open saved animation project">
+              <option value={project.id}>{project.name || 'Untitled Animation'}</option>
+              {projectLibrary.filter(item => item.id !== project.id).map(item => <option key={item.id} value={item.id}>{item.name || 'Untitled Animation'}</option>)}
+            </select>
+            <button type="button" className="animation-button animation-button--ghost" onClick={createNewProject} title="Start a separate animation project">
+              <FilePlus2 size={14} /><span>New</span>
+            </button>
+            <button type="button" className="animation-button animation-button--ghost" onClick={exportProjectFile} title="Export an editable Yogatik project file">
+              <FileDown size={14} /><span>Project</span>
+            </button>
+            <button type="button" className="animation-button animation-button--ghost" onClick={() => importRef.current?.click()} title="Import an editable Yogatik project file">
+              <FileUp size={14} /><span>Import</span>
+            </button>
+            <input ref={importRef} type="file" accept=".json,.yogatik-animation.json,application/json" onChange={importProjectFile} hidden aria-label="Import animation project file" />
+          </div>
+
           <button
-            className={`animation-button animation-button--generate animation-button--export ${animationBusy ? 'animation-button--busy' : ''}`}
-            onClick={handleGenerateAnimation}
-            disabled={!comfyReady?.desktop || !comfyReady.running || animationBusy || audioBusy}
-            style={{ minWidth: '170px' }}
+            type="button"
+            className={`animation-engine-pill is-${comfyBadgeState}`}
+            onClick={() => setInspectorTab('render')}
+            title="Inspect ComfyUI render engine and AI generation"
           >
-            {animationBusy ? 'Rendering Animation…' : 'Generate Video + Audio'}
+            <span className="animation-engine-pill__dot" />
+            <span>{comfyBadgeLabel}</span>
           </button>
-          <button className="animation-button animation-button--export" onClick={handleExport} disabled={isExporting}>
-            <Download size={15} /> <span>{isExporting ? `Exporting ${Math.round(exportProgress * 100)}%` : 'Export MP4'}</span>
+
+          <button type="button" className="animation-button animation-button--export" onClick={handleExport} disabled={isExporting}>
+            <Download size={14} />
+            <span>{isExporting ? `Exporting ${Math.round(exportProgress * 100)}%` : 'Export MP4'}</span>
           </button>
-          <button className="animation-studio__close" onClick={onClose} title="Close animation tab" aria-label="Close animation tab">
-            <X size={19} />
+          {isExporting && (
+            <button type="button" className="animation-button" onClick={() => exportControllerRef.current?.abort()} title="Cancel export">
+              <X size={14} /><span>Cancel</span>
+            </button>
+          )}
+          <button type="button" className="animation-studio__close" onClick={onClose} title="Close animation tab (Esc)" aria-label="Close animation tab">
+            <X size={17} />
           </button>
         </div>
       </header>
@@ -815,17 +1101,85 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         <div className="animation-studio__main-column">
           <section className="animation-studio__stage-panel" aria-label="Animation preview">
             <div className="animation-studio__panel-heading">
-              <div><span className="animation-studio__eyebrow">{animaticIndex >= 0 ? `ANIMATIC · ${animaticIndex + 1}/${animaticShots.length}` : 'PREVIEW'}</span><span className="animation-studio__live-dot" /></div>
-              {animaticIndex >= 0 && <button className="animation-shot__status" onClick={() => setAnimaticIndex(-1)}>Stop animatic</button>}
-              <span className="animation-studio__timecode">{formatTime(currentTime)} <span>/</span> {formatTime(project.duration)}</span>
+              <div className="animation-stage-heading-left">
+                <span className="animation-studio__eyebrow">
+                  {animaticIndex >= 0 ? `ANIMATIC · ${animaticIndex + 1}/${animaticShots.length}` : 'PREVIEW'}
+                </span>
+                <span className={`animation-studio__live-dot${isPlaying ? ' is-playing' : ''}`} />
+                {animaticIndex >= 0 && (
+                  <button type="button" className="animation-shot__status" onClick={() => setAnimaticIndex(-1)}>
+                    Stop animatic
+                  </button>
+                )}
+              </div>
+              <div className="animation-stage-heading-right">
+                <span className="animation-stage-badge">{project.width}×{project.height} · {project.fps}fps</span>
+                <span className="animation-studio__timecode">
+                  {formatTime(currentTime, true)} <span>/</span> {formatTime(project.duration, true)}
+                </span>
+              </div>
             </div>
+
             <div className="animation-studio__stage-wrap">
               <div className="animation-studio__stage" style={{ aspectRatio: `${project.width} / ${project.height}` }}>
                 <canvas ref={canvasRef} width={project.width} height={project.height} aria-label="Animation canvas preview" />
-                {animaticIndex >= 0 && animaticShots[animaticIndex] && <div className="animation-animatic-card" key={animaticShots[animaticIndex].id}>
-                  {animaticShots[animaticIndex].referenceImage && <img src={animaticShots[animaticIndex].referenceImage} alt="Storyboard reference" />}
-                  <div><small>SHOT {String(animaticIndex + 1).padStart(2, '0')} · {Number(animaticShots[animaticIndex].duration) || 4}s</small><h2>{animaticShots[animaticIndex].title || 'Untitled shot'}</h2><p>{animaticShots[animaticIndex].description || animaticShots[animaticIndex].action || 'Add a story beat or action note to this shot.'}</p>{animaticShots[animaticIndex].camera && <span>CAMERA · {animaticShots[animaticIndex].camera}</span>}</div>
-                </div>}
+                {animaticIndex >= 0 && animaticShots[animaticIndex] && (
+                  <div className="animation-animatic-card" key={animaticShots[animaticIndex].id}>
+                    {animaticShots[animaticIndex].referenceImage && (
+                      <img src={animaticShots[animaticIndex].referenceImage} alt="Storyboard reference" />
+                    )}
+                    <div>
+                      <small>SHOT {String(animaticIndex + 1).padStart(2, '0')} · {Number(animaticShots[animaticIndex].duration) || 4}s</small>
+                      <h2>{animaticShots[animaticIndex].title || 'Untitled shot'}</h2>
+                      <p>{animaticShots[animaticIndex].description || animaticShots[animaticIndex].action || 'Add a story beat or action note to this shot.'}</p>
+                      {animaticShots[animaticIndex].camera && <span>CAMERA · {animaticShots[animaticIndex].camera}</span>}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="animation-transport-bar" aria-label="Playback and stage tools">
+              <div className="animation-transport-bar__group">
+                <button type="button" className="animation-transport-btn" onClick={() => seekProject(0)} title="Jump to start" aria-label="Jump to start">
+                  <SkipBack size={14} />
+                </button>
+                <button type="button" className="animation-button animation-button--play" onClick={playProject} disabled={isPlaying}>
+                  <Play size={14} fill="currentColor" /> <span>Play</span>
+                </button>
+                <button type="button" className="animation-button" onClick={pauseProject} disabled={!isPlaying}>
+                  <Pause size={14} fill="currentColor" /> <span>Pause</span>
+                </button>
+                <button type="button" className="animation-button" onClick={stopProject}>
+                  <Square size={13} fill="currentColor" /> <span>Stop</span>
+                </button>
+                <button
+                  type="button"
+                  className={`animation-transport-btn${loopPlayback ? ' is-active' : ''}`}
+                  onClick={() => setLoopPlayback(v => !v)}
+                  title="Toggle loop playback"
+                  aria-pressed={loopPlayback}
+                >
+                  <Repeat size={14} />
+                </button>
+              </div>
+
+              <div className="animation-transport-bar__group">
+                <button type="button" className="animation-button animation-button--subtle" onClick={() => addLayer('shape')} title="Add shape layer">
+                  <Shapes size={14} /><span>+ Shape</span>
+                </button>
+                <button type="button" className="animation-button animation-button--subtle" onClick={() => addLayer('text')} title="Add text layer">
+                  <Type size={14} /><span>+ Text</span>
+                </button>
+                <button
+                  type="button"
+                  className="animation-button animation-button--subtle"
+                  onClick={() => selectedLayerId && upsertKeyframeAtTime(selectedLayerId)}
+                  disabled={!selectedLayerId}
+                  title="Add keyframe at playhead"
+                >
+                  <Diamond size={13} /><span>+ Keyframe</span>
+                </button>
               </div>
             </div>
           </section>
@@ -833,167 +1187,739 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
           <Timeline
             project={project}
             selectedLayerId={selectedLayerId}
-            onSelectLayer={setSelectedLayerId}
+            onSelectLayer={(id) => { setSelectedLayerId(id); setInspectorTab('scene') }}
             onUpdate={setProject}
             currentTime={currentTime}
-            onSeek={(time) => { engineRef.current?.seek(time); setCurrentTime(time) }}
+            onSeek={seekProject}
+            onAddKeyframeAtPlayhead={() => selectedLayerId && upsertKeyframeAtTime(selectedLayerId)}
           />
         </div>
 
-        <aside className="animation-studio__sidebar" aria-label="Animation properties">
-          <section className="animation-panel animation-studio__story-panel">
-            <div className="animation-panel__heading">
-              <div><Clapperboard size={15} /><span>Story &amp; shot plan</span><span className="animation-count">{project.story.shots.length}</span></div>
-              <button className="animation-icon-button" onClick={addShot} title="Add shot at the current playhead" aria-label="Add shot"><Plus size={17} /></button>
-            </div>
-            <div className="animation-story">
-              <button className="animation-button animation-button--export animation-render-button" onClick={() => setAnimaticIndex(animaticShots.length ? 0 : -1)} disabled={!animaticShots.length || animaticIndex >= 0}>{animaticIndex >= 0 ? 'Animatic playing…' : 'Preview storyboard animatic'}</button>
-              <p className="animation-production-status">Plays each shot card for its planned duration. This is a pacing review, not generated footage.</p>
-              <section className={`animation-comfy-status${comfyReady?.running ? ' is-ready' : ''}`} aria-live="polite">
-                <div className="animation-comfy-status__top"><strong>ComfyUI render engine</strong><button className="animation-shot__status" onClick={refreshComfyReadiness} disabled={comfyChecking}>{comfyChecking ? 'Checking…' : 'Refresh'}</button></div>
-                {comfyReady?.desktop
-                  ? <p>{comfyReady.running ? 'Connected and running on this desktop.' : comfyReady.installed ? 'Installed, but not currently running.' : 'Desktop ComfyUI is not installed or reachable.'}</p>
-                  : <p>Video generation runs through the desktop ComfyUI bridge. This browser can edit, save, and preview projects.</p>}
-                {comfyReady?.desktop && !comfyReady.running && <button type="button" className="animation-comfy-status__connect" onClick={connectOrStartComfy} disabled={comfyActionBusy || comfyChecking}>{comfyActionBusy ? 'Connecting…' : comfyReady.installed ? 'Start ComfyUI' : 'Choose ComfyUI folder'}</button>}
-                {videoModelNames.length > 0 && <p>Installed video components: {videoModelNames.slice(0, 5).join(', ')}{videoModelNames.length > 5 ? ` +${videoModelNames.length - 5} more` : ''}</p>}
-                {comfyReady?.desktop && comfyReady.running && <p>Image checkpoints: {imageCheckpoints.length ? imageCheckpoints.join(', ') : 'none detected'}.</p>}
-                {comfyReady?.desktop && comfyReady.running && <p>Temporal video weights: {[...videoDiffusionWeights, ...svdWeights].length ? [...videoDiffusionWeights, ...svdWeights].join(', ') : 'none installed'}.</p>}
-                {comfyRuntime?.gpu && <p>Hardware: {comfyRuntime.gpu}{vramTotalGB ? ` · ${vramTotalGB} GB VRAM` : ''}{ramTotalGB ? ` · ${ramFreeGB || 'unknown'} / ${ramTotalGB} GB system RAM free/total` : ''}.</p>}
-                {comfyReady?.desktop && comfyReady.running && !videoDiffusionWeights.length && !svdWeights.length && <p className="animation-comfy-status__warning">ComfyUI’s video workflow nodes are available, but no temporal video model weights are installed. The installed image checkpoint only supports still-image plates and illustrated motion. The low-VRAM profile can reduce the working set after compatible video weights are installed.</p>}
-                {comfyReady?.desktop && comfyReady.running && vramTotalGB && Number(vramTotalGB) < 8 && <p className="animation-comfy-status__warning">This GPU is below Wan 2.1 1.3B’s published 8.19 GB VRAM requirement. CPU text-encoder offload and smaller clips can help, but will be slower and do not guarantee a successful render.</p>}
-                {videoModelCaps && <p>Workflow support: {[
-                  videoModelCaps.hasHunyuanLatent && 'Hunyuan',
-                  videoModelCaps.hasHunyuan15Latent && 'Hunyuan 1.5',
-                  videoModelCaps.hasVideoSave && 'video output',
-                  videoModelCaps.hasClipVisionEncode && 'reference-image conditioning',
-                ].filter(Boolean).join(' · ') || 'No recognized text-to-video workflow nodes detected.'}</p>}
-                {comfyReady?.runtime_error && <p className="animation-comfy-status__warning">{comfyReady.runtime_error}</p>}
-                {comfyReady?.capabilities_error && <p className="animation-comfy-status__warning">Model check: {comfyReady.capabilities_error}</p>}
-              </section>
-              <label className="animation-field"><span>Logline</span><textarea value={project.story.logline} onChange={event => updateStory('logline', event.target.value)} placeholder="Who wants what, and what stands in their way?" maxLength={2000} rows={2} /></label>
-              <label className="animation-field"><span>Visual direction</span><textarea value={project.story.styleGuide} onChange={event => updateStory('styleGuide', event.target.value)} placeholder="Palette, lighting, materials, camera language…" maxLength={4000} rows={2} /></label>
-              <div className="animation-subheading"><span>Character design bible</span><button className="animation-shot__status" onClick={addCharacter}>Add character</button></div>
-              <div className="animation-shot-list">
-                {project.story.characters.map((character, index) => (
-                  <article className="animation-shot" key={character.id}>
-                    <div className="animation-shot__topline"><span className="animation-count">C{index + 1}</span><input aria-label={`Character ${index + 1} name`} value={character.name || ''} onChange={event => updateCharacter(character.id, 'name', event.target.value)} /><button className="animation-shot__remove" onClick={() => removeCharacter(character.id)} aria-label={`Remove character ${index + 1}`}>Remove</button></div>
-                    <label className="animation-field"><span>Locked design</span><textarea value={character.designLock || ''} onChange={event => updateCharacter(character.id, 'designLock', event.target.value)} placeholder="Silhouette, face, proportions, defining details" rows={2} /></label>
-                    <label className="animation-field"><span>Palette and costume</span><input value={character.palette || ''} onChange={event => updateCharacter(character.id, 'palette', event.target.value)} placeholder="Palette; garment shapes and materials" /></label>
-                    <label className="animation-field"><span>Reference image URL or embedded image</span><input type="url" value={(character.referenceImageUrl || '').startsWith('data:') ? '' : character.referenceImageUrl || ''} onChange={event => updateCharacter(character.id, 'referenceImageUrl', event.target.value)} placeholder="https://…" /></label>
-                    <label className="animation-field"><span>Import reference image (JPEG, PNG, WebP · max 1.5 MB)</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={event => importReferenceImage(event, dataUrl => updateCharacter(character.id, 'referenceImageUrl', dataUrl))} /></label>
-                    {character.referenceImageUrl && <button className="animation-reference-clear" onClick={() => updateCharacter(character.id, 'referenceImageUrl', '')}>Clear character reference</button>}
-                    {character.referenceImageUrl?.startsWith('data:image/') && <img className="animation-reference-thumb" src={character.referenceImageUrl} alt={`${character.name || 'Character'} reference`} />}
-                    <label className="animation-field"><span>Reference source / rights note</span><input value={character.referenceSource || ''} onChange={event => updateCharacter(character.id, 'referenceSource', event.target.value)} placeholder="Creator, source link, license or permission" /></label>
-                  </article>
-                ))}
-                {!project.story.characters.length && <p className="animation-empty">Lock the cast’s visual traits and record reference sources before generating shots.</p>}
+        <aside className="animation-studio__sidebar" aria-label="Studio inspector">
+          <nav className="animation-inspector__tabs" role="tablist" aria-label="Inspector sections">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={inspectorTab === 'story'}
+              className={`animation-inspector__tab${inspectorTab === 'story' ? ' is-active' : ''}`}
+              onClick={() => setInspectorTab('story')}
+            >
+              <Clapperboard size={14} />
+              <span>Story</span>
+              <span className="animation-count">{project.story.shots.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={inspectorTab === 'scene'}
+              className={`animation-inspector__tab${inspectorTab === 'scene' ? ' is-active' : ''}`}
+              onClick={() => setInspectorTab('scene')}
+            >
+              <Layers3 size={14} />
+              <span>Scene</span>
+              <span className="animation-count">{project.layers.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={inspectorTab === 'audio'}
+              className={`animation-inspector__tab${inspectorTab === 'audio' ? ' is-active' : ''}`}
+              onClick={() => setInspectorTab('audio')}
+            >
+              <Volume2 size={14} />
+              <span>Audio</span>
+              <span className="animation-count">{project.audioTracks.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={inspectorTab === 'render'}
+              className={`animation-inspector__tab${inspectorTab === 'render' ? ' is-active' : ''}`}
+              onClick={() => setInspectorTab('render')}
+            >
+              <Sparkles size={14} />
+              <span>Render</span>
+              <span className={`animation-tab-dot is-${comfyBadgeState}`} />
+            </button>
+          </nav>
+
+          <div className="animation-inspector__body">
+            {inspectorTab === 'story' && (
+              <div className="animation-inspector__pane">
+                <section className="animation-card">
+                  <div className="animation-card__head">
+                    <span className="animation-card__title"><Film size={14} /> Storyboard &amp; Animatic</span>
+                    <button type="button" className="animation-icon-button" onClick={addShot} title="Add shot at current playhead" aria-label="Add shot">
+                      <Plus size={15} />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="animation-button animation-button--primary-tonal animation-render-button"
+                    onClick={() => setAnimaticIndex(animaticShots.length ? 0 : -1)}
+                    disabled={!animaticShots.length || animaticIndex >= 0}
+                  >
+                    <Play size={13} fill="currentColor" />
+                    <span>{animaticIndex >= 0 ? 'Animatic playing…' : 'Preview storyboard animatic'}</span>
+                  </button>
+                  <p className="animation-helper-copy">Plays each shot card for its planned duration. This is a pacing review, not generated footage.</p>
+                </section>
+
+                <section className="animation-card">
+                  <div className="animation-card__head">
+                    <span className="animation-card__title">Story Brief</span>
+                  </div>
+                  <label className="animation-field">
+                    <span>Logline</span>
+                    <textarea value={project.story.logline} onChange={event => updateStory('logline', event.target.value)} placeholder="Who wants what, and what stands in their way?" maxLength={2000} rows={2} />
+                  </label>
+                  <label className="animation-field">
+                    <span>Visual direction</span>
+                    <textarea value={project.story.styleGuide} onChange={event => updateStory('styleGuide', event.target.value)} placeholder="Palette, lighting, materials, camera language…" maxLength={4000} rows={2} />
+                  </label>
+                </section>
+
+                <section className="animation-card">
+                  <div className="animation-card__head">
+                    <span className="animation-card__title"><Users size={14} /> Character design bible</span>
+                    <button type="button" className="animation-shot__status" onClick={addCharacter}>+ Character</button>
+                  </div>
+                  <div className="animation-shot-list">
+                    {project.story.characters.map((character, index) => (
+                      <article className="animation-shot" key={character.id}>
+                        <div className="animation-shot__topline">
+                          <span className="animation-count">C{index + 1}</span>
+                          <input aria-label={`Character ${index + 1} name`} value={character.name || ''} onChange={event => updateCharacter(character.id, 'name', event.target.value)} />
+                          <button type="button" className="animation-shot__remove" onClick={() => removeCharacter(character.id)} aria-label={`Remove character ${index + 1}`}>Remove</button>
+                        </div>
+                        <label className="animation-field">
+                          <span>Locked design</span>
+                          <textarea value={character.designLock || ''} onChange={event => updateCharacter(character.id, 'designLock', event.target.value)} placeholder="Silhouette, face, proportions, defining details" rows={2} />
+                        </label>
+                        <label className="animation-field">
+                          <span>Palette and costume</span>
+                          <input value={character.palette || ''} onChange={event => updateCharacter(character.id, 'palette', event.target.value)} placeholder="Palette; garment shapes and materials" />
+                        </label>
+                        <label className="animation-field">
+                          <span>Reference image URL</span>
+                          <input type="url" value={(character.referenceImageUrl || '').startsWith('data:') ? '' : character.referenceImageUrl || ''} onChange={event => updateCharacter(character.id, 'referenceImageUrl', event.target.value)} placeholder="https://…" />
+                        </label>
+                        <div className="animation-upload-row">
+                          <label className="animation-upload-btn">
+                            <ImagePlus size={13} />
+                            <span>Import reference (max 1.5 MB)</span>
+                            <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={event => importReferenceImage(event, dataUrl => updateCharacter(character.id, 'referenceImageUrl', dataUrl))} />
+                          </label>
+                          {character.referenceImageUrl && (
+                            <button type="button" className="animation-reference-clear" onClick={() => updateCharacter(character.id, 'referenceImageUrl', '')}>Clear</button>
+                          )}
+                        </div>
+                        {character.referenceImageUrl?.startsWith('data:image/') && (
+                          <img className="animation-reference-thumb" src={character.referenceImageUrl} alt={`${character.name || 'Character'} reference`} />
+                        )}
+                        <label className="animation-field">
+                          <span>Reference source / rights note</span>
+                          <input value={character.referenceSource || ''} onChange={event => updateCharacter(character.id, 'referenceSource', event.target.value)} placeholder="Creator, source link, license or permission" />
+                        </label>
+                        <label className="animation-field">
+                          <span>Voice ID (installed TTS service)</span>
+                          <input value={character.voiceId || ''} onChange={event => updateCharacter(character.id, 'voiceId', event.target.value)} placeholder="Optional provider voice ID" />
+                        </label>
+                        <div className="animation-shot__controls">
+                          <label>Speed <input type="number" min="0.5" max="2" step="0.05" value={character.voiceSpeed ?? 1} onChange={event => updateCharacter(character.id, 'voiceSpeed', Math.max(0.5, Math.min(2, Number(event.target.value) || 1)))} /></label>
+                          <label>Pitch <input type="number" min="0.5" max="2" step="0.05" value={character.voicePitch ?? 1} onChange={event => updateCharacter(character.id, 'voicePitch', Math.max(0.5, Math.min(2, Number(event.target.value) || 1)))} /></label>
+                        </div>
+                      </article>
+                    ))}
+                    {!project.story.characters.length && (
+                      <p className="animation-empty">Lock the cast’s visual traits and record reference sources before generating shots.</p>
+                    )}
+                  </div>
+                </section>
+
+                <section className="animation-card">
+                  <div className="animation-card__head">
+                    <span className="animation-card__title">Shot Plan ({project.story.shots.length})</span>
+                    <button type="button" className="animation-shot__status" onClick={addShot}>+ Shot</button>
+                  </div>
+                  <div className="animation-shot-list">
+                    {project.story.shots.map((shot, index) => (
+                      <article className="animation-shot" key={shot.id}>
+                        <div className="animation-shot__topline">
+                          <span className="animation-count">{String(index + 1).padStart(2, '0')}</span>
+                          <input aria-label={`Shot ${index + 1} title`} value={shot.title || ''} onChange={event => updateShot(shot.id, 'title', event.target.value)} />
+                          <button
+                            type="button"
+                            className={`animation-shot__status is-${shot.status || 'draft'}`}
+                            onClick={() => updateShot(shot.id, 'status', shot.status === 'approved' ? 'draft' : 'approved')}
+                            title="Toggle shot approval"
+                          >
+                            {shot.status === 'approved' ? <CheckCircle2 size={11} /> : <Circle size={11} />}
+                            <span>{shot.status === 'approved' ? 'Approved' : 'Draft'}</span>
+                          </button>
+                        </div>
+                        <textarea aria-label={`Shot ${index + 1} description`} value={shot.description || ''} onChange={event => updateShot(shot.id, 'description', event.target.value)} placeholder="Beat, performance, and continuity notes" rows={2} />
+                        <label className="animation-field">
+                          <span>Storyboard reference image URL</span>
+                          <input type="url" value={(shot.referenceImage || '').startsWith('data:') ? '' : shot.referenceImage || ''} onChange={event => updateShot(shot.id, 'referenceImage', event.target.value)} placeholder="Optional HTTPS image URL" />
+                        </label>
+                        <div className="animation-upload-row">
+                          <label className="animation-upload-btn">
+                            <ImagePlus size={13} />
+                            <span>Import storyboard frame</span>
+                            <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={event => importReferenceImage(event, dataUrl => updateShot(shot.id, 'referenceImage', dataUrl))} />
+                          </label>
+                          {shot.referenceImage && (
+                            <button type="button" className="animation-reference-clear" onClick={() => updateShot(shot.id, 'referenceImage', '')}>Clear</button>
+                          )}
+                        </div>
+                        {shot.referenceImage?.startsWith('data:image/') && (
+                          <img className="animation-reference-thumb" src={shot.referenceImage} alt={`${shot.title || 'Shot'} storyboard`} />
+                        )}
+                        <div className="animation-shot__controls">
+                          <label title="Shots render in ascending order-key order, back to back.">Order key <input aria-label={`Shot ${index + 1} order key`} type="number" min="0" max="9999" step="0.25" value={shot.startTime ?? 0} onChange={event => updateShot(shot.id, 'startTime', Math.max(0, Number(event.target.value) || 0))} /></label>
+                          <label>Length <input type="number" min="0.25" max="120" step="0.25" value={shot.duration ?? 4} onChange={event => updateShot(shot.id, 'duration', Math.max(0.25, Number(event.target.value) || 0.25))} /></label>
+                          <button type="button" className="animation-shot__remove" onClick={() => removeShot(shot.id)} aria-label={`Remove shot ${index + 1}`}>Remove</button>
+                        </div>
+                        {project.story.characters.length > 0 && (
+                          <div className="animation-shot__cast" aria-label="Characters in shot">
+                            {project.story.characters.map(character => (
+                              <label key={character.id}>
+                                <input type="checkbox" checked={(shot.characterIds || []).includes(character.id)} onChange={() => toggleShotCharacter(shot.id, character.id)} />
+                                {character.name || 'Character'}
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                        <label className="animation-field"><span>Camera / action</span><input value={shot.camera || ''} onChange={event => updateShot(shot.id, 'camera', event.target.value)} placeholder="Wide dolly in; hero turns toward the light" /></label>
+                        <label className="animation-field"><span>Character action</span><input value={shot.action || ''} onChange={event => updateShot(shot.id, 'action', event.target.value)} placeholder="Hesitates, then steps into the garden" /></label>
+                        <label className="animation-field"><span>Continuity handoff</span><input value={shot.continuityNotes || ''} onChange={event => updateShot(shot.id, 'continuityNotes', event.target.value)} placeholder="Same costume; enter from screen left" /></label>
+                        <label className="animation-field"><span>Narration</span><textarea value={shot.narration || ''} onChange={event => updateShot(shot.id, 'narration', event.target.value)} placeholder="Optional voice-over for this shot" rows={2} /></label>
+                        <div className="animation-subheading">
+                          <span>Character dialogue</span>
+                          <button type="button" className="animation-shot__status" onClick={() => addDialogueLine(shot.id)}>Add line</button>
+                        </div>
+                        {(shot.dialogue || []).map((line, lineIndex) => (
+                          <div className="animation-dialogue-entry" key={`${shot.id}-dialogue-${lineIndex}`}>
+                            <div className="animation-dialogue-line">
+                              <select aria-label={`Dialogue speaker ${lineIndex + 1}`} value={line.characterId || ''} onChange={event => updateDialogueLine(shot.id, lineIndex, { characterId: event.target.value })}>
+                                {project.story.characters.map(character => <option key={character.id} value={character.id}>{character.name || 'Character'}</option>)}
+                              </select>
+                              <textarea aria-label={`Dialogue text ${lineIndex + 1}`} value={line.text || ''} onChange={event => updateDialogueLine(shot.id, lineIndex, { text: event.target.value })} placeholder="Spoken line…" rows={2} />
+                              <button type="button" className="animation-shot__remove" onClick={() => removeDialogueLine(shot.id, lineIndex)} aria-label={`Remove dialogue line ${lineIndex + 1}`}>×</button>
+                            </div>
+                            <div className="animation-dialogue-audio">
+                              <label>Offset <input type="number" min="0" max="120" step="0.25" value={line.startOffset || 0} onChange={event => updateDialogueLine(shot.id, lineIndex, { startOffset: Math.max(0, Number(event.target.value) || 0) })} /> sec</label>
+                              <button type="button" className="animation-shot__status" onClick={() => generateDialogueAudio(shot.id, lineIndex)} disabled={!!dialogueAudioBusy}>
+                                {dialogueAudioBusy === `${shot.id}:${lineIndex}` ? 'Generating voice…' : line.audioTrackId ? 'Regenerate voice' : 'Generate character voice'}
+                              </button>
+                              {line.audioTrackId && <span>Audio linked</span>}
+                            </div>
+                          </div>
+                        ))}
+                        <div className="animation-shot-takes">
+                          <div className="animation-subheading">
+                            <span>Rendered takes · {(shot.takes || []).length}</span>
+                            <button
+                              type="button"
+                              className="animation-shot__status"
+                              onClick={() => shotBusyId === shot.id ? cancelAnimationRender() : renderShotTake(shot.id)}
+                              disabled={shot.status !== 'approved' || (!!activeRenderRef.current && shotBusyId !== shot.id) || productionBusy}
+                            >
+                              {shotBusyId === shot.id ? 'Cancel render' : 'Render take'}
+                            </button>
+                          </div>
+                          {shot.status !== 'approved' && <small>Approve this shot to render a take.</small>}
+                          {(shot.takes || []).map((take, takeIndex) => (
+                            <div className="animation-shot-take" key={take.id || `${shot.id}-${takeIndex}`}>
+                              <div>
+                                <strong>Take {takeIndex + 1}</strong>
+                                <small>{new Date(take.createdAt || Date.now()).toLocaleString()} · {take.provider || 'renderer'}{take.model ? ` · ${take.model}` : ''}{take.seed !== null && take.seed !== undefined ? ` · seed ${take.seed}` : ''}</small>
+                              </div>
+                              {takePreviews[take.id]
+                                ? <a className="animation-take-download" href={takePreviews[take.id]} download={`${(shot.title || 'shot').replace(/[^\w-]+/g, '_')}-take-${takeIndex + 1}.mp4`}>Download</a>
+                                : <button type="button" className="animation-take-download" onClick={() => previewTake(take)}>Load preview</button>}
+                              {takePreviews[take.id] && <video controls preload="metadata" src={takePreviews[take.id]} />}
+                              {take.warning && <small className="animation-comfy-status__warning">{take.warning}</small>}
+                            </div>
+                          ))}
+                        </div>
+                      </article>
+                    ))}
+                    {project.story.shots.length === 0 && (
+                      <div className="animation-empty-state">
+                        <strong>Start with a shot</strong>
+                        <p>Break the idea into short, editable scenes. Add a beat, camera move, and duration, then preview the sequence before rendering.</p>
+                        <button type="button" className="animation-button animation-button--play" onClick={addShot}>
+                          <Plus size={14} /> Add your first shot
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="animation-button animation-button--export animation-render-button"
+                    onClick={productionBusy ? cancelAnimationRender : renderApprovedShots}
+                    disabled={!productionBusy && (!!shotBusyId || approvedShotsCount === 0)}
+                  >
+                    <Clapperboard size={14} />
+                    <span>{productionBusy ? 'Cancel render' : `Render approved shots (${approvedShotsCount})`}</span>
+                  </button>
+                  {productionProgress && <p className="animation-production-status" role="status">{productionProgress}</p>}
+                  {productionNote && <p className="animation-production-note">{productionNote}</p>}
+                  {productionError && <p className="animation-studio__error" role="alert">{productionError}</p>}
+                  {productionResults.map(result => (
+                    <div className="animation-production-result" key={result.src}>
+                      <span>{result.title}</span>
+                      <video controls preload="metadata" src={result.src} />
+                    </div>
+                  ))}
+                </section>
               </div>
-              <div className="animation-shot-list">
-                {project.story.shots.map((shot, index) => (
-                  <article className="animation-shot" key={shot.id}>
-                    <div className="animation-shot__topline">
-                      <span className="animation-count">{String(index + 1).padStart(2, '0')}</span>
-                      <input aria-label={`Shot ${index + 1} title`} value={shot.title || ''} onChange={event => updateShot(shot.id, 'title', event.target.value)} />
-                      <button className={`animation-shot__status is-${shot.status || 'draft'}`} onClick={() => updateShot(shot.id, 'status', shot.status === 'approved' ? 'draft' : 'approved')} title="Toggle shot approval">{shot.status === 'approved' ? 'Approved' : 'Draft'}</button>
+            )}
+
+            {inspectorTab === 'scene' && (
+              <div className="animation-inspector__pane">
+                <section className="animation-card">
+                  <div className="animation-card__head">
+                    <span className="animation-card__title"><Layers3 size={14} /> Layers ({project.layers.length})</span>
+                    <div className="animation-inline-actions">
+                      <button type="button" className="animation-shot__status" onClick={() => addLayer('shape')} title="Add shape layer">+ Shape</button>
+                      <button type="button" className="animation-shot__status" onClick={() => addLayer('text')} title="Add text layer">+ Text</button>
                     </div>
-                    <textarea aria-label={`Shot ${index + 1} description`} value={shot.description || ''} onChange={event => updateShot(shot.id, 'description', event.target.value)} placeholder="Beat, performance, and continuity notes" rows={2} />
-                    <label className="animation-field"><span>Storyboard reference image URL or embedded image</span><input type="url" value={(shot.referenceImage || '').startsWith('data:') ? '' : shot.referenceImage || ''} onChange={event => updateShot(shot.id, 'referenceImage', event.target.value)} placeholder="Optional HTTPS image URL" /></label>
-                    <label className="animation-field"><span>Import storyboard frame (JPEG, PNG, WebP · max 1.5 MB)</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={event => importReferenceImage(event, dataUrl => updateShot(shot.id, 'referenceImage', dataUrl))} /></label>
-                    {shot.referenceImage && <button className="animation-reference-clear" onClick={() => updateShot(shot.id, 'referenceImage', '')}>Clear storyboard reference</button>}
-                    <div className="animation-shot__controls">
-                      <label title="Shots render in ascending order-key order, back to back.">Order key <input aria-label={`Shot ${index + 1} order key`} type="number" min="0" max="9999" step="0.25" value={shot.startTime ?? 0} onChange={event => updateShot(shot.id, 'startTime', Math.max(0, Number(event.target.value) || 0))} /></label>
-                      <label>Length <input type="number" min="0.25" max="120" step="0.25" value={shot.duration ?? 4} onChange={event => updateShot(shot.id, 'duration', Math.max(0.25, Number(event.target.value) || 0.25))} /></label>
-                      <button className="animation-shot__remove" onClick={() => removeShot(shot.id)} aria-label={`Remove shot ${index + 1}`}>Remove</button>
+                  </div>
+                  <div className="animation-layer-list">
+                    {project.layers.map((layer) => (
+                      <div
+                        className={`animation-layer${selectedLayerId === layer.id ? ' is-selected' : ''}`}
+                        key={layer.id}
+                      >
+                        <button
+                          type="button"
+                          className="animation-layer__select"
+                          onClick={() => setSelectedLayerId(layer.id)}
+                        >
+                          <span className="animation-layer__swatch" style={{ background: layer.color }} />
+                          <span className="animation-layer__name">{layer.name}</span>
+                          <span className="animation-layer__type">{layer.type}</span>
+                        </button>
+                        <div className="animation-layer__toggles">
+                          <button
+                            type="button"
+                            className="animation-layer__mini-btn"
+                            onClick={() => updateLayer(layer.id, { visible: !layer.visible })}
+                            title={layer.visible ? 'Hide layer' : 'Show layer'}
+                            aria-label={layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`}
+                          >
+                            {layer.visible ? <Eye size={13} /> : <EyeOff size={13} />}
+                          </button>
+                          <button
+                            type="button"
+                            className="animation-layer__mini-btn"
+                            onClick={() => updateLayer(layer.id, { locked: !layer.locked })}
+                            title={layer.locked ? 'Unlock layer' : 'Lock layer'}
+                            aria-label={layer.locked ? `Unlock ${layer.name}` : `Lock ${layer.name}`}
+                          >
+                            {layer.locked ? <Lock size={13} /> : <Unlock size={13} />}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    {project.layers.length === 0 && <p className="animation-empty">Add a shape or text layer to start building this scene.</p>}
+                  </div>
+                </section>
+
+                <section className="animation-card">
+                  <div className="animation-card__head">
+                    <span className="animation-card__title">Properties</span>
+                    {selectedLayer && (
+                      <span className="animation-stage-badge">{selectedLayer.type}</span>
+                    )}
+                  </div>
+                  {selectedLayer ? (
+                    <div className="animation-properties">
+                      <label className="animation-field">
+                        <span>Name</span>
+                        <input value={selectedLayer.name} onChange={(event) => updateLayer(selectedLayer.id, { name: event.target.value })} />
+                      </label>
+
+                      {selectedLayer.type === 'shape' && (
+                        <div className="animation-field">
+                          <span>Geometry</span>
+                          <div className="animation-segmented">
+                            {['rect', 'circle', 'triangle'].map(shape => (
+                              <button
+                                type="button"
+                                key={shape}
+                                className={selectedLayer.shapeType === shape || (!selectedLayer.shapeType && shape === 'rect') ? 'is-active' : ''}
+                                onClick={() => updateLayer(selectedLayer.id, { shapeType: shape })}
+                              >
+                                {shape === 'rect' ? 'Rect' : shape === 'circle' ? 'Circle' : 'Triangle'}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {selectedLayer.type === 'text' && (
+                        <div className="animation-grid-2">
+                          <label className="animation-field">
+                            <span>Text content</span>
+                            <input value={selectedLayer.textContent || ''} onChange={(event) => updateLayer(selectedLayer.id, { textContent: event.target.value })} />
+                          </label>
+                          <label className="animation-field">
+                            <span>Font size</span>
+                            <input type="number" min="12" max="240" value={selectedLayer.fontSize || 48} onChange={(event) => updateLayer(selectedLayer.id, { fontSize: Math.max(12, Math.min(240, Number(event.target.value) || 48)) })} />
+                          </label>
+                        </div>
+                      )}
+
+                      <div className="animation-grid-2">
+                        <label className="animation-field">
+                          <span>Fill color <b>{selectedLayer.color || '#ff6b35'}</b></span>
+                          <input className="animation-field__color" type="color" value={selectedLayer.color || '#ff6b35'} onChange={(event) => updateLayer(selectedLayer.id, { color: event.target.value })} />
+                        </label>
+                        <label className="animation-field">
+                          <span>Opacity <b>{Math.round((selectedLayer.opacity ?? 1) * 100)}%</b></span>
+                          <input type="range" min="0" max="1" step="0.05" value={selectedLayer.opacity ?? 1} onChange={(event) => updateLayer(selectedLayer.id, { opacity: Number(event.target.value) })} />
+                        </label>
+                      </div>
+
+                      <div className="animation-grid-2">
+                        <label className="animation-field">
+                          <span>Start (s)</span>
+                          <input type="number" min="0" max={project.duration} step="0.25" value={selectedLayer.startTime ?? 0} onChange={(event) => updateLayer(selectedLayer.id, { startTime: Math.max(0, Math.min(project.duration, Number(event.target.value) || 0)) })} />
+                        </label>
+                        <label className="animation-field">
+                          <span>End (s)</span>
+                          <input type="number" min="0.25" max={project.duration} step="0.25" value={selectedLayer.endTime ?? project.duration} onChange={(event) => updateLayer(selectedLayer.id, { endTime: Math.max(0.25, Math.min(project.duration, Number(event.target.value) || project.duration)) })} />
+                        </label>
+                      </div>
+
+                      {activeLayerTransform && (
+                        <div className="animation-keyframe-box">
+                          <div className="animation-subheading">
+                            <span>Transform @ {formatTime(currentTime, true)}</span>
+                            <button
+                              type="button"
+                              className="animation-shot__status"
+                              onClick={() => upsertKeyframeAtTime(selectedLayer.id)}
+                            >
+                              <Diamond size={11} />
+                              <span>{activeLayerTransform.matchedKf ? 'Update KF' : 'Add KF'}</span>
+                            </button>
+                          </div>
+                          <div className="animation-grid-2">
+                            <label className="animation-field">
+                              <span>X (px)</span>
+                              <input type="number" step="5" value={activeLayerTransform.x} onChange={e => upsertKeyframeAtTime(selectedLayer.id, { x: Number(e.target.value) || 0 })} />
+                            </label>
+                            <label className="animation-field">
+                              <span>Y (px)</span>
+                              <input type="number" step="5" value={activeLayerTransform.y} onChange={e => upsertKeyframeAtTime(selectedLayer.id, { y: Number(e.target.value) || 0 })} />
+                            </label>
+                            <label className="animation-field">
+                              <span>Scale</span>
+                              <input type="number" min="0.1" max="10" step="0.1" value={activeLayerTransform.scale} onChange={e => upsertKeyframeAtTime(selectedLayer.id, { scale: Math.max(0.1, Number(e.target.value) || 1) })} />
+                            </label>
+                            <label className="animation-field">
+                              <span>Rotation (°)</span>
+                              <input type="number" step="5" value={activeLayerTransform.rotation} onChange={e => upsertKeyframeAtTime(selectedLayer.id, { rotation: Number(e.target.value) || 0 })} />
+                            </label>
+                          </div>
+                          <label className="animation-field">
+                            <span>Easing</span>
+                            <select value={activeLayerTransform.easing} onChange={e => upsertKeyframeAtTime(selectedLayer.id, { easing: e.target.value })}>
+                              <option value="easeInOut">Ease In-Out</option>
+                              <option value="easeIn">Ease In</option>
+                              <option value="easeOut">Ease Out</option>
+                              <option value="linear">Linear</option>
+                              <option value="bounce">Bounce</option>
+                            </select>
+                          </label>
+
+                          {selectedLayer.keyframes.length > 0 && (
+                            <div className="animation-kf-chips">
+                              {selectedLayer.keyframes.map((kf) => (
+                                <span key={kf.time} className={`animation-kf-chip${Math.abs(kf.time - activeLayerTransform.relTime) < 0.08 ? ' is-active' : ''}`}>
+                                  <button type="button" onClick={() => seekProject((Number(selectedLayer.startTime) || 0) + kf.time)}>
+                                    {kf.time.toFixed(1)}s
+                                  </button>
+                                  {selectedLayer.keyframes.length > 1 && (
+                                    <button type="button" className="animation-kf-chip__del" onClick={() => removeLayerKeyframe(selectedLayer.id, kf.time)} aria-label={`Remove keyframe at ${kf.time}s`}>×</button>
+                                  )}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <button type="button" className="animation-remove-layer" onClick={() => removeLayer(selectedLayer.id)}>
+                        <Trash2 size={13} />
+                        <span>Remove selected layer</span>
+                      </button>
                     </div>
-                    {project.story.characters.length > 0 && <div className="animation-shot__cast" aria-label="Characters in shot">
-                      {project.story.characters.map(character => <label key={character.id}><input type="checkbox" checked={(shot.characterIds || []).includes(character.id)} onChange={() => toggleShotCharacter(shot.id, character.id)} />{character.name || 'Character'}</label>)}
-                    </div>}
-                    <label className="animation-field"><span>Camera / action</span><input value={shot.camera || ''} onChange={event => updateShot(shot.id, 'camera', event.target.value)} placeholder="Wide dolly in; hero turns toward the light" /></label>
-                    <label className="animation-field"><span>Character action</span><input value={shot.action || ''} onChange={event => updateShot(shot.id, 'action', event.target.value)} placeholder="Hesitates, then steps into the garden" /></label>
-                    <label className="animation-field"><span>Continuity handoff</span><input value={shot.continuityNotes || ''} onChange={event => updateShot(shot.id, 'continuityNotes', event.target.value)} placeholder="Same costume; enter from screen left" /></label>
-                    <label className="animation-field"><span>Narration</span><textarea value={shot.narration || ''} onChange={event => updateShot(shot.id, 'narration', event.target.value)} placeholder="Optional voice-over for this shot" rows={2} /></label>
-                    <div className="animation-subheading"><span>Character dialogue</span><button className="animation-shot__status" onClick={() => addDialogueLine(shot.id)}>Add line</button></div>
-                    {(shot.dialogue || []).map((line, lineIndex) => <div className="animation-dialogue-line" key={`${shot.id}-dialogue-${lineIndex}`}>
-                      <select aria-label={`Dialogue speaker ${lineIndex + 1}`} value={line.characterId || ''} onChange={event => updateDialogueLine(shot.id, lineIndex, { characterId: event.target.value })}>
-                        {project.story.characters.map(character => <option key={character.id} value={character.id}>{character.name || 'Character'}</option>)}
+                  ) : (
+                    <p className="animation-empty">Select a layer above to edit geometry, transform keyframes, color, and opacity.</p>
+                  )}
+                </section>
+
+                <section className="animation-card">
+                  <div className="animation-card__head">
+                    <span className="animation-card__title">Stage Backdrop</span>
+                  </div>
+                  <label className="animation-field">
+                    <span>Canvas background <b>{project.backgroundColor || '#0f172a'}</b></span>
+                    <input
+                      className="animation-field__color"
+                      type="color"
+                      value={project.backgroundColor || '#0f172a'}
+                      onChange={(event) => setProject(previous => ({ ...previous, backgroundColor: event.target.value, updatedAt: Date.now() }))}
+                    />
+                  </label>
+                </section>
+              </div>
+            )}
+
+            {inspectorTab === 'audio' && (
+              <div className="animation-inspector__pane">
+                <section className="animation-card">
+                  <div className="animation-card__head">
+                    <span className="animation-card__title"><Sparkles size={14} /> AI Audio Generator</span>
+                  </div>
+                  <div className="animation-segmented">
+                    <button type="button" className={audioMode === 'tts' ? 'is-active' : ''} onClick={() => setAudioMode('tts')}>
+                      Text-to-Speech
+                    </button>
+                    <button type="button" className={audioMode === 'music' ? 'is-active' : ''} onClick={() => setAudioMode('music')}>
+                      Music
+                    </button>
+                  </div>
+                  <label className="animation-field">
+                    <span>{audioMode === 'tts' ? 'Narration / dialogue script' : 'Music style / mood prompt'}</span>
+                    {audioMode === 'tts' ? (
+                      <textarea
+                        value={audioText}
+                        onChange={(event) => setAudioText(event.target.value)}
+                        placeholder="Narration / dialogue text…"
+                        rows={3}
+                        disabled={audioBusy || animationBusy}
+                      />
+                    ) : (
+                      <textarea
+                        value={audioPrompt}
+                        onChange={(event) => setAudioPrompt(event.target.value)}
+                        placeholder="Music style / mood prompt…"
+                        rows={3}
+                        disabled={audioBusy || animationBusy}
+                      />
+                    )}
+                  </label>
+                  <button
+                    type="button"
+                    className={`animation-button animation-button--primary-tonal animation-render-button${audioBusy ? ' animation-button--busy' : ''}`}
+                    onClick={handleGenerateAudio}
+                    disabled={audioBusy || animationBusy}
+                  >
+                    <Music size={14} />
+                    <span>{audioBusy ? 'Generating audio…' : 'Generate Audio'}</span>
+                  </button>
+                  {audioResult?.filename && (
+                    <p className="animation-audio-generated">Added to tracks: {audioResult.filename}</p>
+                  )}
+                </section>
+
+                <AudioRecorder
+                  onAudioRecorded={src => addAudioTrack(src, { name: 'Voice recording', role: 'dialogue', startTime: currentTime })}
+                  onClear={() => removeAudioTrack(project.audioTracks.at(-1)?.id)}
+                  track={project.audioTracks.at(-1)}
+                />
+
+                <div className="animation-audio-import">
+                  <button type="button" className="animation-button animation-render-button" onClick={() => audioImportRef.current?.click()}>
+                    <FileUp size={14} /> <span>Import sound file (WAV, MP3, OGG, M4A)</span>
+                  </button>
+                  <input ref={audioImportRef} type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac" onChange={importAudioFile} hidden />
+                </div>
+
+                {project.audioTracks.map((track, index) => (
+                  <section className="animation-track-editor" key={track.id} aria-label={`Audio track ${index + 1}`}>
+                    <div className="animation-track-editor__top">
+                      <input aria-label={`Audio track ${index + 1} name`} value={track.name || ''} onChange={event => updateAudioTrack(track.id, { name: event.target.value })} />
+                      <button type="button" className="animation-shot__remove" onClick={() => removeAudioTrack(track.id)}>Remove</button>
+                    </div>
+                    {track.src && (
+                      <audio
+                        ref={element => {
+                          if (element) audioElementsRef.current.set(track.id, element)
+                          else audioElementsRef.current.delete(track.id)
+                        }}
+                        controls
+                        preload="metadata"
+                        src={track.src}
+                        aria-label={`Preview ${track.name || `audio track ${index + 1}`}`}
+                      />
+                    )}
+                    {track.characterId && (
+                      <small className="animation-audio-association">
+                        Voice: {project.story.characters.find(character => character.id === track.characterId)?.name || 'Removed character'}
+                        {track.shotId ? ` · ${project.story.shots.find(shot => shot.id === track.shotId)?.title || 'Shot'}` : ''}
+                      </small>
+                    )}
+                    <label>
+                      Role
+                      <select value={track.role || 'music'} onChange={event => updateAudioTrack(track.id, { role: event.target.value })}>
+                        <option value="music">Music (duck under dialogue)</option>
+                        <option value="dialogue">Dialogue</option>
+                        <option value="effects">Effects</option>
+                        <option value="ambience">Ambience</option>
                       </select>
-                      <textarea aria-label={`Dialogue text ${lineIndex + 1}`} value={line.text || ''} onChange={event => updateDialogueLine(shot.id, lineIndex, { text: event.target.value })} placeholder="Spoken line…" rows={2} />
-                      <button className="animation-shot__remove" onClick={() => removeDialogueLine(shot.id, lineIndex)} aria-label={`Remove dialogue line ${lineIndex + 1}`}>×</button>
-                    </div>)}
-                    <div className="animation-shot-takes">
-                      <div className="animation-subheading"><span>Rendered takes · {(shot.takes || []).length}</span><button className="animation-shot__status" onClick={() => shotBusyId === shot.id ? cancelAnimationRender() : renderShotTake(shot.id)} disabled={shot.status !== 'approved' || !!activeRenderRef.current && shotBusyId !== shot.id || productionBusy}>{shotBusyId === shot.id ? 'Cancel render' : 'Render take'}</button></div>
-                      {shot.status !== 'approved' && <small>Approve this shot to render a take.</small>}
-                      {(shot.takes || []).map((take, takeIndex) => <div className="animation-shot-take" key={take.id || `${shot.id}-${takeIndex}`}>
-                        <div><strong>Take {takeIndex + 1}</strong><small>{new Date(take.createdAt || Date.now()).toLocaleString()} · {take.provider || 'renderer'}{take.model ? ` · ${take.model}` : ''}{take.seed !== null && take.seed !== undefined ? ` · seed ${take.seed}` : ''}</small></div>
-                        {takePreviews[take.id] ? <a className="animation-take-download" href={takePreviews[take.id]} download={`${(shot.title || 'shot').replace(/[^\w-]+/g, '_')}-take-${takeIndex + 1}.mp4`}>Download</a> : <button className="animation-take-download" onClick={() => previewTake(take)}>Load preview</button>}
-                        {takePreviews[take.id] && <video controls preload="metadata" src={takePreviews[take.id]} />}
-                        {take.warning && <small className="animation-comfy-status__warning">{take.warning}</small>}
-                      </div>)}
+                    </label>
+                    <label>
+                      Start (s)
+                      <input type="number" min="0" max={project.duration} step="0.25" value={track.startTime || 0} onChange={event => updateAudioTrack(track.id, { startTime: Math.max(0, Number(event.target.value) || 0) })} />
+                    </label>
+                    <label>
+                      Gain <b>{Math.round((track.volume ?? 1) * 100)}%</b>
+                      <input type="range" min="0" max="2" step="0.05" value={track.volume ?? 1} onChange={event => updateAudioTrack(track.id, { volume: Number(event.target.value) })} />
+                    </label>
+                    {(track.role === 'music' || track.role === 'ambience') && (
+                      <label className="animation-audio-loop">
+                        <span>Loop through full animation</span>
+                        <input type="checkbox" checked={!!track.loop} onChange={event => updateAudioTrack(track.id, { loop: event.target.checked })} />
+                      </label>
+                    )}
+                    <div className="animation-shot__controls">
+                      <label>Fade in <input type="number" min="0" max="60" step="0.5" value={track.fadeIn || 0} onChange={event => updateAudioTrack(track.id, { fadeIn: Math.max(0, Number(event.target.value) || 0) })} /></label>
+                      <label>Fade out <input type="number" min="0" max="60" step="0.5" value={track.fadeOut || 0} onChange={event => updateAudioTrack(track.id, { fadeOut: Math.max(0, Number(event.target.value) || 0) })} /></label>
                     </div>
-                  </article>
+                  </section>
                 ))}
-                {project.story.shots.length === 0 && <div className="animation-empty-state"><strong>Start with a shot</strong><p>Break the idea into short, editable scenes. Add a beat, camera move, and duration, then preview the sequence before rendering.</p><button type="button" className="animation-button animation-button--play" onClick={addShot}><Plus size={14} /> Add your first shot</button></div>}
-              </div>
-              <button className="animation-button animation-button--export animation-render-button" onClick={productionBusy ? cancelAnimationRender : renderApprovedShots} disabled={!productionBusy && (!!shotBusyId || !project.story.shots.some(shot => shot.status === 'approved'))}>
-                <Clapperboard size={14} />{productionBusy ? 'Cancel render' : 'Render approved shots'}
-              </button>
-              {productionProgress && <p className="animation-production-status" role="status">{productionProgress}</p>}
-              {productionNote && <p className="animation-production-note">{productionNote}</p>}
-              {productionError && <p className="animation-studio__error" role="alert">{productionError}</p>}
-              {productionResults.map(result => <div className="animation-production-result" key={result.src}><span>{result.title}</span><video controls preload="metadata" src={result.src} /></div>)}
-            </div>
-          </section>
-          <section className="animation-panel animation-studio__layers-panel">
-            <div className="animation-panel__heading">
-              <div><Layers3 size={15} /><span>Layers</span><span className="animation-count">{project.layers.length}</span></div>
-              <button className="animation-icon-button" onClick={addLayer} title="Add layer" aria-label="Add layer"><Plus size={17} /></button>
-            </div>
-            <div className="animation-layer-list">
-              {project.layers.map((layer) => (
-                <button
-                  className={`animation-layer${selectedLayerId === layer.id ? ' is-selected' : ''}`}
-                  key={layer.id}
-                  onClick={() => setSelectedLayerId(layer.id)}
-                >
-                  <span className="animation-layer__swatch" style={{ background: layer.color }} />
-                  <span className="animation-layer__name">{layer.name}</span>
-                  <span className="animation-layer__type">{layer.type}</span>
-                </button>
-              ))}
-              {project.layers.length === 0 && <p className="animation-empty">Add a layer to start building this scene.</p>}
-            </div>
-          </section>
 
-          <section className="animation-panel animation-studio__properties-panel">
-            <div className="animation-panel__heading"><div><span>Properties</span></div></div>
-            {selectedLayer ? (
-              <div className="animation-properties">
-                <label className="animation-field"><span>Name</span><input value={selectedLayer.name} onChange={(event) => updateLayer(selectedLayer.id, { name: event.target.value })} /></label>
-                <label className="animation-field"><span>Color</span><input className="animation-field__color" type="color" value={selectedLayer.color || '#ff6b35'} onChange={(event) => updateLayer(selectedLayer.id, { color: event.target.value })} /></label>
-                <label className="animation-field"><span>Opacity <b>{Math.round((selectedLayer.opacity ?? 1) * 100)}%</b></span><input type="range" min="0" max="1" step="0.05" value={selectedLayer.opacity ?? 1} onChange={(event) => updateLayer(selectedLayer.id, { opacity: Number(event.target.value) })} /></label>
-                <button className="animation-remove-layer" onClick={() => removeLayer(selectedLayer.id)}>Remove selected layer</button>
+                <label className="animation-track-editor animation-music-prompt">
+                  <span>Generated soundtrack direction</span>
+                  <textarea value={musicPrompt} onChange={event => setMusicPrompt(event.target.value)} placeholder="Optional local MusicGen prompt: orchestral wonder, warm strings, gentle percussion…" rows={3} maxLength={2000} />
+                  <small>Generated as a short cue and can loop across a long animation. Audio previews follow project playback.</small>
+                </label>
               </div>
-            ) : <p className="animation-empty">Select a layer to edit its properties.</p>}
-          </section>
+            )}
 
-          <AudioRecorder onAudioRecorded={addAudioTrack} onClear={() => removeAudioTrack(project.audioTracks.at(-1)?.id)} track={project.audioTracks.at(-1)} />
-          {project.audioTracks.map((track, index) => (
-            <section className="animation-track-editor" key={track.id} aria-label={`Audio track ${index + 1}`}>
-              <div className="animation-track-editor__top"><input aria-label={`Audio track ${index + 1} name`} value={track.name || ''} onChange={event => updateAudioTrack(track.id, { name: event.target.value })} /><button className="animation-shot__remove" onClick={() => removeAudioTrack(track.id)}>Remove</button></div>
-              {track.src && <audio controls preload="metadata" src={track.src} aria-label={`Preview ${track.name || `audio track ${index + 1}`}`} />}
-              <label>Role <select value={track.role || 'music'} onChange={event => updateAudioTrack(track.id, { role: event.target.value })}><option value="music">Music (duck under dialogue)</option><option value="dialogue">Dialogue</option><option value="effects">Effects</option><option value="ambience">Ambience</option></select></label>
-              <label>Start <input type="number" min="0" max={project.duration} step="0.25" value={track.startTime || 0} onChange={event => updateAudioTrack(track.id, { startTime: Math.max(0, Number(event.target.value) || 0) })} /></label>
-              <label>Gain <b>{Math.round((track.volume ?? 1) * 100)}%</b><input type="range" min="0" max="2" step="0.05" value={track.volume ?? 1} onChange={event => updateAudioTrack(track.id, { volume: Number(event.target.value) })} /></label>
-            </section>
-          ))}
-          <label className="animation-track-editor animation-music-prompt"><span>Generated soundtrack direction</span><textarea value={musicPrompt} onChange={event => setMusicPrompt(event.target.value)} placeholder="Optional local MusicGen prompt: orchestral wonder, warm strings, gentle percussion…" rows={3} maxLength={2000} /><small>Used by the desktop renderer when its local music service is configured.</small></label>
+            {inspectorTab === 'render' && (
+              <div className="animation-inspector__pane">
+                <section className={`animation-comfy-status${comfyReady?.running ? ' is-ready' : ''}`} aria-live="polite">
+                  <div className="animation-comfy-status__top">
+                    <strong><Cpu size={14} /> ComfyUI render engine</strong>
+                    <button type="button" className="animation-shot__status" onClick={refreshComfyReadiness} disabled={comfyChecking}>
+                      <RefreshCw size={11} className={comfyChecking ? 'is-spinning' : ''} />
+                      <span>{comfyChecking ? 'Checking…' : 'Refresh'}</span>
+                    </button>
+                  </div>
+                  {comfyReady?.desktop
+                    ? <p>{comfyReady.running ? 'Connected and running on this desktop.' : comfyReady.installed ? 'Installed, but not currently running.' : 'Desktop ComfyUI is not installed or reachable.'}</p>
+                    : <p>Video generation runs through the desktop ComfyUI bridge. This browser can edit, save, and preview projects.</p>}
+                  {comfyReady?.desktop && !comfyReady.running && (
+                    <button type="button" className="animation-comfy-status__connect" onClick={connectOrStartComfy} disabled={comfyActionBusy || comfyChecking}>
+                      {comfyActionBusy ? 'Connecting…' : comfyReady.installed ? 'Start ComfyUI' : 'Choose ComfyUI folder'}
+                    </button>
+                  )}
+                  {videoModelNames.length > 0 && (
+                    <p>Installed video components: {videoModelNames.slice(0, 5).join(', ')}{videoModelNames.length > 5 ? ` +${videoModelNames.length - 5} more` : ''}</p>
+                  )}
+                  {comfyReady?.desktop && comfyReady.running && (
+                    <p>Image checkpoints: {imageCheckpoints.length ? imageCheckpoints.join(', ') : 'none detected'}.</p>
+                  )}
+                  {comfyReady?.desktop && comfyReady.running && (
+                    <p>Temporal video weights: {[...videoDiffusionWeights, ...svdWeights].length ? [...videoDiffusionWeights, ...svdWeights].join(', ') : 'none installed'}.</p>
+                  )}
+                  {comfyRuntime?.gpu && (
+                    <p>Hardware: {comfyRuntime.gpu}{vramTotalGB ? ` · ${vramTotalGB} GB VRAM` : ''}{ramTotalGB ? ` · ${ramFreeGB || 'unknown'} / ${ramTotalGB} GB system RAM free/total` : ''}.</p>
+                  )}
+                  {comfyReady?.desktop && comfyReady.running && !videoDiffusionWeights.length && !svdWeights.length && (
+                    <p className="animation-comfy-status__warning">ComfyUI’s video workflow nodes are available, but no temporal video model weights are installed. The installed image checkpoint only supports still-image plates and illustrated motion.</p>
+                  )}
+                  {comfyReady?.desktop && comfyReady.running && vramTotalGB && Number(vramTotalGB) < 8 && (
+                    <p className="animation-comfy-status__warning">This GPU is below Wan 2.1 1.3B’s published 8.19 GB VRAM requirement. CPU text-encoder offload and smaller clips can help, but will be slower.</p>
+                  )}
+                  {videoModelCaps && (
+                    <p>Workflow support: {[
+                      videoModelCaps.hasHunyuanLatent && 'Hunyuan',
+                      videoModelCaps.hasHunyuan15Latent && 'Hunyuan 1.5',
+                      videoModelCaps.hasVideoSave && 'video output',
+                      videoModelCaps.hasClipVisionEncode && 'reference-image conditioning',
+                    ].filter(Boolean).join(' · ') || 'No recognized text-to-video workflow nodes detected.'}</p>
+                  )}
+                  {comfyReady?.runtime_error && <p className="animation-comfy-status__warning">{comfyReady.runtime_error}</p>}
+                  {comfyReady?.capabilities_error && <p className="animation-comfy-status__warning">Model check: {comfyReady.capabilities_error}</p>}
+                </section>
+
+                <section className="animation-card">
+                  <div className="animation-card__head">
+                    <span className="animation-card__title"><Sparkles size={14} /> AI Video + Audio</span>
+                    <span className="animation-stage-badge">{audioMode === 'tts' ? 'TTS' : 'Music'}</span>
+                  </div>
+                  <p className="animation-helper-copy">
+                    Uses your story logline or visual direction ({project.width}×{project.height}, {project.fps} fps, {project.duration}s) together with the {audioMode === 'tts' ? 'TTS narration' : 'music'} prompt.
+                  </p>
+                  <button
+                    type="button"
+                    className={`animation-button animation-button--export animation-render-button${animationBusy ? ' animation-button--busy' : ''}`}
+                    onClick={handleGenerateAnimation}
+                    disabled={!comfyReady?.desktop || !comfyReady.running || animationBusy || audioBusy}
+                  >
+                    <Sparkles size={14} />
+                    <span>{animationBusy ? 'Rendering Animation…' : 'Generate Video + Audio'}</span>
+                  </button>
+                  {animationResult?.video_url && (
+                    <div className="animation-production-result">
+                      <span>Generated animation</span>
+                      <video controls preload="metadata" src={animationResult.video_url} />
+                    </div>
+                  )}
+                </section>
+
+                <section className="animation-card">
+                  <div className="animation-card__head">
+                    <span className="animation-card__title"><Clapperboard size={14} /> Batch Shot Render</span>
+                    <span className="animation-count">{approvedShotsCount}/{project.story.shots.length}</span>
+                  </div>
+                  <p className="animation-helper-copy">
+                    Approve shots in the Story tab, then render the full sequence with character continuity and soundtrack mixing.
+                  </p>
+                  <button
+                    type="button"
+                    className="animation-button animation-button--export animation-render-button"
+                    onClick={productionBusy ? cancelAnimationRender : renderApprovedShots}
+                    disabled={!productionBusy && (!!shotBusyId || approvedShotsCount === 0)}
+                  >
+                    <Clapperboard size={14} />
+                    <span>{productionBusy ? 'Cancel render' : `Render approved shots (${approvedShotsCount})`}</span>
+                  </button>
+                  {productionProgress && <p className="animation-production-status" role="status">{productionProgress}</p>}
+                  {productionNote && <p className="animation-production-note">{productionNote}</p>}
+                  {productionError && <p className="animation-studio__error" role="alert">{productionError}</p>}
+                  {productionResults.map(result => (
+                    <div className="animation-production-result" key={result.src}>
+                      <span>{result.title}</span>
+                      <video controls preload="metadata" src={result.src} />
+                    </div>
+                  ))}
+                </section>
+              </div>
+            )}
+          </div>
         </aside>
       </main>
 
       <footer className="animation-studio__footer">
-        <span>{selectedLayer ? `Editing ${selectedLayer.name}` : 'No layer selected'}</span>
-        <span>Click a timeline row to add a keyframe · Drag the playhead to preview motion</span>
-        {error && <span className="animation-studio__error" role="alert">{error}</span>}
+        <span className="animation-footer-selection">
+          {selectedLayer
+            ? `Editing ${selectedLayer.name} · ${selectedLayer.keyframes.length} keyframe${selectedLayer.keyframes.length === 1 ? '' : 's'}`
+            : 'No layer selected'}
+        </span>
+        {error
+          ? <span className="animation-studio__error" role="alert">{error}</span>
+          : <span className="animation-footer-hints">Space Play/Pause · Click timeline row for keyframes · Ctrl+Z Undo · Esc Close</span>}
       </footer>
     </section>
   )
