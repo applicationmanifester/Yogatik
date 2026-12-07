@@ -119,7 +119,7 @@ function enrichImagePrompt(prompt, style = 'photorealistic', lighting = 'cinemat
   }
 
   const lightingEnhancers = {
-    cinematic: 'volumetric atmospheric lighting, dramatic rim lighting, soft subsurface scattering, cinematic color grading',
+    cinematic: 'directional cinematic key light, defined highlights and shadows, clear subject separation, rich color contrast, vivid cinematic color grading',
     golden_hour: 'warm golden hour sunlight, soft diffused ambient glow, gentle lens flare, dusk warmth',
     studio: 'professional 3-point softbox studio lighting, clean soft reflections, balanced fill light, crisp depth',
     cyberpunk: 'vibrant volumetric neon lighting, reflective rainy pavement, chromatic aberration accents, moody teal and magenta contrast',

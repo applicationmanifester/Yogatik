@@ -954,16 +954,30 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
     return <RenderedLongVideo result={result} />
   }
 
-  if (tool === 'comfy_workflow' && ((Array.isArray(result.video_assets) && result.video_assets.length) || (Array.isArray(result.audio_assets) && result.audio_assets.length))) {
+  if (tool === 'comfy_workflow' && (
+    (Array.isArray(result.display_urls) && result.display_urls.length) ||
+    (Array.isArray(result.video_assets) && result.video_assets.length) ||
+    (Array.isArray(result.audio_assets) && result.audio_assets.length)
+  )) {
+    const engineTitle = result.engine === 'yogatik-local-diffusers'
+      ? 'Yogatik Local Diffusion Output'
+      : 'Workflow Generated Media'
     return (
       <div className="tool-result-card">
-        <div className="tool-result-header"><Film size={14} /> ComfyUI Generated Media</div>
-        <p className="tool-detail">Generated clips and audio tracks are saved locally and can be combined with video_render.</p>
+        <div className="tool-result-header"><Film size={14} /> {engineTitle}</div>
+        <p className="tool-detail">Generated media assets are saved locally and can be reused or combined with video_render.</p>
+        {(result.display_urls || []).map((url, index) => (
+          <RenderedImage
+            key={(result.media_ids && result.media_ids[index]) || `img-${index}`}
+            result={{ display_url: url, media_id: result.media_ids?.[index], prompt: result.outputs?.[index]?.filename || `Output ${index + 1}` }}
+            isSticker={false}
+          />
+        ))}
         {(result.video_assets || []).map((asset, index) => ['image/webp', 'image/gif'].includes(asset.mime)
-          ? <RenderedLocalVideo key={asset.media_id || index} result={{ ...asset, fps: asset.fps || 6, frames: asset.frames || 0, checkpoint: 'ComfyUI workflow' }} />
+          ? <RenderedLocalVideo key={asset.media_id || index} result={{ ...asset, fps: asset.fps || 6, frames: asset.frames || 0, checkpoint: engineTitle }} />
           : <RenderedVideo key={asset.media_id || index} result={{ ...asset, duration_sec: asset.duration_sec || 0, resolution: asset.resolution || 'Generated clip', fps: asset.fps || 0 }} />
         )}
-        {(result.audio_assets || []).map((asset, index) => <RenderedAudio key={asset.media_id || `audio-${index}`} result={asset} title={`ComfyUI Audio ${index + 1}`} />)}
+        {(result.audio_assets || []).map((asset, index) => <RenderedAudio key={asset.media_id || `audio-${index}`} result={asset} title={`Generated Audio ${index + 1}`} />)}
       </div>
     )
   }
@@ -980,7 +994,9 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
   }
 
   if (tool === 'local_video_generate' && (result.video_url || result.media_id)) {
-    return <RenderedLocalVideo result={result} />
+    return result.mime?.startsWith('video/')
+      ? <RenderedVideo result={result} />
+      : <RenderedLocalVideo result={result} />
   }
 
   if (tool === 'local_text_to_video' && (result.video_url || result.media_id)) {

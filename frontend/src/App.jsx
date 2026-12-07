@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, useDeferredValue, startTransition } from 'react'
 import ReactDOM from 'react-dom'
-import { Send, Plus, Sun, Moon, Upload, Menu, X, Trash2, Plug, LogIn, LogOut, User, Square, Download, DownloadCloud, Share2, Sparkles, Mic, Wrench, Smartphone, AlertTriangle, Globe, FileText, Film, Search, Pencil, RefreshCw, ChevronDown, Key, Cloud, Zap, GitCompare, Radio, Sliders, Cpu, Folder, Star, Tag, Clock, Monitor, Activity, Bot, ListPlus, Edit2, PanelLeft, TerminalSquare, Compass, CheckCircle2, PlayCircle, ShieldCheck, Shield, ShieldAlert, ShieldOff, Play, ExternalLink, TrendingUp, Package, Lock, Archive, GitBranch } from 'lucide-react'
+import { Send, Plus, Sun, Moon, Upload, Menu, X, Trash2, Plug, LogIn, LogOut, User, Square, Download, DownloadCloud, Share2, Sparkles, Mic, Wrench, Smartphone, AlertTriangle, Globe, FileText, Film, Search, Pencil, RefreshCw, ChevronDown, Key, Cloud, Zap, GitCompare, Radio, Sliders, Cpu, Folder, Star, Tag, Clock, Monitor, Activity, Bot, ListPlus, Edit2, PanelLeft, TerminalSquare, Compass, CheckCircle2, PlayCircle, ShieldCheck, Shield, ShieldAlert, ShieldOff, Play, ExternalLink, TrendingUp, Package, Lock, Archive, GitBranch, Workflow } from 'lucide-react'
 import { streamMessage, stopGeneration, stopGenerationMatching, enhancePromptText, uploadDocument, getModels, removeProvider, testProvider, saveProviderApiKey, logout, getMe, getConversations, getConversation, deleteConversation, getTemplates, requestTTS, stopTTS, listDocuments, removeDocument, createConversation, saveMessage, renameConversation, updateConversationFolder, updateConversationTags, updateConversationModel, trimConversationFrom, getActiveProvider, setActiveProvider, getActiveModel, setActiveModel, getAllProviderStatus, ensureTested, autoPickModel, getTools, setToolEnabled, setToolsEnabledBulk, getPrefs, setPref, getTodayUsage, getProjects, createProject, deleteProject, getActiveProject, setActiveProject, hasAcceptedTerms, acceptTerms, downloadBackup, restoreBackup, getMeasuredModels, isRetiredModelError, pruneRetiredModel, getAllKeyInfo, forgetApiKey, getLiveConfig, checkGoogleRedirect, authRedirectPending, hasAnyProviderKey, getStoredProvider, getVisionStatus, syncCloudKeys, createTemplate, updateTemplate, deleteTemplate, addCustomModelToProvider } from './api'
 import { isDesktop, addRoot, listRoots, removeRoot, setPrimaryRoot, rebindChatRoots, unbindChatRoots, setWorkspaceContext } from './tools/localFs'
 import { getFavoriteLocations, addFavoriteLocation, removeFavoriteLocation, isFavoriteLocation, toggleFavoriteLocation, getRecentLocations, recordRecentLocation } from './tools/favoriteLocations'
@@ -135,6 +135,13 @@ const AgentsPanel = safeLazy(() => import('./components/AgentsPanel').then(m => 
 // to the panel and was killed when it closed.
 const TerminalDrawer = safeLazy(() => import('./components/TerminalDrawer'))
 const SchedulerPanel = safeLazy(() => import('./components/SchedulerPanel').then(m => ({ default: m.SchedulerPanel })))
+const DeepResearch = safeLazy(() => import('./components/DeepResearch'))
+const ReasoningMode = safeLazy(() => import('./components/ReasoningMode'))
+const CustomBotBuilder = safeLazy(() => import('./components/CustomBotBuilder'))
+const CollaborativeCanvas = safeLazy(() => import('./components/CollaborativeCanvas'))
+const ComputerUseAgent = safeLazy(() => import('./components/ComputerUseAgentNew'))
+const FineTuning = safeLazy(() => import('./components/FineTuning'))
+const SSOAdmin = safeLazy(() => import('./components/SSOAdmin'))
 const SubAgentRunnerPanel = safeLazy(() => import('./components/SubAgentRunnerPanel').then(m => ({ default: m.SubAgentRunnerPanel })))
 const AutoSkillsPanel = safeLazy(() => import('./components/AutoSkillsPanel').then(m => ({ default: m.AutoSkillsPanel })))
 const FileEditorModal = safeLazy(() => import('./components/FileEditorModal').then(m => ({ default: m.FileEditorModal })))
@@ -175,6 +182,7 @@ const TradingModal = safeLazy(() => import('./components/TradingModal').then(m =
 const MediaStudioModal = safeLazy(() => import('./components/MediaStudioModal').then(m => ({ default: m.MediaStudioModal })))
 const VideoStudioModal = safeLazy(() => import('./components/VideoStudioModal').then(m => ({ default: m.VideoStudioModal })))
 const AnimationStudioModal = safeLazy(() => import('./animation-studio/index'))
+const NodeWorkflowStudioModal = safeLazy(() => import('./components/NodeWorkflowStudio'))
 const RagDocumentsModal = safeLazy(() => import('./components/RagDocumentsModal').then(m => ({ default: m.RagDocumentsModal })))
 const ContextUsageModal = safeLazy(() => import('./components/ContextUsageModal').then(m => ({ default: m.ContextUsageModal })))
 const SessionReplayModal = safeLazy(() => import('./components/SessionReplayModal').then(m => ({ default: m.SessionReplayModal })))
@@ -480,6 +488,7 @@ export default function App() {
   const [showMediaStudio, setShowMediaStudio] = useState(false)
   const [showVideoStudio, setShowVideoStudio] = useState(false)
   const [showAnimationStudio, setShowAnimationStudio] = useState(false)
+  const [showNodeStudio, setShowNodeStudio] = useState(false)
   const [videoStudioInitialUrl, setVideoStudioInitialUrl] = useState(null)
   const [showSlashMenu, setShowSlashMenu] = useState(false)
   const [slashMenuIndex, setSlashMenuIndex] = useState(0)
@@ -748,6 +757,13 @@ export default function App() {
   const [showCostTrackingModal, setShowCostTrackingModal] = useState(false)
   const [companionMode, setCompanionMode] = useState(false)
   const [pipWindow, setPipWindow] = useState(null)
+  const [showDeepResearch, setShowDeepResearch] = useState(false)
+  const [showReasoningMode, setShowReasoningMode] = useState(false)
+  const [showCustomBotBuilder, setShowCustomBotBuilder] = useState(false)
+  const [showCollaborativeCanvas, setShowCollaborativeCanvas] = useState(false)
+  const [showComputerUseAgent, setShowComputerUseAgent] = useState(false)
+  const [showFineTuning, setShowFineTuning] = useState(false)
+  const [showSSOAdmin, setShowSSOAdmin] = useState(false)
 
   const handlePopOutPip = useCallback(async () => {
     if (!isDocumentPipSupported()) {
@@ -5337,7 +5353,8 @@ export default function App() {
       { id: 'extensions-menu', group: 'Tools', label: '📦 Extensions & Power Tools (Trading, Torrents, Hub, Browser)', run: () => setExtensionsOpen(true) },
       { id: 'indian-stock-trading', group: 'Trading', label: '📈 Zerodha & Indian Stock Trading (NSE/BSE)', hint: 'Live & Paper Trading', run: () => handleOpenTradingTerminal() },
       { id: 'creative-media-studio', group: 'Tools', label: '🎬 Creative Media Studio (Kling, Seedance, Soul, Wan, Flux)', hint: 'AI Video & Image', run: () => handleOpenMediaStudio() },
-      { id: 'video-studio', group: 'Tools', label: '✂️ Video Studio & Precision Trimmer (VLC, WebCodecs, Audio Extract)', hint: 'Play & Edit Videos', run: () => handleOpenVideoStudio() },
+      { id: 'node-workflow-studio', group: 'Tools', label: '🔀 Node Workflow Studio (Comfy-style Built-in Image & Video)', hint: 'PyTorch / Diffusers', run: () => setShowNodeStudio(true) },
+      { id: 'video-studio', group: 'Tools', label: isDesktop() ? 'Video Studio — Create long videos and animation' : '✂️ Video Studio & Precision Trimmer (VLC, WebCodecs, Audio Extract)', hint: isDesktop() ? 'Generate 3+ hour videos, play & edit' : 'Play & Edit Videos', run: () => handleOpenVideoStudio() },
       { id: 'file-editor', group: 'Tools', label: '📝 Create or edit a file in the workspace', hint: isDesktop() ? 'Workspace' : 'Desktop app', run: () => setShowFileEditor(true) },
       { id: 'workspace', group: 'View', label: '🗂️ File explorer & changes', hint: isDesktop() ? 'Ctrl+B' : 'Desktop app', run: () => setShowWorkspace(v => !v) },
       { id: 'workspace-scm', group: 'View', label: '🔀 Review the agent’s file changes', hint: isDesktop() ? 'Source control' : 'Desktop app', run: () => { setWorkspaceChangesRequest(value => ({ token: (value?.token ?? 0) + 1, journalIds: [] })); setShowWorkspace(true) } },
@@ -5352,6 +5369,13 @@ export default function App() {
       { id: 'search-engine-crawler', group: 'Tools', label: '🔍 Yogatik Search Engine & Web Crawler (Private Index)', hint: 'Search & Crawl', run: () => { setSettingsModalTab('searchengine'); setShowSettingsModal(true) } },
       { id: 'auto-skills', group: 'Tools', label: '✨ Auto-generated skills', hint: 'Review & prune', run: () => setShowAutoSkills(true) },
       { id: 'tools-modal', group: 'Tools', label: 'Configure AI Tools (Search, Code, Image...)', run: () => navigateDashboard('capabilities') },
+      { id: 'deep-research', group: 'Tools', label: '🔬 Deep Research (Multi-step Web Research)', hint: 'Citations + Reports', run: () => setShowDeepResearch(true) },
+      { id: 'reasoning-mode', group: 'Tools', label: '🧠 Reasoning Mode (Chain-of-Thought)', hint: 'o1-style logic', run: () => setShowReasoningMode(true) },
+      { id: 'custom-bots', group: 'Tools', label: '🤖 Custom Bots (GPT-style)', hint: 'Build & share bots', run: () => setShowCustomBotBuilder(true) },
+      { id: 'collab-canvas', group: 'Tools', label: '📝 Collaborative Canvas', hint: 'Real-time docs', run: () => setShowCollaborativeCanvas(true) },
+      { id: 'computer-use', group: 'Tools', label: '🖥️ Computer Use Agent', hint: 'Browser automation', run: () => setShowComputerUseAgent(true) },
+      { id: 'fine-tuning', group: 'Tools', label: '🎯 Fine-Tuning (Train Models)', hint: 'Custom datasets', run: () => setShowFineTuning(true) },
+      { id: 'sso-admin', group: 'Settings', label: '🔐 SSO + Admin Console', hint: 'Enterprise', run: () => setShowSSOAdmin(true) },
       { id: 'usage-data', group: 'Settings', label: 'Usage, cost & storage', hint: 'Data hub', run: () => navigateDashboard('usage') },
       { id: 'tools', group: 'Settings', label: `${tools ? 'Disable' : 'Enable'} all AI tools`, run: () => setToolsEnabled(!tools) },
       { id: 'web', group: 'Settings', label: `${webSearch ? 'Disable' : 'Enable'} web research`, run: () => setWebSearch(!webSearch) },
@@ -5821,7 +5845,7 @@ export default function App() {
                     </p>
                   </div>
                   <div className="account-card" style={{ marginTop: 16 }}>
-                    <ComfyPanel />
+                    <ComfyPanel onOpenNodeStudio={() => { closeDashboard(); setShowNodeStudio(true) }} />
                   </div>
                   <div className="account-card">
                     <div className="account-card-head">
@@ -6637,14 +6661,14 @@ export default function App() {
                     <button
                       className="extensions-item"
                       onClick={() => { handleOpenVideoStudio(); setExtensionsOpen(false) }}
-                      title="Video Studio & Precision Trimmer (VLC player launcher, audio extraction, cut and trim)"
+                      title={isDesktop() ? 'Generate normal or animated videos of three hours or longer, or edit a video' : 'Video Studio & Precision Trimmer (VLC player launcher, audio extraction, cut and trim)'}
                     >
                       <div className="extensions-item-icon">
                         <Film size={15} color="#06b6d4" />
                       </div>
                       <div className="extensions-item-text">
-                        <span className="extensions-item-title">Video Studio & Trimmer</span>
-                        <span className="extensions-item-desc">Play, Trim, Audio & VLC</span>
+                        <span className="extensions-item-title">{isDesktop() ? 'Video Studio' : 'Video Studio & Trimmer'}</span>
+                        <span className="extensions-item-desc">{isDesktop() ? 'Create 3+ hour videos and animation, or edit footage' : 'Play, Trim, Audio & VLC'}</span>
                       </div>
                     </button>
                     <button
@@ -6658,6 +6682,19 @@ export default function App() {
                       <div className="extensions-item-text">
                         <span className="extensions-item-title">Creative Media Studio</span>
                         <span className="extensions-item-desc">Kling 3, Seedance, Soul & Flux</span>
+                      </div>
+                    </button>
+                    <button
+                      className="extensions-item"
+                      onClick={() => { setShowNodeStudio(true); setExtensionsOpen(false) }}
+                      title="Node Workflow Studio — Built-in PyTorch/Diffusers & visual node pipeline for images & video"
+                    >
+                      <div className="extensions-item-icon">
+                        <Workflow size={15} color="#ff6b35" />
+                      </div>
+                      <div className="extensions-item-text">
+                        <span className="extensions-item-title">Node Workflow Studio</span>
+                        <span className="extensions-item-desc">Built-in Node Image &amp; Video</span>
                       </div>
                     </button>
                     <button
@@ -7987,6 +8024,43 @@ export default function App() {
           onSignIn={requestSignIn}
         />
       )}
+      {showDeepResearch && (
+        <DeepResearch
+          onClose={() => setShowDeepResearch(false)}
+          onResearchComplete={() => { setShowDeepResearch(false); }}
+        />
+      )}
+      {showReasoningMode && (
+        <ReasoningMode
+          onClose={() => setShowReasoningMode(false)}
+        />
+      )}
+      {showCustomBotBuilder && (
+        <CustomBotBuilder
+          onClose={() => setShowCustomBotBuilder(false)}
+          onBotCreated={() => { setShowCustomBotBuilder(false); }}
+        />
+      )}
+      {showCollaborativeCanvas && (
+        <CollaborativeCanvas
+          onClose={() => setShowCollaborativeCanvas(false)}
+        />
+      )}
+      {showComputerUseAgent && (
+        <ComputerUseAgent
+          onClose={() => setShowComputerUseAgent(false)}
+        />
+      )}
+      {showFineTuning && (
+        <FineTuning
+          onClose={() => setShowFineTuning(false)}
+        />
+      )}
+      {showSSOAdmin && (
+        <SSOAdmin
+          onClose={() => setShowSSOAdmin(false)}
+        />
+      )}
       {liveConfig && (
         <LiveEntryPoint
           engine={liveConfig.engine}
@@ -8686,6 +8760,21 @@ export default function App() {
           <AnimationStudioModal
             isOpen={showAnimationStudio}
             onClose={() => setShowAnimationStudio(false)}
+          />
+        </React.Suspense>
+      )}
+
+      {showNodeStudio && (
+        <React.Suspense fallback={null}>
+          <NodeWorkflowStudioModal
+            isOpen={showNodeStudio}
+            onClose={() => setShowNodeStudio(false)}
+            onOpenVideoStudio={(url) => handleOpenVideoStudio(url)}
+            onOpenModelSetup={() => {
+              setShowNodeStudio(false)
+              setSidebarOpen(true)
+              navigateDashboard('providers')
+            }}
           />
         </React.Suspense>
       )}

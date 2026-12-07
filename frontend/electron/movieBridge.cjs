@@ -56,6 +56,7 @@ function scriptFor(featurePipelinePath) {
 
 function registerMovieIpc(getWindowFn) {
   winGetter = getWindowFn
+  require('./longVideoJobs.cjs').registerLongVideoIpc()
 
   ipcMain.handle('movie:script:parse', async (_e, { scriptPath }) => {
     const py = resolvePython()

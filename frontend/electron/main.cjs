@@ -32,6 +32,10 @@ function registerDaemonIpc() {
   if (comfyReg && typeof comfyReg.registerComfyIpc === 'function') {
     comfyReg.registerComfyIpc(() => mainWindow)
   }
+  const diffReg = getLocalDiffusionReg()
+  if (diffReg && typeof diffReg.registerLocalDiffusionIpc === 'function') {
+    diffReg.registerLocalDiffusionIpc(() => mainWindow)
+  }
   const musicReg = getMusicReg()
   if (musicReg && typeof musicReg.registerMusicIpc === 'function') {
     musicReg.registerMusicIpc(() => mainWindow)
@@ -138,6 +142,7 @@ const windowState = require('./windowState.cjs')
 // ComfyUI, music, TTS, cast, torrent, video studio, or tool windows.
 let _ollamaReg = null
 let _comfyReg = null
+let _diffusionReg = null
 let _musicReg = null
 let _ttsReg = null
 let _castReg = null
@@ -153,6 +158,10 @@ function getOllamaReg() {
 function getComfyReg() {
   if (!_comfyReg) _comfyReg = require('./comfyDaemon.cjs')
   return _comfyReg
+}
+function getLocalDiffusionReg() {
+  if (!_diffusionReg) _diffusionReg = require('./localDiffusionDaemon.cjs')
+  return _diffusionReg
 }
 function getMusicReg() {
   if (!_musicReg) _musicReg = require('./musicDaemon.cjs')
@@ -581,7 +590,7 @@ if (!gotLock) {
     }
 
     enableProviderCors()
-    enableAdBlocker()
+    enableAdBlocker(require('electron').session.defaultSession)
     registerDisplayMediaHandler()
 
     // ── The gate goes FIRST, before any handler exists ──────────────────────
@@ -664,6 +673,7 @@ if (!gotLock) {
       safeReg('AutoUpdate', () => initAutoUpdate(getWindow))
       safeReg('Ollama', () => getOllamaReg().registerOllamaIpc?.(getWindow))
       safeReg('Comfy', () => { const m = getComfyReg(); m.loadConfig?.(app.getPath('userData')); m.registerComfyIpc?.(getWindow) })
+      safeReg('LocalDiffusion', () => { const m = getLocalDiffusionReg(); m.loadConfig?.(app.getPath('userData')); m.registerLocalDiffusionIpc?.(getWindow) })
       safeReg('Music', () => { const m = getMusicReg(); m.loadConfig?.(app.getPath('userData')); m.registerMusicIpc?.(getWindow) })
       safeReg('Tts', () => { const m = getTtsReg(); m.loadConfig?.(app.getPath('userData')); m.registerTtsIpc?.(getWindow) })
       safeReg('Cast', () => getCastReg().registerCastIpc?.())
@@ -1355,6 +1365,7 @@ if (!gotLock) {
     try { _toolWindowsReg?.destroyAllToolWindows?.() } catch {}
     try { _ollamaReg?.destroyOllamaDaemon?.() } catch {}
     try { _comfyReg?.destroyComfyDaemon?.() } catch {}
+    try { _diffusionReg?.destroyLocalDiffusionDaemon?.() } catch {}
     try { _musicReg?.destroyMusicDaemon?.() } catch {}
     try { _ttsReg?.destroyTtsDaemon?.() } catch {}
     try { _castReg?.destroyCastControl?.() } catch {}

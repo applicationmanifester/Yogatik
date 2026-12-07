@@ -76,6 +76,12 @@ contextBridge.exposeInMainWorld('__YOGATIK_DESKTOP__', {
   openVideoStudio: (params) => ipcRenderer.invoke('video-studio:open', params),
   closeVideoStudio: () => ipcRenderer.invoke('video-studio:close'),
   isVideoStudioOpen: () => ipcRenderer.invoke('video-studio:is-open'),
+  startLongVideo: (options) => ipcRenderer.invoke('movie:long:start', options),
+  getLongVideoStatus: () => ipcRenderer.invoke('movie:long:status'),
+  pauseLongVideo: () => ipcRenderer.invoke('movie:long:pause'),
+  resumeLongVideo: () => ipcRenderer.invoke('movie:long:resume'),
+  revealLongVideo: () => ipcRenderer.invoke('movie:long:open'),
+  chooseLongVideoSource: () => ipcRenderer.invoke('movie:long:source'),
   setVideoStudioAlwaysOnTop: (flag) => ipcRenderer.invoke('video-studio:set-always-on-top', flag),
   onVideoStudioLoadMedia: (cb) => {
     const handler = (_e, data) => { try { cb(data) } catch {} }
@@ -612,6 +618,29 @@ contextBridge.exposeInMainWorld('__YOGATIK_COMFY__', {
     const handler = (_e, payload) => { try { cb(payload) } catch {} }
     ipcRenderer.on('comfy:progress', handler)
     return () => ipcRenderer.removeListener('comfy:progress', handler)
+  },
+})
+
+// Built-in local PyTorch + Diffusers engine inside Yogatik (no external ComfyUI needed)
+contextBridge.exposeInMainWorld('__YOGATIK_DIFFUSION__', {
+  status: () => ipcRenderer.invoke('diffusion:status'),
+  installRuntime: () => ipcRenderer.invoke('diffusion:install-runtime'),
+  start: () => ipcRenderer.invoke('diffusion:start'),
+  stop: () => ipcRenderer.invoke('diffusion:stop'),
+  cancel: () => ipcRenderer.invoke('diffusion:cancel'),
+  addModelsDir: (dir) => ipcRenderer.invoke('diffusion:add-models-dir', { dir }),
+  removeModelsDir: (dir) => ipcRenderer.invoke('diffusion:remove-models-dir', { dir }),
+  downloadModel: (repo) => ipcRenderer.invoke('diffusion:download-model', { repo }),
+  generateImage: (args) => ipcRenderer.invoke('diffusion:generate-image', args || {}),
+  generateVideo: (args) => ipcRenderer.invoke('diffusion:generate-video', args || {}),
+  executeWorkflow: (args) => ipcRenderer.invoke('diffusion:execute-workflow', args || {}),
+  catalog: () => ipcRenderer.invoke('diffusion:catalog'),
+  compileCanvas: (canvas) => ipcRenderer.invoke('diffusion:compile-canvas', { canvas }),
+  importApi: (workflow) => ipcRenderer.invoke('diffusion:import-api', { workflow }),
+  onProgress: (cb) => {
+    const handler = (_e, payload) => { try { cb(payload) } catch {} }
+    ipcRenderer.on('diffusion:progress', handler)
+    return () => ipcRenderer.removeListener('diffusion:progress', handler)
   },
 })
 

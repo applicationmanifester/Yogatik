@@ -249,6 +249,11 @@ export class ServiceRegistry {
     const { app } = require('electron')
     loadConfig(app.getPath('userData'))
     registerComfyIpc(() => this.getMainWindowSafe())
+    try {
+      const diff = require('./localDiffusionDaemon')
+      diff.loadConfig(app.getPath('userData'))
+      diff.registerLocalDiffusionIpc(() => this.getMainWindowSafe())
+    } catch { /* optional */ }
   }
 
   private startCast(): void {
@@ -361,6 +366,7 @@ export class ServiceRegistry {
       ['companion', () => require('./companionWindow').destroy()],
       ['ollama', () => require('./ollamaDaemon').destroyOllamaDaemon()],
       ['comfyUI', () => require('./comfyDaemon').destroyComfyDaemon()],
+      ['localDiffusion', () => require('./localDiffusionDaemon').destroyLocalDiffusionDaemon()],
       ['cast', () => require('./castControl').destroyCastControl()],
       ['torrents', () => require('./torrentManager').destroyTorrentManager()],
     ]

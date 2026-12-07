@@ -95,35 +95,37 @@ function isInteractive(details) {
   return false
 }
 
-const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
-  '(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
+const CHROME_VERSION = (typeof process !== 'undefined' && process.versions && process.versions.chrome) || '130.0.0.0'
+const BROWSER_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VERSION} Safari/537.36`
+
+function applyResponseCorsHeaders(details, cb) {
+  // Interactive user browsing in Yogatik Browser and Studio Docks must receive genuine
+  // server headers without CORS mutations or stripping of Set-Cookie / Credentials.
+  if (isInteractive(details)) {
+    cb({ responseHeaders: details.responseHeaders })
+    return
+  }
+
+  const headers = details.responseHeaders || {}
+  headers['Access-Control-Allow-Origin'] = ['*']
+  headers['Access-Control-Allow-Methods'] = ['GET, POST, PUT, DELETE, PATCH, OPTIONS']
+  headers['Access-Control-Allow-Headers'] = ['*, Authorization, Content-Type']
+  headers['Access-Control-Expose-Headers'] = ['*, Retry-After, Content-Length, Content-Type']
+  // Wildcard origin and credentials are mutually exclusive per spec; drop the
+  // credentials flag rather than have the browser reject the whole response.
+  delete headers['Access-Control-Allow-Credentials']
+  delete headers['access-control-allow-credentials']
+
+  cb({
+    responseHeaders: headers,
+    statusLine: details.method === 'OPTIONS' ? 'HTTP/1.1 200 OK' : details.statusLine,
+  })
+}
 
 function enableProviderCors() {
   const wr = session.defaultSession.webRequest
 
-  wr.onHeadersReceived(ALL_URLS, (details, cb) => {
-    // Interactive user browsing in Yogatik Browser and Studio Docks must receive genuine
-    // server headers without CORS mutations or stripping of Set-Cookie / Credentials.
-    if (isInteractive(details)) {
-      cb({ responseHeaders: details.responseHeaders })
-      return
-    }
-
-    const headers = details.responseHeaders || {}
-    headers['Access-Control-Allow-Origin'] = ['*']
-    headers['Access-Control-Allow-Methods'] = ['GET, POST, PUT, DELETE, PATCH, OPTIONS']
-    headers['Access-Control-Allow-Headers'] = ['*, Authorization, Content-Type']
-    headers['Access-Control-Expose-Headers'] = ['*, Retry-After, Content-Length, Content-Type']
-    // Wildcard origin and credentials are mutually exclusive per spec; drop the
-    // credentials flag rather than have the browser reject the whole response.
-    delete headers['Access-Control-Allow-Credentials']
-    delete headers['access-control-allow-credentials']
-
-    cb({
-      responseHeaders: headers,
-      statusLine: details.method === 'OPTIONS' ? 'HTTP/1.1 200 OK' : details.statusLine,
-    })
-  })
+  wr.onHeadersReceived(ALL_URLS, applyResponseCorsHeaders)
 
   wr.onBeforeSendHeaders(ALL_URLS, (details, cb) => {
     const h = details.requestHeaders
@@ -157,6 +159,6 @@ function enableProviderCors() {
 }
 
 module.exports = {
-  enableProviderCors, isProvider, isFirstParty, isStudioAuth,
+  enableProviderCors, applyResponseCorsHeaders, isProvider, isFirstParty, isStudioAuth,
   PROVIDER_PATTERNS, FIRST_PARTY, STUDIO_AUTH_PATTERNS, BROWSER_UA,
 }

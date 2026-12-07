@@ -1,36 +1,121 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { Cpu, FolderOpen, Play, CheckCircle2, AlertTriangle, RefreshCw, ExternalLink } from 'lucide-react'
+import {
+  Cpu, FolderOpen, Play, CheckCircle2, AlertTriangle, RefreshCw,
+  ExternalLink, Download, Workflow, Loader2, Plus,
+} from 'lucide-react'
 import { comfyStatus, setComfyRoot, startComfy, isDesktopWithComfy } from '../comfy'
+import {
+  isDesktopWithLocalDiffusion,
+  localDiffusionStatus,
+  installLocalDiffusionRuntime,
+  startLocalDiffusion,
+  downloadLocalDiffusionModel,
+  addLocalModelsDir,
+  removeLocalModelsDir,
+  onLocalDiffusionProgress,
+  LOCAL_DIFFUSION_PRESETS,
+} from '../localDiffusion'
 
 /**
- * Local generation status card. Desktop-only — renders nothing on web. Mirrors LocalModelPanel's
- * consent-first, probe-only-on-mount shape (no auto-download, no auto-spawn
- * without a folder the user picked).
+ * Built-in Local Diffusion Engine panel + optional external ComfyUI fallback.
+ * Lets Desktop users install PyTorch + Diffusers with one click, download open
+ * image/video models directly into Yogatik, and open the Visual Node Studio.
  */
-export function ComfyPanel() {
-  const [status, setStatus] = useState(null)
+export function ComfyPanel({ onOpenNodeStudio }) {
+  const [diffStatus, setDiffStatus] = useState(null)
+  const [comfyStat, setComfyStat] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [downloadingRepo, setDownloadingRepo] = useState('')
+  const [customRepo, setCustomRepo] = useState('')
+  const [installLog, setInstallLog] = useState('')
   const [error, setError] = useState('')
 
+  const hasDiff = isDesktopWithLocalDiffusion()
+  const hasComfy = isDesktopWithComfy()
+
   const refresh = useCallback(async () => {
-    const s = await comfyStatus()
-    setStatus(s)
-    return s
-  }, [])
+    const [d, c] = await Promise.all([
+      hasDiff ? localDiffusionStatus() : Promise.resolve(null),
+      hasComfy ? comfyStatus() : Promise.resolve(null),
+    ])
+    setDiffStatus(d)
+    setComfyStat(c)
+    return { d, c }
+  }, [hasDiff, hasComfy])
 
   useEffect(() => {
-    if (!isDesktopWithComfy()) return
     refresh()
   }, [refresh])
 
-  if (!isDesktopWithComfy()) return null
+  useEffect(() => {
+    if (!hasDiff) return undefined
+    return onLocalDiffusionProgress((p) => {
+      if (p?.type === 'install' && typeof p.log === 'string') {
+        setInstallLog(p.log)
+        if (!p.installing) refresh()
+      }
+      if (p?.download?.status === 'completed') {
+        setDownloadingRepo('')
+        refresh()
+      }
+    })
+  }, [hasDiff, refresh])
 
-  const pickFolder = async () => {
+  const handleInstallRuntime = async () => {
+    setBusy(true); setError('')
+    try {
+      const r = await installLocalDiffusionRuntime()
+      if (!r?.ok) setError(r?.error || 'Could not install PyTorch/Diffusers runtime.')
+      await refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleStartLocal = async () => {
+    setBusy(true); setError('')
+    try {
+      const r = await startLocalDiffusion()
+      if (!r?.ok) setError(r?.error || 'Could not start built-in diffusion engine.')
+      await refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleDownloadModel = async (repo) => {
+    if (!repo?.trim()) return
+    setDownloadingRepo(repo.trim()); setError('')
+    try {
+      const r = await downloadLocalDiffusionModel(repo.trim())
+      if (!r?.success) setError(r?.error || `Failed to download ${repo}.`)
+      await refresh()
+    } finally {
+      setDownloadingRepo('')
+    }
+  }
+
+  const handleAttachModelsDir = async () => {
     const d = window.__YOGATIK_DIALOG__
     if (!d) return
     setBusy(true); setError('')
     try {
-      const picked = await d.pickFolder({ title: 'Select your ComfyUI folder' })
+      const picked = await d.pickFolder({ title: 'Select a folder with .safetensors or Diffusers models' })
+      if (!picked?.success) return
+      const r = await addLocalModelsDir(picked.path)
+      if (!r?.ok) setError(r?.error || 'Could not add folder.')
+      await refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const pickComfyFolder = async () => {
+    const d = window.__YOGATIK_DIALOG__
+    if (!d) return
+    setBusy(true); setError('')
+    try {
+      const picked = await d.pickFolder({ title: 'Select your ComfyUI folder (optional)' })
       if (!picked?.success) return
       const r = await setComfyRoot(picked.path)
       if (!r.ok) { setError(r.error || 'That folder does not look like a ComfyUI install.'); return }
@@ -40,7 +125,7 @@ export function ComfyPanel() {
     }
   }
 
-  const start = async () => {
+  const startExternalComfy = async () => {
     setBusy(true); setError('')
     try {
       const r = await startComfy()
@@ -52,104 +137,174 @@ export function ComfyPanel() {
   }
 
   const openComfy = async () => {
-    try { await window.__YOGATIK_DESKTOP__?.openExternal(`http://127.0.0.1:${status?.port || 8188}`) }
+    try { await window.__YOGATIK_DESKTOP__?.openExternal(`http://127.0.0.1:${comfyStat?.port || 8188}`) }
     catch (e) { setError(e?.message || 'Could not open the ComfyUI page.') }
   }
 
-  const s = status
-  const checkpointCount = (s?.checkpoints?.length || 0) + (s?.svdCheckpoints?.length || 0)
-  const videoModels = s?.videoModels || {}
-  const diffusionModels = videoModels.diffusionModels || []
-  const hasWanModel = diffusionModels.some(name => /wan.*t2v|t2v.*wan/i.test(name))
-  const hasWanEncoder = (videoModels.clipModels || []).some(name => /umt5.*(?:fp8|scaled)/i.test(name))
-  const hasWanVae = (videoModels.vaes || []).some(name => /wan.*vae/i.test(name))
-  const hasHunyuanTextModel = diffusionModels.some(name => /hunyuan.*(?:1[._]?5|15).*t2v|hunyuan.*t2v|t2v.*hunyuan/i.test(name))
-  const hasHunyuanAssets = (videoModels.textEncoders1 || []).length && (videoModels.textEncoders2 || []).length && (videoModels.vaes || []).some(name => /hunyuan.*video.*vae|hunyuanvideo15.*vae/i.test(name))
-  const hasAnyVideoModel = diffusionModels.length > 0
-  const hasSvdVideoModel = (s?.svdCheckpoints || []).length > 0
-  const hasReferenceVideoModel = videoModels.hasHunyuan15ImageToVideo &&
-    videoModels.hasClipVisionEncode && videoModels.clipVisionModels?.length &&
-    diffusionModels.some(name => /hunyuan.*(?:1[._]?5|15).*i2v/i.test(name))
-  const textVideoReady = !!s?.running &&
-    (videoModels.hasHunyuanLatent || videoModels.hasHunyuan15Latent) &&
-    videoModels.hasVideoSave && videoModels.hasCreateVideo &&
-    ((hasWanModel && hasWanEncoder && hasWanVae) || (hasHunyuanTextModel && hasHunyuanAssets) || hasReferenceVideoModel)
-  const activeVideoModel = diffusionModels.find(name => /wan.*t2v|t2v.*wan/i.test(name)) || diffusionModels.find(name => /hunyuan.*(?:t2v|i2v)|(?:t2v|i2v).*hunyuan/i.test(name))
-  const hasRecognizedVideoModel = hasWanModel || hasHunyuanTextModel || hasReferenceVideoModel
-  const lowVram = Number.isFinite(s?.runtime?.vramTotal) && s.runtime.vramTotal > 0 && s.runtime.vramTotal < 8 * 1024 ** 3
+  const d = diffStatus
+  const s = comfyStat
+  const vramGb = d?.vramTotal ? (d.vramTotal / 1024 ** 3).toFixed(1) : null
+  const installedCount = (d?.checkpoints?.length || 0) + (d?.diffusersModels?.length || 0) + (d?.videoModels?.length || 0)
+  const presets = d?.presets?.length ? d.presets : LOCAL_DIFFUSION_PRESETS
 
   return (
     <div className="local-panel">
       <div className="local-head">
-        <Cpu size={13} /> ComfyUI video connection
-        {s?.running && <span className="local-badge ready"><CheckCircle2 size={11} /> connected</span>}
-        {!s?.running && s?.root && <span className="local-badge">configured</span>}
-        {!s?.running && !s?.root && <span className="local-badge">not connected</span>}
+        <Cpu size={13} /> Yogatik Built-in Diffusion Engine (No ComfyUI Required)
+        {d?.running && <span className="local-badge ready"><CheckCircle2 size={11} /> running</span>}
+        {!d?.running && d?.runtimeReady && <span className="local-badge ready">runtime ready</span>}
+        {hasDiff && !d?.runtimeReady && <span className="local-badge">setup needed</span>}
+        {!hasDiff && <span className="local-badge">online mode</span>}
       </div>
 
       <p className="local-note">
-        Yogatik connects to the ComfyUI API at <code>127.0.0.1:{s?.port || 8188}</code> from the desktop app.
-        Start Comfy Desktop and keep its server running. No API key is needed.
-        {!s?.running && !s?.root && <> The server is not responding yet; open Comfy Desktop, wait for it to finish starting, then re-check.</>}
+        {hasDiff ? (
+          <>
+            Yogatik runs <strong>PyTorch + Diffusers</strong> locally inside the desktop app for text-to-image,
+            img2img, LoRAs, AnimateDiff/Wan text-to-video, and SVD image-to-video — no external ComfyUI install needed.
+            {d?.gpu ? <> GPU: <code>{d.gpu}</code>{vramGb ? ` (${vramGb} GB VRAM · ${d?.vramProfile?.profile || 'auto'} profile)` : ''}.</> : ''}
+            {d?.vramTotal > 0 && d.vramTotal < 6 * 1024 ** 3 && ' Low-VRAM CPU offloading & VAE tiling are automatically enabled for 4 GB GPUs.'}
+          </>
+        ) : (
+          <>
+            On the web build, Visual Node Studio runs workflows through Yogatik’s online Flux image service and WebCodecs video compositor.
+            Install the Yogatik desktop app for local GPU PyTorch/Diffusers generation.
+          </>
+        )}
       </p>
 
-      {s?.root && (
-        <p className="local-note" style={{ opacity: 0.8, wordBreak: 'break-all' }}>
-          Folder: <code>{s.root}</code>
-        </p>
-      )}
-
-      {s?.running && (
-        <p className="local-note">
-          {s.runtime?.version ? `ComfyUI ${s.runtime.version}. ` : ''}
-          {s.runtime?.gpu ? `${s.runtime.gpu}${s.runtime.vramTotal ? ` · ${(s.runtime.vramTotal / 1024 ** 3).toFixed(1)} GB VRAM` : ''}. ` : ''}
-          {s.capabilitiesError
-            ? `Connected, but Yogatik could not inspect ComfyUI's available nodes and model files: ${s.capabilitiesError}`
-            : textVideoReady
-            ? `Prompt-to-video ready with ${activeVideoModel}.`
-            : hasRecognizedVideoModel
-              ? `A supported model family is present, but one or more required weights are missing.${hasWanModel ? ` Wan requires a UMT5 encoder and Wan VAE${!hasWanEncoder ? ' (UMT5 not found)' : ''}${!hasWanVae ? ' (Wan VAE not found)' : ''}.` : ' Check the matching text encoders and Hunyuan VAE.'}`
-              : hasAnyVideoModel
-                ? 'Video model files are present, but Yogatik’s built-in prompt-to-video graph does not recognize this model family. Use an API-format workflow with the comfy_workflow tool.'
-                : hasSvdVideoModel
-                  ? `Image-to-video is available with an input image using ${s.svdCheckpoints[0]}; no prompt-to-video diffusion model is installed.`
-                  : 'Connected, but no video diffusion model files are installed. Core video nodes alone cannot generate video.'}{' '}
-          {checkpointCount
-            ? `${s.checkpoints.length} image checkpoint${s.checkpoints.length === 1 ? '' : 's'}, ${s.svdCheckpoints.length} image-to-video checkpoint${s.svdCheckpoints.length === 1 ? '' : 's'}.`
-            : 'No image checkpoints detected.'}
-          {!s.capabilitiesError && lowVram && ` This GPU has under 8 GB VRAM; native video may require quantized/offloaded weights and can be very slow. ${hasWanModel && s.runtime?.vramTotal < 8 * 1024 ** 3 ? 'The official Wan 2.1 1.3B workflow recommends about 8 GB VRAM.' : ''}`}
-        </p>
-      )}
-
-      {s?.running && !hasWanModel && !hasHunyuanTextModel && !hasReferenceVideoModel && !hasSvdVideoModel && !s.capabilitiesError && (
-        <div className="local-note" style={{ marginTop: 8, padding: 9, borderRadius: 8, background: 'var(--surface-subtle, rgba(120,130,150,.08))' }}>
-          <strong>Built-in Wan video model setup</strong>
-          <div style={{ marginTop: 5 }}>For the built-in Wan 2.1 text-to-video workflow, place:</div>
-          <div><code>wan2.1_t2v_1.3B_fp16.safetensors</code> in <code>ComfyUI/models/diffusion_models</code></div>
-          <div><code>umt5_xxl_fp8_e4m3fn_scaled.safetensors</code> in <code>ComfyUI/models/text_encoders</code></div>
-          <div><code>wan_2.1_vae.safetensors</code> in <code>ComfyUI/models/vae</code></div>
-          <div style={{ marginTop: 5 }}>Then refresh this status card. The currently detected GPU has {s.runtime?.vramTotal ? `${(s.runtime.vramTotal / 1024 ** 3).toFixed(1)} GB VRAM` : 'limited VRAM'}; the full precision model may need a quantized or offloaded setup.</div>
+      {hasDiff && d?.modelsDir && (
+        <div className="local-note" style={{ opacity: 0.9, wordBreak: 'break-all' }}>
+          <div>
+            Models folder: <code>{d.modelsDir}</code> ({installedCount} local model{installedCount === 1 ? '' : 's'} detected{d?.pythonVersion ? ` · ${d.pythonVersion}` : ''})
+          </div>
+          {(d?.extraDirs || []).map(dir => (
+            <div key={dir} style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+              <span>Extra: <code>{dir}</code></span>
+              <button
+                type="button"
+                className="small-btn"
+                style={{ padding: '1px 6px', fontSize: 10 }}
+                onClick={async () => { await removeLocalModelsDir(dir); refresh() }}
+              >
+                Detach
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
-      <div className="local-actions">
-        <button className="small-btn" onClick={pickFolder} disabled={busy} title="For a standalone ComfyUI checkout; Comfy Desktop does not need a folder configured here.">
-          <FolderOpen size={12} /> {s?.root ? 'Change folder' : 'Configure manual install'}
-        </button>
-        {s?.root && !s?.running && (
-          <button className="small-btn btn-primary" onClick={start} disabled={busy}>
-            <Play size={12} /> Start ComfyUI
+      {hasDiff && (
+        <div className="local-actions" style={{ flexWrap: 'wrap' }}>
+          {!d?.runtimeReady && (
+            <button className="small-btn btn-primary" onClick={handleInstallRuntime} disabled={busy || d?.installing}>
+              {(busy || d?.installing) ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
+              {d?.installing ? 'Installing PyTorch & Diffusers…' : 'Install Built-in Runtime'}
+            </button>
+          )}
+          {d?.runtimeReady && !d?.running && (
+            <button className="small-btn btn-primary" onClick={handleStartLocal} disabled={busy}>
+              <Play size={12} /> Start Built-in Engine
+            </button>
+          )}
+          <button className="small-btn" onClick={handleAttachModelsDir} disabled={busy} title="Attach any folder already containing .safetensors checkpoints">
+            <FolderOpen size={12} /> Attach .safetensors Folder
           </button>
-        )}
-        {s?.running && (
-          <button className="small-btn" onClick={openComfy} title="Open ComfyUI in your browser">
-            <ExternalLink size={12} /> Open ComfyUI
+          {onOpenNodeStudio && (
+            <button className="small-btn" onClick={onOpenNodeStudio}>
+              <Workflow size={12} /> Open Node Workflow Studio
+            </button>
+          )}
+          <button className="small-btn" onClick={refresh} disabled={busy} title="Re-check status">
+            <RefreshCw size={12} />
           </button>
-        )}
-        <button className="small-btn" onClick={refresh} disabled={busy} title="Re-check status">
-          <RefreshCw size={12} />
-        </button>
-      </div>
+        </div>
+      )}
+
+      {!hasDiff && onOpenNodeStudio && (
+        <div className="local-actions">
+          <button className="small-btn btn-primary" onClick={onOpenNodeStudio}>
+            <Workflow size={12} /> Open Node Workflow Studio
+          </button>
+        </div>
+      )}
+
+      {installLog && (
+        <pre className="local-note" style={{ maxHeight: 140, overflowY: 'auto', padding: 8, background: 'var(--bg-input)', borderRadius: 6, marginTop: 8, fontSize: 10.5, whiteSpace: 'pre-wrap' }}>
+          {installLog}
+        </pre>
+      )}
+
+      {hasDiff && (d?.runtimeReady || d?.running) && (
+        <div className="local-note" style={{ marginTop: 10, padding: 9, borderRadius: 8, background: 'var(--surface-subtle, rgba(120,130,150,.08))' }}>
+          <strong>1-Click Model Downloads (HuggingFace Hub)</strong>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 6 }}>
+            {presets.map(p => {
+              const isInstalled = (d?.diffusersModels || []).includes(p.repo) || (d?.videoModels || []).includes(p.repo)
+              const isDl = downloadingRepo === p.repo
+              return (
+                <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 11.5 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <strong>{p.name}</strong> <span style={{ opacity: 0.7 }}>({p.kind} · {p.sizeHint})</span>
+                    <div style={{ opacity: 0.75, fontSize: 10.5 }}>{p.description}</div>
+                  </div>
+                  {isInstalled ? (
+                    <span className="local-badge ready"><CheckCircle2 size={10} /> installed</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="small-btn"
+                      disabled={!!downloadingRepo}
+                      onClick={() => handleDownloadModel(p.repo)}
+                    >
+                      {isDl ? <Loader2 size={11} className="spin" /> : <Download size={11} />}
+                      {isDl ? 'Downloading…' : 'Download'}
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+          <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+            <input
+              type="text"
+              placeholder="Or enter HuggingFace repo (e.g. runwayml/stable-diffusion-v1-5)"
+              value={customRepo}
+              onChange={(e) => setCustomRepo(e.target.value)}
+              style={{ flex: 1, minWidth: 0, padding: '4px 8px', fontSize: 11.5, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
+            />
+            <button type="button" className="small-btn" disabled={!customRepo.trim() || !!downloadingRepo} onClick={() => handleDownloadModel(customRepo)}>
+              <Plus size={11} /> Pull
+            </button>
+          </div>
+        </div>
+      )}
+
+      {hasComfy && (
+        <details style={{ marginTop: 10 }}>
+          <summary className="local-note" style={{ cursor: 'pointer', fontWeight: 600 }}>
+            Optional: External ComfyUI Server ({s?.running ? 'connected' : s?.root ? 'configured' : 'not connected'})
+          </summary>
+          <p className="local-note" style={{ marginTop: 6 }}>
+            If you already run external ComfyUI on <code>127.0.0.1:{s?.port || 8188}</code>, Yogatik can still connect to it optionally.
+          </p>
+          <div className="local-actions">
+            <button className="small-btn" onClick={pickComfyFolder} disabled={busy}>
+              <FolderOpen size={12} /> {s?.root ? 'Change ComfyUI folder' : 'Configure ComfyUI folder'}
+            </button>
+            {s?.root && !s?.running && (
+              <button className="small-btn" onClick={startExternalComfy} disabled={busy}>
+                <Play size={12} /> Start ComfyUI
+              </button>
+            )}
+            {s?.running && (
+              <button className="small-btn" onClick={openComfy}>
+                <ExternalLink size={12} /> Open ComfyUI
+              </button>
+            )}
+          </div>
+        </details>
+      )}
 
       {error && <div className="local-error"><AlertTriangle size={11} /> {error}</div>}
     </div>

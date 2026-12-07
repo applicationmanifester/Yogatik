@@ -15,6 +15,7 @@ import {
   renderTrimmedClip
 } from '../video/videoExport'
 import { getStoredStudioRuns } from '../mediaStudioCatalog'
+import LongVideoCreator from './LongVideoCreator'
 
 const SAMPLE_VIDEO_URL = 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4'
 
@@ -102,6 +103,9 @@ export function VideoStudioCore({
   const [alwaysOnTop, setAlwaysOnTop] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const isDesktop = typeof window !== 'undefined' && Boolean(window.__YOGATIK_ELECTRON__ || window.__YOGATIK_DESKTOP__)
+  const desktop = typeof window !== 'undefined' ? window.__YOGATIK_DESKTOP__ : null
+  const supportsCreation = typeof desktop?.startLongVideo === 'function'
+  const [showCreator, setShowCreator] = useState(() => supportsCreation && !initialVideoUrl)
 
   // AI gallery runs
   const galleryVideos = useMemo(() => {
@@ -115,6 +119,7 @@ export function VideoStudioCore({
   // Sync initial video url if provided
   useEffect(() => {
     if (initialVideoUrl) {
+      setShowCreator(false)
       setVideoSrc(initialVideoUrl)
       setVideoName(initialVideoName || 'Project Media Clip')
       setLocalFilePath(initialFilePath || '')
@@ -126,6 +131,7 @@ export function VideoStudioCore({
     if (!isDesktop || !window.__YOGATIK_DESKTOP__?.onVideoStudioLoadMedia) return
     const unbind = window.__YOGATIK_DESKTOP__.onVideoStudioLoadMedia(({ videoUrl, videoName, filePath }) => {
       if (videoUrl) {
+        setShowCreator(false)
         setVideoSrc(videoUrl)
         setVideoName(videoName || 'Loaded Media')
         setLocalFilePath(filePath || '')
@@ -349,6 +355,7 @@ export function VideoStudioCore({
 
   const loadFile = (file) => {
     const url = URL.createObjectURL(file)
+    setShowCreator(false)
     setVideoSrc(url)
     setVideoName(file.name)
     setLocalFilePath(file.path || '')
@@ -602,6 +609,7 @@ export function VideoStudioCore({
 
   // Keyboard shortcut listeners
   useEffect(() => {
+    if (showCreator) return
     const handleKeyDown = (e) => {
       if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return
 
@@ -627,7 +635,7 @@ export function VideoStudioCore({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isPlaying, duration, currentTime, trimStart, trimEnd, videoSrc])
+  }, [isPlaying, duration, currentTime, trimStart, trimEnd, videoSrc, showCreator])
 
   // Calculate percentages for timeline visual
   const startPercent = duration > 0 ? (trimStart / duration) * 100 : 0
@@ -651,15 +659,15 @@ export function VideoStudioCore({
           <div>
             <div className="video-studio-title-row">
               <h3 className="video-studio-title">
-                {isStandalone ? 'Yogatik Video Studio Pro' : 'Video Studio & Precision Trimmer'}
+                {supportsCreation ? 'Yogatik Video Studio' : isStandalone ? 'Yogatik Video Studio Pro' : 'Video Studio & Precision Trimmer'}
               </h3>
-              <span className="video-studio-badge">VLC &middot; WebCodecs &middot; NLE</span>
+              {!supportsCreation && <span className="video-studio-badge">VLC &middot; WebCodecs &middot; NLE</span>}
               {isStandalone && <span className="video-studio-desktop-pill">Standalone Window</span>}
               {!isStandalone && isDesktop && <span className="video-studio-desktop-pill">Desktop Native</span>}
             </div>
-            <p className="video-studio-subtitle">
+            {!supportsCreation && <p className="video-studio-subtitle">
               Frame-accurate SMPTE trimming, live visual color grading, audio booster & VLC integration
-            </p>
+            </p>}
           </div>
         </div>
 
@@ -699,7 +707,7 @@ export function VideoStudioCore({
           )}
 
           {/* VLC Button */}
-          <button
+          {!showCreator && <button
             className="vlc-action-btn"
             onClick={handleOpenInVlc}
             disabled={!videoSrc}
@@ -707,7 +715,7 @@ export function VideoStudioCore({
           >
             <MonitorPlay size={15} color="#f97316" />
             <span>{isDesktop ? 'Open in VLC' : 'Play in VLC'}</span>
-          </button>
+          </button>}
 
           {onClose && (
             <button className="icon-btn" onClick={onClose} title="Close Studio" aria-label="Close">
@@ -717,8 +725,26 @@ export function VideoStudioCore({
         </div>
       </div>
 
+      {supportsCreation && <>
+        <div className="video-creation-switch" role="group" aria-label="Video Studio workspace">
+          <button type="button" className={`studio-header-pill-btn${showCreator ? ' active' : ''}`}
+            aria-pressed={showCreator} onClick={() => {
+              if (isPlaying) {
+                videoRef.current?.pause()
+                setIsPlaying(false)
+              }
+              setShowCreator(true)
+            }}><Film size={14} /> Create video</button>
+          <button type="button" className={`studio-header-pill-btn${showCreator ? '' : ' active'}`}
+            aria-pressed={!showCreator} onClick={() => setShowCreator(false)}>
+            <Scissors size={14} /> Edit video
+          </button>
+        </div>
+        <LongVideoCreator desktop={desktop} visible={showCreator} />
+      </>}
+
       {/* Studio Body: Split View */}
-      <div className="video-studio-body">
+      <div className="video-studio-body" hidden={showCreator}>
         {/* Main Stage (Player & Timeline) */}
         <div className="video-studio-main-stage">
           {/* Video Canvas Box */}

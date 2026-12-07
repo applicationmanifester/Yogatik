@@ -2467,3 +2467,41 @@ export function stopTTS() {
 export async function getTTSVoices() {
   return window.speechSynthesis?.getVoices?.()?.map(v => ({ name: v.name, lang: v.lang })) || []
 }
+
+/* ──────────────────────────────────────────────────────────────────────
+   YOGATIK GENERATION API — image & video pipeline (native backend)
+   ────────────────────────────────────────────────────────────────────── */
+const BASE = '/v1/generate'
+
+export async function generateImageApi({ prompt, model = 'sd15', width = 512, height = 512, steps = 20, seed } = {}) {
+  const res = await fetch(`${BASE}/image`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, model, width, height, steps, seed }),
+  })
+  if (!res.ok) throw new Error(`Image generation failed: ${res.status}`)
+  return res.json()
+}
+
+export async function generateVideoApi({ prompt, model = 'svd_xt', image_path, frames = 25, fps = 8, steps = 25, seed } = {}) {
+  const res = await fetch(`${BASE}/video`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, model, image_path, frames, fps, steps, seed }),
+  })
+  if (!res.ok) throw new Error(`Video generation failed: ${res.status}`)
+  return res.json()
+}
+
+export async function getGenerationStatus(jobId) {
+  const res = await fetch(`${BASE}/status/${jobId}`)
+  if (!res.ok) throw new Error(`Failed to fetch generation status: ${res.status}`)
+  return res.json()
+}
+
+export async function fetchGenerationOutput(filename) {
+  const res = await fetch(`${BASE}/output/${filename}`)
+  if (!res.ok) throw new Error(`Failed to fetch output: ${res.status}`)
+  const blob = await res.blob()
+  return URL.createObjectURL(blob)
+}

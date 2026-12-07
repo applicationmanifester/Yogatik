@@ -986,10 +986,13 @@ export const TOOL_ALIASES = {
   comfy_generate: 'local_image_generate',
   comfyui_generate: 'local_image_generate',
   local_diffusion: 'local_image_generate',
+  diffusers_generate: 'local_image_generate',
   offline_image_generate: 'local_image_generate',
   animate_image: 'local_video_generate',
   image_to_video: 'local_video_generate',
   img2vid: 'local_video_generate',
+  local_diffusion_video: 'local_text_to_video',
+  offline_video_generate: 'local_text_to_video',
   cast: 'cast_to_tv',
   cast_media: 'cast_to_tv',
   throw_to_tv: 'cast_to_tv',
@@ -1573,9 +1576,10 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
   // Only surface the local/ComfyUI tools when the request actually asks for
   // local, offline or on-device generation — image_generate/video_render work
   // everywhere with no setup, so they stay the default the rest of the time.
-  if (/\b(locally|on-device|on device|offline|my own gpu|comfyui|comfy ui|stable diffusion|local checkpoint)\b/i.test(text)) {
+  if (/\b(locally|on-device|on device|offline|my own gpu|comfyui|comfy ui|stable diffusion|diffusers|local checkpoint)\b/i.test(text)) {
     scores['local_image_generate'] = 210
     scores['local_video_generate'] = 190
+    scores['local_text_to_video'] = 195
   }
   if (/\b(animate (this|that|the) (image|photo|picture)|turn (this|that) image into a video|image to video|img2vid)\b/i.test(text)) {
     scores['local_video_generate'] = 220

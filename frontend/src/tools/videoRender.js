@@ -1186,6 +1186,8 @@ export const videoRenderTool = {
         signal?.addEventListener('abort', abortComfy, { once: true })
         try {
           const status = comfy ? await comfy.comfyStatus().catch(() => null) : null
+          const diffStatus = useLocalModels ? await import('../localDiffusion').then(m => m.localDiffusionStatus()).catch(() => null) : null
+          const hasBuiltInDiffusion = !!(diffStatus?.runtimeReady || diffStatus?.running)
           const videoModels = status?.videoModels
           const hasHunyuan15I2V = status?.running && videoModels?.hasHunyuan15ImageToVideo && videoModels?.hasClipVisionEncode &&
             videoModels.clipVisionModels?.length && videoModels.diffusionModels?.some(name => /hunyuan.*(?:1[._]?5|15).*i2v/i.test(name))
@@ -1314,7 +1316,7 @@ export const videoRenderTool = {
                 // Use a local checkpoint when one is available; otherwise use
                 // Yogatik's standard image generator. Copy its cached image URL
                 // so this render can revoke only the object URL it owns.
-                const hasLocalImageModel = !!(useLocalModels && status?.running && status.checkpoints?.length)
+                const hasLocalImageModel = !!(useLocalModels && (hasBuiltInDiffusion || (status?.running && status.checkpoints?.length)))
                 const imageTool = hasLocalImageModel ? localImageGenTool : (await import('./imageGen')).imageGenTool
                 const keyframeStill = await imageTool.execute({
                   prompt: platePrompt,

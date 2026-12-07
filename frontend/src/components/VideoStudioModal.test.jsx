@@ -92,4 +92,56 @@ describe('VideoStudioModal Component', () => {
     expect(checkbox.checked).toBe(true)
     expect(screen.getByText('Lower Third')).toBeDefined()
   })
+
+  it('starts an animated long video from the desktop studio and shows its progress', async () => {
+    const job = { id: 'j1', status: 'running', progress: 10, stage: 'Rendering chapter 2', prompt: 'Orbiting Saturn', durationHours: 3.5, style: 'animation' }
+    const desktop = window.__YOGATIK_DESKTOP__
+    desktop.getLongVideoStatus = vi.fn().mockResolvedValue({ ok: true, job: null })
+    desktop.startLongVideo = vi.fn().mockImplementation(async () => {
+      desktop.getLongVideoStatus.mockResolvedValue({ ok: true, job })
+      return { ok: true, job }
+    })
+    render(<VideoStudioModal isOpen={true} onClose={() => {}} />)
+    const generate = screen.getByRole('button', { name: 'Generate video' })
+    expect(generate.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Video brief'), { target: { value: 'Orbiting Saturn' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Animation' }))
+    const hours = screen.getByRole('spinbutton', { name: 'Duration in hours' })
+    fireEvent.change(hours, { target: { value: '2.5' } })
+    expect(generate.disabled).toBe(true)
+    fireEvent.change(hours, { target: { value: '3.5' } })
+    await vi.waitFor(() => expect(generate.disabled).toBe(false))
+    fireEvent.click(generate)
+    expect(desktop.startLongVideo).toHaveBeenCalledWith({ prompt: 'Orbiting Saturn', style: 'animation', durationHours: 3.5 })
+    expect(await screen.findByText('Rendering')).toBeDefined()
+    expect(screen.getByRole('progressbar').value).toBe(10)
+    expect(generate.disabled).toBe(true)
+  })
+
+  it('passes chosen footage when starting a normal video', async () => {
+    const desktop = window.__YOGATIK_DESKTOP__
+    desktop.getLongVideoStatus = vi.fn().mockResolvedValue({ ok: true, job: null })
+    desktop.startLongVideo = vi.fn().mockResolvedValue({ ok: true, job: null })
+    desktop.chooseLongVideoSource = vi.fn().mockResolvedValue({ ok: true, path: 'C:/Videos/hills.mp4' })
+    render(<VideoStudioModal isOpen={true} onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Choose footage' }))
+    expect(await screen.findByText('C:/Videos/hills.mp4')).toBeDefined()
+    fireEvent.change(screen.getByLabelText('Video brief'), { target: { value: 'Misty hills' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Generate video' }))
+    expect(desktop.startLongVideo).toHaveBeenCalledWith({ prompt: 'Misty hills', style: 'normal', durationHours: 3, sourceVideo: 'C:/Videos/hills.mp4' })
+  })
+
+  it('restores the completed render and reveals its output folder', async () => {
+    const desktop = window.__YOGATIK_DESKTOP__
+    desktop.startLongVideo = vi.fn()
+    desktop.revealLongVideo = vi.fn().mockResolvedValue({ ok: true })
+    desktop.getLongVideoStatus = vi.fn().mockResolvedValue({
+      ok: true, job: { status: 'completed', progress: 100, prompt: 'Clouds', style: 'normal', durationHours: 3, output: 'C:/Videos/clouds.mp4' },
+    })
+    render(<VideoStudioModal isOpen={true} onClose={() => {}} />)
+    expect(await screen.findByText('Video ready')).toBeDefined()
+    expect(screen.getByText('C:/Videos/clouds.mp4')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Show in folder' }))
+    expect(desktop.revealLongVideo).toHaveBeenCalledTimes(1)
+  })
 })

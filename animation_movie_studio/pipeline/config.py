@@ -379,10 +379,19 @@ class MovieConfig:
     shots: ShotDefaults = field(default_factory=ShotDefaults)
     audio: AudioSpec = field(default_factory=AudioSpec)
 
-    # Where ComfyUI / TTS / Music are reachable (IPC or HTTP)
-    comfy_url: str = "http://127.0.0.1:8188"
+    # Where TTS / Music are reachable (IPC or HTTP)
     tts_url: str = "http://127.0.0.1:7762"
     music_url: str = "http://127.0.0.1:7760"
+
+    # Native generation model IDs (no external ComfyUI server required)
+    image_model: str = "stabilityai/stable-diffusion-xl-base-1.0"
+    video_model: str = "stabilityai/stable-video-diffusion-img2vid-xt"
+    guidance_scale: float = 7.5
+    num_inference_steps: int = 30
+    num_frames: int = 25
+    fps: int = 16
+    motion_bucket_id: int = 127
+    noise_aug_strength: float = 0.02
 
     # ffmpeg binary (required for stitching / upscale / final mux)
     ffmpeg_bin: str = field(default_factory=lambda: resolve_ffmpeg_binary("ffmpeg"))

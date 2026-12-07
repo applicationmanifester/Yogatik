@@ -425,5 +425,174 @@ class ComfyClient:
                         return str(item.get("filename"))
         return None
 
+    # ── Wan 2.2 workflow builders ────────────────────────────────────────
+
+    @staticmethod
+    def build_wan_t2v_workflow(
+        prompt: str,
+        negative_prompt: str = "",
+        duration: int = 5,
+        resolution: str = "720P",
+        ratio: str = "16:9",
+        seed: int = 42,
+        prompt_extend: bool = True,
+        watermark: bool = False,
+        filename_prefix: str = "yogatik_wan_t2v",
+    ) -> dict[str, Any]:
+        """
+        Build a ComfyUI workflow using the Wan2TextToVideoApi node.
+
+        This node handles Wan 2.2 T2V model loading internally via
+        COMFY_DYNAMICCOMBO_V3 (model key: ``wan2.7-t2v``).
+
+        Format notes for ComfyUI 0.47.x REST API:
+          - COMFY_DYNAMICCOMBO_V3 values are passed as ``[key, {inner_inputs}]``
+            where inner input values are themselves wrapped in single-element lists.
+          - All scalar inputs must be wrapped in single-element lists.
+        """
+        return {
+            "1": {
+                "inputs": {
+                    "model": [
+                        "wan2.7-t2v",
+                        {
+                            "prompt": [prompt],
+                            "negative_prompt": [negative_prompt],
+                            "resolution": [resolution],
+                            "ratio": [ratio],
+                            "duration": [duration],
+                        },
+                    ],
+                    "seed": [seed],
+                    "prompt_extend": [prompt_extend],
+                    "watermark": [watermark],
+                },
+                "class_type": "Wan2TextToVideoApi",
+                "_meta": {"title": "Wan2 Text To Video"},
+            },
+            "2": {
+                "inputs": {
+                    "video": ["1", 0],
+                    "filename_prefix": [filename_prefix],
+                },
+                "class_type": "SaveVideo",
+                "_meta": {"title": "Save Video"},
+            },
+        }
+
+    @staticmethod
+    def build_wan_i2v_workflow(
+        prompt: str,
+        negative_prompt: str = "",
+        first_frame_path: str | None = None,
+        last_frame_path: str | None = None,
+        duration: int = 5,
+        resolution: str = "720P",
+        seed: int = 42,
+        prompt_extend: bool = True,
+        watermark: bool = False,
+        filename_prefix: str = "yogatik_wan_i2v",
+    ) -> dict[str, Any]:
+        """
+        Build a ComfyUI workflow using the Wan2ImageToVideoApi node.
+
+        Requires at least ``first_frame_path`` (uploaded to ComfyUI before use).
+        The node handles Wan 2.2 I2V model loading internally via
+        COMFY_DYNAMICCOMBO_V3 (model key: ``wan2.7-i2v``).
+        """
+        if not first_frame_path:
+            raise ValueError("first_frame_path is required for Wan image-to-video")
+
+        workflow: dict[str, Any] = {
+            "1": {
+                "inputs": {"image": [Path(first_frame_path).name]},
+                "class_type": "LoadImage",
+                "_meta": {"title": "Load First Frame"},
+            },
+            "2": {
+                "inputs": {
+                    "model": ["wan2.7-i2v", {}],
+                    "prompt": [prompt],
+                    "negative_prompt": [negative_prompt],
+                    "resolution": [resolution],
+                    "duration": [duration],
+                    "first_frame": ["1", 0],
+                    "seed": [seed],
+                    "prompt_extend": [prompt_extend],
+                    "watermark": [watermark],
+                },
+                "class_type": "Wan2ImageToVideoApi",
+                "_meta": {"title": "Wan2 Image To Video"},
+            },
+            "3": {
+                "inputs": {
+                    "video": ["2", 0],
+                    "filename_prefix": [filename_prefix],
+                },
+                "class_type": "SaveVideo",
+                "_meta": {"title": "Save Video"},
+            },
+        }
+
+        if last_frame_path:
+            workflow["4"] = {
+                "inputs": {"image": [Path(last_frame_path).name]},
+                "class_type": "LoadImage",
+                "_meta": {"title": "Load Last Frame"},
+            }
+            workflow["2"]["inputs"]["last_frame"] = ["4", 0]
+
+        return workflow
+
+    def generate_wan_video(
+        self,
+        prompt: str,
+        output_dir: str | Path,
+        mode: str = "t2v",
+        negative_prompt: str = "",
+        duration: int = 5,
+        first_frame_path: str | None = None,
+        timeout: int | None = None,
+        **kwargs,
+    ) -> tuple[list[Path], str, dict[str, Any]]:
+        """
+        End-to-end Wan 2.2 video generation helper.
+
+        Args:
+            prompt: Text description of the video.
+            output_dir: Directory to save generated video(s).
+            mode: ``"t2v"`` for text-to-video or ``"i2v"`` for image-to-video.
+            negative_prompt: Negative text prompt.
+            duration: Video length in seconds (2-15).
+            first_frame_path: Path to first-frame image (required for i2v mode).
+            timeout: Max seconds to wait for completion.
+            **kwargs: Passed through to the workflow builder.
+
+        Returns:
+            (saved_video_paths, prompt_id, history)
+        """
+        if mode == "t2v":
+            workflow = self.build_wan_t2v_workflow(
+                prompt=prompt,
+                negative_prompt=negative_prompt,
+                duration=duration,
+                **kwargs,
+            )
+        elif mode == "i2v":
+            if not first_frame_path:
+                raise ValueError("first_frame_path required for i2v mode")
+            self.upload_image(first_frame_path)  # ensure it's in ComfyUI input dir
+            workflow = self.build_wan_i2v_workflow(
+                prompt=prompt,
+                negative_prompt=negative_prompt,
+                first_frame_path=first_frame_path,
+                duration=duration,
+                **kwargs,
+            )
+        else:
+            raise ValueError(f"Unknown Wan mode: {mode!r} (use 't2v' or 'i2v')")
+
+        return self.generate_video(workflow, output_dir, timeout=timeout)
+
 
 __all__ = ["ComfyClient"]

@@ -476,22 +476,61 @@ const COSMETIC_AD_CSS = getCosmeticCss()
 
 const YOUTUBE_AD_SKIP_SCRIPT = `(function(){
   'use strict';
-  const selectors = ['.ytp-ad-skip-button','.ytp-ad-overlay-close-button','.ytp-ad-dismiss-button','.ytp-ad-text','.ytp-ad-module','.ad-showing'];
-  function skip(){
-    const video = document.querySelector('video');
-    if(video && video.paused===false){
-      const ad = document.querySelector('.ytp-ad-module,.ytp-ad-overlay-container,.ytp-ad-video-container');
-      if(ad){
-        document.querySelectorAll(selectors.join(',')).forEach(b=>{if(b.offsetParent!==null)b.click();});
-        video.playbackRate = 16.0;
-      } else {
-        video.playbackRate = 1.0;
+  if (window.__YOGATIK_SHIELD_ACTIVE__) return;
+  window.__YOGATIK_SHIELD_ACTIVE__ = true;
+
+  let originalVolume = null;
+  let originalMuted = null;
+
+  function skipYouTubeAds() {
+    // 1. Auto-dismiss anti-adblock enforcement dialogs
+    const enforcement = document.querySelector('ytd-enforcement-message-view-model, tp-yt-paper-dialog[role="dialog"]');
+    if (enforcement) {
+      const text = enforcement.innerText || '';
+      if (/ad blockers? violate|allowlist|terms of service/i.test(text)) {
+        enforcement.remove();
+        document.querySelectorAll('tp-yt-iron-overlay-backdrop').forEach(b => b.remove());
+        const video = document.querySelector('video');
+        if (video && video.paused) {
+          video.play().catch(() => {});
+        }
       }
     }
+
+    // 2. Click only actual skip/close buttons (never click #movie_player or .ad-showing)
+    const skipBtns = document.querySelectorAll(
+      '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, .ytp-ad-overlay-close-button, .ytp-skip-ad-button__text, button.ytp-ad-skip-button-modern'
+    );
+    for (const b of skipBtns) {
+      if (b && b.offsetParent !== null && typeof b.click === 'function') b.click();
+    }
+
+    // 3. Fast-forward & mute ONLY while an ad is actually playing
+    const player = document.querySelector('.html5-video-player');
+    if (player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) {
+      const video = player.querySelector('video');
+      if (video && video.readyState >= 2) {
+        if (originalVolume === null) originalVolume = video.volume;
+        if (originalMuted === null) originalMuted = video.muted;
+        video.muted = true;
+        video.playbackRate = 16.0;
+        if (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.5) {
+          video.currentTime = Math.max(0, video.duration - 0.1);
+        }
+      }
+    } else if (originalVolume !== null || originalMuted !== null) {
+      const video = document.querySelector('.html5-video-player video');
+      if (video) {
+        if (originalMuted !== null) video.muted = originalMuted;
+        if (originalVolume !== null) video.volume = originalVolume;
+        video.playbackRate = 1.0;
+      }
+      originalVolume = null;
+      originalMuted = null;
+    }
   }
-  setInterval(skip, 300);
-  const mo = new MutationObserver(skip);
-  mo.observe(document.body||document.documentElement, {childList:true, subtree:true});
+
+  setInterval(skipYouTubeAds, 200);
 })();`
 
 // ══════╈─────────────────────────────────────────────────────────
@@ -507,6 +546,7 @@ function registerAdBlockerOnSession(sess) {
   if (webRequestListenerAttached) return true
 
   sess.webRequest.onBeforeRequest(
+    { urls: ['http://*/*', 'https://*/*'] },
     (details, callback) => {
       try {
         if (!adShieldEnabled) { callback({ cancel: false }); return }
@@ -515,12 +555,10 @@ function registerAdBlockerOnSession(sess) {
         const topFrameUrl = details.topFrameUrl || null
         const blocked = shouldBlockUrl(url, topFrameUrl, resourceType)
         callback({ cancel: blocked })
-        if (blocked) blockedCount++
       } catch (e) {
         callback({ cancel: false })
       }
-    },
-    { urls: ['<all_urls>'] }
+    }
   )
 
   webRequestListenerAttached = true

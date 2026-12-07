@@ -154,8 +154,9 @@ function rescale(canvas, scale) {
  * stretches the shadow too and thresholding erases it. Sharpening is what turns
  * that low-frequency relief into an edge Tesseract can find.
  *
- * Applied to a grayscale buffer, so reading channel 0 and writing r=g=b is both
- * correct and ~3x cheaper than sharpening each channel independently.
+ * Applied to grayscale OCR candidates and to color user images. Sharpen each
+ * RGB channel independently so the filter preserves color instead of copying
+ * luminance from the red channel into every channel. Alpha is left untouched.
  */
 export function sharpen(rgba, width, height, amount = 1) {
   const copy = new Uint8ClampedArray(rgba)
@@ -163,13 +164,15 @@ export function sharpen(rgba, width, height, amount = 1) {
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
       const i = (y * width + x) * 4
-      const v =
-        copy[i] * centre -
-        amount * (copy[i - width * 4] + copy[i + width * 4] + copy[i - 4] + copy[i + 4])
-      const c = v < 0 ? 0 : v > 255 ? 255 : v
-      rgba[i] = c
-      rgba[i + 1] = c
-      rgba[i + 2] = c
+      for (let channel = 0; channel < 3; channel++) {
+        const v =
+          copy[i + channel] * centre -
+          amount * (
+            copy[i - width * 4 + channel] + copy[i + width * 4 + channel] +
+            copy[i - 4 + channel] + copy[i + 4 + channel]
+          )
+        rgba[i + channel] = v < 0 ? 0 : v > 255 ? 255 : v
+      }
     }
   }
   return rgba

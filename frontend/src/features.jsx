@@ -27,6 +27,13 @@ export const FEATURES = {
   voiceInput:{ default: true,  label: 'Voice input',   description: 'Microphone input in composer' },
   fileAttach:{ default: true,  label: 'File attach',   description: 'Attach files to messages' },
   slashCmds: { default: true,  label: 'Slash commands',description: '/' + 'slash command menu in composer' },
+  deepResearch: { default: false, label: 'Deep Research', description: 'Multi-step autonomous web research with citations' },
+  reasoningMode: { default: false, label: 'Reasoning Mode', description: 'o1-style chain-of-thought for complex problems' },
+  customBots: { default: false, label: 'Custom Bots', description: 'Build and share GPT-style custom bots' },
+  collaborativeCanvas: { default: false, label: 'Collaborative Canvas', description: 'Real-time collaborative document editing' },
+  computerUse: { default: false, label: 'Computer Use Agent', description: 'Autonomous web navigation and task execution' },
+  fineTuning: { default: false, label: 'Fine-Tuning', description: 'Train custom models on your own data' },
+  ssoAdmin: { default: false, label: 'SSO + Admin Console', description: 'Enterprise SAML/OIDC and admin dashboard' },
 };
 
 export const FEATURE_DEFAULTS = Object.fromEntries(

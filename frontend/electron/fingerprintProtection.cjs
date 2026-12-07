@@ -36,18 +36,14 @@ function hashSeed(str) {
 function buildProtectionScript(seed, opts = {}) {
   const rng = mulberry32(hashSeed(seed))
   const dpr = (1.0 + Math.round(rng() * 3) / 10).toFixed(2)           // 1.0–1.3
-  const langs = ['en-US', 'en', 'en-GB', 'fr-FR', 'de-DE', 'es-ES']
-  const language = langs[Math.floor(rng() * langs.length)]
-  const languages = [language, 'en-US', 'en']
-  const plugins = [
-    { name: 'Chrome PDF Plugin', filename: 'internal-pdf-viewer', description: '' },
-    { name: 'Chrome PDF Viewer', filename: 'mhjfbmdgcfjbbpaeojofohoefgiehjai', description: '' },
-    { name: 'Native Client', filename: 'internal-nacl-plugin', description: '' },
-  ].slice(0, 1 + Math.floor(rng() * 3))
   const hardwareConcurrency = 4 + Math.floor(rng() * 8)                 // 4–11
   const deviceMemory = [2, 4, 8][Math.floor(rng() * 3)]
-  const maxTouchPoints = rng() > 0.7 ? Math.floor(rng() * 5) : 0
-  const platform = rng() > 0.5 ? 'Win32' : 'Linux x86_64'
+  const maxTouchPoints = 0
+  const platform = process.platform === 'win32'
+    ? 'Win32'
+    : process.platform === 'darwin'
+      ? 'MacIntel'
+      : 'Linux x86_64'
   const vendor = 'Google Inc.'
   const productSub = '20030107'
 
@@ -59,9 +55,6 @@ function buildProtectionScript(seed, opts = {}) {
     try {
       window.__yogatikFpOriginals = {
         dpr: window.devicePixelRatio,
-        languages: navigator.languages,
-        language: navigator.language,
-        plugins: navigator.plugins,
         hardwareConcurrency: navigator.hardwareConcurrency,
         deviceMemory: navigator.deviceMemory,
         maxTouchPoints: navigator.maxTouchPoints,
@@ -73,9 +66,6 @@ function buildProtectionScript(seed, opts = {}) {
   }
   try {
     Object.defineProperty(window, 'devicePixelRatio', { get: () => ${dpr}, configurable: true })
-    Object.defineProperty(navigator, 'languages', { get: () => ${JSON.stringify(languages)}, configurable: true })
-    Object.defineProperty(navigator, 'language', { get: () => ${JSON.stringify(language)}, configurable: true })
-    Object.defineProperty(navigator, 'plugins', { get: () => ${JSON.stringify(plugins)}, configurable: true })
     Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => ${hardwareConcurrency}, configurable: true })
     Object.defineProperty(navigator, 'deviceMemory', { get: () => ${deviceMemory}, configurable: true })
     Object.defineProperty(navigator, 'maxTouchPoints', { get: () => ${maxTouchPoints}, configurable: true })
@@ -98,9 +88,6 @@ const RESTORE_SCRIPT = `
     const o = window.__yogatikFpOriginals
     if (!o) return
     Object.defineProperty(window, 'devicePixelRatio', { get: () => o.dpr, configurable: true })
-    Object.defineProperty(navigator, 'languages', { get: () => o.languages, configurable: true })
-    Object.defineProperty(navigator, 'language', { get: () => o.language, configurable: true })
-    Object.defineProperty(navigator, 'plugins', { get: () => o.plugins, configurable: true })
     Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => o.hardwareConcurrency, configurable: true })
     Object.defineProperty(navigator, 'deviceMemory', { get: () => o.deviceMemory, configurable: true })
     Object.defineProperty(navigator, 'maxTouchPoints', { get: () => o.maxTouchPoints, configurable: true })

@@ -13,13 +13,20 @@
  */
 
 import { comfyStatus, generateComfyImage, generateComfyAnimeImage, generateComfyVideo, generateComfyTextVideo, isDesktopWithComfy } from '../comfy'
+import {
+  isDesktopWithLocalDiffusion,
+  localDiffusionStatus,
+  generateBuiltInDiffusionImage,
+  generateBuiltInDiffusionVideo,
+  executeNodeWorkflow,
+} from '../localDiffusion'
 import { fetchImage } from './imageGen'
 import { proxyFetch } from './http'
 import { saveMedia } from '../db'
 
 const DESKTOP_ONLY = {
   success: false,
-  error: 'Local generation runs in the Yogatik desktop app. Open Settings → Providers & Keys → ComfyUI video connection to check the local server.',
+  error: 'Local diffusion runs in the Yogatik desktop app. Open Settings → Providers & Keys → Yogatik Local Diffusion Engine (no external ComfyUI required).',
 }
 
 function base64ToBlob(base64, mime) {
@@ -31,27 +38,33 @@ function base64ToBlob(base64, mime) {
 
 export const comfyStatusTool = {
   schema: {
-    description: 'Check whether this Yogatik desktop app can access ComfyUI, whether it is running, and which image/video checkpoints are installed. Returns only availability and checkpoint names; never starts generation.',
+    description: 'Check whether Yogatik can run local PyTorch/Diffusers image & video generation (built-in engine or optional ComfyUI), whether it is running, and which checkpoints/video models are installed.',
     parameters: { type: 'object', properties: {} },
   },
   async execute() {
-    if (!isDesktopWithComfy()) {
-      return { success: true, desktop: false, installed: false, running: false, checkpoints: [], svd_checkpoints: [], text_video_models: null, note: 'ComfyUI status is available only in the Yogatik desktop app.' }
+    const hasDiff = isDesktopWithLocalDiffusion()
+    const hasComfy = isDesktopWithComfy()
+    if (!hasDiff && !hasComfy) {
+      return { success: true, desktop: false, installed: false, running: false, builtin_diffusion: null, checkpoints: [], svd_checkpoints: [], text_video_models: null, note: 'Local diffusion status is available only in the Yogatik desktop app.' }
     }
-    const status = await comfyStatus()
+    const [diffStatus, status] = await Promise.all([
+      hasDiff ? localDiffusionStatus() : Promise.resolve(null),
+      hasComfy ? comfyStatus() : Promise.resolve({ installed: false, running: false, checkpoints: [], svdCheckpoints: [], samplers: [], schedulers: [], videoModels: null }),
+    ])
     return {
       success: true,
       desktop: true,
-      installed: !!status.installed,
-      running: !!status.running,
-      checkpoints: status.checkpoints || [],
+      builtin_diffusion: diffStatus,
+      installed: !!(diffStatus?.runtimeReady || status.installed),
+      running: !!(diffStatus?.running || diffStatus?.runtimeReady || status.running),
+      checkpoints: [...new Set([...(diffStatus?.checkpoints || []), ...(diffStatus?.diffusersModels || []), ...(status.checkpoints || [])])],
       svd_checkpoints: status.svdCheckpoints || [],
-      text_video_models: status.videoModels || null,
-      runtime: status.runtime || null,
+      text_video_models: status.videoModels || (diffStatus?.videoModels?.length ? { diffusionModels: diffStatus.videoModels } : null),
+      runtime: status.runtime || (diffStatus?.gpu ? { gpu: diffStatus.gpu, vramTotal: diffStatus.vramTotal } : null),
       capabilities_error: status.capabilitiesError || null,
       runtime_error: status.runtimeError || null,
-      samplers: status.samplers || [],
-      schedulers: status.schedulers || [],
+      samplers: diffStatus?.samplers?.length ? diffStatus.samplers : (status.samplers || []),
+      schedulers: diffStatus?.schedulers?.length ? diffStatus.schedulers : (status.schedulers || []),
     }
   },
 }
@@ -67,10 +80,21 @@ async function blobToBase64(blob) {
   return btoa(bin)
 }
 
-/** Resolve a checkpoint the caller didn't name to the first one ComfyUI reports. */
+/** Resolve a checkpoint to a general-purpose quality model when one is recognizable. */
 async function pickCheckpoint(explicit, list, kind) {
   if (explicit) return explicit
-  if (list?.length) return list[0]
+  if (list?.length) {
+    if (kind === 'image') {
+      // Prefer commonly used general-purpose checkpoints over an arbitrary first
+      // entry, which may be a refiner, turbo, or niche-style model.
+      const usable = list.filter(name => !/(?:refiner|inpaint|controlnet|turbo|lightning|\blcm\b|\bhyper\b|distill)/i.test(name))
+      const preferred = usable.find(name => /juggernaut|realvis|dreamshaper|epicrealism|proteus/i.test(name))
+        || usable.find(name => /sdxl|stable.diffusion.xl/i.test(name))
+        || usable.find(name => /illustrious|animagine|pony/i.test(name))
+      return preferred || list[0]
+    }
+    return list[0]
+  }
   throw new Error(
     `No ${kind} checkpoint is installed in ComfyUI. Place one in ComfyUI's models/checkpoints folder and try again — ` +
     'comfy_status (or Settings → Providers & Keys → ComfyUI video connection) lists what is currently installed.'
@@ -80,40 +104,94 @@ async function pickCheckpoint(explicit, list, kind) {
 export const localImageGenTool = {
   schema: {
     description:
-      'Generate an image with a locally-installed diffusion model via ComfyUI — runs entirely on the user\'s own GPU, ' +
-      'no cloud call, no API key. Desktop app only, and only after the user has pointed Yogatik at a ComfyUI install ' +
-      'with at least one checkpoint. Prefer image_generate for anything that should also work on the web build or ' +
-      'without local setup; reach for this when the user specifically asks for local/offline/on-device generation ' +
-      'or names a checkpoint they have installed.',
+      'Generate an image locally on-device using Yogatik’s built-in PyTorch/Diffusers engine (or optional ComfyUI) — ' +
+      'no cloud call, no API key. Desktop app only. Prefer image_generate for web builds or zero-setup cloud generation; ' +
+      'use this when the user asks for local/offline/on-device generation or specifies a local checkpoint or LoRA.',
     parameters: {
       type: 'object',
       properties: {
-        prompt: { type: 'string', description: 'Detailed image description.' },
+        prompt: { type: 'string', description: 'Detailed image description. Preserve the requested art direction; otherwise favor crisp focus, clear subject separation, and vivid but natural color.' },
         negative: { type: 'string', description: 'What to avoid in the image.' },
         width: { type: 'number', description: 'Default 1024.' },
         height: { type: 'number', description: 'Default 1024.' },
-        steps: { type: 'number', description: 'Sampling steps, 1-150 (default 20). Higher is slower and usually sharper.' },
+        steps: { type: 'number', description: 'Sampling steps, 1-150 (default 30 for cleaner detail).' },
         cfg: { type: 'number', description: 'Classifier-free guidance scale, 0-30 (default 7).' },
         seed: { type: 'number', description: 'Reproducible seed (optional — a random one is used otherwise).' },
-        checkpoint: { type: 'string', description: 'Checkpoint filename to use (default: the first one ComfyUI reports installed).' },
-        sampler: { type: 'string', description: 'Sampler name (default: euler). See comfy_status for what this install supports.' },
-        scheduler: { type: 'string', description: 'Scheduler name (default: normal).' },
+        checkpoint: { type: 'string', description: 'Checkpoint filename to use. If omitted, Yogatik prefers a recognizable general-purpose quality model; use comfy_status to inspect installed choices.' },
+        sampler: { type: 'string', description: 'Sampler name (default: dpmpp_2m). See comfy_status for what this install supports.' },
+        scheduler: { type: 'string', description: 'Scheduler name (default: karras).' },
         anime_preset: { type: 'string', enum: ['anime_90s', 'anime_modern', 'manga_panel'], description: 'Optional anime illustration preset (uses anime-tuned sampler, steps, and negative prompt).' },
       },
       required: ['prompt'],
     },
   },
   async execute({ prompt, negative, width, height, steps, cfg, seed, checkpoint, sampler, scheduler, anime_preset } = {}) {
-    if (!isDesktopWithComfy()) return DESKTOP_ONLY
+    const hasDiff = isDesktopWithLocalDiffusion()
+    const hasComfy = isDesktopWithComfy()
+    if (!hasDiff && !hasComfy) return DESKTOP_ONLY
     if (typeof prompt !== 'string' || !prompt.trim()) return { success: false, error: 'prompt is required' }
 
+    const animeDirectives = {
+      anime_90s: '90s anime style, cel shaded, retro aesthetic, film grain',
+      anime_modern: 'modern anime style, detailed anime illustration, clean lineart, vibrant lighting',
+      manga_panel: 'manga panel style, black and white line art, screentone, high contrast ink',
+    }
+    const honorsSoftLook = /\b(muted|desaturated|washed.?out|low.?contrast|soft.?focus|dreamy|hazy|foggy|misty|pastel|faded|vintage|watercolor|watercolour|impressionist)\b/i.test(prompt)
+    const clarityAddition = honorsSoftLook
+      ? ''
+      : ', crisp focus, clear subject separation, vibrant but natural color, balanced exposure, finely detailed'
+    const finalPrompt = anime_preset && animeDirectives[anime_preset]
+      ? `${prompt}, ${animeDirectives[anime_preset]}`
+      : `${prompt}${clarityAddition}`
+    const qualityNegative = 'blurry, out of focus, washed out, low contrast, muddy colors, low detail, jpeg artifacts, text, watermark'
+    const finalNegative = negative
+      ? [negative, !anime_preset && !honorsSoftLook ? qualityNegative : ''].filter(Boolean).join(', ')
+      : anime_preset || honorsSoftLook ? undefined : qualityNegative
+
+    // Prefer Yogatik's built-in PyTorch/Diffusers runtime (no external ComfyUI app needed)
+    if (hasDiff) {
+      const diffStatus = await localDiffusionStatus()
+      if (diffStatus.runtimeReady || diffStatus.running) {
+        const res = await generateBuiltInDiffusionImage({
+          prompt: finalPrompt,
+          negative: finalNegative,
+          width: width || 768,
+          height: height || 768,
+          steps: steps || 24,
+          cfg: cfg ?? 7,
+          seed,
+          sampler: sampler || 'dpmpp_2m',
+          scheduler: scheduler || 'karras',
+          checkpoint: checkpoint || (anime_preset ? 'cagliostrolab/animagine-xl-3.1' : undefined),
+        })
+        if (res.success && res.bytes) {
+          const blob = base64ToBlob(res.bytes, res.mime || 'image/png')
+          let mediaId = null
+          try { mediaId = await saveMedia({ blob, mime: res.mime || 'image/png', filename: res.filename || 'yogatik_local.png' }) } catch {}
+          return {
+            success: true,
+            tool: 'local_image_generate',
+            prompt,
+            checkpoint: res.model || checkpoint || 'built-in-diffusers',
+            seed: res.seed,
+            resolution: `${res.width}x${res.height}`,
+            media_id: mediaId,
+            display_url: URL.createObjectURL(blob),
+            bytes: blob.size,
+            engine: 'yogatik-local-diffusers',
+            note: `Generated locally inside Yogatik PyTorch/Diffusers (${res.model || 'diffusers'} · ${res.device || 'gpu'}). No ComfyUI needed.`,
+          }
+        }
+        if (!hasComfy) return { success: false, error: res.error || 'Built-in local image generation failed.' }
+      }
+    }
+
+    if (!hasComfy) return DESKTOP_ONLY
     const status = await comfyStatus()
     if (!status.running) {
       return {
         success: false,
-        error: status.installed
-          ? 'ComfyUI is installed but not running. Start Comfy Desktop or the configured standalone server, then re-check Providers & Keys.'
-          : 'ComfyUI is not set up yet. Open Settings → Providers & Keys → ComfyUI video connection. Start Comfy Desktop or configure a standalone ComfyUI install.',
+        error: 'Local PyTorch/Diffusers runtime is not installed yet (and ComfyUI is not running). Open Settings → Providers & Keys → Yogatik Local Diffusion Engine and click Install Runtime.',
       }
     }
 
@@ -125,18 +203,9 @@ export const localImageGenTool = {
       return { success: false, error: e.message }
     }
 
-    const animeDirectives = {
-      anime_90s: '90s anime style, cel shaded, retro aesthetic, film grain',
-      anime_modern: 'modern anime style, detailed anime illustration, clean lineart, vibrant lighting',
-      manga_panel: 'manga panel style, black and white line art, screentone, high contrast ink',
-    }
-    const finalPrompt = anime_preset && animeDirectives[anime_preset]
-      ? `${prompt}, ${animeDirectives[anime_preset]}`
-      : prompt
-
     const genFn = anime_preset ? generateComfyAnimeImage : generateComfyImage
     const res = await genFn({
-      prompt: finalPrompt, negative, width, height, steps, cfg, seed, sampler, scheduler,
+      prompt: finalPrompt, negative: finalNegative, width, height, steps, cfg, seed, sampler, scheduler,
       checkpoint: resolvedCheckpoint,
     })
     if (!res.success) return { success: false, error: res.error || 'Local image generation failed.' }
@@ -185,16 +254,68 @@ export const localVideoGenTool = {
     },
   },
   async execute({ image_url, checkpoint, width, height, frames, fps, motion, seed } = {}) {
-    if (!isDesktopWithComfy()) return DESKTOP_ONLY
+    const hasDiff = isDesktopWithLocalDiffusion()
+    const hasComfy = isDesktopWithComfy()
+    if (!hasDiff && !hasComfy) return DESKTOP_ONLY
     if (typeof image_url !== 'string' || !image_url.trim()) return { success: false, error: 'image_url is required — animate an existing image, generate one first.' }
 
+    let sourceBlob
+    try {
+      const resp = image_url.startsWith('blob:') || image_url.startsWith('data:')
+        ? await fetch(image_url)
+        : await fetchImage(image_url).catch(() => proxyFetch(image_url))
+      if (!resp.ok) throw new Error(`Could not fetch source image (${resp.status})`)
+      sourceBlob = await resp.blob()
+    } catch (e) {
+      return { success: false, error: `Could not read the source image: ${e.message}` }
+    }
+    const imageBytes = await blobToBase64(sourceBlob)
+
+    // Try built-in Yogatik PyTorch/Diffusers SVD engine first
+    if (hasDiff) {
+      const diffStatus = await localDiffusionStatus()
+      if (diffStatus.runtimeReady || diffStatus.running) {
+        const res = await generateBuiltInDiffusionVideo({
+          mode: 'img2vid',
+          image_base64: imageBytes,
+          checkpoint,
+          width: width || 576,
+          height: height || 320,
+          frames: frames || 14,
+          fps: fps || 7,
+          motion_bucket_id: motion || 127,
+          seed,
+        })
+        if (res.success && res.bytes) {
+          const mime = res.mime || 'video/mp4'
+          const blob = base64ToBlob(res.bytes, mime)
+          let mediaId = null
+          try { mediaId = await saveMedia({ blob, mime, filename: res.filename || 'yogatik_local_video.mp4' }) } catch {}
+          return {
+            success: true,
+            tool: 'local_video_generate',
+            checkpoint: checkpoint || 'built-in-svd',
+            seed: res.seed,
+            fps: res.fps,
+            frames: res.frames,
+            media_id: mediaId,
+            video_url: URL.createObjectURL(blob),
+            bytes: blob.size,
+            mime,
+            engine: 'yogatik-local-diffusers',
+            note: `Generated locally inside Yogatik PyTorch/Diffusers (${res.fps}fps MP4/WebP). No ComfyUI needed.`,
+          }
+        }
+        if (!hasComfy) return { success: false, error: res.error || 'Built-in image-to-video failed.' }
+      }
+    }
+
+    if (!hasComfy) return DESKTOP_ONLY
     const status = await comfyStatus()
     if (!status.running) {
       return {
         success: false,
-        error: status.installed
-          ? 'ComfyUI is installed but not running. Start Comfy Desktop or the configured standalone server, then re-check Providers & Keys.'
-          : 'ComfyUI is not set up yet. Open Settings → Providers & Keys → ComfyUI video connection. Start Comfy Desktop or configure a standalone install.',
+        error: 'Local PyTorch/Diffusers runtime is not installed yet (and ComfyUI is not running). Open Settings → Providers & Keys → Yogatik Local Diffusion Engine.',
       }
     }
 
@@ -205,16 +326,6 @@ export const localVideoGenTool = {
       return { success: false, error: e.message }
     }
 
-    let sourceBlob
-    try {
-      const resp = image_url.startsWith('blob:') ? await fetch(image_url) : await fetchImage(image_url).catch(() => proxyFetch(image_url))
-      if (!resp.ok) throw new Error(`Could not fetch source image (${resp.status})`)
-      sourceBlob = await resp.blob()
-    } catch (e) {
-      return { success: false, error: `Could not read the source image: ${e.message}` }
-    }
-
-    const imageBytes = await blobToBase64(sourceBlob)
     const res = await generateComfyVideo({
       imageBytes, imageMime: sourceBlob.type || 'image/png',
       checkpoint: resolvedCheckpoint, width, height, videoFrames: frames, fps, motionBucketId: motion, seed,
@@ -317,7 +428,7 @@ function resolveVideoMemoryPlan({ runtime, mode = 'auto', width, height, frames,
 export const localTextVideoGenTool = {
   schema: {
     description:
-      'Generate a native MP4 clip with ComfyUI temporal video latents, not a batch of still images. Supports Wan 2.1 text-to-video (including GGUF through ComfyUI-GGUF), Hunyuan text-to-video, plus Hunyuan Video 1.5 reference-conditioned image-to-video. Wan needs its diffusion model, UMT5 encoder, VAE, and ComfyUI core video nodes installed; Hunyuan reference mode needs SigCLIP. Check comfy_status first. Returns a short clip; speed and quality depend on model files and hardware. Save its media_id and compose it with video_render.',
+      'Generate a native temporal video clip locally inside Yogatik (PyTorch/Diffusers AnimateDiff, Wan 2.1, Hunyuan, or optional ComfyUI temporal video latents), not a batch of still images. Check comfy_status first. Save its media_id and compose it with video_render.',
     parameters: {
       type: 'object',
       properties: {
@@ -342,10 +453,73 @@ export const localTextVideoGenTool = {
     },
   },
   async execute({ prompt, diffusion_model, clip_l, text_encoder, wan_text_encoder, vae, negative_prompt, reference_image_url, width, height, frames, fps, steps, memory_mode = 'auto', weight_dtype, seed, retain = true } = {}) {
-    if (!isDesktopWithComfy()) return DESKTOP_ONLY
+    const hasDiff = isDesktopWithLocalDiffusion()
+    const hasComfy = isDesktopWithComfy()
+    if (!hasDiff && !hasComfy) return DESKTOP_ONLY
     if (typeof prompt !== 'string' || !prompt.trim()) return { success: false, error: 'prompt is required' }
+
+    if (hasDiff) {
+      const diffStatus = await localDiffusionStatus()
+      if (diffStatus.runtimeReady || diffStatus.running) {
+        let imgB64
+        if (reference_image_url) {
+          try {
+            const response = reference_image_url.startsWith('blob:') || reference_image_url.startsWith('data:')
+              ? await fetch(reference_image_url)
+              : await fetchImage(reference_image_url).catch(() => proxyFetch(reference_image_url))
+            if (response.ok) imgB64 = await blobToBase64(await response.blob())
+          } catch {}
+        }
+        const res = await generateBuiltInDiffusionVideo({
+          mode: imgB64 ? 'img2vid' : 'text2vid',
+          prompt,
+          negative: negative_prompt,
+          image_base64: imgB64,
+          video_model: diffusion_model,
+          width: width || 512,
+          height: height || 512,
+          frames: frames || 16,
+          fps: fps || 8,
+          steps: steps || 20,
+          seed,
+        })
+        if (res.success && res.bytes) {
+          const mime = res.mime || 'video/mp4'
+          const blob = base64ToBlob(res.bytes, mime)
+          let mediaId = null
+          if (retain) {
+            try {
+              mediaId = await saveMedia({ blob, mime, filename: res.filename || 'yogatik_text_video.mp4', meta: { retained: true, kind: 'generated-animation-shot', seed: res.seed } })
+            } catch {}
+          }
+          const duration = Number((res.frames / Math.max(1, res.fps)).toFixed(2))
+          return {
+            success: true,
+            tool: 'local_text_to_video',
+            checkpoint: diffusion_model || 'built-in-diffusers',
+            seed: res.seed,
+            fps: res.fps,
+            frames: res.frames,
+            duration_sec: duration,
+            media_id: mediaId,
+            video_url: URL.createObjectURL(blob),
+            mime,
+            filename: res.filename || 'yogatik_text_video.mp4',
+            resolution: `${res.width}x${res.height}`,
+            bytes: blob.size,
+            reference_conditioned: !!imgB64,
+            model_family: 'Yogatik Diffusers',
+            engine: 'yogatik-local-diffusers',
+            note: `Generated a ${duration}s video clip locally inside Yogatik PyTorch/Diffusers. No ComfyUI needed.`,
+          }
+        }
+        if (!hasComfy) return { success: false, error: res.error || 'Built-in text-to-video failed.' }
+      }
+    }
+
+    if (!hasComfy) return DESKTOP_ONLY
     const status = await comfyStatus()
-    if (!status.running) return { success: false, error: status.installed ? 'ComfyUI is installed but not running. Start Comfy Desktop, then re-check Providers & Keys.' : DESKTOP_ONLY.error }
+    if (!status.running) return { success: false, error: 'Local PyTorch/Diffusers runtime is not installed yet (and ComfyUI is not running). Open Settings → Providers & Keys → Yogatik Local Diffusion Engine.' }
     const models = status.videoModels
     if ((!models?.hasHunyuanLatent && !models?.hasHunyuan15Latent) || !models?.hasVideoSave || !models?.hasCreateVideo) {
       return { success: false, error: 'This ComfyUI install lacks the core temporal video latent or MP4 save nodes needed by the built-in Wan/Hunyuan workflows. Update ComfyUI core, then check comfy_status again.' }
@@ -505,19 +679,60 @@ export const comfyWorkflowTool = {
     },
   },
   async execute({ workflow, inputs, client_id } = {}) {
-    if (!isDesktopWithComfy()) return DESKTOP_ONLY
-    if (!workflow || typeof workflow !== 'object') return { success: false, error: 'workflow (ComfyUI API-format JSON) is required' }
+    if (!workflow || typeof workflow !== 'object') return { success: false, error: 'workflow (API-format JSON) is required' }
     if (Array.isArray(workflow.nodes) || Array.isArray(workflow.links)) {
-      return { success: false, error: 'This is a ComfyUI canvas workflow. Export it with Save → Export API Format before passing it to Yogatik.' }
+      return { success: false, error: 'This is a ComfyUI canvas workflow. Export it with Save → Export API Format (or open Yogatik Node Studio).' }
     }
 
+    // Apply optional node input overrides before execution
+    let finalWorkflow = workflow
+    if (inputs && typeof inputs === 'object') {
+      finalWorkflow = JSON.parse(JSON.stringify(workflow))
+      for (const [nodeId, nodeInputs] of Object.entries(inputs)) {
+        if (finalWorkflow[nodeId]?.inputs && nodeInputs && typeof nodeInputs === 'object') {
+          Object.assign(finalWorkflow[nodeId].inputs, nodeInputs)
+        }
+      }
+    }
+
+    // Built-in Yogatik Node Executor (runs on local PyTorch/Diffusers or falls back cleanly to online/WebCodecs)
+    if (isDesktopWithLocalDiffusion()) {
+      const diffStatus = await localDiffusionStatus()
+      if (diffStatus.runtimeReady || diffStatus.running) {
+        const execRes = await executeNodeWorkflow({ workflow: finalWorkflow, engine: 'local' })
+        if (execRes.success) {
+          const mediaIds = []
+          const displayUrls = []
+          const videoAssets = []
+          for (const out of execRes.outputs || []) {
+            if (out.type === 'video') videoAssets.push({ media_id: out.media_id, video_url: out.url, mime: out.mime, filename: out.filename, bytes: out.bytes })
+            else {
+              if (out.media_id) mediaIds.push(out.media_id)
+              if (out.url) displayUrls.push(out.url)
+            }
+          }
+          return {
+            success: true,
+            tool: 'comfy_workflow',
+            engine: execRes.engine,
+            media_ids: mediaIds,
+            display_urls: displayUrls,
+            video_assets: videoAssets,
+            audio_assets: [],
+            outputs: execRes.outputs,
+            prompt_id: execRes.prompt_id,
+            note: `Executed node workflow inside Yogatik built-in Diffusers engine (${execRes.outputs?.length || 0} outputs).`,
+          }
+        }
+      }
+    }
+
+    if (!isDesktopWithComfy()) return DESKTOP_ONLY
     const status = await comfyStatus()
     if (!status.running) {
       return {
         success: false,
-        error: status.installed
-          ? 'ComfyUI is installed but not running. Start Comfy Desktop or the configured standalone server.'
-          : 'ComfyUI is not set up yet. Open Settings → Providers & Keys → ComfyUI video connection.',
+        error: 'Local PyTorch/Diffusers runtime is not ready (and external ComfyUI is not running). Open Settings → Providers & Keys → Yogatik Local Diffusion Engine.',
       }
     }
 

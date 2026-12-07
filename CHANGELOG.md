@@ -1,8 +1,9 @@
-## [45.0.0] — 2026-12-07: Cross-Platform Release
+## [45.0.0] — 2026-12-07: Built-in Local Diffusion, Node Workflow Studio & Cross-Platform Release
 
+- Add built-in PyTorch & Diffusers local image/video generation runtime (no external ComfyUI dependency required) alongside Visual Node Workflow Studio, Inpainting Mask Brush, and batch seed variations.
+- Fix modal lazy-export bindings, `ComputerUseAgentNew` icon import, `ChatComposer` JSX nesting, and Electron IPC entitlement matrix coverage for local diffusion and long-form movie channels.
 - Align web, desktop, standalone browser, Android, and iOS version metadata at 45.0.0.
-- Point current platform download references at the v45.0.0 release assets.
-- Build desktop/browser and Android/iOS packages from the v45.0.0 release tag.
+- Point current platform download references at the v45.0.0 release assets and trigger desktop, browser, and mobile builds from `v45.0.0`.
 
 ## [44.0.0] — 2026-12-07: Generalist 30 fps Video & ComfyUI Continuity
 

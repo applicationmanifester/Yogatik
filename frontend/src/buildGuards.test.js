@@ -89,6 +89,9 @@ describe('reachability', () => {
       path.join('components', 'OAuthMarketplaceModal.jsx'), // standalone OAuth modal
       path.join('components', 'PermissionBrokerCard.jsx'), // standalone permission card
       path.join('components', 'ExportImportPanel.jsx'), // standalone export/import panel
+      path.join('components', 'ChatComposer.jsx'),      // standalone chat composer
+      path.join('components', 'ConversationHistory.jsx'), // standalone conversation history
+      path.join('components', 'DarkModeToggle.jsx'),    // standalone theme toggle
       // McpModal.jsx, FileBrowser.jsx and FilePicker.jsx are gone (this sweep)
       // — the retired MCP wrapper and an unwired Next.js-styled duplicate of
       // the real workspace dock (WorkspacePanel.jsx hosts ExplorerPanel,
@@ -283,6 +286,9 @@ describe('reachability', () => {
       'src/audioEncoder.js',                // standalone audio encoder — no importer
       'src/comfyClient.js',                 // standalone ComfyUI client — no importer
       'src/components/ExportImportPanel.jsx', // standalone export/import panel — no consumer
+      'src/components/ChatComposer.jsx',      // standalone chat composer — no consumer yet
+      'src/components/ConversationHistory.jsx', // standalone conversation history — no consumer yet
+      'src/components/DarkModeToggle.jsx',    // standalone theme toggle — no consumer yet
       'src/liveOrchestrator.js',            // standalone live orchestration — no importer
       'src/videoMuxer.js',                  // standalone video muxer — no importer
     ])

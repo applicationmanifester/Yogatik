@@ -36,6 +36,8 @@ const CSP = [
   "form-action 'self'",
 ].join('; ');
 
+const { applyResponseCorsHeaders } = require('./cors.cjs');
+
 function applyCSP(win) {
   win.webContents.session.webRequest.onHeadersReceived((details, callback) => {
     // Only enforce app CSP on internal app windows (local files, localhost/127.0.0.1 dev server, or custom schemas).
@@ -45,7 +47,7 @@ function applyCSP(win) {
       details.url.startsWith('http://127.0.0.1') ||
       details.url.startsWith('yogatik:')
     if (!isAppOrigin) {
-      callback({ responseHeaders: details.responseHeaders })
+      applyResponseCorsHeaders(details, callback)
       return
     }
     callback({

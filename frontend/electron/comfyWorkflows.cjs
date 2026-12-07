@@ -22,7 +22,7 @@
 
 const DEFAULTS = {
   txt2img: {
-    width: 1024, height: 1024, steps: 20, cfg: 7, sampler: 'euler', scheduler: 'normal',
+    width: 1024, height: 1024, steps: 30, cfg: 7, sampler: 'dpmpp_2m', scheduler: 'karras',
     denoise: 1,
   },
   img2vid: {

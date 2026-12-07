@@ -261,6 +261,20 @@ const CHANNELS = {
   'comfy:status': F, 'comfy:set-root': F, 'comfy:start': F,
   'comfy:generate-audio': P(CAP.CONTROL), 'comfy:mux-video-audio': P(CAP.CONTROL),
   'comfy:generate-animation': P(CAP.CONTROL),
+  // Built-in local diffusion engine (PyTorch/Diffusers): setup, catalog,
+  // folder config, and canvas/API workflow compilation are free discovery/setup;
+  // unattended synthesis runs share the same AUTOMATION tier as ComfyUI.
+  'diffusion:status': F, 'diffusion:install-runtime': F, 'diffusion:start': F,
+  'diffusion:stop': F, 'diffusion:cancel': F, 'diffusion:add-models-dir': F,
+  'diffusion:remove-models-dir': F, 'diffusion:download-model': F,
+  'diffusion:catalog': F, 'diffusion:compile-canvas': F, 'diffusion:import-api': F,
+  'diffusion:generate-image': P(CAP.AUTOMATION),
+  'diffusion:generate-video': P(CAP.AUTOMATION),
+  'diffusion:execute-workflow': P(CAP.AUTOMATION),
+  // Long-form multi-scene movie generator
+  'movie:long:status': F, 'movie:long:open': F,
+  'movie:long:start': P(CAP.AUTOMATION), 'movie:long:pause': P(CAP.AUTOMATION),
+  'movie:long:resume': P(CAP.AUTOMATION), 'movie:long:source': P(CAP.AUTOMATION),
   // Casting: finding devices on the LAN and reading playback state are
   // read-only (same split as comfy:status above); actually driving a
   // device — pushing media to it, transport control, volume — is CONTROL,

@@ -8,7 +8,8 @@ import { sanitizeHtmlSync, createSafeMarkdownComponents } from '../utils/sanitiz
 import {
   Volume2, Wrench, Copy, Check, RefreshCw, Pencil, AlertTriangle,
   FileDown, FileText, Download, Zap, Key, Settings, HelpCircle,
-  ChevronDown, ChevronUp, ShieldAlert, Cpu, Play, Info, FileDiff, Undo2
+  ChevronDown, ChevronUp, ShieldAlert, Cpu, Play, Info, FileDiff, Undo2,
+  Image, Video
 } from 'lucide-react'
 import { CodeBlock } from './CodeBlock'
 import { exportPptx } from '../tools/independentTools'
@@ -764,6 +765,29 @@ const MessageBubble = React.memo(function MessageBubble({
           <img src={msg.image} alt={msg.imageName || "Attached image"} className="msg-image"
             onClick={() => window.open(msg.image, '_blank', 'noopener')} />
           {msg.imageName && <span className="msg-image-caption">{msg.imageName}</span>}
+        </div>
+      )}
+      {msg.generatedImage && (
+        <div className="msg-image-wrap msg-generated-wrap">
+          <img src={msg.generatedImage} alt={msg.generationPrompt || "Generated image"} className="msg-image msg-generated-image"
+            onClick={() => window.open(msg.generatedImage, '_blank', 'noopener')} />
+          <div className="msg-generated-badge">
+            <Image size={14} /> {msg.generationModel || 'Generated'}
+            {msg.nsfwContentDetected && <span className="msg-nsfw-badge">⚠️ Content filtered</span>}
+          </div>
+          {msg.generationPrompt && <span className="msg-image-caption">{msg.generationPrompt}</span>}
+        </div>
+      )}
+      {msg.generatedVideo && (
+        <div className="msg-video-wrap msg-generated-wrap">
+          <video src={msg.generatedVideo} className="msg-video msg-generated-video" controls
+            onClick={(e) => { e.currentTarget.paused ? e.currentTarget.play() : e.currentTarget.pause() }}
+            poster={msg.generatedImage || undefined} />
+          <div className="msg-generated-badge">
+            <Video size={14} /> {msg.generationModel || 'Generated Video'}
+            {msg.nsfwContentDetected && <span className="msg-nsfw-badge">⚠️ Content filtered</span>}
+          </div>
+          {msg.generationPrompt && <span className="msg-image-caption">{msg.generationPrompt}</span>}
         </div>
       )}
       {reasoning ? (
