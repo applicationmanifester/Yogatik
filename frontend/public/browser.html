@@ -312,6 +312,8 @@
       box-shadow: 0 10px 30px var(--brand-glow);
     }
     .os-detected-btn:active { transform: translateY(0); }
+    .release-unavailable { opacity: .55; filter: grayscale(.5); box-shadow: none; cursor: not-allowed; pointer-events: none; }
+    .release-unavailable:hover { transform: none; box-shadow: none; }
     .os-detected-btn svg { width: 22px; height: 22px; fill: currentColor; }
     .os-detected-badge {
       font-size: 11px;
@@ -1170,17 +1172,13 @@
 
         <!-- Dynamic Release Meta -->
         <div class="release-meta" id="release-meta">
-          <span>Version <b>v45.0.0</b> (Core 45.0.0)</span>
-          <span class="dot"></span>
-          <span>Released December 7, 2026</span>
-          <span class="dot"></span>
-          <span class="badge-green">● Windows · macOS · Linux Ready</span>
+          <span>Checking published release…</span>
         </div>
 
 
         <!-- OS-Detected Quick Action -->
         <div class="os-quick-action" id="os-quick-box">
-          <a class="os-detected-btn" id="os-primary-dl" href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.0.0/YogatikBrowser-Setup.exe">
+          <a class="os-detected-btn" id="os-primary-dl" aria-disabled="true">
             <svg id="os-icon" viewBox="0 0 448 512"><path d="M0 93.7l183.6-25.3v177.4H0zm0 324.6l183.6 25.3V268.4H0zm203.8 28L448 480V268.4H203.8zM203.8 66v180.1H448V32z"/></svg>
             <span id="os-btn-text">Download for Windows (.exe)</span>
             <span class="os-detected-badge" id="os-badge-text">Detected</span>
@@ -1408,9 +1406,9 @@
             <div class="sub">Windows 10 &amp; 11 · 64-bit installer (.exe)</div>
           </div>
           <div class="card-bottom">
-            <a class="dl" id="win-browser-dl" href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.0.0/YogatikBrowser-Setup.exe">Download for Windows (.exe)</a>
+            <a class="dl" id="win-browser-dl" data-release-asset="YogatikBrowser-Setup.exe" aria-disabled="true">Download for Windows (.exe)</a>
             <div class="sub-links">
-              <a href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.0.0/YogatikBrowser-Setup.exe">Installer (.exe)</a>
+              <a data-release-asset="YogatikBrowser-Setup.exe" aria-disabled="true">Installer (.exe)</a>
               <span>•</span>
               <a href="https://github.com/applicationmanifester/Yogatik-releases/releases">All Releases</a>
             </div>
@@ -1428,11 +1426,11 @@
             <div class="sub">Apple Silicon &amp; Intel universal build (.dmg)</div>
           </div>
           <div class="card-bottom">
-            <a class="dl" id="mac-browser-dl" href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.0.0/YogatikBrowser-arm64.dmg">Download for macOS (.dmg)</a>
+            <a class="dl" id="mac-browser-dl" data-release-asset="YogatikBrowser-arm64.dmg" aria-disabled="true">Download for macOS (.dmg)</a>
             <div class="sub-links">
-              <a href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.0.0/YogatikBrowser-x64.dmg">Intel (.dmg)</a>
+              <a data-release-asset="YogatikBrowser-x64.dmg" aria-disabled="true">Intel (.dmg)</a>
               <span>•</span>
-              <a href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.0.0/YogatikBrowser-arm64.zip">ZIP Archive</a>
+              <a data-release-asset="YogatikBrowser-arm64.zip" aria-disabled="true">ZIP Archive</a>
             </div>
             <div class="note">Universal Apple Silicon &amp; Intel build. Right-click → <b>Open</b> first time.</div>
           </div>
@@ -1448,9 +1446,9 @@
             <div class="sub">x86_64 AppImage &amp; Debian / Ubuntu (.deb)</div>
           </div>
           <div class="card-bottom">
-            <a class="dl" id="linux-browser-dl" href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.0.0/YogatikBrowser.AppImage">Download for Linux (.AppImage)</a>
+            <a class="dl" id="linux-browser-dl" data-release-asset="YogatikBrowser.AppImage" aria-disabled="true">Download for Linux (.AppImage)</a>
             <div class="sub-links">
-              <a href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.0.0/YogatikBrowser.deb">Debian / Ubuntu (.deb)</a>
+              <a data-release-asset="YogatikBrowser.deb" aria-disabled="true">Debian / Ubuntu (.deb)</a>
               <span>•</span>
               <a href="https://github.com/applicationmanifester/Yogatik-releases/releases">All Releases</a>
             </div>
@@ -1791,7 +1789,7 @@
         <h2>Ready for faster, distraction-free browsing?</h2>
         <p>Download Yogatik Browser for your platform today and experience true privacy, speed, and focus.</p>
         <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
-          <a class="btn primary" href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.0.0/YogatikBrowser-Setup.exe">Download for Windows (.exe)</a>
+          <a class="btn primary" data-release-asset="YogatikBrowser-Setup.exe" aria-disabled="true">Download for Windows (.exe)</a>
           <a class="btn ghost" href="/platforms">View Yogatik Desktop App →</a>
         </div>
       </div>
@@ -1846,16 +1844,17 @@
       var linuxCard = document.getElementById('card-linux');
 
       if (os === 'mac') {
-        if (primaryDl) primaryDl.href = 'https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.0.0/YogatikBrowser-arm64.dmg';
+        if (primaryDl) primaryDl.setAttribute('data-release-asset', 'YogatikBrowser-arm64.dmg');
         if (btnText) btnText.textContent = 'Download for macOS (.dmg)';
         if (termCmd) termCmd.textContent = 'brew install --cask yogatik-browser';
         if (macCard) macCard.classList.add('recommended');
       } else if (os === 'linux') {
-        if (primaryDl) primaryDl.href = 'https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.0.0/YogatikBrowser.AppImage';
+        if (primaryDl) primaryDl.setAttribute('data-release-asset', 'YogatikBrowser.AppImage');
         if (btnText) btnText.textContent = 'Download for Linux (.AppImage)';
         if (termCmd) termCmd.textContent = 'curl -fsSL https://yogatik.web.app/install-browser.sh | bash';
         if (linuxCard) linuxCard.classList.add('recommended');
       } else {
+        if (primaryDl) primaryDl.setAttribute('data-release-asset', 'YogatikBrowser-Setup.exe');
         if (winCard) winCard.classList.add('recommended');
       }
 
@@ -1958,34 +1957,64 @@
       });
     })();
 
-    // 5. Dynamic release meta check from GitHub Releases
+    // 5. Use the same-origin manifest so anonymous GitHub API limits cannot
+    // hide releases. Each link is enabled only for an asset that exists.
     (function () {
       var repo = 'applicationmanifester/Yogatik-releases';
-      fetch('https://api.github.com/repos/' + repo + '/releases/latest', {
-        headers: { Accept: 'application/vnd.github+json' }
-      })
-      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-      .then(function (rel) {
-        var meta = document.getElementById('release-meta');
-        if (meta) {
-          var exe = (rel.assets || []).find(function (as) { return as.name === 'YogatikBrowser-Setup.exe'; });
-          var tag = rel.tag_name || 'v45.0.0';
-          var bits = ['Version <b>' + tag + '</b> (Core 45.0.0)'];
-
-          if (rel.published_at) {
-            var d = new Date(rel.published_at);
-            if (!isNaN(d)) {
-              bits.push('<span class="dot"></span>Released ' + d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }));
-            }
-          }
-          if (exe && exe.size) {
-            bits.push('<span class="dot"></span>' + (exe.size / 1048576).toFixed(0) + ' MB (Windows)');
-          }
-          bits.push('<span class="dot"></span><span class="badge-green">● All Platforms Ready</span>');
-          meta.innerHTML = bits.join(' ');
+      var links = Array.prototype.slice.call(document.querySelectorAll('[data-release-asset]'));
+      function disable(link) {
+        link.removeAttribute('href');
+        link.setAttribute('aria-disabled', 'true');
+        link.setAttribute('title', 'This build has not been published yet.');
+        link.classList.add('release-unavailable');
+        if (link.id === 'os-primary-dl' || link.classList.contains('dl') || link.classList.contains('primary')) link.textContent = 'Build coming soon';
+      }
+      function appendMeta(meta, text, className) {
+        var span = document.createElement('span');
+        span.textContent = text;
+        if (className) span.className = className;
+        if (meta.childNodes.length) {
+          var dot = document.createElement('span');
+          dot.className = 'dot';
+          meta.appendChild(dot);
         }
-      })
-      .catch(function () {});
+        meta.appendChild(span);
+      }
+      fetch('/release-info.json', { cache: 'no-cache' })
+        .then(function (r) { if (!r.ok) throw new Error('Release manifest returned ' + r.status); return r.json(); })
+        .then(function (rel) {
+          var tag = typeof rel.tag_name === 'string' ? rel.tag_name : '';
+          var assets = Array.isArray(rel.assets) ? rel.assets : [];
+          links.forEach(function (link) {
+            var name = link.getAttribute('data-release-asset');
+            var asset = assets.find(function (item) { return item.name === name; });
+            if (!asset || !tag) return disable(link);
+            link.href = 'https://github.com/' + repo + '/releases/download/' + encodeURIComponent(tag) + '/' + encodeURIComponent(name);
+            link.removeAttribute('aria-disabled');
+            link.removeAttribute('title');
+            link.classList.remove('release-unavailable');
+          });
+
+          var meta = document.getElementById('release-meta');
+          if (!meta) return;
+          meta.replaceChildren();
+          if (tag) appendMeta(meta, 'Version ' + tag);
+          if (rel.published_at) {
+            var date = new Date(rel.published_at);
+            if (!isNaN(date)) appendMeta(meta, 'Released ' + date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }));
+          }
+          var browserAssets = assets.filter(function (item) { return /^YogatikBrowser-/.test(item.name) || /^YogatikBrowser\./.test(item.name); });
+          var platforms = ['Windows', 'macOS', 'Linux'].filter(function (platform) {
+            var pattern = platform === 'Windows' ? /Setup\.exe$/i : platform === 'macOS' ? /\.(dmg|zip)$/i : /\.(AppImage|deb)$/i;
+            return browserAssets.some(function (item) { return pattern.test(item.name); });
+          });
+          appendMeta(meta, platforms.length ? platforms.join(' · ') + ' builds published' : 'Browser builds not published yet', platforms.length ? 'badge-green' : '');
+        })
+        .catch(function () {
+          links.forEach(disable);
+          var meta = document.getElementById('release-meta');
+          if (meta) meta.textContent = 'Release information temporarily unavailable';
+        });
     })();
   </script>
 </body>

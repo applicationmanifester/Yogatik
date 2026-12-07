@@ -5,10 +5,16 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional release tag to publish into, e.g. v45.0.0'
+        required: false
+        default: ''
 
 env:
   JAVA_VERSION: '21'
   NODE_VERSION: '22'
+  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
 jobs:
   # ══════════════════════════════════════════════════════════════════════
@@ -37,7 +43,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: frontend
-        run: npm ci || npm install
+        run: npm ci
 
       - name: Build web app
         working-directory: frontend
@@ -63,7 +69,7 @@ jobs:
 
       - name: Rename APK
         run: |
-          VER="${{ github.ref_name }}"
+          VER="${{ env.RELEASE_TAG }}"
           [ -z "$VER" ] && VER="dev"
           mv frontend/android/app/build/outputs/apk/debug/app-debug.apk \
              "Yogatik-${VER}-android.apk"
@@ -77,18 +83,18 @@ jobs:
           retention-days: 30
 
       - name: Publish APK to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: env.RELEASE_TAG != ''
         uses: softprops/action-gh-release@v2
         with:
           repository: applicationmanifester/Yogatik-releases
           token: ${{ secrets.RELEASE_TOKEN || secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ env.RELEASE_TAG }}
           files: Yogatik-*-android.apk
           body: |
-            ## Yogatik ${{ github.ref_name }} — Android APK
+            ## Yogatik ${{ env.RELEASE_TAG }} — Android APK
 
             ### ⬇ Install on Android
-            1. Download **Yogatik-${{ github.ref_name }}-android.apk** below
+            1. Download **Yogatik-${{ env.RELEASE_TAG }}-android.apk** below
             2. Go to **Settings → Install unknown apps** → allow your file manager
             3. Tap the downloaded APK → **Install**
 
@@ -114,7 +120,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: frontend
-        run: npm ci || npm install
+        run: npm ci
 
       - name: Build web app
         working-directory: frontend
@@ -148,7 +154,7 @@ jobs:
 
       - name: Package IPA from archive
         run: |
-          VER="${{ github.ref_name }}"
+          VER="${{ env.RELEASE_TAG }}"
           [ -z "$VER" ] && VER="dev"
           PAYLOAD_DIR="Payload"
           mkdir -p "$PAYLOAD_DIR"
@@ -169,15 +175,15 @@ jobs:
           retention-days: 30
 
       - name: Publish IPA to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: env.RELEASE_TAG != ''
         uses: softprops/action-gh-release@v2
         with:
           repository: applicationmanifester/Yogatik-releases
           token: ${{ secrets.RELEASE_TOKEN || secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ env.RELEASE_TAG }}
           files: Yogatik-*-ios.ipa
           body: |
-            ## Yogatik ${{ github.ref_name }} — iOS
+            ## Yogatik ${{ env.RELEASE_TAG }} — iOS
 
             > **Note:** This is an unsigned IPA for sideloading (AltStore / Sideloadly).
             > App Store distribution requires code signing certificates.

@@ -184,8 +184,7 @@
         </div>
         <div class="sub">Android 7.0+ · Chrome WebView 60+ · Free sideload APK — no Play Store needed</div>
 
-        <a class="dl-btn primary-android" id="android-dl"
-           href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.0.0/Yogatik-v45.0.0-android.apk">
+        <a class="dl-btn primary-android" id="android-dl" data-release-asset="android">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
           Download APK
           <span class="badge new">Free</span>
@@ -212,8 +211,7 @@
         </div>
         <div class="sub">iPhone / iPad · iOS 14+ · Unsigned IPA for sideloading via AltStore</div>
 
-        <a class="dl-btn primary-ios" id="ios-dl"
-           href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.0.0/Yogatik-v45.0.0-ios.ipa">
+        <a class="dl-btn primary-ios" id="ios-dl" data-release-asset="ios">
 
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
           Download IPA
@@ -393,36 +391,47 @@
       );
     }
 
-    // ── Fetch latest release version from GitHub ──────────────────────────
+    // Read the same-origin release manifest instead of GitHub's rate-limited
+    // anonymous API. Enable a download only when its file was published.
     async function loadVersion() {
-      const REPO = 'applicationmanifester/Yogatik-releases';
-      try {
-        const r = await fetch('https://api.github.com/repos/' + REPO + '/releases/latest', {
-          headers: { Accept: 'application/vnd.github+json' }
-        });
-        if (!r.ok) throw new Error('API error');
-        const data = await r.json();
-        const tag = data.tag_name || 'v45.0.0';
-        const base = 'https://github.com/' + REPO + '/releases/download/' + tag + '/';
-        const ver = tag.replace(/^v/, '');
-        document.getElementById('ver-text').textContent = ver;
-        // Update download links to use the actual latest tag
-        const androidUrl = base + 'Yogatik-' + tag + '-android.apk';
-        const iosUrl = base + 'Yogatik-' + tag + '-ios.ipa';
-        // Only update if asset actually exists
-        const assets = data.assets || [];
-        const hasAndroid = assets.some(a => a.name.includes('android'));
-        const hasIos = assets.some(a => a.name.includes('ios'));
-        if (hasAndroid) {
-          document.getElementById('android-dl').href = androidUrl;
+      const repo = 'applicationmanifester/Yogatik-releases';
+      const links = {
+        android: document.getElementById('android-dl'),
+        ios: document.getElementById('ios-dl')
+      };
+      function setAvailability(link, asset, tag) {
+        if (!link) return;
+        const badge = link.querySelector('.badge');
+        if (!asset || !tag) {
+          link.removeAttribute('href');
+          link.classList.add('unavailable');
+          link.setAttribute('aria-disabled', 'true');
+          link.setAttribute('aria-label', (link.id === 'android-dl' ? 'Android APK' : 'iOS IPA') + ' build is not published yet');
+          if (badge) badge.textContent = 'Not published';
+          return;
         }
-        if (hasIos) {
-          document.getElementById('ios-dl').href = iosUrl;
-        }
-      } catch(e) {
-        document.getElementById('ver-text').textContent = '45.0.0';
+        link.href = 'https://github.com/' + repo + '/releases/download/' +
+          encodeURIComponent(tag) + '/' + encodeURIComponent(asset.name);
+        link.classList.remove('unavailable');
+        link.removeAttribute('aria-disabled');
+        link.removeAttribute('aria-label');
+        if (badge) badge.textContent = link.id === 'android-dl' ? 'Free' : 'Sideload';
       }
-
+      try {
+        const response = await fetch('/release-info.json', { cache: 'no-cache' });
+        if (!response.ok) throw new Error('Release manifest returned ' + response.status);
+        const data = await response.json();
+        const tag = typeof data.tag_name === 'string' ? data.tag_name : '';
+        const assets = Array.isArray(data.assets) ? data.assets : [];
+        const android = assets.find(asset => /\.apk$/i.test(asset.name) && /android/i.test(asset.name));
+        const ios = assets.find(asset => /\.ipa$/i.test(asset.name) && /ios/i.test(asset.name));
+        if (tag) document.getElementById('ver-text').textContent = tag.replace(/^v/, '');
+        setAvailability(links.android, android, tag);
+        setAvailability(links.ios, ios, tag);
+      } catch (error) {
+        Object.values(links).forEach(link => setAvailability(link, null, ''));
+        document.getElementById('ver-text').textContent = 'Release unavailable';
+      }
     }
     loadVersion();
   </script>
