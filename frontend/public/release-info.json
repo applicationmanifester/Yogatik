@@ -1,84 +1,84 @@
 {
-  "tag_name": "v45.3.0",
+  "tag_name": "v45.4.0",
   "published_at": "2026-12-07T16:05:56Z",
   "assets": [
     {
       "name": "browser-linux.yml",
       "size": 518,
       "updated_at": "2026-12-07T16:36:14Z",
-      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.3.0/browser-linux.yml"
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.4.0/browser-linux.yml"
     },
     {
       "name": "browser.yml",
       "size": 346,
       "updated_at": "2026-12-07T16:11:38Z",
-      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.3.0/browser.yml"
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.4.0/browser.yml"
     },
     {
       "name": "latest-linux.yml",
       "size": 497,
       "updated_at": "2026-12-07T16:35:59Z",
-      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.3.0/latest-linux.yml"
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.4.0/latest-linux.yml"
     },
     {
       "name": "latest.yml",
       "size": 332,
       "updated_at": "2026-12-07T16:11:28Z",
-      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.3.0/latest.yml"
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.4.0/latest.yml"
     },
     {
       "name": "Yogatik-Setup.exe",
       "size": 227273235,
       "updated_at": "2026-12-07T16:11:24Z",
-      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.3.0/Yogatik-Setup.exe"
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.4.0/Yogatik-Setup.exe"
     },
     {
       "name": "Yogatik-Setup.exe.blockmap",
       "size": 237265,
       "updated_at": "2026-12-07T16:11:26Z",
-      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.3.0/Yogatik-Setup.exe.blockmap"
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.4.0/Yogatik-Setup.exe.blockmap"
     },
     {
-      "name": "Yogatik-v45.3.0-android.apk",
+      "name": "Yogatik-v45.4.0-android.apk",
       "size": 10550470,
       "updated_at": "2026-12-07T16:06:57Z",
-      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.3.0/Yogatik-v45.3.0-android.apk"
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.4.0/Yogatik-v45.4.0-android.apk"
     },
     {
       "name": "Yogatik.AppImage",
       "size": 292673054,
       "updated_at": "2026-12-07T16:35:48Z",
-      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.3.0/Yogatik.AppImage"
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.4.0/Yogatik.AppImage"
     },
     {
       "name": "Yogatik.deb",
       "size": 207958192,
       "updated_at": "2026-12-07T16:35:57Z",
-      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.3.0/Yogatik.deb"
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.4.0/Yogatik.deb"
     },
     {
       "name": "YogatikBrowser-Setup.exe",
       "size": 105991546,
       "updated_at": "2026-12-07T16:11:35Z",
-      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.3.0/YogatikBrowser-Setup.exe"
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.4.0/YogatikBrowser-Setup.exe"
     },
     {
       "name": "YogatikBrowser-Setup.exe.blockmap",
       "size": 111106,
       "updated_at": "2026-12-07T16:11:37Z",
-      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.3.0/YogatikBrowser-Setup.exe.blockmap"
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.4.0/YogatikBrowser-Setup.exe.blockmap"
     },
     {
       "name": "YogatikBrowser.AppImage",
       "size": 131184733,
       "updated_at": "2026-12-07T16:36:06Z",
-      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.3.0/YogatikBrowser.AppImage"
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.4.0/YogatikBrowser.AppImage"
     },
     {
       "name": "YogatikBrowser.deb",
       "size": 102686660,
       "updated_at": "2026-12-07T16:36:12Z",
-      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.3.0/YogatikBrowser.deb"
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v45.4.0/YogatikBrowser.deb"
     }
   ]
 }

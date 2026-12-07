@@ -1,3 +1,10 @@
+## [45.4.0] — 2026-12-08: UI/UX Polish & Folder Popover Fixes
+
+- Fix `.roots-popover` clipping on the left edge when right-side panels are open and keep `.chat-header` on a predictable row.
+- Fix `ProviderPicker` green indicator so cloud providers without an API key no longer appear connected before configuration.
+- Tighten `.welcome` onboarding hero padding and `.sidebar-footer-links` wrapping so `Privacy` stays inline.
+- Synchronize web, desktop, standalone browser, Android, and iOS release metadata at `45.4.0`.
+
 ## [45.3.0] — 2026-12-07: API Sync Reliability
 
 - Permit owner-scoped `vaultMeta` updates in Firestore rules so encrypted chat vault writes succeed.

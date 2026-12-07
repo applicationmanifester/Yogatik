@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '45.3.0'
+export const APP_VERSION = '45.4.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 45.3.0 — API Sync Reliability'
+export const APP_CODENAME = 'Yogatik 45.4.0 — UI/UX Polish & Cross-Platform Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,31 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "45.4.0",
+    "title": "Yogatik 45.4.0: UI/UX Polish & Cross-Platform Release",
+    "date": "December 8, 2026",
+    "codename": "UI/UX Polish & Cross-Platform Release",
+    "isLatest": true,
+    "highlights": [
+      ["Header & Popover Fixes", "Fixed folder popover clipping and header wrapping when side panels are open."],
+      ["Provider & Sidebar Polish", "Fixed unconfigured provider green-dot status, onboarding hero spacing, and footer link wrapping."]
+    ],
+    "sections": [
+      {
+        "category": "UI & UX Improvements",
+        "items": [
+          { "title": "Folder Popover & Header", "description": "Anchored folder picker cleanly and kept header controls aligned on one row." },
+          { "title": "Provider Status Accuracy", "description": "Only show green connected status when an API key or local provider is ready." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "45.3.0",
     "title": "Yogatik 45.3.0: API Sync Reliability",
     "date": "December 7, 2026",
     "codename": "API Sync Reliability",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Cloud Sync Rules", "Allow owner-scoped encrypted vault metadata updates in Firestore."],
       ["Safe Sync Failures", "Report read and write failures clearly and never overwrite cloud data after a failed read."],
