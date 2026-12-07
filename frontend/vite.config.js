@@ -222,6 +222,10 @@ export default defineConfig({
 
           // Node modules — vendor chunks
           if (id.includes('node_modules')) {
+            // Charts and diagrams load on demand from visualization cards;
+            // keep their renderer code out of the eager shared vendor bundle.
+            if (id.includes('/node_modules/recharts/') || id.includes('/node_modules/mermaid/') || id.includes('/node_modules/@mermaid-js/')) return 'vendor-visualization'
+            if (id.includes('/node_modules/idb/')) return 'vendor-indexeddb'
             if (id.includes('firebase')) return 'vendor-firebase'
             if (id.includes('pdfjs') || id.includes('jspdf')) return 'vendor-pdf'
             if (id.includes('html2canvas')) return 'vendor-canvas'

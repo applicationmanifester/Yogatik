@@ -1,10 +1,17 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import {
-  ResponsiveContainer,
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Bar, BarChart,
-  PieChart, Pie, Cell, AreaChart, Area, ScatterChart, Scatter, ReferenceLine, ReferenceDot,
-  Tooltip as RechartsTooltip,
-} from 'recharts';
+import React, { useState, useEffect, useCallback } from 'react';
+
+let rechartsModulePromise;
+
+function loadRecharts() {
+  if (!rechartsModulePromise) {
+    rechartsModulePromise = import('recharts')
+      .catch((error) => {
+        rechartsModulePromise = undefined;
+        throw error;
+      });
+  }
+  return rechartsModulePromise;
+}
 
 const COLORS = [
   '#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6',
@@ -22,7 +29,8 @@ const formatValue = (val) => {
 };
 
 const ChartRenderer = ({ data, chartType = 'line', xField, yField, seriesField, title, width = 600, height = 300 }) => {
-  const [activeTooltip, setActiveTooltip] = useState(null);
+  const [recharts, setRecharts] = useState(null);
+  const [rechartsError, setRechartsError] = useState(null);
   const [config, setConfig] = useState({
     chartType,
     xField,
@@ -59,10 +67,24 @@ const ChartRenderer = ({ data, chartType = 'line', xField, yField, seriesField, 
     return { xField, yField, seriesField };
   }, []);
 
+  const hasData = Boolean(data && data.length > 0);
+  useEffect(() => {
+    if (!hasData) return undefined;
+    let cancelled = false;
+    loadRecharts()
+      .then((module) => {
+        if (!cancelled) setRecharts(module);
+      })
+      .catch((error) => {
+        if (!cancelled) setRechartsError(error.message || 'Chart renderer could not be loaded');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasData]);
+
   const resolvedX = config.xField || (data && data.length > 0 ? detectFields(data).xField : null);
   const resolvedY = config.yField || (data && data.length > 0 ? detectFields(data).yField : null);
-  const resolvedSeries = config.seriesField || (data && data.length > 0 ? detectFields(data).seriesField : null);
-
   if (!data || data.length === 0) {
     return (
       <div className="flex items-center justify-center h-full text-sm text-gray-500 dark:text-gray-400">
@@ -70,6 +92,18 @@ const ChartRenderer = ({ data, chartType = 'line', xField, yField, seriesField, 
       </div>
     );
   }
+
+  if (rechartsError) {
+    return <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">Chart rendering is unavailable: {rechartsError}</div>;
+  }
+  if (!recharts) {
+    return <div role="status" className="flex min-h-[250px] items-center justify-center text-sm text-gray-500 dark:text-gray-400">Loading chart…</div>;
+  }
+
+  const {
+    ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+    Bar, BarChart, PieChart, Pie, Cell, AreaChart, Area, ScatterChart, Scatter,
+  } = recharts;
 
   const getTooltipContent = ({ active, payload }) => {
     if (active && payload && payload.length) {
