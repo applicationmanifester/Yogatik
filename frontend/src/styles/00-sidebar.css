@@ -419,7 +419,8 @@ html, body {
   justify-content: space-between;
   background: var(--bg-secondary);
   z-index: 10;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
 }
 .chat-header h1 {
   font-size: 15px;
@@ -428,17 +429,21 @@ html, body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1 1 80px;
   max-width: 440px;
   color: var(--text-primary);
 }
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   background: var(--bg-tertiary);
-  padding: 3px 6px;
+  padding: 3px 5px;
   border-radius: 9px;
   border: 1px solid var(--border);
+  flex-shrink: 1;
+  min-width: 0;
 }
 .icon-btn {
   background: transparent;
@@ -796,7 +801,7 @@ html, body {
   max-width: var(--chat-max-width, 800px);
   box-sizing: border-box;
   margin: 0 auto;
-  padding: 48px 20px 24px;
+  padding: 20px 20px 18px;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -991,7 +996,7 @@ html, body {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 18px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;

@@ -21,7 +21,7 @@ export function ProviderPicker({
 
   const activeDef = providers[activeProvider] || {}
   const activeName = activeDef.name || activeProvider || 'Select Provider'
-  const isReady = activeDef.available || activeProvider === 'local' || activeProvider === 'ollama' || activeDef.is_ollama || activeDef.isOllama || activeDef.noKey || activeDef.isLocal || (activeDef.models && activeDef.models.length > 0)
+  const isReady = Boolean(activeDef.available || activeProvider === 'local' || activeProvider === 'ollama' || activeDef.is_ollama || activeDef.isOllama || activeDef.noKey || activeDef.isLocal)
   const statusState = providerStatus[activeProvider]?.state
   const dotClass = statusState === 'failed' ? 'failed' : (statusState === 'connected' || isReady ? 'connected' : 'unknown')
 
@@ -29,8 +29,8 @@ export function ProviderPicker({
     return Object.entries(providers)
       .filter(([pid]) => pid !== 'chromeai')
       .sort(([pidA, defA], [pidB, defB]) => {
-        const readyA = defA.available || pidA === 'local' || pidA === 'ollama' || defA.is_ollama || defA.isOllama || defA.noKey || defA.isLocal || (defA.models && defA.models.length > 0)
-        const readyB = defB.available || pidB === 'local' || pidB === 'ollama' || defB.is_ollama || defB.isOllama || defB.noKey || defB.isLocal || (defB.models && defB.models.length > 0)
+        const readyA = Boolean(defA.available || pidA === 'local' || pidA === 'ollama' || defA.is_ollama || defA.isOllama || defA.noKey || defA.isLocal)
+        const readyB = Boolean(defB.available || pidB === 'local' || pidB === 'ollama' || defB.is_ollama || defB.isOllama || defB.noKey || defB.isLocal)
         if (readyA !== readyB) return readyA ? -1 : 1
         return (defA.name || pidA).localeCompare(defB.name || pidB)
       })
@@ -72,7 +72,7 @@ export function ProviderPicker({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`Active Provider: ${activeName}. Switch provider`}
-        title={`Active AI Provider: ${activeName} (click to switch)`}
+        title={`Active AI Provider: ${activeName}${isReady ? '' : ' (API key needed)'} — click to switch`}
         style={{
           display: 'flex',
           alignItems: 'center',
