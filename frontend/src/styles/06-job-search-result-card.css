@@ -471,8 +471,8 @@
 
 /* Per-chat working folders (desktop) — header chip popover */
 .roots-popover {
-  position: absolute; top: 100%; right: 0; margin-top: 6px; z-index: 40;
-  min-width: 320px; max-width: 460px; padding: 10px;
+  position: absolute; top: 100%; left: 0; right: auto; margin-top: 6px; z-index: 120;
+  min-width: 280px; width: min(380px, calc(100vw - 32px)); max-width: min(440px, calc(100vw - 32px)); padding: 10px;
   background: var(--bg-elevated, #12161f); color: var(--text-primary);
   border: 1px solid var(--border, #2a3140); border-radius: 10px;
   box-shadow: 0 10px 30px rgba(0,0,0,.35);
