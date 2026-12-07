@@ -104,9 +104,6 @@ async function buildStatus() {
 
 /* ── IPC ────────────────────────────────────────────────────────────────── */
 
-function registerMusicIpc(getWindow) {
-  ipcMain.handle('music:status', async () => buildStatus())
-
 async function generateMusic(args = {}, win) {
   try {
     if (!await probeHttp()) throw new Error('Music service is not running. Start it first (music:start) or point music:set-root at it.')
@@ -130,6 +127,9 @@ async function generateMusic(args = {}, win) {
     return { success: false, error: e?.message || String(e) }
   }
 }
+
+function registerMusicIpc(getWindow) {
+  ipcMain.handle('music:status', async () => buildStatus())
 
   ipcMain.handle('music:generate', async (_e, args = {}) => generateMusic(args, getWindow?.()))
 

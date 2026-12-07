@@ -101,9 +101,6 @@ async function buildStatus() {
 
 /* ── IPC ────────────────────────────────────────────────────────────────── */
 
-function registerTtsIpc(getWindow) {
-  ipcMain.handle('tts:status', async () => buildStatus())
-
 async function speakTts(args = {}, win) {
   try {
     if (!await probeHttp()) throw new Error('TTS service is not running. Start it first (tts:start).')
@@ -128,6 +125,9 @@ async function speakTts(args = {}, win) {
     return { success: false, error: e?.message || String(e) }
   }
 }
+
+function registerTtsIpc(getWindow) {
+  ipcMain.handle('tts:status', async () => buildStatus())
 
   ipcMain.handle('tts:speak', async (_e, args = {}) => speakTts(args, getWindow?.()))
 

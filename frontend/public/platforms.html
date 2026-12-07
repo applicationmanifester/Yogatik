@@ -713,11 +713,22 @@
     (function () {
       var RELEASES = [
   {
+    "version": "45.2.0",
+    "title": "Yogatik 45.2.0: Desktop Startup & Cross-Platform Release",
+    "date": "December 7, 2026",
+    "codename": "Desktop Stability & Cross-Platform Release",
+    "isLatest": true,
+    "highlights": [
+      ["Desktop Startup Fixes", "Fixed speakTts and generateMusic ReferenceError during Electron main-process startup."],
+      ["Synchronized 45.2.0", "Aligned web, desktop, browser, Android, and iOS release metadata at 45.2.0."]
+    ]
+  },
+  {
     "version": "45.1.0",
     "title": "Yogatik 45.1.0: Web Bundle Stability, CSP & Layout Fixes",
     "date": "December 7, 2026",
     "codename": "Web Stability, CSP & Layout Release",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Clean Chunk Splitting & Startup", "Resolved Rollup circular dependency between vendor-react and vendor-other for reliable web startup."],
       ["CSP & Chat Shell Fixes", "Restored local Ollama and LLM proxy connectivity and removed stray root FeaturePanel."]

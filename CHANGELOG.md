@@ -1,3 +1,8 @@
+## [45.2.0] — 2026-12-07: Desktop Startup Fixes (`ttsDaemon` & `musicDaemon`)
+
+- Move `speakTts` in `frontend/electron/ttsDaemon.cjs` and `generateMusic` in `frontend/electron/musicDaemon.cjs` to module scope so `module.exports` no longer throws `ReferenceError` during Electron main-process startup.
+- Synchronize web, desktop, standalone browser, Android, and iOS version metadata at `45.2.0`.
+
 ## [45.1.0] — 2026-12-07: Web Bundle Stability, CSP & Layout Fixes
 
 - Fix Rollup `manualChunks` circular dependency (`vendor-react` / `vendor-other`) by grouping `react`, `react-dom`, `scheduler`, and `use-sync-external-store` cleanly.
