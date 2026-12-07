@@ -53,6 +53,9 @@ jobs:
       # to another repository. Absent = build and upload artefacts, skip publish.
       RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
       APPIMAGE_EXTRACT_AND_RUN: 1
+      # Vite's production minification exceeds Node's default 2 GB heap on the
+      # arm64 macOS runner. Give the web bundle build room to finish.
+      NODE_OPTIONS: --max-old-space-size=8192
 
     steps:
       - name: Checkout
