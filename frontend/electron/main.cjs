@@ -18,10 +18,7 @@ const fs = require('fs')
 const { registerFsBridge, initJournal, snapshot: fsSnapshot } = require('./fsBridge.cjs')
 const { writeFileAtomic } = require('./fsCore.cjs')
 
-// ── Register scoped filesystem IPC (Tauri-style underscore commands) ──
-// fsBridge.cjs is imported above but was never invoked; register now so the
-// preload's __TAURI__.core.invoke('fs_write', ...) actually reaches disk.
-registerFsBridge()
+// `registerFsBridge()` is invoked inside `app.whenReady()` after `registerRootsIpc()` and `initJournal()`.
 
 let _ollamaReg = null
 let _comfyReg = null
@@ -56,7 +53,7 @@ function registerDaemonIpc() {
     ttsReg.registerTtsIpc(() => mainWindow)
   }
 }
-registerDaemonIpc()
+// Daemon IPCs (Comfy, LocalDiffusion, Music, TTS) are registered inside app.whenReady() after loadConfig().
 
 // ── Colon-notation IPC handlers for yogatikIpc.invoke(channel, payload) ──
 // These mirror the same underlying fs_* operations but accept the renderer
