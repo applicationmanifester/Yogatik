@@ -71,7 +71,7 @@ export async function pullCloudKeys() {
   try {
     const keys = await Promise.race([
       getUserApiKeys(secret),
-      new Promise((resolve) => setTimeout(() => resolve({}), 4000))
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Timed out reading cloud API keys')), 4000))
     ])
     for (const [provider, key] of Object.entries(keys)) {
       if (!key) continue
@@ -82,8 +82,9 @@ export async function pullCloudKeys() {
       await db.setSetting(`apikey_${provider}`, key)
       pulled++
     }
-  } catch { /* offline or rules: local keys still work */ }
-  return { pulled }
+  } catch (err) {
+    return { pulled, reason: err?.message || 'cloud-key-read-failed' }
+  }
 }
 
 /** Push every key stored on this device up to the account. */
@@ -92,6 +93,7 @@ export async function pushCloudKeys() {
   if (!secret) return { pushed: 0 }
   await loadCustomProviders()
   let pushed = 0
+  let failed = 0
   const allSettings = await db.getAllSettings().catch(() => ({}))
   const apiKeyEntries = Object.entries(allSettings || {}).filter(([k]) => typeof k === 'string' && k.startsWith('apikey_'))
   const providerIds = new Set([
@@ -115,18 +117,21 @@ export async function pushCloudKeys() {
         new Promise((resolve) => setTimeout(() => resolve({ synced: false, reason: 'timeout' }), 3000))
       ])
       if (res?.synced) { await db.setSetting(`synced_${id}`, Date.now()); pushed++ }
-    } catch { /* keep going: one provider failing is not a reason to stop */ }
+      else if (res?.reason && res.reason !== 'signed-out') failed++
+    } catch { failed++ /* one provider failing must not stop other keys */ }
   }
-  return { pushed }
+  return { pushed, ...(failed ? { reason: `${failed} API key${failed === 1 ? '' : 's'} could not be uploaded` } : {}) }
 }
 
 /** Both directions, newest wins locally. Safe to call on every sign-in. */
-export async function syncCloudKeys() {
+export async function syncCloudKeys({ force = false } = {}) {
+  if (!(await db.getSetting('user'))) return { pulled: 0, pushed: 0, reason: 'signed-out' }
+  if (!force && !(await cloudSyncEnabled())) return { pulled: 0, pushed: 0, reason: 'disabled' }
   const pulled = await pullCloudKeys()
   const pushed = await pushCloudKeys()
   // [audit] key-vault movement: counts only (no provider ids, no key material).
   noteAudit('key_vault_pull', { pulled: pulled?.pulled || 0, pushed: pushed?.pushed || 0 })
-  return { ...pulled, ...pushed }
+  return { ...pulled, ...pushed, ...(pulled.reason || pushed.reason ? { reason: [pulled.reason, pushed.reason].filter(Boolean).join('; ') } : {}) }
 }
 
 // ─── Encrypted conversation + document sync ───
@@ -191,7 +196,12 @@ export async function pullCloudData(mode = 'merge') {
 /** Two-way: pull first (so a fresh device gets history), then push the union. */
 export async function syncCloudData() {
   if (!(await cloudSyncEnabled())) return { synced: false, reason: 'disabled' }
-  const pulled = await pullCloudData('merge').catch(() => ({ pulled: 0 }))
+  // Do not replace the account snapshot if reading it failed. A true empty
+  // vault is represented by pullCloudData returning { pulled: 0 }.
+  let pulled
+  try { pulled = await pullCloudData('merge') }
+  catch (e) { return { synced: false, pulled: 0, reason: `Cloud read failed: ${e?.message || 'unknown error'}` } }
+  if (pulled?.reason) return { synced: false, pulled: 0, reason: `Cloud snapshot could not be merged: ${pulled.reason}` }
   const pushed = await pushCloudData().catch((e) => ({ synced: false, reason: e?.message }))
   // Preferences (chat_prefs scalars, feature flags, theme, model prefs) ride
   // the SAME opt-in gate, after the big corpus sync has run. Pull first so a
@@ -203,7 +213,11 @@ export async function syncCloudData() {
   try { prefs = { ...prefs, ...(await pullPrefs()) } } catch { /* prefs are best-effort */ }
   // [audit] prefs pull landed (coarse count only).
   noteAudit('prefs_pull', { pulled: prefs?.pulled || 0 })
-  try { prefs = { ...prefs, ...(await pushPrefs()) } } catch { /* prefs are best-effort */ }
+  // A failed read is not an empty snapshot. Never replace remote preferences
+  // unless we know the current cloud state was read successfully.
+  if (!prefs.reason) {
+    try { prefs = { ...prefs, ...(await pushPrefs()) } } catch { /* prefs are best-effort */ }
+  }
   // [audit] prefs push landed (coarse boolean only).
   noteAudit('prefs_push', { pushed: prefs?.pushed === true })
   // [audit] the whole encrypted corpus sync finished — counts/booleans only.
@@ -266,8 +280,12 @@ export async function loginWithGoogle(options = {}) {
 
 export async function saveProviderApiKey(provider, apiKey) {
   await db.setSetting(`apikey_${provider}`, apiKey)
-  // Signed in => it syncs, encrypted, to every other device of this account.
+  // Cloud backup is opt-in; the key remains usable locally when it is off.
   try {
+    if (!(await cloudSyncEnabled())) {
+      await db.setSetting(`synced_${provider}`, null)
+      return { synced: false, reason: 'disabled', localSaved: true }
+    }
     const secret = await vaultSecret()
     if (secret) {
       const res = await saveUserApiKey(provider, apiKey, secret)
@@ -278,7 +296,7 @@ export async function saveProviderApiKey(provider, apiKey) {
     console.warn('[ApiKey] Cloud sync skipped/failed:', err?.message)
   }
   await db.setSetting(`synced_${provider}`, null)
-  return { synced: false, reason: 'local-saved' }
+  return { synced: false, reason: 'local-saved', localSaved: true }
 }
 
 /** What the user can be told about a stored key, without revealing it. */

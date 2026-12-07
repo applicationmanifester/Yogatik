@@ -437,8 +437,10 @@ export async function getUserApiKeys(...secrets) {
       }
     }
     return out
-  } catch {
-    return {}
+  } catch (err) {
+    // An empty key list means there is no remote key data. Do not turn a
+    // permission/network failure into that same result: sync must report it.
+    throw err
   }
 }
 
@@ -488,8 +490,10 @@ export async function loadVault() {
     let cipher = ''
     snap.forEach(d => { cipher += d.data().c || '' })
     return cipher || null
-  } catch {
-    return null
+  } catch (err) {
+    // null means the account has no cloud snapshot. Throw on read failure so
+    // callers never overwrite existing cloud data with a local-only snapshot.
+    throw err
   }
 }
 
@@ -542,8 +546,8 @@ export async function loadPrefsSnapshot() {
     if (!user) return null
     const snap = await f.getDoc(f.doc(f.db, 'users', user.uid, 'prefs', 'prefs_v1'))
     return snap.exists() ? (snap.data()?.cipher || null) : null
-  } catch {
-    return null
+  } catch (err) {
+    throw err
   }
 }
 

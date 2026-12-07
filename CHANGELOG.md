@@ -1,3 +1,9 @@
+## [45.3.0] — 2026-12-07: API Sync Reliability
+
+- Permit owner-scoped `vaultMeta` updates in Firestore rules so encrypted chat vault writes succeed.
+- Surface cloud sync read/write failures and prevent failed remote reads from being treated as empty snapshots.
+- Keep API-key cloud backup opt-in and make manual Sync Now explicitly sync all account data.
+- Synchronize web, desktop, browser, Android, and iOS release versions at `45.3.0`.
 ## [45.2.0] — 2026-12-07: Desktop Startup Fixes (`ttsDaemon` & `musicDaemon`)
 
 - Move `speakTts` in `frontend/electron/ttsDaemon.cjs` and `generateMusic` in `frontend/electron/musicDaemon.cjs` to module scope so `module.exports` no longer throws `ReferenceError` during Electron main-process startup.

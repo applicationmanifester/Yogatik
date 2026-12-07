@@ -11,7 +11,7 @@ service cloud.firestore {
                     && request.resource.data.keys().hasOnly([
                       'name', 'email', 'photoURL', 'createdAt', 'updatedAt',
                       'settings', 'preferences', 'lastActive',
-                      'apiKeys', 'profile'
+                      'apiKeys', 'profile', 'vaultMeta'
                     ]);
       allow delete: if false;
 

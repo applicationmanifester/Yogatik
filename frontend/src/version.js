@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '45.2.0'
+export const APP_VERSION = '45.3.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 45.2.0 — Desktop Stability & Cross-Platform Release'
+export const APP_CODENAME = 'Yogatik 45.3.0 — API Sync Reliability'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,23 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "45.3.0",
+    "title": "Yogatik 45.3.0: API Sync Reliability",
+    "date": "December 7, 2026",
+    "codename": "API Sync Reliability",
+    "isLatest": true,
+    "highlights": [
+      ["Cloud Sync Rules", "Allow owner-scoped encrypted vault metadata updates in Firestore."],
+      ["Safe Sync Failures", "Report read and write failures clearly and never overwrite cloud data after a failed read."],
+      ["Cross-Platform Version Sync", "Align web, desktop, browser, Android, and iOS release metadata at 45.3.0."]
+    ]
+  },
+  {
     "version": "45.2.0",
     "title": "Yogatik 45.2.0: Desktop Startup & Cross-Platform Release",
     "date": "December 7, 2026",
     "codename": "Desktop Stability & Cross-Platform Release",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Electron Main-Process Fix", "Fixed speakTts and generateMusic scope in ttsDaemon.cjs and musicDaemon.cjs for clean desktop startup."],
       ["Synchronized 45.2.0", "Aligned web, desktop, standalone browser, Android, and iOS release metadata at 45.2.0."]
