@@ -50,6 +50,32 @@ const ActivityPanelInner = ({ conversationId, onClose }) => {
 
   const modelSteps = act.steps.filter(step => step.kind === "model")
   const toolSteps = act.steps.filter(step => step.kind !== "model")
+  // Group consecutive identical completed tool calls (e.g., bursts of fs_read /
+  // fs_write) into one compact row with a repeat badge while preserving every
+  // running, errored, or detail-carrying step individually.
+  const groupedToolSteps = []
+  for (const s of toolSteps) {
+    const prev = groupedToolSteps[groupedToolSteps.length - 1]
+    const canMerge = prev
+      && prev.status === 'done'
+      && s.status === 'done'
+      && prev.name === s.name
+      && !prev.detail && !s.detail
+      && prev.model === s.model
+      && prev.provider === s.provider
+    if (canMerge) {
+      prev.count += 1
+      if (typeof s.ms === 'number') {
+        prev.totalMs = (typeof prev.totalMs === 'number' ? prev.totalMs : 0) + s.ms
+      }
+    } else {
+      groupedToolSteps.push({
+        ...s,
+        count: 1,
+        totalMs: typeof s.ms === 'number' ? s.ms : null,
+      })
+    }
+  }
   const statusLabel = { queued: "Queued", running: "Running", done: "Done", error: "Failed", skipped: "Skipped", stopped: "Stopped" }
   const nothingYet = !act.reasoning && !act.steps.length && !act.running
 
@@ -98,12 +124,13 @@ const ActivityPanelInner = ({ conversationId, onClose }) => {
           <section className="activity-section">
             <h5>Actions <span className="activity-count">{toolSteps.length}</span></h5>
             <ol className="activity-steps">
-              {toolSteps.map((s) => (
+              {groupedToolSteps.map((s) => (
                 <li key={s.id} className={`activity-step ${s.status || 'running'}`}>
                   <div className="activity-step-head">
                     {icon(s.status)}
                     <code>{s.name}</code>
-                    {typeof s.ms === 'number' && <span className="activity-ms">{(s.ms / 1000).toFixed(1)}s</span>}
+                    {s.count > 1 && <span className="activity-repeat" title={`${s.count} calls`}>×{s.count}</span>}
+                    {typeof s.totalMs === 'number' && <span className="activity-ms">{(s.totalMs / 1000).toFixed(1)}s</span>}
                   </div>
                   {s.model && <div className="activity-step-detail">{s.provider} · {s.model}</div>}
                   {s.detail && <div className="activity-step-detail">{s.detail}</div>}

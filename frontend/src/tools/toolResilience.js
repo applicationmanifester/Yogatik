@@ -46,6 +46,28 @@ class ToolResilienceState {
   }
 
   shouldAllow() {
+    const now = Date.now();
+
+    // --- Circuit breaker ---
+    if (this.circuitState === OPEN) {
+      if (now - this.circuitOpenedAt >= this.config.circuitCooldownMs) {
+        // Cooldown elapsed: move to half-open to allow a test call
+        this.circuitState = HALF_OPEN;
+      } else {
+        return { allowed: false, reason: 'circuit_open' };
+      }
+    }
+
+    // --- Rate limiting ---
+    if (now - this.rateWindowStart >= this.config.rateLimitWindowMs) {
+      // Window elapsed: reset counter
+      this.rateWindowStart = now;
+      this.rateCallCount = 0;
+    }
+    if (this.rateCallCount >= this.config.rateLimitMaxCalls) {
+      return { allowed: false, reason: 'rate_limited' };
+    }
+
     return { allowed: true, reason: null };
   }
 
@@ -80,6 +102,11 @@ function _getState(name, config) {
   return toolState.get(name);
 }
 
+/**
+ * Sleep for a given number of milliseconds.
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
 function _sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -154,8 +181,8 @@ export function wrapExecuteWithResilience(execute, toolName, config = {}) {
           throw err;
         }
 
-        // Wait before retrying
-        // Retry immediately so the app adds no cooldown between attempts.
+        // Wait before retrying with exponential backoff + jitter
+        await _sleep(backoffDelay(attempt, cfg.baseDelayMs, cfg.maxDelayMs));
       }
     }
 

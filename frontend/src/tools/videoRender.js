@@ -109,6 +109,36 @@ function resamplePcm(pcm, fromRate, toRate) {
   return out
 }
 
+/** Place one audio stem into the current render part without allocating a
+ * full-project buffer. This keeps looped music practical for long-form parts. */
+function placeAudioStem({ pcm, startSec, partStartSec = 0, durationSec, sampleRate, gain = 1, loop = false, fadeIn = 0, fadeOut = 0, finalPart = true }) {
+  if (!pcm?.length || !(sampleRate > 0) || !(durationSec > 0)) return null
+  const globalStart = Math.max(0, Number(startSec) || 0)
+  const sourceOffset = Math.max(0, Math.round((partStartSec - globalStart) * sampleRate))
+  const localStart = Math.max(0, Math.round((globalStart - partStartSec) * sampleRate))
+  const partSamples = Math.ceil(durationSec * sampleRate)
+  if (localStart >= partSamples || (sourceOffset >= pcm.length && !loop)) return null
+  const remaining = partSamples - localStart
+  const sourceSamples = loop ? remaining : Math.min(remaining, pcm.length - sourceOffset)
+  if (sourceSamples <= 0) return null
+  const output = new Float32Array(sourceSamples)
+  const fadeInSamples = Math.max(0, Number(fadeIn) || 0) * sampleRate
+  const fadeOutSamples = Math.max(0, Number(fadeOut) || 0) * sampleRate
+  for (let i = 0; i < sourceSamples; i++) {
+    const sourcePosition = sourceOffset + i
+    const sampleIndex = loop ? sourcePosition % pcm.length : sourcePosition
+    let level = gain
+    if (fadeInSamples > 0) level *= Math.min(1, sourcePosition / fadeInSamples)
+    if (fadeOutSamples > 0) {
+      const sourceRemaining = loop ? Infinity : pcm.length - sourcePosition
+      const projectRemaining = finalPart ? partSamples - localStart - i : Infinity
+      level *= Math.min(1, sourceRemaining / fadeOutSamples, projectRemaining / fadeOutSamples)
+    }
+    output[i] = pcm[sampleIndex] * level
+  }
+  return { pcm: output, startSec: localStart / sampleRate }
+}
+
 /** Combine multiple cast reference portraits into one Hunyuan I2V anchor. */
 async function composeCharacterReferences(characters) {
   const referenced = [...new Map((characters || [])
@@ -1263,7 +1293,7 @@ export const videoRenderTool = {
               // illustration plate (with Ken Burns motion) or a background-only
               // plate behind animated Canvas actors when requested.
               if (!generated.success && !signal?.aborted && motionProvider !== 'fal' && status?.running && status.checkpoints?.length && !scene.image_url) {
-                const wantsBackgroundOnly = (scene.plate_mode || args.plate_mode) === 'background_only'
+                const wantsBackgroundOnly = (scene.plate_mode || args.plate_mode) === 'background_only' || scene.actors?.length > 0
                 const sceneStyle = scene.style || args.style
                 const plateSize = localPlateSize(args.width, args.height, status.runtime)
                 const platePrompt = wantsBackgroundOnly
@@ -1537,7 +1567,12 @@ export const videoRenderTool = {
     }
     for (const track of generatedMusic) {
       const pcm = resamplePcm(track.pcm, track.sampleRate, SAMPLE_RATE)
-      mixClips.push({ pcm: duckPcm(pcm, speechRanges, SAMPLE_RATE), startSec: 0 })
+      const stem = placeAudioStem({
+        pcm, startSec: 0, partStartSec: Number(args._partStartSeconds) || 0,
+        durationSec: spec.durationSec, sampleRate: SAMPLE_RATE, loop: true,
+        fadeIn: 0.35, fadeOut: 1.25, finalPart: !args._totalParts || args._partNumber === args._totalParts,
+      })
+      if (stem) mixClips.push({ ...stem, pcm: duckPcm(stem.pcm, speechRanges, SAMPLE_RATE) })
     }
     for (const track of args.audio_tracks || []) {
       try {
@@ -1545,12 +1580,20 @@ export const videoRenderTool = {
         const response = await fetch(track.data_url)
         if (!response.ok) throw new Error(`Audio track could not be read (${response.status}).`)
         const decoded = await decodeAudioBlob(await response.blob())
-        let pcm = resamplePcm(decoded.pcm, decoded.sampleRate, SAMPLE_RATE)
+        const pcm = resamplePcm(decoded.pcm, decoded.sampleRate, SAMPLE_RATE)
         const rawGain = Number(track.gain)
         const gain = Number.isFinite(rawGain) ? Math.max(0, Math.min(2, rawGain)) : 1
-        pcm = Float32Array.from(pcm, sample => sample * gain)
-        if ((track.role || 'music') === 'music') pcm = duckPcm(pcm, speechRanges, SAMPLE_RATE)
-        mixClips.push({ pcm, startSec: Math.max(0, Number(track.start_seconds) || 0) })
+        const role = ['music', 'ambience', 'dialogue', 'effects'].includes(track.role) ? track.role : 'music'
+        const stem = placeAudioStem({
+          pcm, startSec: track.start_seconds, partStartSec: Number(args._partStartSeconds) || 0,
+          durationSec: spec.durationSec, sampleRate: SAMPLE_RATE, gain,
+          loop: !!track.loop && (role === 'music' || role === 'ambience'),
+          fadeIn: track.fade_in, fadeOut: track.fade_out,
+          finalPart: !args._totalParts || args._partNumber === args._totalParts,
+        })
+        if (!stem) continue
+        if (role === 'music' || role === 'ambience') stem.pcm = duckPcm(stem.pcm, speechRanges, SAMPLE_RATE)
+        mixClips.push(stem)
       } catch (error) {
         warnings.push(`Audio track ${String(track?.name || '').slice(0, 80) || 'unnamed'} could not be mixed (${error?.message || error}).`)
       }

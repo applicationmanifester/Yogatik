@@ -53,7 +53,7 @@ const VIEWS = [
   { id: 'map', label: 'Codebase Map', Icon: MapIcon },
 ]
 
-export function WorkspacePanel({ open, onClose, conversationId, dark = true }) {
+export function WorkspacePanel({ open, onClose, conversationId, dark = true, changesRequest = null, onChangesRequestHandled }) {
   const [view, setView] = useState('explorer')
   const [changesTab, setChangesTab] = useState('git')
   const [width, setWidth] = useState(() => storedWidth(STORAGE_KEY, 300, MAX_W))
@@ -63,6 +63,13 @@ export function WorkspacePanel({ open, onClose, conversationId, dark = true }) {
   const dragRef = useRef(null)
 
   const tree = useWorkspaceTree({ enabled: open, conversationId })
+
+  useEffect(() => {
+    if (changesRequest == null) return
+    setView('scm')
+    setChangesTab('journal')
+    onChangesRequestHandled?.(changesRequest)
+  }, [changesRequest, onChangesRequestHandled])
 
   /* ── resize ───────────────────────────────────────────────────────────── */
   useEffect(() => {
@@ -206,7 +213,7 @@ export function WorkspacePanel({ open, onClose, conversationId, dark = true }) {
             />
           )}
           {view === 'scm' && (
-            <ChangesPanel tab={changesTab} onTab={setChangesTab} root={primaryRoot?.path} />
+            <ChangesPanel tab={changesTab} onTab={setChangesTab} root={primaryRoot?.path} selectionRequest={changesRequest} />
           )}
           {view === 'map' && (
             <CodebaseMapPanel root={primaryRoot?.path} />

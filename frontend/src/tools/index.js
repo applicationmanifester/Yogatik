@@ -589,6 +589,32 @@ const ALL_TOOLS = {
   calibration: calibrationTool,
 }
 
+/**
+ * Read-only / idempotent tool names whose results are safe to cache
+ * for a short TTL. These are network calls or filesystem reads that
+ * return the same value for identical inputs within the TTL window.
+ */
+export const CACHEABLE_TOOL_NAMES = new Set([
+  // --- Filesystem reads (idempotent) ---
+  'fs_list', 'fs_read', 'fs_search', 'fs_find_files', 'fs_file_tree',
+  'fs_exists', 'fs_is_file', 'fs_is_dir', 'fs_file_info',
+  'fs_outline', 'fs_smart_read', 'fs_skim', 'fs_codebase_map',
+  // --- Web / API reads (idempotent within TTL) ---
+  'web_search', 'local_search',
+  'weather', 'whois', 'ip_lookup', 'dictionary', 'thesaurus', 'country_info',
+  'crypto_price', 'dns_lookup', 'timezone', 'cron_next', 'number_base',
+  'hash', 'regex', 'unit_convert',
+  // --- Social / job reads ---
+  'social_search', 'hireco_jobs',
+  // --- Keyless public API reads ---
+  'drug_info', 'chemical_info', 'world_bank', 'nobel_prize', 'iss_location',
+  'tv_shows', 'trivia_quiz', 'postal_lookup', 'nasa_apod', 'itunes_search',
+  'art_institute', 'solar_times', 'activity_suggest', 'jokes',
+  'animal_facts', 'cocktail_recipe', 'meal_recipe', 'federal_register',
+  'nasa_asteroids', 'bible_scripture', 'wikimedia_feed', 'sports_scores',
+  'anime_lookup',
+])
+
 /** Common LLM hallucinated tool names mapped to their canonical Yogatik tool */
 export const TOOL_ALIASES = {
   hireco: 'hireco_jobs',
@@ -1249,10 +1275,12 @@ function toFunctionSchema(name, tool = {}) {
 export const DESKTOP_ONLY_TOOLS = REAL_DESKTOP_ONLY_TOOLS
 
 export function getToolSchemas(disabled = []) {
-  const off = new Set(disabled)
+  const category = typeof disabled === 'string' ? disabled : null
+  const off = new Set(Array.isArray(disabled) ? disabled : [])
+  const inCategory = category ? new Set(TOOL_CATEGORIES[category] || []) : null
   const advertised = new Set()
   const builtin = Object.entries(ALL_TOOLS)
-    .filter(([name]) => !off.has(name))
+    .filter(([name]) => !off.has(name) && (!inCategory || inCategory.has(name)))
     .map(([name, tool]) => toFunctionSchema(name, tool))
     .filter((schema) => {
       const name = schema.function.name
@@ -1285,7 +1313,7 @@ export function getToolSchemas(disabled = []) {
 // tripled. If tools are being dropped mid-task the fix is CORE_TOOL_SCORES —
 // that floor is what keeps fs_*/terminal/browser/delegation in the list when a
 // follow-up carries no keywords — not removing the cap.
-export const MAX_TOOLS_PER_REQUEST = Infinity
+export const MAX_TOOLS_PER_REQUEST = 96
 
 /**
  * Tools that must survive the cap on EVERY turn, whatever the wording.
@@ -1877,7 +1905,7 @@ export async function executeTool(name, args, { signal, ctx, onProgress } = {}) 
       let wrappedExecute = tool.execute.bind(tool)
       wrappedExecute = wrapExecuteWithObservability(wrappedExecute, cleanName)
       wrappedExecute = wrapExecuteWithResilience(wrappedExecute, cleanName)
-      if (tool.cacheable) {
+      if (tool.cacheable || CACHEABLE_TOOL_NAMES.has(cleanName)) {
         wrappedExecute = wrapExecuteWithCache(wrappedExecute, cleanName)
       }
       recordAgentToolUse(ctx?.agentId ?? 'default', cleanName)
@@ -1912,6 +1940,35 @@ export {
   langGraphFlowTool,
   appSettingsTool,
   studioMediaGenTool,
+}
+
+/**
+ * Map of tool category -> array of tool names. Enables selective schema
+ * loading so callers can keep prompt context small by loading only the
+ * tool groups relevant to the current task.
+ */
+export const TOOL_CATEGORIES = {
+  filesystem: [
+    'fs_list', 'fs_read', 'fs_search', 'fs_find_files', 'fs_file_tree',
+    'fs_exists', 'fs_is_file', 'fs_is_dir', 'fs_file_info',
+    'fs_outline', 'fs_smart_read', 'fs_skim', 'fs_codebase_map',
+    'fs_compute_hash', 'fs_write_append',
+  ],
+  web: ['web_search', 'local_search', 'browser_control'],
+  code: ['code_execute', 'js_execute', 'code_review_scan'],
+  media: ['image_generate', 'video_render', 'sticker_generate', 'text_to_audio'],
+  agent: ['spawn_agents', 'crew_orchestrator'],
+  social: ['social_search', 'social_post_generator'],
+  jobs: ['hireco_jobs'],
+  translation: ['translate'],
+  data: ['diff', 'hash', 'number_base', 'cron_next', 'regex', 'unit_convert'],
+}
+
+export const TOOL_CATEGORIES_READ_ONLY = {
+  filesystem: ['fs_list', 'fs_read', 'fs_search', 'fs_find_files', 'fs_file_tree',
+    'fs_exists', 'fs_is_file', 'fs_is_dir', 'fs_file_info',
+    'fs_outline', 'fs_smart_read', 'fs_skim'],
+  web: ['web_search', 'local_search'],
 }
 
 export default ALL_TOOLS

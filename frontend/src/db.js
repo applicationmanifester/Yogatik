@@ -567,6 +567,7 @@ export async function addMessage(conversationId, role, content, toolResults = nu
       telemetry: extra.telemetry || undefined,
       toolsUsed: extra.toolsUsed || undefined,
       trace: extra.trace || undefined,
+      fileChanges: extra.fileChanges || undefined,
       error: extra.error || undefined,
       createdAt: extra.createdAt || Date.now(),
     }

@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '44.0.0'
+export const APP_VERSION = '45.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 44.0.0 — Generalist 30 fps Video & ComfyUI Continuity'
+export const APP_CODENAME = 'Yogatik 45.0.0 — Cross-Platform Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,31 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "45.0.0",
+    "title": "Yogatik 45.0.0: Cross-Platform Release",
+    "date": "December 7, 2026",
+    "codename": "Cross-Platform Release",
+    "isLatest": true,
+    "highlights": [
+      ["Synchronized App Versions", "Align the web app, desktop app, standalone browser, Android, and iOS release metadata at 45.0.0."],
+      ["Updated Platform Downloads", "Point platform download pages at the 45.0.0 release assets once each build is published."]
+    ],
+    "sections": [
+      {
+        "category": "Cross-Platform Release",
+        "items": [
+          { "title": "Version Alignment", "description": "Keep web, desktop, browser, Android, and iOS version metadata in sync." },
+          { "title": "Release Downloads", "description": "Use the matching release tag for desktop, browser, and mobile builds." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "44.0.0",
     "title": "Yogatik 44.0.0: Generalist 30 fps Video & ComfyUI Continuity",
     "date": "December 7, 2026",
     "codename": "Generalist 30 fps Video & ComfyUI Continuity",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["30 fps CFR Continuity Pipeline", "Enforce constant 30 fps timestamps, RIFE/minterpolate frame interpolation, last-frame ComfyUI conditioning, and deterministic seeds across shots."],
       ["Generalist Video Modes", "Create cinematic, documentary, anime, explainer, or source-clip videos from any prose script, screenplay, or storyboard with adaptive GPU/Ken Burns rendering and burnt-in SRT subtitles."],

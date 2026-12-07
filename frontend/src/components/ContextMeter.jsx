@@ -111,7 +111,9 @@ export const ContextMeter = memo(function ContextMeter({
       title={`Estimated Context Window: approximately ${estimatedTokens.toLocaleString()} / ${limit.toLocaleString()} tokens (${percent}% used). ${isStreaming ? `Live request estimate: ${formatTokens(inputTokens)} input · ${formatTokens(liveOutputTokens)} output so far; exact provider usage is reported when the request completes.` : latestUsage ? `Latest completed request: ${formatTokens(latestUsage.promptTokens)} input · ${formatTokens(latestUsage.completionTokens)} output (${latestUsage.usageSource === 'provider' ? `reported by ${latestUsage.usageProvider || latestUsageMessage.provider || 'provider'}` : latestUsage.usageSource === 'partial' ? `provider-reported for ${latestUsage.providerReportedCalls || 0} of ${latestUsage.usageCallCount || 0} model calls; remaining calls estimated` : 'estimated; provider usage was unavailable'}).` : `No completed request usage is saved yet. Current conversation input/output estimates: ${formatTokens(inputTokens)} in / ${formatTokens(outputTokens)} out.`}${handleClick ? ' Click to view context usage & token details.' : ''}`}
       style={{
         display: 'inline-flex',
+        flexWrap: 'wrap',
         alignItems: 'center',
+        rowGap: '2px',
         gap: '6px',
         fontSize: '11px',
         fontWeight: 600,
@@ -122,7 +124,7 @@ export const ContextMeter = memo(function ContextMeter({
         border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
         userSelect: 'none',
         minHeight: '24px',
-        maxWidth: 'min(100%, 620px)',
+        maxWidth: '100%',
         cursor: handleClick ? 'pointer' : 'default',
         transition: 'all 0.15s ease'
       }}

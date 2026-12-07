@@ -1,4 +1,34 @@
 import { bitrateForQuality } from './edit'
+import { getStreamingProfile } from './renderPresets'
+
+// ┄────────────────────────────────────────────────────────────────
+// Bitrate helpers that honour streaming / proxy profiles
+// ┄────────────────────────────────────────────────────────────────
+
+/** Resolve an output bitrate (bps) from a streaming profile key, falling back
+ *  to the legacy bpp curve when no profile is given. */
+export function bitrateForProfile(width, height, fps, profileKey) {
+  if (profileKey) {
+    const profile = getStreamingProfile(profileKey)
+    if (profile) return Math.round(profile.videoBitrateKbps * 1000)
+  }
+  return bitrateFor(width, height, fps)
+}
+
+/** Build the WebCodecs base config, optionally overriding codec via encoder hint.
+ *  When a hardware-oriented hint is passed (e.g. NVENC/QuickSync), we still
+ *  negotiate via WebCodecs but prefer H.264 (widest hardware support). */
+export function buildEncoderBase({ width, height, fps, profileKey, encoderHint }) {
+  const bitrate = bitrateForProfile(width, height, fps, profileKey)
+
+  // Hardware encoders (NVENC/QSV/AMF) generally need H.264/HEVC; prefer H.264.
+  const preferredCodecs =
+    encoderHint && encoderHint !== 'software'
+      ? [...H264_CANDIDATES, ...VP9_CANDIDATES, ...AV1_CANDIDATES]
+      : [...AV1_CANDIDATES, ...VP9_CANDIDATES, ...H264_CANDIDATES]
+
+  return { width, height, framerate: fps, bitrate, preferredCodecs }
+}
 /**
  * Frame encoder.
  *
@@ -159,10 +189,11 @@ function muxerCodecName(codec) {
   return 'avc'
 }
 
-export async function pickCodec(config) {
-  // Try AV1 first (~30% better compression than H.264), then VP9,
-  // then H.264 (widest hardware support).
-  for (const codec of [...AV1_CANDIDATES, ...VP9_CANDIDATES, ...H264_CANDIDATES]) {
+export async function pickCodec(config, preferredCodecs) {
+  const order = preferredCodecs?.length
+    ? preferredCodecs
+    : [...AV1_CANDIDATES, ...VP9_CANDIDATES, ...H264_CANDIDATES]
+  for (const codec of order) {
     try {
       const { supported } = await VideoEncoder.isConfigSupported({ ...config, codec })
       if (supported) return codec
@@ -181,10 +212,10 @@ export async function pickCodec(config) {
  * @param {AbortSignal} [o.signal]
  * @returns {Promise<{blob:Blob, mime:string, encoder:'webcodecs'|'mediarecorder'}>}
  */
-export async function encodeVideo({ canvas, drawFrame, totalFrames, fps, audio, onProgress, signal, quality }) {
+export async function encodeVideo({ canvas, drawFrame, totalFrames, fps, audio, onProgress, signal, quality, profileKey, encoderHint }) {
   if (webCodecsAvailable()) {
     try {
-      return await encodeWithWebCodecs({ canvas, drawFrame, totalFrames, fps, audio, onProgress, signal, quality })
+      return await encodeWithWebCodecs({ canvas, drawFrame, totalFrames, fps, audio, onProgress, signal, quality, profileKey, encoderHint })
     } catch (err) {
       if (signal?.aborted) throw err
       // Hardware encoder refusals are common and recoverable — fall through.
@@ -194,17 +225,14 @@ export async function encodeVideo({ canvas, drawFrame, totalFrames, fps, audio, 
   return encodeWithMediaRecorder({ canvas, drawFrame, totalFrames, fps, audio, onProgress, signal })
 }
 
-async function encodeWithWebCodecs({ canvas, drawFrame, totalFrames, fps, audio, onProgress, signal, quality }) {
+async function encodeWithWebCodecs({ canvas, drawFrame, totalFrames, fps, audio, onProgress, signal, quality, profileKey, encoderHint }) {
   const { Muxer, ArrayBufferTarget } = await loadMuxer()
   const width = canvas.width
   const height = canvas.height
 
-  // A named preset wins when given; otherwise keep the historical bpp curve.
-  const bitrate = quality
-    ? bitrateForQuality(width, height, fps, quality)
-    : bitrateFor(width, height, fps)
-  const base = { width, height, framerate: fps, bitrate }
-  const codec = await pickCodec(base)
+  // Streaming / proxy profile (or legacy bpp curve) sets bitrate & codec preference.
+  const base = buildEncoderBase({ width, height, fps, profileKey, encoderHint })
+  const codec = await pickCodec(base, base.preferredCodecs)
   if (!codec) throw new Error('No supported video encoder configuration (tried AV1, VP9, H.264)')
 
   // Encode narration before creating the muxer so a failed track cannot leave

@@ -943,6 +943,10 @@ export const fsWriteTool = {
         tool: 'fs_write',
         path,
         bytes: res.bytes ?? String(content ?? '').length,
+        created: res.created,
+        added_lines: res.added_lines,
+        removed_lines: res.removed_lines,
+        journal_id: res.journal_id,
         hash: res.hash,
         encoding: res.encoding,
         stale: res.stale || false,
@@ -1021,6 +1025,9 @@ export const fsEditTool = {
         tool: 'fs_edit',
         path,
         replaced: res.replaced ?? 1,
+        added_lines: res.added_lines,
+        removed_lines: res.removed_lines,
+        journal_id: res.journal_id,
         hash: res.hash,
         stale: res.stale || false,
         warning: res.warning || undefined,
@@ -1101,6 +1108,10 @@ export const fsWriteAppendTool = {
         path,
         appended_bytes: res?.appended_bytes,
         total_bytes: res?.total_bytes,
+        created: res?.created,
+        added_lines: res?.added_lines,
+        removed_lines: res?.removed_lines,
+        journal_id: res?.journal_id,
         hash: res?.hash,
         message: `Appended ${res?.appended_bytes || 0} bytes to ${path}`,
       })
@@ -1233,6 +1244,8 @@ export const fsAtomicWriteTool = {
         tool: 'fs_atomic_write',
         path,
         bytes: res?.bytes,
+        created: res?.created,
+        journal_id: res?.journal_id,
         hash: res?.hash,
         verified: true,
         message: `Atomically verified and committed ${path} (${res?.bytes || 0} bytes)`,
@@ -1495,6 +1508,9 @@ export const fsReplaceContentTool = {
         path,
         replaced: replaced > 0,
         replacements: replaced,
+        added_lines: r?.added_lines,
+        removed_lines: r?.removed_lines,
+        journal_id: r?.journal_id,
         hash: r?.hash,
         message: `Successfully modified ${path} (${replaced} replacement${replaced === 1 ? '' : 's'})`,
       })
@@ -1552,6 +1568,9 @@ export const fsMultiReplaceTool = {
         path,
         appliedChunks: appliedCount,
         replacements: r?.replaced ?? appliedCount,
+        added_lines: r?.added_lines,
+        removed_lines: r?.removed_lines,
+        journal_id: r?.journal_id,
         hash: r?.hash,
         message: `Successfully applied ${appliedCount} edits to ${path}`,
       })
@@ -1618,6 +1637,9 @@ export const fsBatchReplaceTool = {
             path: filePath,
             success: true,
             replaced: editRes.replaced ?? 1,
+            added_lines: editRes.added_lines,
+            removed_lines: editRes.removed_lines,
+            journal_id: editRes.journal_id,
             syntax_warning: editRes.warning,
           })
         } else {
@@ -1729,6 +1751,10 @@ export const fsBatchWriteTool = {
           written.push({
             path: filePath,
             bytes: (r && typeof r === 'object' ? r.bytes : null) ?? String(content).length,
+            created: r?.created,
+            added_lines: r?.added_lines,
+            removed_lines: r?.removed_lines,
+            journal_id: r?.journal_id,
             hash: r?.hash,
           })
         } catch (e) {

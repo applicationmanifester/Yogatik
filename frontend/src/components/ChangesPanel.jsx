@@ -207,22 +207,26 @@ function GitView() {
             {status.behind > 0 && <>↓{status.behind}</>}{status.ahead > 0 && <>↑{status.ahead}</>}
           </span>
         )}
-        {status.stashes > 0 && <span className="ws-muted" title="Stashes">⚑{status.stashes}</span>}
-        <span className="ws-muted">{status.summary.total} changed</span>
+        {status.stashes > 0 && <span className="ws-muted ws-no-shrink" title="Stashes">⚑{status.stashes}</span>}
+        <span className="ws-changed-pill" title={`${status.summary.total} changed file${status.summary.total === 1 ? '' : 's'}`}>
+          {status.summary.total} changed
+        </span>
 
         <span className="ws-spacer" />
-        <button className="icon-btn" title="Fetch from remote" aria-label="Fetch" disabled={busy}
-          onClick={() => act('fetch')}><Download size={13} /></button>
-        <button className="icon-btn" title="Pull (fast-forward only)" aria-label="Pull" disabled={busy}
-          onClick={() => act('pull')}><ArrowDown size={13} /></button>
-        <button className="icon-btn" title={status.upstream ? 'Push' : 'Push and set upstream'}
-          aria-label="Push" disabled={busy}
-          onClick={() => act(status.upstream ? 'push' : 'push_upstream')}><ArrowUp size={13} /></button>
-        <button className="icon-btn" title="Stash all changes" aria-label="Stash" disabled={busy || !status.summary.total}
-          onClick={() => act('stash_push')}><Archive size={13} /></button>
-        <button className="icon-btn" title="Pop the latest stash" aria-label="Pop stash" disabled={busy || !status.stashes}
-          onClick={() => act('stash_pop')}><ArchiveRestore size={13} /></button>
-        <button className="icon-btn" title="Refresh" aria-label="Refresh git status" onClick={load}><RefreshCw size={13} /></button>
+        <div className="ws-toolbar-actions">
+          <button className="icon-btn" title="Fetch from remote" aria-label="Fetch" disabled={busy}
+            onClick={() => act('fetch')}><Download size={13} /></button>
+          <button className="icon-btn" title="Pull (fast-forward only)" aria-label="Pull" disabled={busy}
+            onClick={() => act('pull')}><ArrowDown size={13} /></button>
+          <button className="icon-btn" title={status.upstream ? 'Push' : 'Push and set upstream'}
+            aria-label="Push" disabled={busy}
+            onClick={() => act(status.upstream ? 'push' : 'push_upstream')}><ArrowUp size={13} /></button>
+          <button className="icon-btn" title="Stash all changes" aria-label="Stash" disabled={busy || !status.summary.total}
+            onClick={() => act('stash_push')}><Archive size={13} /></button>
+          <button className="icon-btn" title="Pop the latest stash" aria-label="Pop stash" disabled={busy || !status.stashes}
+            onClick={() => act('stash_pop')}><ArchiveRestore size={13} /></button>
+          <button className="icon-btn" title="Refresh" aria-label="Refresh git status" onClick={load}><RefreshCw size={13} /></button>
+        </div>
       </div>
 
       {/* Offering "commit" in the middle of an unresolved rebase is offering
@@ -333,10 +337,12 @@ function GitView() {
         <div className="ws-log">
           <div className="ws-group-head"><History size={11} /> Recent commits</div>
           {log.map(c => (
-            <div className="ws-log-row" key={c.hash} title={c.hash}>
-              <code>{String(c.hash).slice(0, 7)}</code>
-              <span className="ws-change-name">{c.subject}</span>
-              <span className="ws-muted">{c.author} · {c.date}</span>
+            <div className="ws-log-row" key={c.hash} title={`${c.hash} — ${c.subject}`}>
+              <div className="ws-log-main">
+                <code>{String(c.hash).slice(0, 7)}</code>
+                <span className="ws-log-subject">{c.subject}</span>
+              </div>
+              <div className="ws-log-meta">{c.author} · {c.date}</div>
             </div>
           ))}
         </div>
@@ -347,7 +353,7 @@ function GitView() {
 
 /* ──────────────────────────────── journal ──────────────────────────────── */
 
-function JournalView({ root }) {
+function JournalView({ root, selectionRequest = null }) {
   const [entries, setEntries] = useState([])
   const [loading, setLoading] = useState(true)
   const [sel, setSel] = useState(null)
@@ -381,6 +387,13 @@ function JournalView({ root }) {
           : null,
     })
   }, [])
+
+  useEffect(() => {
+    const ids = new Set(selectionRequest?.journalIds || [])
+    if (!ids.size || !entries.length) return
+    const entry = entries.find(row => ids.has(row.id))
+    if (entry) open(entry)
+  }, [entries, selectionRequest, open])
 
   const restore = useCallback(async (entry) => {
     setBusy(true)
@@ -749,7 +762,7 @@ function WorktreesView({ root }) {
 
 /* ──────────────────────────────── wrapper ──────────────────────────────── */
 
-export function ChangesPanel({ tab = 'git', onTab, root = null }) {
+export function ChangesPanel({ tab = 'git', onTab, root = null, selectionRequest = null }) {
   return (
     <div className="ws-view">
       <div className="ws-tabs" role="tablist">
@@ -766,7 +779,7 @@ export function ChangesPanel({ tab = 'git', onTab, root = null }) {
           <Layers size={12} /> Worktrees
         </button>
       </div>
-      {tab === 'git' ? <GitView /> : tab === 'journal' ? <JournalView root={root} /> : tab === 'checkpoints' ? <CheckpointsView /> : <WorktreesView root={root} />}
+      {tab === 'git' ? <GitView /> : tab === 'journal' ? <JournalView root={root} selectionRequest={selectionRequest} /> : tab === 'checkpoints' ? <CheckpointsView /> : <WorktreesView root={root} />}
     </div>
   )
 }

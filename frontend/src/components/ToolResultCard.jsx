@@ -13,6 +13,7 @@ import { getMedia } from '../db'
 import { diagnoseError, logError } from '../errorLog'
 import { sanitizeSvg } from '../sanitize'
 import { listSnapshots, rollbackSnapshot } from '../workspaceTimeMachine'
+import { ChartRenderer, DiagramRenderer, DataTableRenderer, MathRenderer } from './visualization'
 import { fsWriteTool } from '../tools/localFs'
 import { TradeConfirmationCard } from './TradeConfirmationCard'
 
@@ -2145,6 +2146,67 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
         </div>
       )
     }
+  }
+
+  // Visualization tool results — charts, diagrams, data tables, math
+  if (tool === 'chart' || tool === 'generate_chart' || tool === 'create_chart') {
+    const data = result?.data ?? result?.rows ?? result?.dataset
+    const chartType = result?.chart_type ?? result?.type ?? 'line'
+    const xField = result?.x_field ?? result?.xField
+    const yField = result?.y_field ?? result?.yField
+    const seriesField = result?.series_field ?? result?.seriesField
+    const title = result?.title ?? result?.name ?? 'Chart'
+    if (Array.isArray(data) && data.length > 0) {
+      return (
+        <div className="tool-result-card">
+          <div className="tool-result-header"><Activity size={14} /> Chart: {title}</div>
+          <ChartRenderer data={data} chartType={chartType} xField={xField} yField={yField} seriesField={seriesField} title={title} />
+        </div>
+      )
+    }
+    return <div className="tool-result-card"><div className="tool-result-header"><AlertTriangle size={14} /> Chart: {title}</div><div className="code-output">No chart data available</div></div>
+  }
+
+  if (tool === 'diagram' || tool === 'mermaid' || tool === 'generate_diagram' || tool === 'render_diagram') {
+    const code = result?.code ?? result?.mermaid ?? result?.diagram ?? result?.svg ?? ''
+    const theme = result?.theme ?? 'default'
+    if (code) {
+      return (
+        <div className="tool-result-card">
+          <div className="tool-result-header"><GitCompare size={14} /> Diagram</div>
+          <DiagramRenderer code={code} theme={theme} />
+        </div>
+      )
+    }
+    return <div className="tool-result-card"><div className="tool-result-header"><AlertTriangle size={14} /> Diagram</div><div className="code-output">No diagram code available</div></div>
+  }
+
+  if (tool === 'csv' || tool === 'data_table' || tool === 'render_table' || tool === 'table') {
+    const data = result?.data ?? result?.rows ?? result?.dataset ?? result?.records
+    const title = result?.title ?? result?.name ?? 'Data Table'
+    if (Array.isArray(data) && data.length > 0) {
+      return (
+        <div className="tool-result-card">
+          <div className="tool-result-header"><FileText size={14} /> Data Table: {title}</div>
+          <DataTableRenderer data={data} title={title} />
+        </div>
+      )
+    }
+    return <div className="tool-result-card"><div className="tool-result-header"><AlertTriangle size={14} /> Data Table: {title}</div><div className="code-output">No table data available</div></div>
+  }
+
+  if (tool === 'math' || tool === 'latex' || tool === 'katex' || tool === 'render_math') {
+    const expression = result?.expression ?? result?.latex ?? result?.math ?? result?.formula ?? ''
+    const inline = result?.inline ?? false
+    if (expression) {
+      return (
+        <div className="tool-result-card">
+          <div className="tool-result-header"><Calculator size={14} /> Math Expression</div>
+          <div style={{ padding: '12px' }}><MathRenderer expression={expression} inline={inline} /></div>
+        </div>
+      )
+    }
+    return <div className="tool-result-card"><div className="tool-result-header"><AlertTriangle size={14} /> Math Expression</div><div className="code-output">No math expression available</div></div>
   }
 
   // Generic fallback for other tools

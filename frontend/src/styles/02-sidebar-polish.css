@@ -153,12 +153,15 @@
 .message-error-text { flex: 1; min-width: 0; }
 
 /* ── Scroll to latest ── */
-.messages { position: relative; }
+.messages { position: relative; padding-bottom: 24px; }
 .scroll-bottom {
-  position: sticky; bottom: 12px; left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 5px;
-  padding: 6px 14px; border-radius: 999px; cursor: pointer; font-size: 12px;
-  background: var(--bg-secondary, #1a1a1a); color: var(--text-primary, #eee);
+  position: sticky; bottom: 10px; align-self: flex-end; margin-left: auto; margin-right: 4px;
+  z-index: 6;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 11px; border-radius: 999px; cursor: pointer; font-size: 11.5px; font-weight: 500;
+  background: color-mix(in srgb, var(--bg-secondary, #1a1a1a) 90%, transparent);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  color: var(--text-primary, #eee);
   border: 1px solid var(--border, #333); box-shadow: 0 4px 14px rgba(0,0,0,.35);
 }
 .scroll-bottom:hover { border-color: var(--accent, #ff6b35); }

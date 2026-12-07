@@ -16,6 +16,52 @@ const { spawn, exec } = require('child_process')
 const fs = require('fs')
 
 const { registerFsBridge, initJournal, snapshot: fsSnapshot } = require('./fsBridge.cjs')
+const { writeFileAtomic } = require('./fsCore.cjs')
+
+// ── Register scoped filesystem IPC (Tauri-style underscore commands) ──
+// fsBridge.cjs is imported above but was never invoked; register now so the
+// preload's __TAURI__.core.invoke('fs_write', ...) actually reaches disk.
+registerFsBridge()
+
+// ── Register optional daemon IPC handlers ───────────────────────────────
+// Lazy-loads ComfyUI, Music, and TTS daemon modules and registers their
+// ipcMain.handle channels. Uses a getWindow callback so handlers work
+// even before mainWindow is created.
+function registerDaemonIpc() {
+  const comfyReg = getComfyReg()
+  if (comfyReg && typeof comfyReg.registerComfyIpc === 'function') {
+    comfyReg.registerComfyIpc(() => mainWindow)
+  }
+  const musicReg = getMusicReg()
+  if (musicReg && typeof musicReg.registerMusicIpc === 'function') {
+    musicReg.registerMusicIpc(() => mainWindow)
+  }
+  const ttsReg = getTtsReg()
+  if (ttsReg && typeof ttsReg.registerTtsIpc === 'function') {
+    ttsReg.registerTtsIpc(() => mainWindow)
+  }
+}
+registerDaemonIpc()
+
+// ── Colon-notation IPC handlers for yogatikIpc.invoke(channel, payload) ──
+// These mirror the same underlying fs_* operations but accept the renderer
+// payload shape { path, content } etc. from ipcBridge.cjs.
+ipcMain.handle('fs:writeFile', async (_event, { path: relPath, content }) => {
+  if (!relPath || typeof relPath !== 'string') throw new Error('fs:writeFile requires path')
+  return writeFileAtomic(relPath, content ?? '')
+})
+
+ipcMain.handle('fs:readFile', async (_event, { path: relPath }) => {
+  if (!relPath || typeof relPath !== 'string') throw new Error('fs:readFile requires path')
+  const { readFileSmart } = require('./fsCore.cjs')
+  return readFileSmart(relPath)
+})
+
+ipcMain.handle('fs:listDir', async (_event, { dir }) => {
+  if (!dir || typeof dir !== 'string') throw new Error('fs:listDir requires dir')
+  const { listDir } = require('./fsIndex.cjs')
+  return listDir(dir)
+})
 
 // ── IPC batching for high-frequency renderer events ──
 const ipcBatchQueue = new Map()
@@ -366,6 +412,9 @@ function createWindow() {
   mainWindow.on('closed', () => {
     mainWindow = null
   })
+
+  // ── Register ComfyUI IPC handlers ──
+  try { getComfyReg().registerComfyIpc(mainWindow) } catch {}
 
   // The native menu has no chat context, so it shows the global default folder.
   buildMenu(mainWindow, {

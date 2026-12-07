@@ -1021,6 +1021,7 @@ export async function saveMessage(conversationId, msg) {
       telemetry: msg.telemetry || undefined,
       toolsUsed: msg.toolsUsed || undefined,
       trace: msg.trace || undefined,
+      fileChanges: msg.fileChanges || undefined,
       error: msg.error || undefined,
       createdAt: msg.createdAt || undefined,
     }

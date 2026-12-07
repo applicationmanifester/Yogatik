@@ -8,7 +8,7 @@ import { sanitizeHtmlSync, createSafeMarkdownComponents } from '../utils/sanitiz
 import {
   Volume2, Wrench, Copy, Check, RefreshCw, Pencil, AlertTriangle,
   FileDown, FileText, Download, Zap, Key, Settings, HelpCircle,
-  ChevronDown, ChevronUp, ShieldAlert, Cpu, Play, Info
+  ChevronDown, ChevronUp, ShieldAlert, Cpu, Play, Info, FileDiff, Undo2
 } from 'lucide-react'
 import { CodeBlock } from './CodeBlock'
 import { exportPptx } from '../tools/independentTools'
@@ -23,6 +23,7 @@ import { CitationHoverCard } from './CitationHoverCard'
 import { CitationsStrip } from './CitationsStrip'
 import { buildSourcesStrip } from '../citations'
 import { summariseToolResults } from '../toolSummary'
+import { revertJournalEntry } from '../tools/localFs'
 
 /**
  * "Why did I say this" — a plain-language summary of what shaped the reply
@@ -47,6 +48,85 @@ function relativeTime(ts) {
   if (s < 3600) return `${Math.floor(s / 60)}m ago`
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`
   return new Date(ts).toLocaleDateString()
+}
+
+function EditedFilesCard({ changes, onViewChanges }) {
+  const [undoing, setUndoing] = useState(false)
+  const [undone, setUndone] = useState(false)
+  const [undoFailed, setUndoFailed] = useState(false)
+  const [undoError, setUndoError] = useState('')
+  if (!Array.isArray(changes) || !changes.length) return null
+
+  const journalIds = changes.flatMap(change => change.journalIds || []).filter(id => id != null)
+  const canUndo = changes.every(change => Array.isArray(change.journalIds) && change.journalIds.length > 0)
+  const hasCounts = changes.every(change => Number.isFinite(change.addedLines) && Number.isFinite(change.removedLines))
+  const added = hasCounts ? changes.reduce((sum, change) => sum + change.addedLines, 0) : null
+  const removed = hasCounts ? changes.reduce((sum, change) => sum + change.removedLines, 0) : null
+  const formatPath = path => String(path).replace(/\\/g, '/').split('/').filter(Boolean).slice(-5).join('/') || path
+
+  const undoChanges = async () => {
+    if (undoing || undone || undoFailed || !journalIds.length) return
+    setUndoing(true)
+    setUndoError('')
+    // Restore newest snapshots first so multiple writes to one file unwind to
+    // the state from before this assistant turn.
+    for (let i = journalIds.length - 1; i >= 0; i--) {
+      const result = await revertJournalEntry(journalIds[i])
+      if (!result?.success) {
+        setUndoError(result?.error || 'Could not undo all file edits. Open View changes to restore them individually.')
+        setUndoFailed(true)
+        setUndoing(false)
+        return
+      }
+    }
+    for (const change of changes) {
+      window.dispatchEvent(new CustomEvent('yogatik:fs-mutated', { detail: { path: change.path } }))
+    }
+    setUndone(true)
+    setUndoing(false)
+  }
+
+  return (
+    <section className="edited-files-card" aria-label="Files edited in this reply">
+      <div className="edited-files-head">
+        <div className="edited-files-heading">
+          <FileDiff size={16} aria-hidden="true" />
+          <strong>{undone ? 'Undid file changes' : `Edited ${changes.length} file${changes.length === 1 ? '' : 's'}`}</strong>
+          {!undone && hasCounts && (
+            <span className="edited-files-totals" aria-label={`${added} lines added, ${removed} removed`}>
+              <span className="edited-lines-added">+{added}</span>
+              <span className="edited-lines-removed">−{removed}</span>
+            </span>
+          )}
+        </div>
+        <div className="edited-files-actions">
+          {canUndo && (
+            <button type="button" className="edited-files-action undo" onClick={undoChanges} disabled={undoing || undone || undoFailed}>
+              <Undo2 size={14} /> {undoing ? 'Undoing…' : undone ? 'Undone' : undoFailed ? 'Undo failed' : 'Undo'}
+            </button>
+          )}
+          {onViewChanges && (
+            <button type="button" className="edited-files-action view" onClick={() => onViewChanges(changes)}>
+              View changes
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="edited-files-list">
+        {changes.map((change, index) => (
+          <div className="edited-file-row" key={`${change.path}-${index}`} title={change.path}>
+            <span className="edited-file-path">{formatPath(change.path)}</span>
+            <span className="edited-file-stats">
+              {undone ? 'Undone' : Number.isFinite(change.addedLines) && Number.isFinite(change.removedLines)
+                ? <><span className="edited-lines-added">+{change.addedLines}</span><span className="edited-lines-removed">−{change.removedLines}</span></>
+                : change.operation || 'Updated'}
+            </span>
+          </div>
+        ))}
+      </div>
+      {undoError && <div className="edited-files-error" role="alert">{undoError}</div>}
+    </section>
+  )
 }
 
 async function triggerDownload(text, format = 'docx', defaultTitle = 'Document') {
@@ -279,6 +359,7 @@ function areMessageBubblePropsEqual(prev, next) {
     if (prev.msg?.error !== next.msg?.error) return false
     if (prev.msg?.checkpoint !== next.msg?.checkpoint) return false
     if (prev.msg?.reasoning !== next.msg?.reasoning) return false
+    if (prev.msg?.fileChanges !== next.msg?.fileChanges) return false
     if (prev.msg?.id !== next.msg?.id) return false
     if (prev.msg?.role !== next.msg?.role) return false
     if (prev.msg?.timestamp !== next.msg?.timestamp) return false
@@ -289,11 +370,12 @@ function areMessageBubblePropsEqual(prev, next) {
   if (Boolean(prev.onRetry) !== Boolean(next.onRetry)) return false
   if (Boolean(prev.onResume) !== Boolean(next.onResume)) return false
   if (Boolean(prev.onLoadLocalModel) !== Boolean(next.onLoadLocalModel)) return false
+  if (Boolean(prev.onViewChanges) !== Boolean(next.onViewChanges)) return false
   return true
 }
 
 const MessageBubble = React.memo(function MessageBubble({
-   msg, onTTS, onOpenArtifact, onRegenerate, onContinue, onEdit, onRetry, onResume, onOpenSettings, onAutoPick, onLoadLocalModel, showToolCards = true,
+   msg, onTTS, onOpenArtifact, onRegenerate, onContinue, onEdit, onRetry, onResume, onOpenSettings, onAutoPick, onLoadLocalModel, onViewChanges, showToolCards = true,
 }) {
    const [copied, setCopied] = useState(false)
    const [showExportMenu, setShowExportMenu] = useState(false)
@@ -401,6 +483,9 @@ const MessageBubble = React.memo(function MessageBubble({
             <div className="message-partial-label">⚡ Partial response (stopped early):</div>
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
           </div>
+        )}
+        {msg.fileChanges?.length > 0 && (
+          <EditedFilesCard changes={msg.fileChanges} onViewChanges={onViewChanges} />
         )}
         <div className="message-error-card">
           <div className="message-error-header">
@@ -616,6 +701,10 @@ const MessageBubble = React.memo(function MessageBubble({
           )}
         </span>
       </div>
+
+      {msg.role === 'assistant' && msg.fileChanges?.length > 0 && (
+        <EditedFilesCard changes={msg.fileChanges} onViewChanges={onViewChanges} />
+      )}
 
       {showToolCards && msg.toolResults && Object.keys(msg.toolResults).length > 0 && (
         <div className="tool-results">

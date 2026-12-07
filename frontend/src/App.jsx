@@ -56,8 +56,13 @@ import { openDocumentPip, closeDocumentPip, isDocumentPipSupported, getPipMount 
 import { getErrorLog, clearErrorLog, getDiagnosticsReport, diagnoseError, logWatchdogEvent } from './errorLog'
 import { assessResponse, isRetryableError, retryDelay, continuationPrompt, regenerationPrompt } from './responseWatchdog'
 import { isDbClosedError } from './db'
-import { resolveFeatures, isEnabled } from './features'
+import { resolveFeatures, isEnabled } from './features.jsx'
 import { registerPrefsApplier } from './prefsSync'
+// New chat UI components
+import { FeaturePanel } from './features'
+import { injectCSPMeta, buildCSP, sanitise } from './security'
+import { useThemeStore } from './themeStore'
+import { useLiveSessionStore } from './liveSessionStore'
 import { setLocalVLMConsent } from './vision/localVLM'
 import { setSegmentConsent } from './vision/sam'
 import { setDetectorConsent } from './vision/detect'
@@ -178,6 +183,70 @@ const CostTrackingModal = safeLazy(() => import('./components/CostTrackingPanel'
 
 
 // ─── Main App ───
+function fileChangeRecords(toolName, args = {}, result = {}) {
+  const hasPartialBatchWrites = toolName === 'fs_batch_write' && Array.isArray(result?.written)
+  if ((result?.success === false && !hasPartialBatchWrites) || (result?.error && !hasPartialBatchWrites) || result?.dry_run || args?.dry_run || args?.dryRun) return []
+
+  const make = (path, operation, added, removed, journalId) => {
+    if (typeof path !== 'string' || !path.trim()) return null
+    if (operation !== 'Created' && added === 0 && removed === 0) return null
+    return {
+      path: path.trim(),
+      operation,
+      addedLines: Number.isFinite(added) ? Math.max(0, added) : null,
+      removedLines: Number.isFinite(removed) ? Math.max(0, removed) : null,
+      journalIds: journalId != null ? [journalId] : [],
+    }
+  }
+
+  if (toolName === 'fs_batch_replace') {
+    const rows = Array.isArray(result.results) ? result.results : []
+    return rows.filter(row => row?.success !== false && !row?.error).map(row => make(
+      row.path,
+      'Edited',
+      row.added_lines,
+      row.removed_lines,
+      row.journal_id,
+    )).filter(Boolean)
+  }
+
+  if (toolName === 'fs_batch_write') {
+    const rows = Array.isArray(result.written) ? result.written : []
+    return rows.map(row => make(row.path, row.created ? 'Created' : 'Updated', row.added_lines, row.removed_lines, row.journal_id)).filter(Boolean)
+  }
+
+  const path = result.path || args.path || args.file || args.filepath || args.target_file
+  if (!path) return []
+  const operation = ['fs_write', 'fs_write_append', 'fs_atomic_write'].includes(toolName) && result.created ? 'Created'
+    : toolName === 'fs_write' || toolName === 'fs_write_append' || toolName === 'fs_atomic_write' ? 'Updated'
+      : 'Edited'
+  const record = make(path, operation, result.added_lines, result.removed_lines, result.journal_id)
+  return record ? [record] : []
+}
+
+function mergeFileChangeRecords(current = [], incoming = []) {
+  const rows = [...current]
+  const index = new Map(rows.map((row, i) => [row.path.replace(/\\/g, '/'), i]))
+  for (const change of incoming) {
+    const key = change.path.replace(/\\/g, '/')
+    const existingIndex = index.get(key)
+    if (existingIndex == null) {
+      index.set(key, rows.length)
+      rows.push(change)
+      continue
+    }
+    const existing = rows[existingIndex]
+    rows[existingIndex] = {
+      ...existing,
+      operation: existing.operation === 'Created' ? 'Created' : change.operation,
+      addedLines: Number.isFinite(existing.addedLines) && Number.isFinite(change.addedLines) ? existing.addedLines + change.addedLines : null,
+      removedLines: Number.isFinite(existing.removedLines) && Number.isFinite(change.removedLines) ? existing.removedLines + change.removedLines : null,
+      journalIds: [...(existing.journalIds || []), ...(change.journalIds || [])],
+    }
+  }
+  return rows
+}
+
 export default function App() {
   const [conversations, setConversations] = useState([{
     clientId: `c_def_${Date.now()}`,
@@ -247,8 +316,15 @@ export default function App() {
     } catch {}
     setTheme(newTheme)
   }, [])
+
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth > 768)
   const [provider, setProviderState] = useState('local')
+
+  // ─── CSP injection on mount (security hardening) ───
+  useEffect(() => {
+    const isDev = import.meta.env.DEV
+    injectCSPMeta(buildCSP(isDev))
+  }, [])
   const [model, setModel] = useState('')
   const [webSearch, setWebSearchState] = useState(true)
   const [tools, setToolsEnabledState] = useState(true)
@@ -394,6 +470,7 @@ export default function App() {
   // open — you are meant to chat and watch files at the same time. It IS in
   // browserOccluded, because it occupies the same pixels as the docked browser.
   const [showWorkspace, setShowWorkspace] = useState(false)
+  const [workspaceChangesRequest, setWorkspaceChangesRequest] = useState(null)
   // These will be moved to centralized modal state
   const [showShortcutsModal, setShowShortcutsModal] = useState(false)
   const [showCitationGraph, setShowCitationGraph] = useState(false)
@@ -2571,6 +2648,7 @@ export default function App() {
     toolResults: m.toolResults || undefined,
     toolsUsed: m.toolsUsed || undefined,
     trace: m.trace || undefined,
+    fileChanges: m.fileChanges || undefined,
     provider: m.provider || undefined,
     model: m.model || undefined,
     createdAt: m.createdAt,
@@ -4150,6 +4228,7 @@ export default function App() {
           sources,
           toolResults: { ...runData.results },
           toolsUsed: [...runData.used],
+          fileChanges: [...(runData.fileChanges || [])],
           trace: finalTrace.length ? [...finalTrace] : undefined,
           provider: meta?.provider || useProvider,
           model: meta?.model || useModel || (useProvider === 'local' ? DEFAULT_LOCAL_MODEL : undefined),
@@ -4246,6 +4325,7 @@ export default function App() {
           checkpoint: cp,
           toolResults: { ...runData.results },
           toolsUsed: [...runData.used],
+          fileChanges: [...(runData.fileChanges || [])],
           trace: activeTrace.length ? [...activeTrace] : undefined,
         }
         if (convId) saveMessage(convId, errObj).catch(() => {})
@@ -4305,6 +4385,16 @@ export default function App() {
             }
           }
         }
+        const trace = traceMapRef.current[targetClientId] || []
+        const idx = [...trace].reverse().findIndex(s => s.tool === toolName && s.status === 'running')
+        const step = idx === -1 ? null : trace[trace.length - 1 - idx]
+        const changes = fileChangeRecords(toolName, step?.args || {}, toolResult)
+        if (changes.length) {
+          runData.fileChanges = mergeFileChangeRecords(runData.fileChanges || [], changes)
+          for (const change of changes) {
+            window.dispatchEvent(new CustomEvent('yogatik:fs-mutated', { detail: { path: change.path } }))
+          }
+        }
         runData.results[toolName] = toolResult
         toolRunMapRef.current[targetClientId] = runData
         setPendingToolResultsMap(prev => ({ ...prev, [targetClientId]: { ...(prev[targetClientId] || {}), [toolName]: toolResult } }))
@@ -4313,9 +4403,6 @@ export default function App() {
           if (toolResult.mode === 'panel') setBrowserPanel({ url: toolResult.url || '' })
           else if (toolResult.mode === 'window') setBrowserPanel(null)
         }
-        const trace = traceMapRef.current[targetClientId] || []
-        const idx = [...trace].reverse().findIndex(s => s.tool === toolName && s.status === 'running')
-        const step = idx === -1 ? null : trace[trace.length - 1 - idx]
         const searchNote = toolName === 'web_search' && toolResult?.results?.length === 0
           ? 'Search returned no results'
           : toolName === 'deep_research' && toolResult?.pages?.length === 0
@@ -5253,7 +5340,7 @@ export default function App() {
       { id: 'video-studio', group: 'Tools', label: '✂️ Video Studio & Precision Trimmer (VLC, WebCodecs, Audio Extract)', hint: 'Play & Edit Videos', run: () => handleOpenVideoStudio() },
       { id: 'file-editor', group: 'Tools', label: '📝 Create or edit a file in the workspace', hint: isDesktop() ? 'Workspace' : 'Desktop app', run: () => setShowFileEditor(true) },
       { id: 'workspace', group: 'View', label: '🗂️ File explorer & changes', hint: isDesktop() ? 'Ctrl+B' : 'Desktop app', run: () => setShowWorkspace(v => !v) },
-      { id: 'workspace-scm', group: 'View', label: '🔀 Review the agent’s file changes', hint: isDesktop() ? 'Source control' : 'Desktop app', run: () => setShowWorkspace(true) },
+      { id: 'workspace-scm', group: 'View', label: '🔀 Review the agent’s file changes', hint: isDesktop() ? 'Source control' : 'Desktop app', run: () => { setWorkspaceChangesRequest(value => ({ token: (value?.token ?? 0) + 1, journalIds: [] })); setShowWorkspace(true) } },
       { id: 'scheduler', group: 'Tools', label: '⏰ Scheduled tasks (cron jobs)', hint: 'Manage & cancel', run: () => setShowScheduler(true) },
       { id: 'sub-agents', group: 'Tools', label: '🧩 Sub-agent runner', hint: 'Isolated agents', run: () => setShowSubAgents(true) },
       ...(isDesktop() ? [
@@ -6255,6 +6342,8 @@ export default function App() {
             onClose={() => setShowWorkspace(false)}
             conversationId={scopeId}
             dark={theme !== 'light'}
+            changesRequest={workspaceChangesRequest}
+            onChangesRequestHandled={request => setWorkspaceChangesRequest(current => current?.token === request?.token ? null : current)}
           />
         </React.Suspense>
       )}
@@ -6266,7 +6355,7 @@ export default function App() {
               chat title AND the hamburger that is the only way to open the
               sidebar — collapsed to 0px, present and focusable but invisible.
               88px is a floor the h1 still ellipsizes inside. */}
-          <div className="chat-header-title" style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 88, flex: 1, overflow: 'hidden' }}>
+          <div className="chat-header-title">
             {!sidebarOpen && <button className="icon-btn sidebar-toggle" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar"><Menu size={18} /></button>}
             <span
               style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer', flexShrink: 0 }}
@@ -6276,7 +6365,7 @@ export default function App() {
             >
               <YogatikLogo size={20} />
             </span>
-            <h1 style={{ margin: 0, fontSize: 15, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '420px' }}>
+            <h1 className="chat-title-text">
               {conv?.title || 'New Chat'}
             </h1>
           </div>
@@ -6957,7 +7046,12 @@ export default function App() {
                     onResume={m.error && m.checkpoint && !isStreamingHere ? () => resumeTurn(m) : undefined}
                     onOpenSettings={handleOpenSettings}
                     onAutoPick={handleAutoPick}
-                    onLoadLocalModel={handleLoadLocalModel} />
+                    onLoadLocalModel={handleLoadLocalModel}
+                    onViewChanges={changes => {
+                      const journalIds = (changes || []).flatMap(change => change.journalIds || [])
+                      setWorkspaceChangesRequest(value => ({ token: (value?.token ?? 0) + 1, journalIds }))
+                      setShowWorkspace(true)
+                    }} />
                   )
                 })
               })()}
@@ -8640,6 +8734,8 @@ export default function App() {
           />
         </React.Suspense>
       )}
+
+      <FeaturePanel />
     </div>
     </SafeBranch>
   )

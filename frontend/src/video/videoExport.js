@@ -4,6 +4,7 @@
  * - Capture full-resolution still frame as PNG
  * - Record/render trimmed segment as MP4/WebM using MediaRecorder or WebCodecs
  */
+import { getStreamingProfile } from './renderPresets'
 
 export function formatTime(sec) {
   if (sec == null || isNaN(sec)) return '00:00.00'
@@ -228,9 +229,18 @@ export async function renderTrimmedClip({
   textOverlay = null,
   onProgress,
   signal,
+  profileKey = null,     // streaming / proxy profile key
+  encoderHint = null,    // hardware encoder family hint
 }) {
   if (!videoEl) throw new Error('Video element required')
   const duration = Math.max(0.1, endSec - startSec)
+
+  // Resolve bitrate from streaming/proxy profile (defaults to 8 Mbps).
+  let videoBitrateBps = 8000000
+  if (profileKey) {
+    const profile = getStreamingProfile(profileKey)
+    if (profile) videoBitrateBps = Math.round(profile.videoBitrateKbps * 1000)
+  }
 
   let stream = null
   let canvas = null
@@ -293,7 +303,7 @@ export async function renderTrimmedClip({
   const chunks = []
   const recorder = new MediaRecorder(stream, {
     mimeType,
-    videoBitsPerSecond: 8000000,
+    videoBitsPerSecond: videoBitrateBps,
   })
 
   recorder.ondataavailable = (e) => {

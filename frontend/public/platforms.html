@@ -343,9 +343,9 @@
             macOS
           </div>
           <div class="sub">Apple Silicon (arm64)</div>
-          <a class="dl" id="mac-dl" data-label="Download for macOS"
+          <a class="dl dl-unavailable" id="mac-dl" data-label="Download for macOS" aria-disabled="true"
              data-note="Open the DMG and drag Yogatik to Applications. If macOS blocks the unsigned app, right-click it and choose Open."
-             href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v44.0.0/Yogatik-44.0.0-arm64.dmg">Download for macOS</a>
+             >Build coming soon</a>
           <div class="note">Open the DMG and drag Yogatik to Applications. If macOS blocks the unsigned app, right-click it and choose Open.</div>
         </div>
 
@@ -355,9 +355,8 @@
             Linux
           </div>
           <div class="sub">AppImage &amp; .deb</div>
-          <a class="dl" id="linux-dl" data-label="Download for Linux"
-             href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v44.0.0/Yogatik.AppImage">Download for Linux</a>
-          <div class="note">AppImage download · <a href="https://github.com/applicationmanifester/Yogatik-releases/releases/download/v44.0.0/Yogatik.deb" style="color:inherit">Debian / Ubuntu .deb</a></div>
+          <a class="dl dl-unavailable" id="linux-dl" data-label="Download for Linux" aria-disabled="true">Build coming soon</a>
+          <div class="note">Not published yet — see the releases page.</div>
         </div>
 
       </div>
@@ -602,7 +601,7 @@
           return r.json();
         })
         .then(function (rel) {
-          var assets = rel.assets || [];
+          var assets = Array.isArray(rel.assets) ? rel.assets : [];
 
           // Version, straight from the release that these buttons download.
           var meta = document.getElementById('release-meta');
@@ -626,6 +625,7 @@
           Object.keys(WANT).forEach(function (id) {
             var el = document.getElementById(id);
             if (!el) return;
+            var linuxAssets = assets.filter(function (as) { return WANT['linux-dl'].indexOf(as.name) >= 0; });
             var assetName = id === 'mac-dl'
               ? (assets.find(function (as) { return /^Yogatik(?:-[0-9.]+)?-(?:arm64|x64)\.dmg$/.test(as.name); }) || assets.find(function (as) { return as.name === 'Yogatik.dmg'; }) || {}).name
               : (assets.find(function (as) { return WANT[id].indexOf(as.name) >= 0; }) || {}).name;
@@ -640,7 +640,14 @@
               el.classList.remove('dl-unavailable');
               el.removeAttribute('aria-disabled');
               if (el.getAttribute('data-label')) el.textContent = el.getAttribute('data-label');
-              if (note && el.getAttribute('data-note')) note.innerHTML = el.getAttribute('data-note');
+              if (note && id === 'mac-dl' && el.getAttribute('data-note')) note.innerHTML = el.getAttribute('data-note');
+              if (note && id === 'linux-dl') {
+                note.innerHTML = linuxAssets.map(function (as) {
+                  var label = as.name === 'Yogatik.AppImage' ? 'AppImage download' : 'Debian / Ubuntu .deb';
+                  var url = 'https://github.com/' + repo + '/releases/download/' + encodeURIComponent(rel.tag_name) + '/' + encodeURIComponent(as.name);
+                  return '<a href="' + url + '" style="color:inherit">' + label + '</a>';
+                }).join(' · ');
+              }
               return;
             }
 
@@ -666,11 +673,22 @@
     (function () {
       var RELEASES = [
   {
+    "version": "45.0.0",
+    "title": "Yogatik 45.0.0: Cross-Platform Release",
+    "date": "December 7, 2026",
+    "codename": "Cross-Platform Release",
+    "isLatest": true,
+    "highlights": [
+      ["Synchronized App Versions", "Align web, desktop, browser, Android, and iOS release metadata at 45.0.0."],
+      ["Updated Platform Downloads", "Use the matching 45.0.0 release assets for published builds."]
+    ]
+  },
+  {
     "version": "44.0.0",
     "title": "Yogatik 44.0.0: Generalist 30 fps Video & ComfyUI Continuity",
     "date": "December 7, 2026",
     "codename": "Generalist 30 fps Video & ComfyUI Continuity",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["30 fps CFR Continuity", "Enforce constant 30 fps cadence, last-frame ComfyUI conditioning, deterministic seeds, and SSIM boundary checks."],
       ["Generalist Video Modes", "Create any video type from prose scripts, screenplays, or source clips with Ken Burns and burnt-in subtitles."],

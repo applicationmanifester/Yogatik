@@ -1,7 +1,8 @@
-import React, { useState, lazy, Suspense } from 'react'
+import React, { useState, useCallback, lazy, Suspense } from 'react'
 import { Copy, Check, Eye, Play, Terminal, X, Pencil, FileDown, GitCommit } from 'lucide-react'
 import { retryImport } from '../pwa'
 import { DiffReviewModal } from './DiffReviewModal'
+import { ChartRenderer, DiagramRenderer, DataTableRenderer, MathRenderer } from './visualization'
 
 /**
  * Prism + its theme are ~600KB (225KB gzipped) and most conversations never
@@ -57,6 +58,28 @@ export function CodeBlock({ children, className, onOpenArtifact }) {
   const isExecutable = Boolean(rawLang && ['javascript', 'js', 'json', 'html', 'python', 'py', 'sh', 'bash', 'zsh', 'shell', 'powershell', 'cmd'].includes(rawLang) && (code.includes('\n') || code.length > 5))
   const isCsv = rawLang === 'csv' || (code.includes(',') && code.includes('\n') && code.split('\n')[0].includes(','))
   const isPpt = rawLang === 'pptx' || rawLang === 'ppt' || code.includes('.pptx') || code.includes('# Slide 1') || code.includes('Slide 1:')
+
+  // Visualization detection
+  const isChart = rawLang === 'chart' || rawLang === 'graph' || rawLang === 'plot' || (!rawLang && code.trim().startsWith('{') && code.includes('chart_type'))
+  const isDiagramViz = rawLang === 'diagram' || rawLang === 'mermaid'
+  const isDataTableViz = rawLang === 'csv' || rawLang === 'tsv' || rawLang === 'data' || rawLang === 'table'
+  const isMath = rawLang === 'math' || rawLang === 'latex' || rawLang === 'katex' || rawLang === 'formula'
+
+  // Parse CSV/TSV into rows
+  const parseDelimited = useCallback((text, delim) => {
+    const lines = text.trim().split('\n')
+    if (lines.length < 2) return []
+    const headers = lines[0].split(delim).map(h => h.trim())
+    return lines.slice(1).filter(l => l.trim()).map(line => {
+      const values = line.split(delim).map(v => v.trim())
+      const row = {}
+      headers.forEach((h, i) => {
+        const v = values[i]
+        row[h] = !isNaN(Number(v)) && v !== '' ? Number(v) : v
+      })
+      return row
+    })
+  }, [])
 
   const handleDownloadMermaid = async () => {
     try {
@@ -242,7 +265,7 @@ export function CodeBlock({ children, className, onOpenArtifact }) {
               <FileDown size={11} /> Download SVG
             </button>
           )}
-          {!isPpt && !isCsv && !isMermaid && code.length > 5 && (
+          {!isPpt && !isCsv && !isMermaid && !isChart && !isDiagramViz && !isDataTableViz && !isMath && code.length > 5 && (
             <button
               className="code-block-btn"
               onClick={handleDownloadFile}
@@ -280,9 +303,37 @@ export function CodeBlock({ children, className, onOpenArtifact }) {
           style={{ width: '100%', minHeight: 120, padding: 12, background: '#181825', color: '#cdd6f4', fontFamily: 'monospace', fontSize: 13, border: 'none', outline: 'none', resize: 'vertical' }}
         />
       ) : (
-        <Suspense fallback={<pre style={PRE}>{code}</pre>}>
-          <Highlighted language={lang}>{code}</Highlighted>
-        </Suspense>
+        <>
+          {isChart && (
+            <div className="viz-block chart-block">
+              <ChartRenderer
+                data={parseDelimited(code, ',')}
+                chartType="auto"
+                title={`${lang?.toUpperCase() || 'Chart'} Output`}
+              />
+            </div>
+          )}
+          {isDiagramViz && (
+            <div className="viz-block diagram-block">
+              <DiagramRenderer code={code} theme="default" />
+            </div>
+          )}
+          {isDataTableViz && (
+            <div className="viz-block table-block">
+              <DataTableRenderer data={parseDelimited(code, ',')} title="CSV Data Table" />
+            </div>
+          )}
+          {isMath && (
+            <div className="viz-block math-block">
+              <MathRenderer expression={code} />
+            </div>
+          )}
+          {!isChart && !isDiagramViz && !isDataTableViz && !isMath && (
+            <Suspense fallback={<pre style={PRE}>{code}</pre>}>
+              <Highlighted language={lang}>{code}</Highlighted>
+            </Suspense>
+          )}
+        </>
       )}
       {execResult && (
         <div className="code-exec-output" style={{ background: '#11111b', borderTop: '1px solid rgba(255,255,255,0.1)', padding: 10, fontSize: 12, fontFamily: 'monospace' }}>

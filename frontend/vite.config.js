@@ -180,7 +180,7 @@ export default defineConfig({
     },
     reportCompressedSize: false,
     rollupOptions: {
-      cache: true,
+      cache: false,
       output: {
         manualChunks(id) {
           // Heavy internal modules — split into dedicated chunks

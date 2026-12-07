@@ -1,3 +1,9 @@
+## [45.0.0] — 2026-12-07: Cross-Platform Release
+
+- Align web, desktop, standalone browser, Android, and iOS version metadata at 45.0.0.
+- Point current platform download references at the v45.0.0 release assets.
+- Build desktop/browser and Android/iOS packages from the v45.0.0 release tag.
+
 ## [44.0.0] — 2026-12-07: Generalist 30 fps Video & ComfyUI Continuity
 
 - Enforce smooth 30 fps constant frame rate (CFR) cadence with RIFE / minterpolate, FFmpeg 9.1 `-fps_mode cfr`, and zero-recompression muxing across ComfyUI and FFmpeg exports.

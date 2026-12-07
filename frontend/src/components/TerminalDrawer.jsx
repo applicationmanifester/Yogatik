@@ -26,8 +26,18 @@ import { isLocked } from '../entitlement'
  */
 
 const MIN_HEIGHT = 140
-const MAX_FRACTION = 0.8
+const MAX_FRACTION = 0.48
+const MIN_CHAT_HEIGHT = 380
 const DEFAULT_HEIGHT = 280
+
+function maxTerminalHeight() {
+  const viewport = window.innerHeight || 720
+  return Math.max(MIN_HEIGHT, Math.min(viewport * MAX_FRACTION, viewport - MIN_CHAT_HEIGHT))
+}
+
+function clampTerminalHeight(value) {
+  return Math.max(MIN_HEIGHT, Math.min(maxTerminalHeight(), Number(value) || DEFAULT_HEIGHT))
+}
 
 function Ansi({ text }) {
   if (!text) return null
@@ -125,7 +135,7 @@ function Block({ block, onStop, onRerun }) {
 export default function TerminalDrawer({ open, onClose, conversationId, onUpgrade }) {
   const [height, setHeight] = useState(() => {
     const saved = Number(localStorage.getItem('yogatik.terminal.height'))
-    return saved >= MIN_HEIGHT ? saved : DEFAULT_HEIGHT
+    return clampTerminalHeight(saved >= MIN_HEIGHT ? saved : DEFAULT_HEIGHT)
   })
   const [input, setInput] = useState('')
   const inputRef = useRef(null)
@@ -155,6 +165,23 @@ export default function TerminalDrawer({ open, onClose, conversationId, onUpgrad
     if (open) setTimeout(() => inputRef.current?.focus(), 40)
   }, [open])
 
+  // Keep a formerly-large drawer from squeezing the chat after the window is
+  // resized smaller. The chat keeps at least MIN_CHAT_HEIGHT for its transcript
+  // and composer; only the terminal's scroll area gives up space.
+  useEffect(() => {
+    const fitToViewport = () => {
+      setHeight(current => {
+        const next = clampTerminalHeight(current)
+        if (next !== current) {
+          try { localStorage.setItem('yogatik.terminal.height', String(next)) } catch { /* best effort */ }
+        }
+        return next
+      })
+    }
+    window.addEventListener('resize', fitToViewport)
+    return () => window.removeEventListener('resize', fitToViewport)
+  }, [])
+
   // Drag to resize. Pointer events, not mouse: a trackpad drag that leaves the
   // handle must keep resizing, which setPointerCapture gives for free.
   const startResize = useCallback((e) => {
@@ -162,7 +189,7 @@ export default function TerminalDrawer({ open, onClose, conversationId, onUpgrad
     const startY = e.clientY
     const startH = height
     const move = (ev) => {
-      const next = Math.max(MIN_HEIGHT, Math.min(window.innerHeight * MAX_FRACTION, startH + (startY - ev.clientY)))
+      const next = clampTerminalHeight(startH + (startY - ev.clientY))
       setHeight(next)
     }
     const up = () => {
@@ -237,7 +264,16 @@ export default function TerminalDrawer({ open, onClose, conversationId, onUpgrad
 
   return (
     <div className="term-drawer" style={{ height }} role="region" aria-label="Terminal">
-      <div className="term-resize" onPointerDown={startResize} role="separator" aria-orientation="horizontal" />
+      <div
+        className="term-resize"
+        onPointerDown={startResize}
+        role="separator"
+        aria-label="Resize terminal and chat panes"
+        aria-orientation="horizontal"
+        aria-valuemin={MIN_HEIGHT}
+        aria-valuemax={Math.round(maxTerminalHeight())}
+        aria-valuenow={Math.round(height)}
+      />
 
       <div className="term-bar">
         <TerminalSquare size={13} />

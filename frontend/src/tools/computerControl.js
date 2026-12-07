@@ -87,7 +87,10 @@ export const computerControlTool = {
           if (hasTarget && (x == null || y == null || String(x).trim() === '' || String(y).trim() === '' || !Number.isFinite(Number(x)) || !Number.isFinite(Number(y)))) {
             return { success: false, error: 'Both x and y are required when targeting a scroll location.' }
           }
-          return { tool: 'computer_control', action, ...(await b.scroll(amount, hasTarget ? Number(x) : undefined, hasTarget ? Number(y) : undefined)) }
+          const result = hasTarget
+            ? await b.scroll(amount, Number(x), Number(y))
+            : await b.scroll(amount)
+          return { tool: 'computer_control', action, ...result }
         }
         case 'key': {
           if (!keys) return { success: false, error: 'keys is required for action "key"' }

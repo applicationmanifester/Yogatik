@@ -257,8 +257,10 @@ const CHANNELS = {
   'ollama:chat-stream': F, 'ollama:chat-abort': F,
   // Local generation discovery & setup — same free/gated split as Ollama:
   // finding out whether ComfyUI is installed, pointing at a folder, and
-  // starting it are not the paid part; actually generating is (above).
+  // starting it are not the paid part; actually generating is PRO.
   'comfy:status': F, 'comfy:set-root': F, 'comfy:start': F,
+  'comfy:generate-audio': P(CAP.CONTROL), 'comfy:mux-video-audio': P(CAP.CONTROL),
+  'comfy:generate-animation': P(CAP.CONTROL),
   // Casting: finding devices on the LAN and reading playback state are
   // read-only (same split as comfy:status above); actually driving a
   // device — pushing media to it, transport control, volume — is CONTROL,
@@ -285,6 +287,8 @@ const CHANNELS = {
   // Local native Rust accelerator helpers (always available)
   'rust:status': F, 'rust:tokens': F, 'rust:route': F,
   'rust:audio': F, 'rust:dhash': F, 'rust:topk': F,
+  // Librosa local audio analysis — free, same tier as other local analysis tools
+  'librosa:analyze': F,
 }
 
 /** Every capability a state grants, or null for "everything". */

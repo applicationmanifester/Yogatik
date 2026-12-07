@@ -14,20 +14,25 @@ export function buildProductionRenderArgs(project, { motionProvider = 'comfy' } 
     reference_image_url: character.referenceImageUrl || undefined,
     shape: 'character',
   }))
-  const scenes = [...approved]
-    .sort((a, b) => Number(a.startTime || 0) - Number(b.startTime || 0))
-    .map((shot, index) => {
+  const productionStarts = new Map()
+  let productionCursor = 0
+  const orderedApproved = [...approved].sort((a, b) => Number(a.startTime || 0) - Number(b.startTime || 0))
+  const scenes = orderedApproved.map((shot, index) => {
       const cast = (shot.characterIds || []).filter(id => characterIds.has(id))
+      const sceneStart = productionCursor
+      const duration = Math.max(0.5, Math.min(30, Number(shot.duration) || 4))
+      productionStarts.set(shot.id, sceneStart)
+      productionCursor += duration
       const direction = [shot.description, shot.action && `Action: ${shot.action}`, shot.camera && `Camera: ${shot.camera}`]
         .filter(Boolean).map(value => String(value).trim().replace(/[.\s]+$/, '')).filter(Boolean).join('. ')
       if (!direction.trim()) throw new Error(`${shot.title || `Shot ${index + 1}`} needs a story/action or camera description before rendering.`)
       return {
         type: 'animation',
-        duration: Math.max(0.5, Math.min(30, Number(shot.duration) || 4)),
+        duration,
         visual_prompt: direction,
         motion_prompt: direction,
         narration: String(shot.narration || '').slice(0, 4000),
-        dialogue: (shot.dialogue || []).filter(line => characterIds.has(line.characterId) && String(line.text || '').trim()).map(line => ({
+        dialogue: (shot.dialogue || []).filter((line, lineIndex) => characterIds.has(line.characterId) && String(line.text || '').trim() && !project.audioTracks?.some(track => track.id === line.audioTrackId || track.dialogueLineId === `${shot.id}:${lineIndex}`)).map(line => ({
           character_id: line.characterId,
           text: String(line.text).slice(0, 2000),
         })),
@@ -48,12 +53,21 @@ export function buildProductionRenderArgs(project, { motionProvider = 'comfy' } 
     height: project.height,
     fps: project.fps,
     style: 'anime',
-    audio_tracks: (project.audioTracks || []).filter(track => typeof track.src === 'string' && track.src.startsWith('data:audio/')).map(track => ({
+    audio_tracks: (project.audioTracks || []).filter(track => typeof track.src === 'string' && track.src.startsWith('data:audio/')).map(track => {
+      const dialogueMatch = String(track.dialogueLineId || '').match(/^(.*):(\d+)$/)
+      const dialogueShotStart = dialogueMatch ? productionStarts.get(dialogueMatch[1]) : undefined
+      const dialogueLine = dialogueShotStart != null && orderedApproved.find(shot => shot.id === dialogueMatch[1])?.dialogue?.[Number(dialogueMatch[2])]
+      return {
       data_url: track.src,
       name: track.name,
       role: ['music', 'dialogue', 'effects', 'ambience'].includes(track.role) ? track.role : 'music',
       gain: Math.max(0, Math.min(2, Number(track.volume) || 0)),
-      start_seconds: Math.max(0, Number(track.startTime) || 0),
-    })),
+      start_seconds: dialogueShotStart != null
+        ? dialogueShotStart + Math.max(0, Number(dialogueLine?.startOffset) || 0)
+        : Math.max(0, Number(track.startTime) || 0),
+      loop: !!track.loop,
+      fade_in: Math.max(0, Math.min(60, Number(track.fadeIn) || 0)),
+      fade_out: Math.max(0, Math.min(60, Number(track.fadeOut) || 0)),
+    }}).filter(track => !track.dialogueLineId || productionStarts.has(String(track.dialogueLineId).replace(/:\d+$/, ''))),
   }
 }

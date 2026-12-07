@@ -24,6 +24,42 @@ const { globToRegExp } = require('./safeRegex.cjs')
 let codebaseMapInvalidate = null
 try { codebaseMapInvalidate = require('./codebaseMap.cjs').invalidate } catch { /* optional */ }
 
+/**
+ * validatePath — defense-in-depth path containment check for the Electron
+ * fs_* IPC bridge. Rejects null bytes, absolute paths, .. segments, and any
+ * resolved path that escapes the sandbox root.
+ *
+ * @param {string} requestedPath - Relative path from the renderer
+ * @param {string} sandboxRoot - Allowed root directory (absolute)
+ * @returns {{ ok: boolean, resolved?: string, reason?: string }}
+ */
+function validatePath(requestedPath, sandboxRoot) {
+  if (!requestedPath || typeof requestedPath !== 'string') {
+    return { ok: false, reason: 'Path must be a non-empty string' }
+  }
+  if (!sandboxRoot || typeof sandboxRoot !== 'string') {
+    return { ok: false, reason: 'sandboxRoot must be a non-empty string' }
+  }
+  if (requestedPath.includes('\0')) {
+    return { ok: false, reason: 'Path contains null byte' }
+  }
+  if (/^[A-Za-z]:\\/.test(requestedPath) || requestedPath.startsWith('/')) {
+    return { ok: false, reason: 'Absolute paths are not allowed' }
+  }
+  const segments = requestedPath.split(/[\\/]/)
+  for (const seg of segments) {
+    if (seg === '..' || seg === '.') {
+      return { ok: false, reason: "Path segment '" + seg + "' is not allowed" }
+    }
+  }
+  const resolved = path.resolve(sandboxRoot, requestedPath).replace(/\\/g, '/')
+  const root = sandboxRoot.replace(/\\/g, '/')
+  if (!resolved.startsWith(root + '/') && resolved !== root) {
+    return { ok: false, reason: 'Resolved path escapes sandbox root' }
+  }
+  return { ok: true, resolved }
+}
+
 let journal = null
 /** main.cjs supplies the store path (userData); absent = journalling disabled. */
 function initJournal(storeDir) {
@@ -33,7 +69,8 @@ function initJournal(storeDir) {
 /** Snapshot before a mutation. Never throws — journalling must not block an
  *  operation the user already approved. */
 function snapshot(ctx, op, target) {
-  try { journal?.record({ chatId: ctx?.conversationId, op, target }) } catch { /* best effort */ }
+  let entry = null
+  try { entry = journal?.record({ chatId: ctx?.conversationId, op, target }) || null } catch { /* best effort */ }
   // Every mutation goes through here, so this is the one place that has to
   // remember the cached file index is now stale. Missing it would mean a file
   // the app just created is invisible to its own next fs_find_files.
@@ -44,6 +81,30 @@ function snapshot(ctx, op, target) {
   // symbol map either — same reasoning, same scoping (path-only, never a
   // blanket clear), one line down from the fsIndex call it mirrors.
   try { codebaseMapInvalidate?.(target || null) } catch { /* cache only */ }
+  return entry
+}
+
+/** Compact line-level stats for the edited-files summary shown in chat. */
+function changedLineCounts(before, after) {
+  const toLines = value => {
+    const text = String(value ?? '').replace(/\r\n?/g, '\n')
+    if (!text) return []
+    const lines = text.split('\n')
+    if (lines[lines.length - 1] === '') lines.pop()
+    return lines
+  }
+  const a = toLines(before)
+  const b = toLines(after)
+  if (a.length * b.length <= 2_000_000) {
+    const lcs = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1))
+    for (let i = a.length - 1; i >= 0; i--) {
+      for (let j = b.length - 1; j >= 0; j--) {
+        lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1])
+      }
+    }
+    return { added_lines: b.length - lcs[0][0], removed_lines: a.length - lcs[0][0] }
+  }
+  return { added_lines: null, removed_lines: null }
 }
 
 /** Cap a single file's size for text search — 2 MB of one line is not source. */
@@ -152,7 +213,7 @@ function registerFsBridge() {
       if (backup && prior) {
         await createBackupSnapshot(file, rootPath)
       }
-      snapshot(ctx, 'fs_write', file)
+      const journalEntry = snapshot(ctx, 'fs_write', file)
       await writeFileAtomic(file, bytes, { mode: await existingMode(file) })
       return {
         path: file,
@@ -160,6 +221,8 @@ function registerFsBridge() {
         stale,
         hash: hashContent(bytes),
         encoding: 'base64',
+        journal_id: journalEntry?.id,
+        created: !prior,
         warning: stale
           ? 'This file changed on disk after it was read — your write was applied on top. The previous content was journalled; fs_undo restores it.'
           : null,
@@ -194,12 +257,15 @@ function registerFsBridge() {
       throw new Error('This file is UTF-16BE, which cannot be written back without changing its encoding.')
     }
 
-    snapshot(ctx, 'fs_write', file)
+    const journalEntry = snapshot(ctx, 'fs_write', file)
     await writeFileAtomic(file, bytes, { mode: await existingMode(file) })
     return {
       path: file, bytes: bytes.length, stale,
       hash: hashContent(bytes),
       encoding: prior?.encoding || 'utf8',
+      journal_id: journalEntry?.id,
+      created: !prior,
+      ...(!prior || !prior.binary ? changedLineCounts(prior?.text || '', text) : {}),
       warning: stale
         ? 'This file changed on disk after it was read — your write was applied on top. The previous content was journalled; fs_undo restores it.'
         : null,
@@ -243,11 +309,13 @@ function registerFsBridge() {
       await createBackupSnapshot(file, rootPath)
     }
 
-    snapshot(ctx, 'fs_edit', file)
+    const journalEntry = snapshot(ctx, 'fs_edit', file)
     const bytes = encodeText(updated, { encoding, bom })
     await writeFileAtomic(file, bytes, { mode: await existingMode(file) })
     return {
       path: file, replaced, stale, hash: hashContent(bytes),
+      journal_id: journalEntry?.id,
+      ...changedLineCounts(text, updated),
       warning: stale
         ? 'This file changed on disk after it was read — the edit was applied on top. The previous content was journalled; fs_undo restores it.'
         : null,
@@ -293,10 +361,10 @@ function registerFsBridge() {
       }
     }
 
-    snapshot(ctx, 'fs_multi_edit', file)
+    const journalEntry = snapshot(ctx, 'fs_multi_edit', file)
     const bytes = encodeText(applyEol(working, eol), { encoding, bom })
     await writeFileAtomic(file, bytes, { mode: await existingMode(file) })
-    return { path: file, edits: applied, replaced: applied.reduce((n, a) => n + a.replaced, 0), stale, hash: hashContent(bytes) }
+    return { path: file, edits: applied, replaced: applied.reduce((n, a) => n + a.replaced, 0), stale, hash: hashContent(bytes), journal_id: journalEntry?.id, ...changedLineCounts(toLf(text), working) }
   })
 
   ipcMain.handle('fs_stat', async (_e, { ctx, path: rel }) => {
@@ -620,7 +688,7 @@ function registerFsBridge() {
       await createBackupSnapshot(file, rootPath)
     }
 
-    snapshot(ctx, 'fs_write_append', file)
+    const journalEntry = snapshot(ctx, 'fs_write_append', file)
     let bytes
     if (prior && !prior.binary) {
       const eol = detectEol(priorText)
@@ -636,6 +704,9 @@ function registerFsBridge() {
       appended_bytes: Buffer.byteLength(addition, 'utf8'),
       total_bytes: bytes.length,
       hash: hashContent(bytes),
+      created: !prior,
+      journal_id: journalEntry?.id,
+      ...(!prior || !prior.binary ? changedLineCounts(priorText, newText) : {}),
     }
   })
 
@@ -684,13 +755,15 @@ function registerFsBridge() {
       throw err
     }
 
+    const existed = await fs.promises.stat(file).then(() => true).catch(() => false)
+
     if (backup) {
       await createBackupSnapshot(file, rootPath)
     }
 
-    snapshot(ctx, 'fs_atomic_write', file)
+    const journalEntry = snapshot(ctx, 'fs_atomic_write', file)
     await writeFileAtomic(file, bytes, { mode: await existingMode(file) })
-    return { path: file, bytes: bytes.length, hash: calculatedHash, verified: true }
+    return { path: file, bytes: bytes.length, hash: calculatedHash, verified: true, created: !existed, journal_id: journalEntry?.id }
   })
 
   // Workspace ping / health check

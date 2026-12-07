@@ -101,6 +101,25 @@ describe('ActivityPanel', () => {
     expect(host.querySelectorAll('.activity-step')).toHaveLength(0)
   })
 
+  it('groups consecutive identical finished tool runs cleanly', () => {
+    mount()
+    act(() => {
+      startActivityTurn()
+      publishStep({ id: '1', name: 'fs_write', status: 'done', ms: 100 })
+      publishStep({ id: '2', name: 'fs_write', status: 'done', ms: 200 })
+      publishStep({ id: '3', name: 'fs_write', status: 'done', ms: 300 })
+      publishStep({ id: '4', name: 'fs_read', status: 'done', ms: 100 })
+    })
+    settle()
+    const rows = host.querySelectorAll('.activity-step')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].querySelector('code').textContent).toBe('fs_write')
+    expect(rows[0].querySelector('.activity-repeat').textContent).toBe('×3')
+    expect(rows[0].querySelector('.activity-ms').textContent).toBe('0.6s')
+    expect(rows[1].querySelector('code').textContent).toBe('fs_read')
+    expect(rows[1].querySelector('.activity-repeat')).toBeNull()
+  })
+
   it('unsubscribes on unmount — no update after teardown', () => {
     mount()
     act(() => root.unmount())

@@ -529,14 +529,17 @@
   max-width: none;
   margin: 0;
   gap: 6px;
-  flex-wrap: nowrap;
+  row-gap: 6px;
+  flex-wrap: wrap;
 }
 
 /* Let the model name use the middle of the toolbar instead of leaving a
-   blank half-row between the picker and its action buttons. */
+   blank half-row between the picker and its action buttons. Keep a readable
+   minimum width so narrow 3-pane splits wrap onto two tidy rows instead of
+   crushing the model name to "n...". */
 .input-area.composer > .upload-area > .model-picker.compact {
-  flex: 1 1 360px;
-  min-width: 0;
+  flex: 1 1 200px;
+  min-width: 150px;
   max-width: none;
 }
 
@@ -545,14 +548,24 @@
   justify-content: space-between;
 }
 
+.input-area.composer > .upload-area > .model-picker.compact .model-current {
+  flex: 1 1 auto;
+  text-align: left;
+}
+
 .input-area.composer > .upload-area > .composer-icon-actions {
   flex: 0 0 auto;
   margin-left: 0;
 }
 
+.input-area.composer > .upload-area > .composer-actions-row {
+  margin-left: auto;
+}
+
 .input-area.composer > .composer-top-bar {
   order: 2;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  row-gap: 5px;
   width: 100%;
   max-width: none;
   box-sizing: border-box;
@@ -566,15 +579,83 @@
 }
 
 /* Keep live context/token usage in the toolbar's open space at the right,
-   alongside strategy controls rather than in a separate row above the draft. */
+   wrapping cleanly onto its own row on narrow 3-pane layouts instead of
+   clipping off the right edge. */
 .input-area.composer > .composer-top-bar > .composer-context-row {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  justify-content: flex-end;
+  min-width: min(100%, 240px);
+  max-width: 100%;
   margin-left: auto !important;
 }
 
 .input-area.composer > .composer-top-bar > .composer-context-row .context-meter-badge {
-  max-width: min(100%, 620px);
+  max-width: 100%;
+}
+
+/* ── Chat header responsiveness inside 3-pane workspace / narrow chat panes ── */
+.chat-header {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  container-type: inline-size;
+  container-name: chatheader;
+}
+
+.chat-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: clamp(140px, 32%, 260px);
+  flex: 1 1 160px;
+  overflow: hidden;
+}
+
+.chat-header-title .chat-title-text {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 440px;
+}
+
+.chat-header-actions {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+@container chatheader (max-width: 680px) {
+  .chat-header {
+    padding: 8px 12px;
+    gap: 6px 10px;
+  }
+
+  .chat-header-actions {
+    gap: 2px;
+    padding: 2px 4px;
+  }
+
+  .chat-header-actions .icon-btn {
+    padding: 5px;
+  }
+
+  .chat-header-actions .roots-trigger {
+    max-width: 112px !important;
+  }
+
+  .chat-header-actions .desktop-folder-indicator {
+    margin-right: 2px !important;
+    gap: 4px !important;
+  }
+
+  .chat-header-actions .edition-badge {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
 }
 
 .input-area.composer > .composer-footer {
@@ -613,9 +694,19 @@
 }
 
 @media (max-width: 768px) {
+  .chat-header-title {
+    min-width: 88px;
+    flex: 1 1 88px;
+  }
+
   /* Keep the compact, swipeable picker on phones and small split panes. */
+  .input-area.composer > .upload-area {
+    flex-wrap: nowrap;
+  }
+
   .input-area.composer > .upload-area > .model-picker.compact {
     flex: 0 0 210px;
+    min-width: 0;
     max-width: 210px;
   }
 

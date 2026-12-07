@@ -35,12 +35,10 @@ describe('spawn_subagent retirement', () => {
   })
 
   it('the schema budget stays under the provider function limit', () => {
-    // OpenAI hard-caps a request at 128 functions. This was set to Infinity,
-    // which does not degrade an answer — it 400s the turn — and shipped the
-    // entire 200+ tool registry (~36k tokens) on every request to every
-    // provider. A finite cap is the thing that makes prioritizeToolSchemas
-    // mean anything.
-    expect(MAX_TOOLS_PER_REQUEST).toBe(Infinity)
+    // Stay under the most restrictive supported provider's 128-function cap
+    // while still allowing the ranker to select from the full registry.
+    expect(MAX_TOOLS_PER_REQUEST).toBeGreaterThan(0)
+    expect(MAX_TOOLS_PER_REQUEST).toBeLessThanOrEqual(128)
   })
 })
 

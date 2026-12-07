@@ -88,6 +88,7 @@ describe('reachability', () => {
       path.join('components', 'MessageList.jsx'),      // standalone message list
       path.join('components', 'OAuthMarketplaceModal.jsx'), // standalone OAuth modal
       path.join('components', 'PermissionBrokerCard.jsx'), // standalone permission card
+      path.join('components', 'ExportImportPanel.jsx'), // standalone export/import panel
       // McpModal.jsx, FileBrowser.jsx and FilePicker.jsx are gone (this sweep)
       // — the retired MCP wrapper and an unwired Next.js-styled duplicate of
       // the real workspace dock (WorkspacePanel.jsx hosts ExplorerPanel,
@@ -126,9 +127,9 @@ describe('reachability', () => {
       // Reachability is what this guard checks. Node built-ins are provided
       // only by Electron's main process and must stay external to this browser
       // graph, just as Vite externalizes them during the real production build.
-      external: ['node:*'],
+      external: ['node:*', 'path'],
       logLevel: 'silent',
-      loader: { '.js': 'jsx' },
+      loader: { '.js': 'jsx', '.woff2': 'file', '.woff': 'file', '.ttf': 'file' },
       define: { 'process.env.NODE_ENV': '"production"' },
     })
 
@@ -278,6 +279,12 @@ describe('reachability', () => {
       'src/components/BotRosterSidebar.jsx',// standalone roster panel — no consumer yet
       'src/components/OAuthMarketplaceModal.jsx', // standalone OAuth modal — no consumer yet
       'src/components/PermissionBrokerCard.jsx', // standalone permission card — no consumer yet
+      // Dead modules from this sweep — standalone utilities with no consumer yet:
+      'src/audioEncoder.js',                // standalone audio encoder — no importer
+      'src/comfyClient.js',                 // standalone ComfyUI client — no importer
+      'src/components/ExportImportPanel.jsx', // standalone export/import panel — no consumer
+      'src/liveOrchestrator.js',            // standalone live orchestration — no importer
+      'src/videoMuxer.js',                  // standalone video muxer — no importer
     ])
 
     expect(dead.filter(f => !allowed.has(f)).sort()).toEqual([])

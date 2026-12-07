@@ -71,6 +71,44 @@
   --accent-text: #ffffff;
 }
 
+/* Explicit dark theme — mirrors :root defaults so selecting "dark" in the
+   theme toggle always applies dark tokens regardless of OS preference. */
+[data-theme="dark"] {
+  --bg-primary: #0a0e14;
+  --bg-secondary: #111820;
+  --bg-tertiary: #1a2233;
+  --bg-input: #1e2a3a;
+  --text-primary: #e4e8ee;
+  --text-secondary: #8899aa;
+  --text-muted: #7d8fa3;
+  --accent: #ff6b35;
+  --accent-hover: #ff8c5a;
+  --accent-glow: rgba(255, 107, 53, 0.18);
+  --accent-gradient: linear-gradient(135deg, #ff6b35, #f7c948);
+  --border: #253040;
+  --user-bg: #1a1510;
+  --assistant-bg: transparent;
+  --code-bg: #0d1520;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --error: #f43f5e;
+  --source-bg: #1a1408;
+  --radius: 12px;
+  --transition: 200ms ease;
+
+  --border-color: rgba(255, 255, 255, 0.12);
+  --bg: #0e1116;
+  --bg-surface: #1e1e2e;
+  --bg-card: #111820;
+  --bg-elevated: #12161f;
+  --bg-subtle: #0d1119;
+  --text: #f2f4f8;
+  --text-dim: #9aa4b2;
+  --accent-color: #ff6b35;
+  --accent-soft: #23304a;
+  --accent-text: #000;
+}
+
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 /* Reliable keyboard-navigation baseline for the whole app — any interactive
