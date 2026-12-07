@@ -235,10 +235,10 @@ export default defineConfig({
             if (id.includes('chart.js') || id.includes('chartjs')) return 'vendor-chart'
             if (id.includes('date-fns') || id.includes('dayjs')) return 'vendor-date'
             if (id.includes('zustand') || id.includes('jotai') || id.includes('redux')) return 'vendor-state'
-            if (id.includes('react') || id.includes('react-dom')) return 'vendor-react'
+            if (id.includes('react-syntax-highlighter') || id.includes('prismjs') || id.includes('refractor')) return undefined
+            if (/[\\/]node_modules[\\/](?:react|react-dom|scheduler|use-sync-external-store)[\\/]/.test(id)) return 'vendor-react'
             if (id.includes('dexie')) return 'vendor-dexie'
             // Keep heavy code editor and syntax highlighter as async chunks
-            if (id.includes('react-syntax-highlighter') || id.includes('prismjs') || id.includes('refractor')) return undefined
             if (id.includes('@codemirror') || id.includes('@lezer')) return 'vendor-codemirror'
             if (id.includes('webtorrent')) return 'vendor-webtorrent'
             if (id.includes('xlsx')) return 'vendor-xlsx'
@@ -247,7 +247,7 @@ export default defineConfig({
             if (id.includes('jszip')) return 'vendor-jszip'
             if (id.includes('zod')) return 'vendor-zod'
             if (id.includes('node-pty')) return 'vendor-pty'
-            return 'vendor-other'
+            return undefined
           }
         },
       },
