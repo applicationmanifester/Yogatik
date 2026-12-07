@@ -1,9 +1,9 @@
 {
-  "tag_name": "v45.0.0",
-  "published_at": "2026-12-07T10:52:18Z",
+  "tag_name": "v45.1.0",
+  "published_at": "2026-12-07T14:10:00Z",
   "assets": [
     { "name": "Yogatik-Setup.exe", "size": 227200321 },
-    { "name": "Yogatik-45.0.0-arm64.dmg", "size": 225194004 },
+    { "name": "Yogatik-45.1.0-arm64.dmg", "size": 225194004 },
     { "name": "Yogatik.AppImage", "size": 292607403 },
     { "name": "Yogatik.deb", "size": 207894592 },
     { "name": "YogatikBrowser-Setup.exe", "size": 105991847 },

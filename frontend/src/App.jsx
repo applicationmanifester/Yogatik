@@ -59,8 +59,7 @@ import { isDbClosedError } from './db'
 import { resolveFeatures, isEnabled } from './features.jsx'
 import { registerPrefsApplier } from './prefsSync'
 // New chat UI components
-import { FeaturePanel } from './features'
-import { injectCSPMeta, buildCSP, sanitise } from './security'
+import { sanitise } from './security'
 import { useThemeStore } from './themeStore'
 import { useLiveSessionStore } from './liveSessionStore'
 import { setLocalVLMConsent } from './vision/localVLM'
@@ -327,12 +326,6 @@ export default function App() {
 
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth > 768)
   const [provider, setProviderState] = useState('local')
-
-  // ─── CSP injection on mount (security hardening) ───
-  useEffect(() => {
-    const isDev = import.meta.env.DEV
-    injectCSPMeta(buildCSP(isDev))
-  }, [])
   const [model, setModel] = useState('')
   const [webSearch, setWebSearchState] = useState(true)
   const [tools, setToolsEnabledState] = useState(true)
@@ -8823,8 +8816,6 @@ export default function App() {
           />
         </React.Suspense>
       )}
-
-      <FeaturePanel />
     </div>
     </SafeBranch>
   )

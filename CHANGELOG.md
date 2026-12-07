@@ -1,3 +1,10 @@
+## [45.1.0] — 2026-12-07: Web Bundle Stability, CSP & Layout Fixes
+
+- Fix Rollup `manualChunks` circular dependency (`vendor-react` / `vendor-other`) by grouping `react`, `react-dom`, `scheduler`, and `use-sync-external-store` cleanly.
+- Remove runtime CSP `<meta>` overwrite in `App.jsx` so `index.html` and Firebase Hosting headers govern `connect-src` (local Ollama + LLM proxy) without `frame-ancestors` warnings.
+- Remove stray root-level `<FeaturePanel />` render in `App.jsx` so scrolling/clicking **Latest** does not expose an unstyled feature toggle list below the chat shell.
+- Synchronize web, desktop, standalone browser, Android, and iOS version metadata at `45.1.0`.
+
 ## [45.0.0] — 2026-12-07: Built-in Local Diffusion, Node Workflow Studio & Cross-Platform Release
 
 - Add built-in PyTorch & Diffusers local image/video generation runtime (no external ComfyUI dependency required) alongside Visual Node Workflow Studio, Inpainting Mask Brush, and batch seed variations.

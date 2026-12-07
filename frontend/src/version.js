@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '45.0.0'
+export const APP_VERSION = '45.1.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 45.0.0 — Cross-Platform Release'
+export const APP_CODENAME = 'Yogatik 45.1.0 — Web Stability, CSP & Layout Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,31 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "45.1.0",
+    "title": "Yogatik 45.1.0: Web Bundle Stability, CSP & Layout Fixes",
+    "date": "December 7, 2026",
+    "codename": "Web Stability, CSP & Layout Release",
+    "isLatest": true,
+    "highlights": [
+      ["Clean Chunk Splitting", "Resolved Rollup circular dependency between vendor-react and vendor-other for reliable web startup."],
+      ["CSP & Layout Fixes", "Removed runtime CSP overwrite blocking local Ollama/LLM proxy and removed stray root FeaturePanel."]
+    ],
+    "sections": [
+      {
+        "category": "Stability & Cross-Platform Release",
+        "items": [
+          { "title": "Vite Chunk Isolation", "description": "Grouped react, react-dom, scheduler, and use-sync-external-store cleanly in vendor-react." },
+          { "title": "CSP & UI Shell", "description": "Kept index.html / Firebase Hosting CSP intact and removed leaked root FeaturePanel below chat." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "45.0.0",
     "title": "Yogatik 45.0.0: Cross-Platform Release",
     "date": "December 7, 2026",
     "codename": "Cross-Platform Release",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Synchronized App Versions", "Align the web app, desktop app, standalone browser, Android, and iOS release metadata at 45.0.0."],
       ["Updated Platform Downloads", "Point platform download pages at the 45.0.0 release assets once each build is published."]

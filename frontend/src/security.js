@@ -111,15 +111,14 @@ export function buildCSP(isDev = false) {
   return [
     "default-src 'self'",
     `script-src ${scriptSources}`,
-    "style-src 'self' https://fonts.googleapis.com",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
-    "img-src 'self' data: https:",
-    "connect-src 'self' https://*.firebaseio.com https://*.googleapis.com" + devConnect,
-    "worker-src 'self'" + devWorker,
+    "img-src 'self' data: blob: https:",
+    "media-src 'self' blob: data: https:",
+    "connect-src 'self' https: wss: blob: data: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*" + devConnect,
+    "worker-src 'self' blob:" + devWorker,
     "object-src 'none'",
     "base-uri 'self'",
-    "frame-ancestors 'none'",
-    "upgrade-insecure-requests",
   ].join('; ');
 }
 

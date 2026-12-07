@@ -673,11 +673,22 @@
     (function () {
       var RELEASES = [
   {
+    "version": "45.1.0",
+    "title": "Yogatik 45.1.0: Web Bundle Stability, CSP & Layout Fixes",
+    "date": "December 7, 2026",
+    "codename": "Web Stability, CSP & Layout Release",
+    "isLatest": true,
+    "highlights": [
+      ["Clean Chunk Splitting & Startup", "Resolved Rollup circular dependency between vendor-react and vendor-other for reliable web startup."],
+      ["CSP & Chat Shell Fixes", "Restored local Ollama and LLM proxy connectivity and removed stray root FeaturePanel."]
+    ]
+  },
+  {
     "version": "45.0.0",
     "title": "Yogatik 45.0.0: Built-in Diffusion, Node Workflow Studio & Cross-Platform Release",
     "date": "December 7, 2026",
     "codename": "Built-in Diffusion & Node Studio",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Built-in Local Image & Video Engine", "Generate images and videos locally in Yogatik Desktop via PyTorch & Diffusers without requiring external ComfyUI."],
       ["Visual Node Workflow Studio", "Build Comfy-style node graphs with inpainting mask brush, batch seed variations, and workflow import/export."],
