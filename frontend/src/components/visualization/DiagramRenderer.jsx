@@ -1,39 +1,63 @@
 import React, { useEffect, useRef, useState } from 'react';
-import mermaid from 'mermaid';
+
+let mermaidModulePromise;
+let nextDiagramId = 0;
+
+function loadMermaid() {
+  if (!mermaidModulePromise) {
+    mermaidModulePromise = import('mermaid')
+      .then((module) => module.default || module)
+      .catch((error) => {
+        mermaidModulePromise = undefined;
+        throw error;
+      });
+  }
+  return mermaidModulePromise;
+}
 
 const DiagramRenderer = ({ code, theme = 'default', width = '100%', height = '100%' }) => {
   const containerRef = useRef(null);
   const [svg, setSvg] = useState(null);
   const [error, setError] = useState(null);
-  const [renderedCode, setRenderedCode] = useState('');
-
   useEffect(() => {
     if (!containerRef.current) return;
+    let cancelled = false;
+    const diagramId = `yogatik-diagram-${++nextDiagramId}`;
 
     const renderDiagram = async () => {
-      containerRef.current.innerHTML = '';
+      containerRef.current.replaceChildren();
       setError(null);
       setSvg(null);
 
       try {
+        const mermaid = await loadMermaid();
+        if (cancelled) return;
+
         // Initialize mermaid with the selected theme
         mermaid.initialize({
           startOnLoad: false,
           theme: theme === 'dark' ? 'dark' : 'default',
-          securityLevel: 'loose',
+          // Diagram text may come from user or model output; strict mode keeps
+          // Mermaid from activating embedded HTML and click handlers.
+          securityLevel: 'strict',
           fontFamily: 'Inter, system-ui, sans-serif',
         });
 
-        const { svg: svgResult } = await mermaid.render('mermaid-diagram', code);
+        const { svg: svgResult } = await mermaid.render(diagramId, code);
+        if (cancelled) return;
         setSvg(svgResult);
-        setRenderedCode(code);
       } catch (err) {
-        console.error('Mermaid render error:', err);
-        setError(err.message || 'Failed to render diagram');
+        if (!cancelled) {
+          console.error('Mermaid render error:', err);
+          setError(err.message || 'Failed to render diagram');
+        }
       }
     };
 
     renderDiagram();
+    return () => {
+      cancelled = true;
+    };
   }, [code, theme]);
 
   if (error) {
