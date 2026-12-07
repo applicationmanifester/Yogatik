@@ -595,73 +595,113 @@
         'linux-dl': ['Yogatik.AppImage', 'Yogatik.deb'],
       };
 
+      function formatBuildTime(iso) {
+        if (!iso) return '';
+        var d = new Date(iso);
+        if (isNaN(d)) return '';
+        return d.toLocaleString(undefined, {
+          day: 'numeric', month: 'short', year: 'numeric',
+          hour: 'numeric', minute: '2-digit'
+        });
+      }
+
+      function applyReleases(rel, allReleases) {
+        var releases = Array.isArray(allReleases) && allReleases.length ? allReleases : (rel ? [rel] : []);
+        var primary = rel || releases[0];
+        if (!primary) return;
+
+        // Top pill: overall latest release
+        var meta = document.getElementById('release-meta');
+        if (meta && primary.tag_name) {
+          var bits = ['Version <b>' + primary.tag_name + '</b>'];
+          if (primary.published_at) {
+            var builtAt = formatBuildTime(primary.published_at);
+            if (builtAt) bits.push('<span class="dot"></span>Built ' + builtAt);
+          }
+          var exe = (primary.assets || []).filter(function (as) { return /\.exe$/.test(as.name); })[0];
+          if (exe && exe.size) {
+            bits.push('<span class="dot"></span>' + (exe.size / 1048576).toFixed(0) + ' MB');
+          }
+          meta.innerHTML = bits.join(' ');
+          meta.hidden = false;
+        }
+
+        Object.keys(WANT).forEach(function (id) {
+          var el = document.getElementById(id);
+          if (!el) return;
+          var matchedRel = null;
+          var matchedAsset = null;
+          var matchedLinux = [];
+
+          for (var i = 0; i < releases.length; i++) {
+            var cand = releases[i];
+            var assets = Array.isArray(cand.assets) ? cand.assets : [];
+            if (id === 'mac-dl') {
+              var macAs = assets.find(function (as) { return /^Yogatik(?:-[0-9.]+)?-(?:arm64|x64)\.dmg$/.test(as.name); }) ||
+                          assets.find(function (as) { return as.name === 'Yogatik.dmg'; });
+              if (macAs) { matchedRel = cand; matchedAsset = macAs.name; break; }
+            } else if (id === 'linux-dl') {
+              var linAs = assets.filter(function (as) { return WANT['linux-dl'].indexOf(as.name) >= 0; });
+              if (linAs.length) { matchedRel = cand; matchedAsset = linAs[0].name; matchedLinux = linAs; break; }
+            } else {
+              var winAs = assets.find(function (as) { return WANT[id].indexOf(as.name) >= 0; });
+              if (winAs) { matchedRel = cand; matchedAsset = winAs.name; break; }
+            }
+          }
+
+          var note = el.parentNode.querySelector('.note');
+          if (matchedRel && matchedAsset) {
+            el.href = 'https://github.com/' + repo + '/releases/download/' + encodeURIComponent(matchedRel.tag_name) + '/' + encodeURIComponent(matchedAsset);
+            el.classList.remove('dl-unavailable');
+            el.removeAttribute('aria-disabled');
+            if (el.getAttribute('data-label')) el.textContent = el.getAttribute('data-label');
+
+            var buildBadge = '<div style="margin-top:6px;font-size:11.5px;opacity:0.85;">Build <b>' + matchedRel.tag_name + '</b>' +
+              (matchedRel.published_at ? ' · ' + formatBuildTime(matchedRel.published_at) : '') + '</div>';
+
+            if (note) {
+              if (id === 'linux-dl') {
+                note.innerHTML = matchedLinux.map(function (as) {
+                  var label = as.name === 'Yogatik.AppImage' ? 'AppImage download' : 'Debian / Ubuntu .deb';
+                  var url = 'https://github.com/' + repo + '/releases/download/' + encodeURIComponent(matchedRel.tag_name) + '/' + encodeURIComponent(as.name);
+                  return '<a href="' + url + '" style="color:inherit">' + label + '</a>';
+                }).join(' · ') + buildBadge;
+              } else {
+                var baseNote = (id === 'mac-dl' && el.getAttribute('data-note')) ? el.getAttribute('data-note') : note.getAttribute('data-base-note') || note.innerHTML;
+                if (!note.getAttribute('data-base-note')) note.setAttribute('data-base-note', baseNote);
+                note.innerHTML = baseNote + buildBadge;
+              }
+            }
+            return;
+          }
+
+          if (el.classList.contains('dl-unavailable')) return;
+          el.classList.add('dl-unavailable');
+          el.setAttribute('aria-disabled', 'true');
+          el.removeAttribute('href');
+          el.textContent = 'Build coming soon';
+          if (note) {
+            note.innerHTML = 'Not published yet — see the ' +
+              '<a href="https://github.com/' + repo + '/releases" style="color:inherit">releases page</a>.';
+          }
+        });
+      }
+
       fetch('/release-info.json', { cache: 'no-cache' })
         .then(function (r) {
           if (!r.ok) throw new Error(r.status);
           return r.json();
         })
         .then(function (rel) {
-          var assets = Array.isArray(rel.assets) ? rel.assets : [];
-
-          // Version, straight from the release that these buttons download.
-          var meta = document.getElementById('release-meta');
-          if (meta && rel.tag_name) {
-            var bits = ['Version <b>' + rel.tag_name + '</b>'];
-            if (rel.published_at) {
-              var d = new Date(rel.published_at);
-              if (!isNaN(d)) {
-                bits.push('<span class="dot"></span>Released ' +
-                  d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }));
+          applyReleases(rel, null);
+          return fetch('https://api.github.com/repos/' + repo + '/releases?per_page=10', { cache: 'no-cache' })
+            .then(function (gr) { return gr.ok ? gr.json() : null; })
+            .then(function (list) {
+              if (Array.isArray(list) && list.length) {
+                applyReleases(list[0], list);
               }
-            }
-            var exe = (rel.assets || []).filter(function (as) { return /\.exe$/.test(as.name); })[0];
-            if (exe && exe.size) {
-              bits.push('<span class="dot"></span>' + (exe.size / 1048576).toFixed(0) + ' MB');
-            }
-            meta.innerHTML = bits.join(' ');
-            meta.hidden = false;
-          }
-
-          Object.keys(WANT).forEach(function (id) {
-            var el = document.getElementById(id);
-            if (!el) return;
-            var linuxAssets = assets.filter(function (as) { return WANT['linux-dl'].indexOf(as.name) >= 0; });
-            var assetName = id === 'mac-dl'
-              ? (assets.find(function (as) { return /^Yogatik(?:-[0-9.]+)?-(?:arm64|x64)\.dmg$/.test(as.name); }) || assets.find(function (as) { return as.name === 'Yogatik.dmg'; }) || {}).name
-              : (assets.find(function (as) { return WANT[id].indexOf(as.name) >= 0; }) || {}).name;
-            var note = el.parentNode.querySelector('.note');
-
-            if (assetName) {
-              el.href = "https://github.com/" + repo + "/releases/download/" + encodeURIComponent(rel.tag_name) + "/" + encodeURIComponent(assetName);
-              // Promote a pending card once its asset actually exists. This is
-              // what makes the page self-maintaining: publish the mac/Linux
-              // builds and they appear here with no edit to this file.
-              if (!el.classList.contains('dl-unavailable')) return;
-              el.classList.remove('dl-unavailable');
-              el.removeAttribute('aria-disabled');
-              if (el.getAttribute('data-label')) el.textContent = el.getAttribute('data-label');
-              if (note && id === 'mac-dl' && el.getAttribute('data-note')) note.innerHTML = el.getAttribute('data-note');
-              if (note && id === 'linux-dl') {
-                note.innerHTML = linuxAssets.map(function (as) {
-                  var label = as.name === 'Yogatik.AppImage' ? 'AppImage download' : 'Debian / Ubuntu .deb';
-                  var url = 'https://github.com/' + repo + '/releases/download/' + encodeURIComponent(rel.tag_name) + '/' + encodeURIComponent(as.name);
-                  return '<a href="' + url + '" style="color:inherit">' + label + '</a>';
-                }).join(' · ');
-              }
-              return;
-            }
-
-            // Withdraw a card whose asset has gone (a pulled or retagged release).
-            if (el.classList.contains('dl-unavailable')) return;
-            el.classList.add('dl-unavailable');
-            el.setAttribute('aria-disabled', 'true');
-            el.removeAttribute('href');
-            el.textContent = 'Build coming soon';
-            if (note) {
-              note.innerHTML = 'Not published yet — see the ' +
-                '<a href="https://github.com/' + repo + '/releases" style="color:inherit">releases page</a>.';
-            }
-          });
+            })
+            .catch(function () {});
         })
         .catch(function () {
           // Keep the checked-in versioned download links visible if the manifest
