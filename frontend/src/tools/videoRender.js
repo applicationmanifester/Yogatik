@@ -1,10 +1,10 @@
 /**
  * `video_render` — compose an actual video file in the browser.
  *
- * Defaults to local Canvas2D/WebCodecs rendering with no key or provider cost.
- * Temporal motion uses local ComfyUI by default. Optional motion_provider=fal
- * uses the user's saved Fal key for paid video generation when explicitly
- * selected. Encoding falls back to MediaRecorder (WebM).
+ * Defaults to Yogatik's native Canvas2D/WebCodecs pipeline and image generation,
+ * with no separate local AI application required. ComfyUI is optional for
+ * local diffusion; motion_provider=fal explicitly opts into paid Fal video.
+ * Encoding falls back to MediaRecorder (WebM).
  */
 
 import { normalizeSpec, frameAt, splitLongVideoScenes, clipFrameAt, motionSegmentAt, LIMITS, SCENE_TYPES, THEMES, ASPECT_FORMATS, ANIMATION_STYLES, TRANSITION_TYPES } from '../video/timeline'
@@ -273,9 +273,9 @@ function animationVisualQualityNote(scenes) {
     return 'This render uses generated keyframe illustration plates with smooth Ken Burns camera motion because no temporal video model was available. Realistic moving characters require a compatible temporal video workflow.'
   }
   if (scenes.some(scene => scene?._generatedEnvironmentPlate)) {
-    return 'This render uses generated environment plates with illustrated, animated Canvas characters because no temporal video model was available. Generated backdrops add location detail, while character motion and appearance remain stylized. Realistic moving characters require a compatible temporal video workflow.'
+    return 'This render uses Yogatik-generated environment plates with illustrated, animated Canvas characters because no temporal video model was selected. Generated backdrops add location detail, while character motion and appearance remain stylized. Realistic moving characters require a compatible temporal video model/provider.'
   }
-  return 'This render uses illustrated Canvas characters and environments. Realistic footage requires generated motion clips or a compatible temporal ComfyUI workflow; visual fidelity depends on the installed models and workflow.'
+  return 'This render uses Yogatik-generated scene art with illustrated Canvas motion. Realistic moving footage requires an explicitly selected temporal video model/provider; visual fidelity depends on that model and its references.'
 }
 
 // SD 1.5 image checkpoints can OOM on laptop GPUs when asked for HD frames.
@@ -721,15 +721,15 @@ export const videoRenderTool = {
     description:
       'Render a real video file (MP4) in the browser from a scene list — 2D animations (actors, keyframes, orbits, physics, particles), ' +
       'titles, bullet slides, images with Ken Burns motion, split layouts, numbered steps, and animated bar charts, with cross-dissolves and spoken narration. ' +
-      'Uses local ComfyUI for generated motion by default; paid Fal Kling generation is available only when explicitly selected. IMPORTANT: When the user asks for an animation, cartoon, motion scene, or physics simulation ' +
+      'Uses Yogatik image generation and its native renderer by default, without requiring a separate local AI app. Optional local ComfyUI can generate diffusion motion; paid Fal Kling generation is available only when explicitly selected. IMPORTANT: When the user asks for an animation, cartoon, motion scene, or physics simulation ' +
       '(e.g. bouncing balls, rockets, planets, walking characters), use scene type "animation" with environment, actors, and particles — do NOT just make PPT bullet slides. ' +
-      'For character-led stories, build a compact story_bible, a recurring cast with locked designs and character arcs, then scene-by-scene dramatic beats, emotional turns, and continuity notes. Give characters dialogue lines with character_id so each character keeps their own on-device voice; narration can accompany dialogue. Use shot-appropriate per-scene transitions instead of repeating one effect. ComfyUI supplies image/video generation; report clearly when only still-image motion is available.',
+      'For character-led stories, build a compact story_bible, a recurring cast with locked designs and character arcs, then scene-by-scene dramatic beats, emotional turns, and continuity notes. Give characters dialogue lines with character_id so each character keeps their own on-device voice; narration can accompany dialogue. Use shot-appropriate per-scene transitions instead of repeating one effect. Yogatik creates scene images and composes the video; explain that true temporal footage needs an optional local or cloud video model.',
     parameters: {
       type: 'object',
       properties: {
         story_bible: {
           type: 'object',
-          description: 'Story continuity anchor used in every generated ComfyUI shot. Keep it concise and concrete.',
+          description: 'Story continuity anchor used in every generated shot or scene plate. Keep it concise and concrete.',
           properties: {
             premise: { type: 'string' },
             theme: { type: 'string' },
@@ -778,14 +778,14 @@ export const videoRenderTool = {
             required: ['id'],
           },
         },
-        motion_provider: { type: 'string', enum: ['auto', 'comfy', 'fal'], description: 'Animation motion backend. Defaults to comfy and uses local ComfyUI only. auto also prefers local ComfyUI. fal explicitly selects paid remote Kling generation and requires a saved Fal API key.' },
+        motion_provider: { type: 'string', enum: ['builtin', 'auto', 'comfy', 'fal'], description: 'Animation backend. builtin (default) uses Yogatik’s online image service for scene art and its native video renderer without ComfyUI. auto optionally uses running local models, then falls back to the built-in renderer. comfy selects local ComfyUI; fal explicitly selects paid cloud Kling generation and requires a saved Fal API key.' },
         motion_model: { type: 'string', enum: ['kling-3-pro', 'kling-3-standard'], description: 'Fal Kling quality tier used only when motion_provider is explicitly set to fal. Provider pricing applies.' },
         video_memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], description: 'ComfyUI temporal-video memory profile. auto adapts latent size, frames, steps and text-encoder placement to detected hardware; quality keeps requested/default settings.' },
         scenes: {
           type: 'array',
           description:
           'Ordered scenes. Each: {type, duration (seconds)} plus its own fields. Long stories can use hundreds or thousands of short scenes. Yogatik renders them sequentially as recoverable parts and can assemble those parts into one MP4 on desktop. Generated footage is split into short model windows; reference-conditioned models continue from the prior final frame, while text-to-video-only models can drift between shots. If a model stops early, Yogatik reports the uncovered duration rather than claiming full motion. ' +
-            'animation: define a top-level characters[] cast bible with stable IDs, appearance, and optional reference_image_url, then reference the cast with actors[].character_id in every scene so appearance carries across shot boundaries and output parts. Override pose, expression, position and keyframes per scene. Add motion_prompt for generated temporal footage. By default, motion_provider comfy uses local ComfyUI only; auto also prefers local models. fal must be explicitly selected to use paid remote generation. Long scenes chain short clips and reuse final-frame references. Without a usable motion backend, generated location plates and illustrated animation are used with a quality warning. ' +
+            'animation: define a top-level characters[] cast bible with stable IDs, appearance, and optional reference_image_url, then reference the cast with actors[].character_id in every scene so appearance carries across shot boundaries and output parts. Override pose, expression, position and keyframes per scene. Add motion_prompt for generated temporal footage. By default, Yogatik creates scene art and composes animated video without requiring ComfyUI. Choose auto/comfy to optionally use local ComfyUI, or explicitly select fal for paid cloud video generation. Long scenes chain short clips and reuse final-frame references. Without a temporal video model, Yogatik animates generated scene art and reports that visual limitation. ' +
             'title/outro: text, subtitle. text: heading, bullets[]. ' +
             'image: image_url, caption, motion (in|out|left|right|up|none). ' +
             'split: image_url, heading, bullets[], align (left|right). ' +
@@ -833,7 +833,7 @@ export const videoRenderTool = {
               steps: { type: 'array', items: { type: 'string' } },
               image_url: { type: 'string' },
               motion_clip_url: { type: 'string', description: 'Optional animated footage plate in WebP/GIF, MP4, or WebM. Use local_video_generate or a compatible ComfyUI output; video files use browser decoding and animated images use ImageDecoder.' },
-              motion_prompt: { type: 'string', description: 'Optional scene-level action direction. Actor action, pose, expression, keyframe beats, environment, camera, lighting and style are added automatically. Auto mode uses the saved Fal key for paid Kling generation, then tries available local ComfyUI video models. Without an available backend, the scene falls back to illustrated animation and reports the visual quality limitation.' },
+              motion_prompt: { type: 'string', description: 'Optional scene-level action direction. Actor action, pose, expression, keyframe beats, environment, camera, lighting and style are added automatically. Built-in mode generates a scene image with Yogatik’s online image service, then composes animated video locally in Yogatik. Auto/comfy can use an installed local model; fal explicitly uses paid Kling video generation.' },
               motion_clip_media_id: { type: 'string', description: 'Use the media_id returned by a local video tool when reusing a saved clip after its temporary video_url has expired.' },
               motion_clip_fps: { type: 'number', description: 'Source playback rate for the motion clip; use the returned fps when available.' },
               motion_clip_loop: { type: 'boolean', description: 'Repeat the short motion clip to fill the scene. Default false; after the clip ends, hold its last frame.' },
@@ -1127,11 +1127,16 @@ export const videoRenderTool = {
     const generatedShots = (args.scenes || []).filter(scene =>
       scene?.type === 'animation' && scene.motion_prompt && !scene.motion_clip_url && !scene.motion_clip_media_id)
     if (generatedShots.length) {
-      const { localTextVideoGenTool, localImageGenTool, localVideoGenTool } = await import('./localGen')
-      const { cancelComfy } = await import('../comfy')
-      // Keep local generation the default: a saved remote key must never make
-      // an otherwise local video request incur a surprise provider charge.
-      const motionProvider = args.motion_provider || 'comfy'
+      // The built-in route is the no-install default. Local ComfyUI is only
+      // queried when explicitly selected or when the user chooses auto mode.
+      const motionProvider = args.motion_provider || 'builtin'
+      const useLocalModels = motionProvider === 'comfy' || motionProvider === 'auto'
+      const localGen = useLocalModels ? await import('./localGen') : {}
+      const localTextVideoGenTool = localGen.localTextVideoGenTool
+      const localImageGenTool = localGen.localImageGenTool
+      const localVideoGenTool = localGen.localVideoGenTool
+      const comfy = useLocalModels ? await import('../comfy') : null
+      const cancelComfy = comfy?.cancelComfy || (() => Promise.resolve())
       let falApiKey = ''
       if (motionProvider === 'fal') {
         const { getStoredStudioApiKey } = await import('../mediaStudioCatalog')
@@ -1180,8 +1185,7 @@ export const videoRenderTool = {
         const abortComfy = () => { cancelComfy().catch(() => {}) }
         signal?.addEventListener('abort', abortComfy, { once: true })
         try {
-          const { comfyStatus } = await import('../comfy')
-          const status = motionProvider === 'fal' && falApiKey ? null : await comfyStatus().catch(() => null)
+          const status = comfy ? await comfy.comfyStatus().catch(() => null) : null
           const videoModels = status?.videoModels
           const hasHunyuan15I2V = status?.running && videoModels?.hasHunyuan15ImageToVideo && videoModels?.hasClipVisionEncode &&
             videoModels.clipVisionModels?.length && videoModels.diffusionModels?.some(name => /hunyuan.*(?:1[._]?5|15).*i2v/i.test(name))
@@ -1203,7 +1207,7 @@ export const videoRenderTool = {
               segmentIndex ? `This is motion continuation ${segmentIndex + 1} of the same scene. Continue naturally from the supplied final-frame reference; preserve character identity, action, environment, camera and lighting without resetting the movement.` : '',
             ].filter(Boolean).join(' ')
             onProgress?.(`Generating motion shot ${index + 1} of ${generatedShots.length} · continuation ${segmentIndex + 1}`)
-            let generated = { success: false, error: 'local video generation did not return a clip' }
+            let generated = { success: false, error: 'no temporal video provider was selected' }
             try {
               // Paid Fal generation is used only when explicitly selected.
               if (motionProvider === 'fal' && !falApiKey) {
@@ -1233,13 +1237,13 @@ export const videoRenderTool = {
                   }
                 } catch (error) {
                   if (signal?.aborted || motionProvider === 'fal') throw error
-                  warnings.push(`Scene ${scene.startFrame ?? index + 1}: Fal motion generation failed (${error?.message || 'provider error'}); trying local ComfyUI models.`)
+                  warnings.push(`Scene ${scene.startFrame ?? index + 1}: Fal motion generation failed (${error?.message || 'provider error'}); falling back to Yogatik’s built-in scene-art animation.`)
                   generated = { success: false, error: error?.message || String(error) }
                 }
               }
               // Start the first shot from cast references or a generated still;
               // later clips use the prior clip's final frame as their anchor.
-              if (!generated?.success && motionProvider !== 'fal' && hasHunyuan15I2V && !signal?.aborted) {
+              if (!generated?.success && useLocalModels && hasHunyuan15I2V && !signal?.aborted) {
                 let referenceImage = previousReference || scene.image_url || null
                 let still = null
                 let composedReference = null
@@ -1267,13 +1271,13 @@ export const videoRenderTool = {
                   if (composedReference?.startsWith('blob:')) URL.revokeObjectURL(composedReference)
                 }
               }
-              if (!generated?.success && !signal?.aborted && motionProvider !== 'fal') {
+              if (!generated?.success && !signal?.aborted && useLocalModels) {
                 generated = await localTextVideoGenTool.execute({ prompt: segmentPrompt, frames: clipFrames, fps: clipFps, memory_mode: args.video_memory_mode || 'auto', retain: false })
               }
 
               // Older desktop installs without Hunyuan weights can still use
               // their normal image checkpoint plus SVD for temporal footage.
-              if (!generated.success && !signal?.aborted && motionProvider !== 'fal' && status?.running && status.checkpoints?.length && status.svdCheckpoints?.length) {
+              if (!generated.success && !signal?.aborted && useLocalModels && status?.running && status.checkpoints?.length && status.svdCheckpoints?.length) {
                 const still = await localImageGenTool.execute({ prompt: segmentPrompt, width: args.width || 848, height: args.height || 480 })
                 if (still.success && still.display_url && !signal?.aborted) {
                   try {
@@ -1292,10 +1296,10 @@ export const videoRenderTool = {
               // If only image generation is available, generate a full keyframe
               // illustration plate (with Ken Burns motion) or a background-only
               // plate behind animated Canvas actors when requested.
-              if (!generated.success && !signal?.aborted && motionProvider !== 'fal' && status?.running && status.checkpoints?.length && !scene.image_url) {
+              if (!generated.success && !signal?.aborted && motionProvider !== 'fal' && !scene.image_url) {
                 const wantsBackgroundOnly = (scene.plate_mode || args.plate_mode) === 'background_only' || scene.actors?.length > 0
                 const sceneStyle = scene.style || args.style
-                const plateSize = localPlateSize(args.width, args.height, status.runtime)
+                const plateSize = localPlateSize(args.width, args.height, status?.runtime)
                 const platePrompt = wantsBackgroundOnly
                   ? [
                     'Create a detailed cinematic environment background plate only. No people, characters, animals, text, signs, or logos.',
@@ -1307,20 +1311,34 @@ export const videoRenderTool = {
                     sceneStyle ? `Art direction: ${sceneStyle}.` : 'Natural cinematic color, coherent perspective, believable materials and fine environmental detail.',
                   ].filter(Boolean).join(' ')
                   : prompt
-                const keyframeStill = await localImageGenTool.execute({
+                // Use a local checkpoint when one is available; otherwise use
+                // Yogatik's standard image generator. Copy its cached image URL
+                // so this render can revoke only the object URL it owns.
+                const hasLocalImageModel = !!(useLocalModels && status?.running && status.checkpoints?.length)
+                const imageTool = hasLocalImageModel ? localImageGenTool : (await import('./imageGen')).imageGenTool
+                const keyframeStill = await imageTool.execute({
                   prompt: platePrompt,
                   ...plateSize,
-                  ...(sceneStyle === 'anime' ? { anime_preset: args.anime_preset || 'anime_modern' } : {}),
+                  ...(!hasLocalImageModel && ['photorealistic', 'cinematic', 'anime', '3d_render', 'concept_art', 'macro'].includes(sceneStyle) ? { style: sceneStyle } : {}),
+                  ...(hasLocalImageModel && sceneStyle === 'anime' ? { anime_preset: args.anime_preset || 'anime_modern' } : {}),
                 })
                 if (keyframeStill.success && keyframeStill.display_url && !signal?.aborted) {
-                  environmentPlateUrl = keyframeStill.display_url
+                  if (hasLocalImageModel) {
+                    environmentPlateUrl = keyframeStill.display_url
+                  } else {
+                    const imageResponse = await fetch(keyframeStill.display_url)
+                    if (!imageResponse.ok) throw new Error(`Generated scene art could not be read (${imageResponse.status}).`)
+                    environmentPlateUrl = URL.createObjectURL(await imageResponse.blob())
+                  }
                   if (!wantsBackgroundOnly) {
                     scene._generatedIllustrationPlate = true
                     scene.motion_clip_overlay = false
                     scene.motion = scene.motion || ['in', 'out', 'left', 'right'][index % 4]
                   }
-                } else if (keyframeStill.display_url?.startsWith('blob:')) {
+                } else if (hasLocalImageModel && keyframeStill.display_url?.startsWith('blob:')) {
                   URL.revokeObjectURL(keyframeStill.display_url)
+                } else if (!keyframeStill.success && keyframeStill.error) {
+                  generationError = keyframeStill.error
                 }
               }
             } catch (error) {
@@ -1328,7 +1346,9 @@ export const videoRenderTool = {
             }
 
             if (!generated?.success) {
-              generationError = generated?.error || 'local video models are not installed'
+              generationError ||= environmentPlateUrl
+                ? 'no compatible temporal video model was available'
+                : generated?.error || 'no compatible video model is available'
               break
             }
             if (generated.reference_conditioned && generated.video_url) {
@@ -1889,11 +1909,11 @@ export const videoRenderTool = {
       // The app renders a player and a download button from media_id; the model
       // has no URL to quote and must not invent one.
       display: 'The video is already shown to the user with a player and a download button. Do not print a link.',
-      note: `Rendered on-device (${result.encoder}). Max ${LIMITS.maxTotalSec}s per video part.` +
+      note: `Video composed on this device (${result.encoder}); scene images are generated by Yogatik’s online image service. Max ${LIMITS.maxTotalSec}s per video part.` +
         (clips.some(clip => clip?.pcm?.length > 0)
           ? ' Narration includes burnt-in subtitles; scene lengths were stretched to fit each line.'
           : ' No narration was requested or available.') +
-        ` ComfyUI motion profile: ${args.video_memory_mode || 'auto'}.` +
+        ` Motion mode: ${args.motion_provider || 'builtin'}.` +
         (generatedMusic.length ? ' Generated audio is mixed into the soundtrack.' : soundtrack ? ' Procedural music is mixed into the soundtrack.' : ''),
     }
   },

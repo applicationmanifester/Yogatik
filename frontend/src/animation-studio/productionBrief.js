@@ -1,5 +1,5 @@
 /** Convert approved Animation Studio shots into Yogatik's production renderer contract. */
-export function buildProductionRenderArgs(project, { motionProvider = 'comfy' } = {}) {
+export function buildProductionRenderArgs(project, { motionProvider = 'builtin' } = {}) {
   const story = project?.story || {}
   const approved = (story.shots || []).filter(shot => shot.status === 'approved')
   if (!approved.length) throw new Error('Approve at least one shot before rendering the production plan.')
@@ -11,6 +11,8 @@ export function buildProductionRenderArgs(project, { motionProvider = 'comfy' } 
     design_lock: character.designLock,
     palette: character.palette,
     costume: character.costume,
+    voice: character.voiceId || undefined,
+    voice_speed: Number(character.voiceSpeed) || undefined,
     reference_image_url: character.referenceImageUrl || undefined,
     shape: 'character',
   }))

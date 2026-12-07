@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   comfyStatus: vi.fn(),
   cancelComfy: vi.fn(),
   localImageGenerate: vi.fn(),
+  imageGenerate: vi.fn(),
   localTextVideoGenerate: vi.fn(),
   localVideoGenerate: vi.fn(),
 }))
@@ -29,7 +30,10 @@ vi.mock('../video/sprites', () => ({ Sprite: class {}, WorldSpriteGroup: class {
 vi.mock('../video/lipSync', () => ({ buildLipSyncFromCues: vi.fn() }))
 vi.mock('../comfy', () => ({ comfyStatus: mocks.comfyStatus, cancelComfy: mocks.cancelComfy }))
 vi.mock('./http', () => ({ proxyFetch: vi.fn() }))
-vi.mock('./imageGen', () => ({ fetchImage: vi.fn() }))
+vi.mock('./imageGen', () => ({
+  fetchImage: vi.fn(),
+  imageGenTool: { execute: mocks.imageGenerate },
+}))
 vi.mock('./localGen', () => ({
   localImageGenTool: { execute: mocks.localImageGenerate },
   localTextVideoGenTool: { execute: mocks.localTextVideoGenerate },
@@ -154,6 +158,7 @@ describe('long-form character reference continuity', () => {
           }],
     }))
     const result = await videoRenderTool.execute({
+      motion_provider: 'comfy',
       characters: [
         { id: 'hero', visual_description: 'short curly hair, green jacket', reference_image_url: 'https://images.example/hero.png' },
         { id: 'companion', visual_description: 'red scarf, round glasses', reference_image_url: 'https://images.example/companion.png' },
@@ -201,6 +206,7 @@ describe('long-form character reference continuity', () => {
     }))
 
     const result = await videoRenderTool.execute({
+      motion_provider: 'comfy',
       characters: [
         { id: 'hero', visual_description: 'short curly hair, green jacket' },
         { id: 'companion', visual_description: 'red scarf, round glasses' },
@@ -234,6 +240,7 @@ describe('long-form character reference continuity', () => {
     }))
 
     const result = await videoRenderTool.execute({
+      motion_provider: 'comfy',
       characters: [
         { id: 'hero', visual_description: 'short curly hair, green jacket' },
         { id: 'companion', visual_description: 'red scarf, round glasses' },
@@ -265,6 +272,7 @@ describe('long-form character reference continuity', () => {
     mocks.localImageGenerate.mockResolvedValue({ success: true, display_url: 'blob:generated-environment' })
 
     const result = await videoRenderTool.execute({
+      motion_provider: 'comfy',
       scenes: [{
         type: 'animation', duration: 3, environment: 'city',
         motion_prompt: 'A traveler enters a rain-soaked market at dusk',
@@ -283,6 +291,35 @@ describe('long-form character reference continuity', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:generated-environment')
   })
 
+  it('renders generated Yogatik scene art without checking for or calling ComfyUI', async () => {
+    class FakeImage {
+      width = 1280
+      height = 720
+      set src(_value) { queueMicrotask(() => this.onload?.()) }
+    }
+    vi.stubGlobal('Image', FakeImage)
+    mocks.imageGenerate.mockResolvedValue({ success: true, display_url: 'https://images.example/scene.png' })
+
+    const result = await videoRenderTool.execute({
+      motion_provider: 'builtin',
+      scenes: [{
+        type: 'animation', duration: 3, environment: 'rainy neon street',
+        motion_prompt: 'A courier crosses the street under an umbrella',
+        actors: [{ id: 'courier', shape: 'character', x: 0.5, y: 0.76, pose: 'walk' }],
+      }],
+      width: 256, height: 256, fps: 12, narrate: false,
+    })
+
+    expect(result.success).toBe(true)
+    expect(mocks.imageGenerate).toHaveBeenCalledWith(expect.objectContaining({
+      prompt: expect.stringContaining('background plate only'),
+    }))
+    expect(mocks.localImageGenerate).not.toHaveBeenCalled()
+    expect(mocks.localTextVideoGenerate).not.toHaveBeenCalled()
+    expect(mocks.comfyStatus).not.toHaveBeenCalled()
+    expect(result.warnings[0]).toMatch(/generated detailed environment plate with animated Canvas characters/i)
+  })
+
   it('keeps rendered parts playable in the current session if durable storage is full', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     mocks.saveMedia.mockRejectedValue(new DOMException('Quota exceeded', 'QuotaExceededError'))
@@ -292,6 +329,7 @@ describe('long-form character reference continuity', () => {
     }))
 
     const result = await videoRenderTool.execute({
+      motion_provider: 'comfy',
       scenes,
       width: 256, height: 256, fps: 12, narrate: false,
     })

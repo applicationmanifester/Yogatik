@@ -69,7 +69,7 @@ describe('AnimationStudio UI', () => {
     expect(screen.getByRole('tab', { name: /Render/i })).toBeDefined()
 
     await waitFor(() => {
-      expect(screen.getByText('Desktop Engine')).toBeDefined()
+      expect(screen.getByText('Built-in Ready')).toBeDefined()
     })
   })
 
@@ -85,7 +85,7 @@ describe('AnimationStudio UI', () => {
     expect(screen.getByText('Voice Recorder')).toBeDefined()
 
     fireEvent.click(screen.getByRole('tab', { name: /Render/i }))
-    expect(screen.getByText('ComfyUI render engine')).toBeDefined()
+    expect(screen.getByText('Optional local diffusion engine')).toBeDefined()
     expect(screen.getByRole('button', { name: /Generate Video \+ Audio/i })).toBeDefined()
 
     fireEvent.click(screen.getByRole('tab', { name: /Story/i }))

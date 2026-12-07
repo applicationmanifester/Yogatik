@@ -47,7 +47,6 @@ import { buildProductionRenderArgs } from './productionBrief'
 import { listAnimationProjects, loadAnimationProject, loadLastAnimationProject, saveAnimationProject } from './projectStorage'
 import Timeline from './Timeline'
 import AudioRecorder from './AudioRecorder'
-import { generateComfyAudio, generateComfyAnimation } from '../comfy'
 import './animation-studio.css'
 
 function makeStarterProject() {
@@ -62,6 +61,15 @@ function makeStarterProject() {
 }
 
 const LAYER_PALETTE = ['#ff6b35', '#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4']
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = () => reject(new Error('Could not read generated audio.'))
+    reader.readAsDataURL(blob)
+  })
+}
 
 export default function AnimationStudio({ onClose, onExportComplete }) {
   const [initialProject] = useState(() => makeStarterProject())
@@ -90,6 +98,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const [audioPrompt, setAudioPrompt] = useState('')
   const [audioBusy, setAudioBusy] = useState(false)
   const [audioResult, setAudioResult] = useState(null)
+  const [motionProvider, setMotionProvider] = useState('builtin')
   const [dialogueAudioBusy, setDialogueAudioBusy] = useState('')
   const [animationBusy, setAnimationBusy] = useState(false)
   const [animationResult, setAnimationResult] = useState(null)
@@ -531,9 +540,13 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     setDialogueAudioBusy(busyId)
     setError('')
     try {
-      const result = await generateComfyAudio({ mode: 'tts', text: line.text.trim(), voiceId: character.voiceId || '', speed: Number(character.voiceSpeed) || 1, pitch: Number(character.voicePitch) || 1, outputName: `${(character.name || 'character').replace(/[^\w-]+/g, '_')}-dialogue-${Date.now()}.wav` })
-      if (!result.success || !result.bytes) throw new Error(result.error || 'The voice service returned no audio data.')
-      const src = `data:${result.mime || 'audio/wav'};base64,${result.bytes}`
+      const { textToAudioTool } = await import('../tools/textToAudio')
+      const result = await textToAudioTool.execute({ text: line.text.trim(), voice: character.voiceId || undefined, speed: Number(character.voiceSpeed) || 1, engine: 'kokoro' })
+      if (!result.success || !result.audio_url) throw new Error(result.error || 'The on-device voice service returned no audio data.')
+      const response = await fetch(result.audio_url)
+      if (!response.ok) throw new Error(`Generated voice could not be read (${response.status}).`)
+      const src = await blobToDataUrl(await response.blob())
+      if (result.audio_url.startsWith('blob:')) URL.revokeObjectURL(result.audio_url)
       const id = line.audioTrackId || crypto.randomUUID()
       const shotIndex = animaticShots.findIndex(item => item.id === shotId)
       const shotStart = animaticShots.slice(0, Math.max(0, shotIndex)).reduce((sum, item) => sum + Math.max(0.25, Number(item.duration) || 4), 0)
@@ -663,7 +676,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     setShotBusyId(shotId)
     setProductionError('')
     try {
-      const args = buildProductionRenderArgs({ ...project, story: { ...project.story, shots: [shot] } })
+      const args = buildProductionRenderArgs({ ...project, story: { ...project.story, shots: [shot] } }, { motionProvider })
       if (musicPrompt.trim()) args.music_prompt = musicPrompt.trim().slice(0, 2000)
       const { videoRenderTool } = await import('../tools/videoRender')
       const result = await videoRenderTool.execute(args, { signal: controller.signal, onProgress: message => setProductionProgress(String(message || `Rendering ${shot.title}…`)) })
@@ -759,7 +772,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     setProductionResults([])
     setProductionProgress('Preparing approved shots…')
     try {
-      const args = buildProductionRenderArgs(project)
+      const args = buildProductionRenderArgs(project, { motionProvider })
       if (musicPrompt.trim()) args.music_prompt = musicPrompt.trim().slice(0, 2000)
       const { videoRenderTool } = await import('../tools/videoRender')
       const result = await videoRenderTool.execute(args, { signal: controller.signal, onProgress: message => setProductionProgress(String(message || 'Rendering…')) })
@@ -914,32 +927,38 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       setError('Enter text for TTS or a prompt for music generation.')
       return
     }
-    if (!comfyReady?.desktop && !comfyReady?.running) {
-      setError('Audio generation requires the Yogatik desktop app with local TTS/music services.')
-      return
-    }
     setAudioBusy(true)
     setError('')
     try {
-      const payload = {
-        mode: audioMode,
-        ...(audioMode === 'music'
-          ? { prompt: audioPrompt, durationSeconds: Math.min(120, project.duration), outputName: `yogatik-music-${Date.now()}.wav` }
-          : { text: audioText, outputName: `yogatik-narration-${Date.now()}.wav` }),
-      }
-      const result = await generateComfyAudio(payload)
-      if (result.success && result.bytes) {
-        setAudioResult(result)
-        addAudioTrack(`data:${result.mime || 'audio/wav'};base64,${result.bytes}`, {
-          name: result.filename || (audioMode === 'music' ? 'Generated soundtrack' : 'Generated narration'),
-          role: audioMode === 'music' ? 'music' : 'dialogue',
-          loop: audioMode === 'music',
-          startTime: currentTime,
-        })
-        setError('')
+      let src
+      let filename
+      if (audioMode === 'tts') {
+        const { textToAudioTool } = await import('../tools/textToAudio')
+        const result = await textToAudioTool.execute({ text: audioText.trim(), engine: 'kokoro' })
+        if (!result.success || !result.audio_url) throw new Error(result.error || 'On-device voice returned no audio.')
+        try {
+          const response = await fetch(result.audio_url)
+          if (!response.ok) throw new Error(`Generated narration could not be read (${response.status}).`)
+          src = await blobToDataUrl(await response.blob())
+        } finally {
+          if (result.audio_url.startsWith('blob:')) URL.revokeObjectURL(result.audio_url)
+        }
+        filename = result.filename || `yogatik-narration-${Date.now()}.wav`
       } else {
-        setError(result.error || 'Audio generation returned no audio data.')
+        const mediaBridge = globalThis.window?.__YOGATIK_MEDIA__
+        if (!mediaBridge?.musicGenerate) throw new Error('Standalone MusicGen is available in the desktop app. You can still render a video with Yogatik’s built-in soundtrack, or add an audio file on the Audio tab.')
+        const result = await mediaBridge.musicGenerate({ prompt: audioPrompt.trim().slice(0, 2000), durationSeconds: Math.min(120, project.duration) })
+        if (!result?.success || !result.bytes) throw new Error(result?.error || 'Music generation returned no audio.')
+        src = `data:${result.mime || 'audio/wav'};base64,${result.bytes}`
+        filename = result.filename || `yogatik-music-${Date.now()}.wav`
       }
+      addAudioTrack(src, {
+        name: filename,
+        role: audioMode === 'music' ? 'music' : 'dialogue',
+        loop: audioMode === 'music',
+        startTime: currentTime,
+      })
+      setAudioResult({ filename })
     } catch (e) {
       setError(e?.message || 'Audio generation failed.')
     } finally {
@@ -948,31 +967,68 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   }
 
   const handleGenerateAnimation = async () => {
-    if (!comfyReady?.desktop || !comfyReady.running) {
-      setError('Animation generation requires desktop ComfyUI running on this machine.')
-      return
-    }
     setAnimationBusy(true)
     setError('')
+    setProductionProgress('Preparing in-app video render…')
+    setProductionNote('')
     try {
-      const result = await generateComfyAnimation({
-        videoPrompt: project.story.logline || project.story.styleGuide || 'A cinematic animation scene',
-        videoMode: 'txt2vid',
-        videoDuration: project.duration,
-        videoFps: project.fps,
-        videoWidth: project.width,
-        videoHeight: project.height,
-        audioMode,
-        audioText: audioMode === 'tts' ? audioText : '',
-        audioPrompt: audioMode === 'music' ? audioPrompt : '',
-        audioDurationSeconds: project.duration,
-      })
-      if (result.success) {
-        setAnimationResult(result)
-        setError('')
-      } else {
-        setError(result.error || 'Animation generation failed.')
+      const prompt = [project.story.logline, project.story.styleGuide].filter(Boolean).join('. ') || 'A cinematic animated scene with expressive characters and a richly detailed environment.'
+      const characters = (project.story.characters || []).map(character => ({
+        id: character.id,
+        name: character.name,
+        visual_description: [character.designLock, character.palette && `Palette: ${character.palette}`, character.costume && `Costume: ${character.costume}`].filter(Boolean).join('. '),
+        voice: character.voiceId || undefined,
+        voice_speed: Number(character.voiceSpeed) || undefined,
+        reference_image_url: character.referenceImageUrl || undefined,
+      }))
+      const args = {
+        motion_provider: motionProvider,
+        width: project.width,
+        height: project.height,
+        fps: project.fps,
+        style: 'anime',
+        soundtrack: audioMode === 'music' ? 'upbeat' : 'ambient',
+        sfx: true,
+        characters,
+        audio_tracks: (project.audioTracks || []).filter(track => typeof track.src === 'string' && track.src.startsWith('data:audio/')).map(track => ({
+          data_url: track.src,
+          name: track.name,
+          role: ['music', 'dialogue', 'effects', 'ambience'].includes(track.role) ? track.role : 'music',
+          gain: Math.max(0, Math.min(2, Number(track.volume) || 1)),
+          start_seconds: Math.max(0, Number(track.startTime) || 0),
+          loop: !!track.loop,
+          fade_in: Math.max(0, Math.min(60, Number(track.fadeIn) || 0)),
+          fade_out: Math.max(0, Math.min(60, Number(track.fadeOut) || 0)),
+        })),
+        scenes: [{
+          type: 'animation',
+          duration: project.duration,
+          motion_prompt: prompt,
+          visual_prompt: prompt,
+          narration: audioMode === 'tts' ? audioText.trim() : '',
+          plate_mode: characters.length ? 'background_only' : undefined,
+          actors: characters.map(character => ({ character_id: character.id, shape: 'character', action: 'perform the story beat naturally' })),
+          story_beat: prompt,
+          transition: 'cut',
+        }],
       }
+      if (audioMode === 'music' && audioPrompt.trim()) args.music_prompt = audioPrompt.trim().slice(0, 2000)
+      const { videoRenderTool } = await import('../tools/videoRender')
+      const result = await videoRenderTool.execute(args, {
+        onProgress: message => setProductionProgress(String(message || 'Rendering video…')),
+      })
+      if (!result?.success) throw new Error(result?.error || 'The built-in video renderer could not complete the animation.')
+      const output = result.long_form ? result.parts?.[0] : result
+      let videoUrl = output?.video_url || result.video_url
+      if (!videoUrl && (output?.media_id || result.media_id)) {
+        const { getMedia } = await import('../db')
+        const media = await getMedia(output?.media_id || result.media_id)
+        if (media?.blob) videoUrl = URL.createObjectURL(media.blob)
+      }
+      if (!videoUrl) throw new Error('The render finished but did not return a playable video.')
+      setAnimationResult({ ...result, video_url: videoUrl })
+      setProductionProgress(result.long_form ? `Rendered the first of ${result.parts?.length || 0} video parts.` : 'Video and audio rendered in Yogatik.')
+      setProductionNote([...new Set([...(result.warnings || []), result.visual_quality_note].filter(Boolean))].join(' '))
     } catch (e) {
       setError(e?.message || 'Animation generation failed.')
     } finally {
@@ -981,16 +1037,12 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   }
 
   const approvedShotsCount = project.story.shots.filter(shot => shot.status === 'approved').length
-  const comfyBadgeState = comfyChecking ? 'checking' : comfyReady?.running ? 'ready' : comfyReady?.installed ? 'stopped' : 'offline'
+  const comfyBadgeState = comfyChecking ? 'checking' : 'ready'
   const comfyBadgeLabel = comfyChecking
-    ? 'Checking engine…'
+    ? 'Checking optional engine…'
     : comfyReady?.running
-      ? 'ComfyUI Ready'
-      : comfyReady?.installed
-        ? 'ComfyUI Stopped'
-        : comfyReady?.desktop
-          ? 'ComfyUI Offline'
-          : 'Desktop Engine'
+      ? 'Local GPU Ready'
+      : 'Built-in Ready'
 
   return (
     <section className="animation-studio" role="dialog" aria-modal="true" aria-labelledby="animation-studio-title">
@@ -1076,7 +1128,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
             type="button"
             className={`animation-engine-pill is-${comfyBadgeState}`}
             onClick={() => setInspectorTab('render')}
-            title="Inspect ComfyUI render engine and AI generation"
+            title="Yogatik's built-in renderer is ready; local ComfyUI is optional"
           >
             <span className="animation-engine-pill__dot" />
             <span>{comfyBadgeLabel}</span>
@@ -1809,7 +1861,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
               <div className="animation-inspector__pane">
                 <section className={`animation-comfy-status${comfyReady?.running ? ' is-ready' : ''}`} aria-live="polite">
                   <div className="animation-comfy-status__top">
-                    <strong><Cpu size={14} /> ComfyUI render engine</strong>
+                    <strong><Cpu size={14} /> Optional local diffusion engine</strong>
                     <button type="button" className="animation-shot__status" onClick={refreshComfyReadiness} disabled={comfyChecking}>
                       <RefreshCw size={11} className={comfyChecking ? 'is-spinning' : ''} />
                       <span>{comfyChecking ? 'Checking…' : 'Refresh'}</span>
@@ -1817,7 +1869,8 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                   </div>
                   {comfyReady?.desktop
                     ? <p>{comfyReady.running ? 'Connected and running on this desktop.' : comfyReady.installed ? 'Installed, but not currently running.' : 'Desktop ComfyUI is not installed or reachable.'}</p>
-                    : <p>Video generation runs through the desktop ComfyUI bridge. This browser can edit, save, and preview projects.</p>}
+                    : <p>Yogatik’s built-in renderer works without ComfyUI. Local ComfyUI is an optional engine for on-device diffusion models.</p>}
+                  <p>Built-in mode sends scene prompts to Pollinations, Yogatik’s online image service, for still artwork; Yogatik composes and animates the video locally. Full AI-generated moving footage needs an optional local temporal model or a configured cloud video provider.</p>
                   {comfyReady?.desktop && !comfyReady.running && (
                     <button type="button" className="animation-comfy-status__connect" onClick={connectOrStartComfy} disabled={comfyActionBusy || comfyChecking}>
                       {comfyActionBusy ? 'Connecting…' : comfyReady.installed ? 'Start ComfyUI' : 'Choose ComfyUI folder'}
@@ -1836,7 +1889,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                     <p>Hardware: {comfyRuntime.gpu}{vramTotalGB ? ` · ${vramTotalGB} GB VRAM` : ''}{ramTotalGB ? ` · ${ramFreeGB || 'unknown'} / ${ramTotalGB} GB system RAM free/total` : ''}.</p>
                   )}
                   {comfyReady?.desktop && comfyReady.running && !videoDiffusionWeights.length && !svdWeights.length && (
-                    <p className="animation-comfy-status__warning">ComfyUI’s video workflow nodes are available, but no temporal video model weights are installed. The installed image checkpoint only supports still-image plates and illustrated motion.</p>
+                    <p className="animation-comfy-status__warning">No temporal video model weights are installed. The built-in route remains available and can create scene art with animated motion.</p>
                   )}
                   {comfyReady?.desktop && comfyReady.running && vramTotalGB && Number(vramTotalGB) < 8 && (
                     <p className="animation-comfy-status__warning">This GPU is below Wan 2.1 1.3B’s published 8.19 GB VRAM requirement. CPU text-encoder offload and smaller clips can help, but will be slower.</p>
@@ -1855,9 +1908,19 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
 
                 <section className="animation-card">
                   <div className="animation-card__head">
-                    <span className="animation-card__title"><Sparkles size={14} /> AI Video + Audio</span>
+                    <span className="animation-card__title"><Sparkles size={14} /> Video + Audio</span>
                     <span className="animation-stage-badge">{audioMode === 'tts' ? 'TTS' : 'Music'}</span>
                   </div>
+                  <label className="animation-field">
+                    <span>Video engine</span>
+                    <select value={motionProvider} onChange={event => setMotionProvider(event.target.value)} disabled={animationBusy || productionBusy}>
+                      <option value="builtin">Yogatik built-in · no ComfyUI</option>
+                      <option value="auto">Auto · local models, then built-in</option>
+                      <option value="comfy">Local ComfyUI · requires a running install</option>
+                      <option value="fal">Fal Kling · cloud usage may be billed</option>
+                    </select>
+                    <small>Built-in mode sends the scene prompt to Pollinations for a still image, then animates and renders it in Yogatik. Full AI-generated moving footage requires a compatible local model or a configured cloud video key.</small>
+                  </label>
                   <p className="animation-helper-copy">
                     Uses your story logline or visual direction ({project.width}×{project.height}, {project.fps} fps, {project.duration}s) together with the {audioMode === 'tts' ? 'TTS narration' : 'music'} prompt.
                   </p>
@@ -1865,7 +1928,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                     type="button"
                     className={`animation-button animation-button--export animation-render-button${animationBusy ? ' animation-button--busy' : ''}`}
                     onClick={handleGenerateAnimation}
-                    disabled={!comfyReady?.desktop || !comfyReady.running || animationBusy || audioBusy}
+                    disabled={animationBusy || audioBusy}
                   >
                     <Sparkles size={14} />
                     <span>{animationBusy ? 'Rendering Animation…' : 'Generate Video + Audio'}</span>
@@ -1876,6 +1939,8 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                       <video controls preload="metadata" src={animationResult.video_url} />
                     </div>
                   )}
+                  {animationResult && productionProgress && <p className="animation-production-status" role="status">{productionProgress}</p>}
+                  {animationResult && productionNote && <p className="animation-production-note">{productionNote}</p>}
                 </section>
 
                 <section className="animation-card">
