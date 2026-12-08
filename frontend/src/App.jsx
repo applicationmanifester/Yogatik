@@ -6742,7 +6742,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                           Star (⭐) any project folder above to save it as a favorite location for 1-click access across chats.
                         </div>
                       ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '140px', overflowY: 'auto' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '140px', overflowY: 'auto', paddingTop: '2px' }}>
                           {favLocations.map(fav => {
                             const isCurrentlyActive = (chatRoots || []).some(cr => cr && cr.path && cr.path.toLowerCase() === fav.path.toLowerCase())
                             return (
