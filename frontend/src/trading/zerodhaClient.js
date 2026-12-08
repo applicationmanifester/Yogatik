@@ -40,13 +40,7 @@ export async function sha256Hex(text) {
     const hashArray = Array.from(new Uint8Array(hashBuffer))
     return hashArray.map(b => b.toString(16).padStart(2, '0')).join('')
   }
-  // Node.js fallback for tests
-  try {
-    const nodeCrypto = await import('node:crypto')
-    return nodeCrypto.createHash('sha256').update(text).digest('hex')
-  } catch {
-    throw new Error('No crypto implementation available for sha256 calculation.')
-  }
+  throw new Error('Web Crypto is unavailable. Open Yogatik in a secure context to generate the Kite session checksum.')
 }
 
 /**

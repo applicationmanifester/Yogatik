@@ -140,7 +140,7 @@ export const ASPECT_FORMATS = {
   cinema: { width: 1344, height: 576 },
 }
 
-export const ANIMATION_STYLES = ['flat', 'anime', 'neon', 'cartoon', 'blueprint', 'retro', 'sketch']
+export const ANIMATION_STYLES = ['cinematic', 'flat', 'anime', 'neon', 'cartoon', 'blueprint', 'retro', 'sketch']
 export const TRANSITION_TYPES = ['fade', 'cut', 'slide-left', 'slide-up', 'wipe', 'zoom', 'circle-wipe', 'glitch']
 
 const DEFAULT_SECONDS = {

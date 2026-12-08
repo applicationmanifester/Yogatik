@@ -6,25 +6,25 @@
 export const tokens = {
   colors: {
     // Base
-    bg: '#0a0e14',
-    bgElevated: '#0f1520',
-    panel: '#121824',
-    panelHover: '#1a2234',
-    border: 'rgba(255,255,255,0.08)',
-    borderFocus: 'rgba(99, 102, 241, 0.5)',
+    bg: 'var(--bg-primary, #0a0e14)',
+    bgElevated: 'var(--bg-elevated, #12161f)',
+    panel: 'var(--bg-secondary, #111820)',
+    panelHover: 'var(--bg-tertiary, #1a2233)',
+    border: 'var(--border, #253040)',
+    borderFocus: 'color-mix(in srgb, var(--accent, #ff6b35) 55%, transparent)',
     
     // Text
-    text: '#e8edf4',
-    textSecondary: '#93a0b4',
-    textMuted: '#6b7a94',
-    textInverse: '#0a0e14',
+    text: 'var(--text-primary, #e4e8ee)',
+    textSecondary: 'var(--text-secondary, #8899aa)',
+    textMuted: 'var(--text-muted, #7d8fa3)',
+    textInverse: 'var(--accent-text, #0a0e14)',
     
     // Brand
-    brand: '#ff6b35',
-    brandHover: '#ff9142',
-    brandLight: 'rgba(255, 107, 53, 0.12)',
-    brandMedium: 'rgba(255, 107, 53, 0.25)',
-    brandStrong: 'rgba(255, 107, 53, 0.4)',
+    brand: 'var(--accent, #ff6b35)',
+    brandHover: 'var(--accent-hover, #ff8c5a)',
+    brandLight: 'var(--accent-glow, rgba(255, 107, 53, 0.12))',
+    brandMedium: 'color-mix(in srgb, var(--accent, #ff6b35) 25%, transparent)',
+    brandStrong: 'color-mix(in srgb, var(--accent, #ff6b35) 40%, transparent)',
     
     // Semantic
     success: '#10b981',
@@ -36,14 +36,14 @@ export const tokens = {
     info: '#38bdf8',
     infoLight: 'rgba(56, 189, 248, 0.12)',
     
-    // Accent (purple)
-    accent: '#6366f1',
-    accentHover: '#818cf8',
-    accentLight: 'rgba(99, 102, 241, 0.12)',
+    // Accent follows Yogatik's theme-aware brand color.
+    accent: 'var(--accent, #ff6b35)',
+    accentHover: 'var(--accent-hover, #ff8c5a)',
+    accentLight: 'var(--accent-glow, rgba(255, 107, 53, 0.12))',
     
     // Overlay
-    overlay: 'rgba(0, 0, 0, 0.6)',
-    overlayStrong: 'rgba(0, 0, 0, 0.8)',
+    overlay: 'var(--color-overlay, rgba(0, 0, 0, 0.6))',
+    overlayStrong: 'var(--color-overlay-strong, rgba(0, 0, 0, 0.8))',
   },
   
   spacing: {
@@ -76,7 +76,7 @@ export const tokens = {
     md: '0 4px 12px rgba(0,0,0,0.18), 0 2px 6px rgba(0,0,0,0.12)',
     lg: '0 12px 28px rgba(0,0,0,0.25), 0 4px 12px rgba(0,0,0,0.15)',
     xl: '0 20px 40px rgba(0,0,0,0.3), 0 8px 16px rgba(0,0,0,0.18)',
-    focus: '0 0 0 3px rgba(99, 102, 241, 0.45)',
+    focus: '0 0 0 3px color-mix(in srgb, var(--accent, #ff6b35) 55%, transparent)',
     focusError: '0 0 0 3px rgba(239, 68, 68, 0.45)',
   },
   

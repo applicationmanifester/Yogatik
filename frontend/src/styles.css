@@ -1,9 +1,10 @@
 /*
  * Split from the original single-file stylesheet for maintainability.
- * ORDER MATTERS: these imports reproduce the original cascade exactly —
- * do not reorder or dedupe them.
+ * The design-system foundation loads first. The following app layers retain
+ * their established cascade exactly; do not reorder or dedupe them.
  * Pre-split original: frontend/.ai_backups/styles.1790319652775.bak
  */
+@import './design-system/global.css';
 @import './styles/00-sidebar.css';
 @import './styles/01-starter-prompts-suggestions-grid.css';
 @import './styles/02-sidebar-polish.css';
@@ -22,6 +23,8 @@
 @import './styles/mobile-optimizations.css';
 @import './styles/16-design-tokens.css';
 @import './styles/17-component-polish.css';
+@import './styles/18-sidebar-ux.css';
+@import './styles/19-tool-catalog.css';
 /*
  * 15-device-adaptive.css stays the LAST import (after high-contrast AND the
  * mobile-optimization layers it thumbs — the 44px targets, the 16px input

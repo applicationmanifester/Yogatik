@@ -28,25 +28,13 @@ export function SkipLink({ targetId = 'main-content' }) {
     <a
       href={`#${targetId}`}
       className="skip-link"
-      style={{
-        position: 'absolute',
-        top: '-100%',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        padding: '12px 24px',
-        background: 'var(--primary, #3b82f6)',
-        color: 'white',
-        borderRadius: '0 0 8px 8px',
-        zIndex: 10000,
-        textDecoration: 'none',
-        fontWeight: 600,
-      }}
-      onFocus={(e) => { e.currentTarget.style.top = '0' }}
-      onBlur={(e) => { e.currentTarget.style.top = '-100%' }}
       onClick={(e) => {
         const target = document.getElementById(targetId)
         if (!target) return
         e.preventDefault()
+        if (!target.hasAttribute('tabindex') && !target.matches('a, button, input, select, textarea')) {
+          target.setAttribute('tabindex', '-1')
+        }
         target.focus({ preventScroll: true })
         target.scrollIntoView({ block: 'start' })
       }}

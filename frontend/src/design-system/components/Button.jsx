@@ -20,7 +20,6 @@ const baseStyles = {
   transition: `background-color ${tokens.motion.fast}, color ${tokens.motion.fast}, box-shadow ${tokens.motion.fast}, transform ${tokens.motion.fast}, border-color ${tokens.motion.fast}`,
   whiteSpace: 'nowrap',
   userSelect: 'none',
-  outline: 'none',
 }
 
 const sizeStyles = {
@@ -31,27 +30,27 @@ const sizeStyles = {
 
 const variantBaseStyles = {
   primary: {
-    background: `linear-gradient(135deg, ${tokens.colors.brand}, ${tokens.colors.brandHover})`,
-    color: tokens.colors.textInverse,
-    boxShadow: `0 4px 16px ${tokens.colors.brandMedium}`,
+    background: 'var(--accent-gradient, linear-gradient(135deg, var(--accent, #ff6b35), var(--accent-hover, #ff8c5a)))',
+    color: 'var(--accent-text, var(--text-inverse, #0a0e14))',
+    boxShadow: '0 4px 16px var(--accent-glow, rgba(255, 107, 53, 0.18))',
   },
   secondary: {
-    background: tokens.colors.panel,
-    color: tokens.colors.text,
-    border: `1px solid ${tokens.colors.border}`,
+    background: 'var(--bg-secondary, var(--color-panel, #121824))',
+    color: 'var(--text-primary, var(--color-text, #e8edf4))',
+    border: '1px solid var(--border, var(--color-border, rgba(255,255,255,0.08)))',
   },
   ghost: {
     background: 'transparent',
-    color: tokens.colors.text,
+    color: 'var(--text-primary, var(--color-text, #e8edf4))',
   },
   danger: {
-    background: tokens.colors.errorLight,
-    color: tokens.colors.error,
+    background: 'var(--color-error-light, rgba(239, 68, 68, 0.12))',
+    color: 'var(--error, var(--color-error, #ef4444))',
   },
   outline: {
     background: 'transparent',
-    color: tokens.colors.text,
-    border: `1px solid ${tokens.colors.border}`,
+    color: 'var(--text-primary, var(--color-text, #e8edf4))',
+    border: '1px solid var(--border, var(--color-border, rgba(255,255,255,0.08)))',
   },
 }
 

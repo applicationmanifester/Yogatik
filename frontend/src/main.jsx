@@ -4,6 +4,7 @@ import App from './App'
 import { installThemeSync } from './themeSync'
 import CompanionView from './components/CompanionView'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import A11yAnnouncer from './components/A11yAnnouncer'
 import { ToastProvider } from './hooks/useToast'
 import { markAppHealthy } from './pwa'
 import { installErrorLog } from './errorLog'
@@ -125,7 +126,6 @@ const isDomainHub = searchParams.get('domain_hub') === '1' || searchParams.get('
 const isAnimationStudio = searchParams.get('animation_studio') === '1' || hashParams.get('animation_studio') === '1' || winType === 'animation_studio'
 const isNodeWorkflowStudio = searchParams.get('node_workflow_studio') === '1' || hashParams.get('node_workflow_studio') === '1' || winType === 'node_workflow_studio'
 const isTerminal = searchParams.get('terminal') === '1' || hashParams.get('terminal') === '1' || winType === 'terminal'
-
 if (isCompanion) document.documentElement.setAttribute('data-companion', '1')
 if (isVideoStudio) document.documentElement.setAttribute('data-video-studio', '1')
 if (isMediaStudio) document.documentElement.setAttribute('data-media-studio', '1')
@@ -147,6 +147,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ToastProvider>
       <ErrorBoundary>
+        <A11yAnnouncer />
         <React.Suspense fallback={
           <div style={{ width: '100vw', height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0f172a', color: '#94a3b8', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

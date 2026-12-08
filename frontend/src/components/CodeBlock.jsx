@@ -22,6 +22,8 @@ const Highlighted = lazy(retryImport(async () => {
   return {
     default: ({ language, children }) => (
       <SyntaxHighlighter style={oneDark} language={language} PreTag="div"
+        showLineNumbers={String(children).includes('\n')}
+        lineNumberStyle={{ minWidth: '2.25em', paddingRight: '1em', color: 'var(--text-muted, #7f849c)', userSelect: 'none' }}
         customStyle={{ margin: 0, borderRadius: 0 }}>
         {children}
       </SyntaxHighlighter>

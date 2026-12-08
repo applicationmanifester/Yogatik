@@ -2380,12 +2380,25 @@ export async function getTools(conversationId) {
   // Dynamic import: api.js is on the startup path, and a static import of the
   // tool barrel pulled all ~141 tools into the first-paint bundle even though
   // this list is only ever needed by the settings UI.
-  const { getToolNames } = await import('./tools/index')
-  return getToolNames().map(name => ({
+  const [{ getToolNames, ALL_TOOLS }, { getMcpSchemas }] = await Promise.all([
+    import('./tools/index'),
+    import('./mcp'),
+  ])
+  const descriptions = new Map(Object.entries(ALL_TOOLS).map(([name, tool]) => [
+    name,
+    tool?.schema?.description || tool?.description || '',
+  ]))
+  for (const schema of getMcpSchemas()) {
+    const name = schema.function?.name
+    if (name) descriptions.set(name, schema.function?.description || '')
+  }
+  const names = [...new Set([...getToolNames(), ...descriptions.keys()].filter(Boolean))]
+  return names.map(name => ({
     name,
     label: name.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+    description: descriptions.get(name) || 'No description is available for this tool.',
     enabled: !disabled.has(name),
-    group: TOOL_GROUPS[name] || 'Other',
+    group: TOOL_GROUPS[name] || (name.startsWith('mcp__') ? 'MCP' : 'Other'),
   }))
 }
 

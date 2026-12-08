@@ -15,20 +15,12 @@
  * builds. The semaphore is DOM-free and unit-tested.
  */
 
-// These were set to Infinity. That does not make the app faster — it deletes
-// the one mechanism the paragraph above describes. An "unbounded autonomous
-// swarm" against Groq, OpenAI or OpenRouter is a 429 storm: a 40-item
-// map_reduce fires 40 simultaneous requests, most of them fail, and the failure
-// surfaces to the user as the app being broken rather than as a rate limit. The
-// ceiling is not an arbitrary limit, it is the number past which providers
-// refuse, so removing it makes large fan-outs slower AND less reliable.
-//
-// configureConcurrency was also failing OPEN: `configureConcurrency(0)` and any
-// non-numeric input both returned Infinity, so a bad or empty preference
-// silently uncapped a rate-limit guard. Bad input must clamp to the safe end.
-const DEFAULT_LIMIT = Infinity
+// A bounded default protects provider quotas, while larger batches may request
+// more slots up to MAX_LIMIT. Invalid configuration always returns to the safe
+// default instead of opening the semaphore.
+const DEFAULT_LIMIT = 16
 const MIN_LIMIT = 1
-const MAX_LIMIT = Infinity
+const MAX_LIMIT = 64
 
 let limit = DEFAULT_LIMIT
 let active = 0
@@ -52,7 +44,7 @@ let cursor = 0             // round-robin position across scope keys
 /** Set the global concurrency budget (clamped to MIN_LIMIT..MAX_LIMIT). */
 export function configureConcurrency(n) {
   const v = Math.floor(Number(n))
-  limit = Number.isFinite(v) && v > 0 ? v : Infinity
+  limit = Number.isFinite(v) && v >= MIN_LIMIT && v <= MAX_LIMIT ? v : DEFAULT_LIMIT
   pump()
   return limit
 }
@@ -69,8 +61,8 @@ export function configureConcurrency(n) {
  */
 export function requestConcurrency(n) {
   const v = Math.floor(Number(n))
-  if (!Number.isFinite(v)) return limit
-  const want = Number.isFinite(v) && v > 0 ? v : Infinity
+  if (!Number.isFinite(v) || v < MIN_LIMIT) return limit
+  const want = Math.min(v, MAX_LIMIT)
   if (want > limit) { limit = want; pump() }
   return limit
 }
@@ -134,7 +126,7 @@ export async function getAgentConcurrency() {
     const { getSetting } = await import('./db')
     const prefs = (await getSetting('chat_prefs', {})) || {}
     const n = Math.floor(Number(prefs.max_parallel_agents))
-    if (Number.isFinite(n) && n > 0) return n
+    if (Number.isFinite(n) && n >= MIN_LIMIT) return Math.min(n, MAX_LIMIT)
   } catch { /* settings unavailable → auto */ }
   return null
 }
@@ -149,14 +141,26 @@ export async function getAgentConcurrency() {
 export async function runAgentPool(items, worker, scope) {
   if (!Array.isArray(items) || items.length === 0) return []
   const configured = await getAgentConcurrency()
-  const want = configured ?? items.length
+  const want = Math.min(configured ?? items.length, MAX_LIMIT)
   // REQUEST, never set. Setting it lowered the ceiling for every other chat's
   // in-flight batch; requesting raises it toward what this batch needs and
   // leaves a larger neighbour alone.
   requestConcurrency(want)
-  return Promise.all(items.map((item, i) =>
-    withSlot(() => worker(item, i), scope).catch((e) => ({ error: e?.message || String(e) }))
-  ))
+  const batchLimit = Math.max(MIN_LIMIT, want)
+  const results = new Array(items.length)
+  let nextIndex = 0
+  const runWorker = async () => {
+    while (nextIndex < items.length) {
+      const i = nextIndex++
+      try {
+        results[i] = await withSlot(() => worker(items[i], i), scope)
+      } catch (e) {
+        results[i] = { error: e?.message || String(e) }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(items.length, batchLimit) }, runWorker))
+  return results
 }
 
 /** Test hook: reset the semaphore to defaults. */

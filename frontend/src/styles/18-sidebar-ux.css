@@ -1,0 +1,295 @@
+/* Sidebar hierarchy, readable quick actions, and dependable touch targets. */
+.sidebar-header {
+  padding: 2px 2px 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+.sidebar-header h2 {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+
+.project-bar {
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.project-bar select {
+  min-height: 44px;
+  border-radius: 10px;
+  transition: border-color var(--transition), background var(--transition);
+}
+
+.project-bar select:hover,
+.project-bar select:focus-visible {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.project-bar .icon-btn {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 10px;
+}
+
+.new-chat-btn {
+  min-height: 48px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.new-chat-btn:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 7px 20px color-mix(in srgb, var(--accent) 27%, transparent);
+}
+
+.sidebar-search-btn {
+  min-height: 44px;
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+
+.conversation-list {
+  gap: 4px;
+}
+
+.conv-group-label {
+  padding: 12px 10px 7px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+.conversation-item {
+  min-height: 48px;
+  gap: 6px;
+  padding: 7px 8px 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  transition: background var(--transition), border-color var(--transition), box-shadow var(--transition);
+}
+
+.conversation-item:hover {
+  background: color-mix(in srgb, var(--bg-tertiary) 72%, var(--accent) 5%);
+}
+
+.conversation-item.active {
+  padding-left: 7px;
+  border-left: 3px solid var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-tertiary));
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.conv-title-button {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.conv-title-button:hover {
+  color: var(--text-primary);
+}
+
+.conv-title-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.conversation-item .conv-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.conv-title-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conv-folder-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 1 auto;
+  max-width: 92px;
+  overflow: hidden;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  color: var(--text-secondary);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conv-folder-chip svg {
+  flex: 0 0 auto;
+}
+
+.conv-actions .icon-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 7px;
+}
+
+.conv-empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  margin: 12px 4px;
+  padding: 18px 14px;
+  border: 1px dashed color-mix(in srgb, var(--border) 85%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-tertiary) 42%, transparent);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.conv-empty-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.conv-empty-state strong {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.conv-empty-state > span:not(.conv-empty-icon) {
+  max-width: 220px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.conv-clear-filters {
+  min-height: 34px;
+  margin-top: 2px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--accent);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.conv-clear-filters:hover {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.sidebar-action-icons-row {
+  gap: 5px;
+  margin-bottom: 2px;
+}
+
+.sidebar-action-icon-btn {
+  height: 50px;
+  flex-direction: column;
+  gap: 3px;
+  border-radius: 10px;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.sidebar-action-icon-label {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-action-icon-badge {
+  top: 2px;
+  right: 2px;
+  padding: 2px 4px;
+  font-size: 8px;
+}
+
+.sidebar-footer {
+  gap: 7px;
+  padding: 10px 8px 8px;
+}
+
+.user-info {
+  min-height: 40px;
+  padding: 2px 4px;
+}
+
+.user-info-identity {
+  gap: 8px;
+  border-radius: 9px;
+}
+
+.user-info-identity img {
+  flex: 0 0 28px;
+  width: 28px !important;
+  height: 28px !important;
+  object-fit: cover;
+}
+
+.sidebar-footer-icons {
+  gap: 8px;
+  padding: 2px 1px;
+}
+
+.sidebar-footer-icon-btn {
+  min-height: 40px;
+  border-radius: 10px;
+}
+
+.sidebar-footer-links {
+  line-height: 1.6;
+}
+
+@media (max-width: 600px) {
+  .sidebar-action-icon-btn {
+    min-height: 50px;
+  }
+
+  .conv-actions .icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-chat-btn,
+  .conversation-item,
+  .project-bar select,
+  .sidebar-action-icon-btn,
+  .sidebar-footer-icon-btn {
+    transition: none;
+  }
+
+  .sidebar-action-icon-btn:hover,
+  .sidebar-footer-icon-btn:hover {
+    transform: none;
+  }
+}

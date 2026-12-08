@@ -149,7 +149,23 @@
   ">
 </head>
 <body data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false">
-  <div id="root" data-gramm="false" data-gramm_editor="false"></div>
+  <a
+    id="skip-to-main"
+    class="skip-link"
+    href="#root"
+  >Skip to main content</a>
+  <div id="root" tabindex="-1" data-gramm="false" data-gramm_editor="false"></div>
+  <script>
+    document.getElementById('skip-to-main')?.addEventListener('click', function (event) {
+      const root = document.getElementById('root')
+      const target = document.getElementById('main-chat') || root?.querySelector('main, [role="main"]') || root
+      if (!target) return
+      event.preventDefault()
+      if (!target.hasAttribute('tabindex') && !target.matches('a,button,input,select,textarea')) target.setAttribute('tabindex', '-1')
+      target.focus({ preventScroll: true })
+      target.scrollIntoView({ block: 'start' })
+    })
+  </script>
   <!--
     This is everything a crawler sees of the app: the interface is client-rendered,
     and neither the AdSense ads crawler nor a link preview runs JavaScript. So it

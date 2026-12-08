@@ -1,6 +1,6 @@
 /**
  * Yogatik Design System — Global CSS Custom Properties
- * Auto-generated from tokens.js
+ * Theme-aware CSS counterpart to tokens.js
  * Import this in your root CSS or index.html
  */
 
@@ -11,7 +11,7 @@
   --color-panel: #121824;
   --color-panel-hover: #1a2234;
   --color-border: rgba(255,255,255,0.08);
-  --color-border-focus: rgba(99, 102, 241, 0.5);
+  --color-border-focus: color-mix(in srgb, var(--accent, #ff6b35) 55%, transparent);
   
   --color-text: #e8edf4;
   --color-text-secondary: #93a0b4;
@@ -33,9 +33,9 @@
   --color-info: #38bdf8;
   --color-info-light: rgba(56, 189, 248, 0.12);
   
-  --color-accent: #6366f1;
-  --color-accent-hover: #818cf8;
-  --color-accent-light: rgba(99, 102, 241, 0.12);
+  --color-accent: var(--accent, #ff6b35);
+  --color-accent-hover: var(--accent-hover, #ff8c5a);
+  --color-accent-light: var(--accent-glow, rgba(255, 107, 53, 0.12));
   
   --color-overlay: rgba(0, 0, 0, 0.6);
   --color-overlay-strong: rgba(0, 0, 0, 0.8);
@@ -68,7 +68,7 @@
   --shadow-md: 0 4px 12px rgba(0,0,0,0.18), 0 2px 6px rgba(0,0,0,0.12);
   --shadow-lg: 0 12px 28px rgba(0,0,0,0.25), 0 4px 12px rgba(0,0,0,0.15);
   --shadow-xl: 0 20px 40px rgba(0,0,0,0.3), 0 8px 16px rgba(0,0,0,0.18);
-  --shadow-focus: 0 0 0 3px rgba(99, 102, 241, 0.45);
+  --shadow-focus: 0 0 0 3px color-mix(in srgb, var(--accent, #ff6b35) 55%, transparent);
   --shadow-focus-error: 0 0 0 3px rgba(239, 68, 68, 0.45);
   
   /* Motion */
@@ -117,23 +117,52 @@
 }
 
 /* Light theme override */
-@media (prefers-color-scheme: light) {
-  :root {
-    --color-bg: #f8fafc;
-    --color-bg-elevated: #ffffff;
-    --color-panel: #ffffff;
-    --color-panel-hover: #f1f5f9;
-    --color-border: rgba(0,0,0,0.08);
-    --color-border-focus: rgba(99, 102, 241, 0.5);
+[data-theme="light"] {
+  --color-bg: #f8fafc;
+  --color-bg-elevated: #ffffff;
+  --color-panel: #ffffff;
+  --color-panel-hover: #f1f5f9;
+  --color-border: rgba(0,0,0,0.12);
+  --color-border-focus: color-mix(in srgb, var(--accent, #d4570a) 55%, transparent);
     
-    --color-text: #0f172a;
-    --color-text-secondary: #475569;
-    --color-text-muted: #64748b;
-    --color-text-inverse: #ffffff;
+  --color-text: #0f172a;
+  --color-text-secondary: #475569;
+  --color-text-muted: #64748b;
+  --color-text-inverse: #ffffff;
     
-    --color-overlay: rgba(0, 0, 0, 0.4);
-    --color-overlay-strong: rgba(0, 0, 0, 0.6);
-  }
+  --color-overlay: rgba(0, 0, 0, 0.4);
+  --color-overlay-strong: rgba(0, 0, 0, 0.6);
+  --color-brand: #d4570a;
+  --color-brand-hover: #e8752e;
+  --color-brand-light: rgba(212, 87, 10, 0.10);
+  --color-brand-medium: rgba(212, 87, 10, 0.22);
+  --color-brand-strong: rgba(212, 87, 10, 0.38);
+  --color-accent: var(--accent, #d4570a);
+  --color-accent-hover: var(--accent-hover, #e8752e);
+  --color-accent-light: var(--accent-glow, rgba(212, 87, 10, 0.1));
+}
+
+[data-theme="contrast"] {
+  --color-bg: #000;
+  --color-bg-elevated: #000;
+  --color-panel: #000;
+  --color-panel-hover: #0a0a0a;
+  --color-border: #fff;
+  --color-border-focus: #ff0;
+  --color-text: #fff;
+  --color-text-secondary: #e8e8e8;
+  --color-text-muted: #d4d4d4;
+  --color-text-inverse: #000;
+  --color-brand: #ff0;
+  --color-brand-hover: #ff0;
+  --color-brand-light: #000;
+  --color-brand-medium: #000;
+  --color-brand-strong: #000;
+  --color-accent: #ff0;
+  --color-accent-hover: #ff0;
+  --color-accent-light: #000;
+  --color-overlay: rgba(0, 0, 0, 0.8);
+  --color-overlay-strong: #000;
 }
 
 /* High contrast mode */
@@ -194,8 +223,8 @@ body {
 }
 
 :focus-visible {
-  outline: none;
-  box-shadow: var(--shadow-focus);
+  outline: var(--focus-ring-width, 3px) solid var(--focus-ring-color, var(--accent, #ff6b35));
+  outline-offset: var(--focus-ring-offset, 2px);
   border-radius: var(--radius-sm);
 }
 

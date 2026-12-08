@@ -8,11 +8,12 @@ const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms))
 afterEach(() => _resetAgentPool())
 
 describe('agentPool concurrency semaphore', () => {
-  it('allows caller-selected concurrency without an application ceiling', () => {
-    expect(configureConcurrency(100)).toBe(100)
-    expect(configureConcurrency(256)).toBe(256)
-    expect(configureConcurrency(0)).toBe(Infinity)
-    expect(configureConcurrency('invalid')).toBe(Infinity)
+  it('uses a safe default for invalid configuration and enforces the ceiling', () => {
+    expect(configureConcurrency(100)).toBe(16)
+    expect(configureConcurrency(256)).toBe(16)
+    expect(configureConcurrency(0)).toBe(16)
+    expect(configureConcurrency('invalid')).toBe(16)
+    expect(configureConcurrency(64)).toBe(64)
     expect(configureConcurrency(3)).toBe(3)
   })
 
@@ -77,7 +78,7 @@ describe('runAgentPool', () => {
     expect(await runAgentPool([], async () => 1)).toEqual([])
   })
 
-  it('defaults to as many slots as the batch needs (no artificial cap)', async () => {
+  it('defaults to as many slots as the batch needs within the safety ceiling', async () => {
     // No max_parallel_agents pref set → auto = one slot per task.
     let current = 0
     let peak = 0

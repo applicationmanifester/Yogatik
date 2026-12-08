@@ -109,6 +109,20 @@ export const TOOL_ICONS = {
   test_runner: Code,
 }
 
+function RenderNotes({ warning, warnings }) {
+  const items = [...new Set([warning, ...(Array.isArray(warnings) ? warnings : [])].filter(Boolean))]
+  if (!items.length) return null
+
+  return (
+    <div className="tool-detail" role="status" aria-label="Render notes" style={{ padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--bg-secondary)' }}>
+      <strong style={{ display: 'block', marginBottom: 4 }}>Render notes</strong>
+      <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 4 }}>
+        {items.map((note, index) => <li key={`${index}-${note}`}>{note}</li>)}
+      </ul>
+    </div>
+  )
+}
+
 /**
  * A rendered video, playable now and after a reload.
  *
@@ -169,9 +183,8 @@ function RenderedVideo({ result }) {
           <FileDown size={12} /> Download {result.filename?.endsWith('.mp4') ? 'MP4' : 'WebM'}
         </a>
       )}
-      {(result.warnings?.length || result.warning) ? (
-        <p className="tool-detail" role="status">{[result.warning, ...(result.warnings || [])].filter(Boolean).join(' ')}</p>
-      ) : null}
+      <RenderNotes warning={result.warning} warnings={result.warnings} />
+      {result.note && <p className="tool-detail">{result.note}</p>}
       {result.visual_quality_note && <p className="tool-detail">{result.visual_quality_note}</p>}
     </div>
   )
@@ -348,6 +361,7 @@ function RenderedLongVideo({ result }) {
     <div className="tool-result-card">
       <div className="tool-result-header"><Film size={14} /> Long-form Animation</div>
       <p className="tool-prompt">{result.part_count} of {result.total_parts || result.part_count} parts · {Math.round(result.duration_sec / 60)} minutes rendered. Open a part to play or download it.</p>
+      <RenderNotes warning={result.warning} warnings={result.warnings} />
       {result.visual_quality_note && <p className="tool-detail">{result.visual_quality_note}</p>}
       {result.partial && <p className="tool-detail" role="status">Render stopped early. The completed parts are available below. {result.error}</p>}
       {result.parts.some(part => !part.media_id && part.video_url?.startsWith('blob:')) && (

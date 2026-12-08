@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AlertCircle,
   CheckCircle2,
   Circle,
   Clapperboard,
+  Copy,
   Cpu,
   Diamond,
   Download,
@@ -13,8 +15,11 @@ import {
   FileUp,
   Film,
   ImagePlus,
+  Keyboard,
   Layers3,
   Lock,
+  Maximize,
+  Minimize,
   Music,
   Pause,
   Play,
@@ -24,6 +29,7 @@ import {
   Repeat,
   Shapes,
   SkipBack,
+  SkipForward,
   Sparkles,
   Square,
   Trash2,
@@ -45,6 +51,7 @@ import {
 } from './AnimationEngine'
 import { buildProductionRenderArgs } from './productionBrief'
 import { listAnimationProjects, loadAnimationProject, loadLastAnimationProject, saveAnimationProject } from './projectStorage'
+import { STUDIO_MODELS, getStoredStudioApiKey } from '../mediaStudioCatalog'
 import Timeline from './Timeline'
 import AudioRecorder from './AudioRecorder'
 import './animation-studio.css'
@@ -71,13 +78,50 @@ function blobToDataUrl(blob) {
   })
 }
 
+let toastId = 0
+function showToast(setToasts, kind = 'info', title, detail, durationMs = 4000) {
+  const id = ++toastId
+  const toast = { id, kind, title, detail: detail || '' }
+  setToasts(prev => [...prev, toast])
+  const timer = window.setTimeout(() => {
+    setToasts(prev => prev.filter(t => t.id !== id))
+  }, durationMs)
+  return () => {
+    window.clearTimeout(timer)
+    setToasts(prev => prev.filter(t => t.id !== id))
+  }
+}
+
+const TOAST_ICONS = {
+  success: <CheckCircle2 size={16} strokeWidth={2.5} />,
+  error: <AlertCircle size={16} strokeWidth={2.5} />,
+  info: <Cpu size={16} strokeWidth={2.5} />,
+  warning: <AlertCircle size={16} strokeWidth={2.5} />,
+}
+
+function Toast({ toast, onDismiss }) {
+  const Icon = TOAST_ICONS[toast.kind] || TOAST_ICONS.info
+  const kindMap = { success: 'is-success', error: 'is-error', info: 'is-info', warning: 'is-warning' }
+  return (
+    <div className={`animation-toast ${kindMap[toast.kind] || 'is-info'}`} role="alert" aria-live="polite">
+      <div className="animation-toast__icon">{Icon}</div>
+      <div className="animation-toast__body">
+        {toast.title && <div className="animation-toast__title">{toast.title}</div>}
+        {toast.detail && <div className="animation-toast__detail">{toast.detail}</div>}
+      </div>
+      <button type="button" className="animation-toast__dismiss" onClick={onDismiss} aria-label="Dismiss notification">
+        <X size={13} strokeWidth={2} />
+      </button>
+    </div>
+  )
+}
+
 export default function AnimationStudio({ onClose, onExportComplete }) {
   const [initialProject] = useState(() => makeStarterProject())
   const [project, setProject] = useState(initialProject)
   const [, setHistoryRevision] = useState(0)
   const [projectLibrary, setProjectLibrary] = useState([])
   const [storageReady, setStorageReady] = useState(false)
-  const [selectedLayerId, setSelectedLayerId] = useState(initialProject.layers[0]?.id || null)
   const [inspectorTab, setInspectorTab] = useState('story') // 'story' | 'scene' | 'audio' | 'render'
   const [isPlaying, setIsPlaying] = useState(false)
   const [loopPlayback, setLoopPlayback] = useState(true)
@@ -87,6 +131,12 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const exportControllerRef = useRef(null)
   const [error, setError] = useState('')
   const [saveState, setSaveState] = useState('Saved locally')
+  const [toasts, setToasts] = useState([])
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [showShortcuts, setShowShortcuts] = useState(false)
+  const [draggedLayerId, setDraggedLayerId] = useState(null)
+  const [dragOverIndex, setDragOverIndex] = useState(null)
+  const [selectedLayerIds, setSelectedLayerIds] = useState(initialProject.layers[0]?.id ? [initialProject.layers[0].id] : [])
   const [productionBusy, setProductionBusy] = useState(false)
   const [productionProgress, setProductionProgress] = useState('')
   const [productionResults, setProductionResults] = useState([])
@@ -98,7 +148,9 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const [audioPrompt, setAudioPrompt] = useState('')
   const [audioBusy, setAudioBusy] = useState(false)
   const [audioResult, setAudioResult] = useState(null)
-  const [motionProvider, setMotionProvider] = useState('builtin')
+  const [motionProvider, setMotionProvider] = useState('auto')
+  const [cloudMotionModel, setCloudMotionModel] = useState('kling-3-pro')
+  const [localMotionModel, setLocalMotionModel] = useState('')
   const [dialogueAudioBusy, setDialogueAudioBusy] = useState('')
   const [animationBusy, setAnimationBusy] = useState(false)
   const [animationResult, setAnimationResult] = useState(null)
@@ -204,6 +256,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     historySkipNextRef.current = true
     setProject(JSON.parse(snapshot))
     setHistoryRevision(value => value + 1)
+    showToast(setToasts, 'info', 'Undo', 'Previous project edit restored', 2500)
   }, [project])
 
   const redoProject = useCallback(() => {
@@ -213,6 +266,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     historySkipNextRef.current = true
     setProject(JSON.parse(snapshot))
     setHistoryRevision(value => value + 1)
+    showToast(setToasts, 'info', 'Redo', 'Edit reapplied', 2500)
   }, [project])
 
   const canUndo = historyPastRef.current.length > 0
@@ -322,7 +376,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         if (saved) {
           resetProjectHistory(saved)
           setProject(saved)
-          setSelectedLayerId(saved.layers[0]?.id || null)
+          setSelectedLayerIds(saved.layers[0]?.id ? [saved.layers[0].id] : [])
         }
       })
       .finally(() => { if (active) setStorageReady(true) })
@@ -339,6 +393,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         setSaveState('Saved locally')
       } catch {
         setSaveState('Save failed')
+        showToast(setToasts, 'error', 'Save failed', 'Project could not be saved to local storage.', 4000)
       }
     }, 500)
     return () => window.clearTimeout(timer)
@@ -400,6 +455,46 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         if (isPlaying) pauseProject()
         else playProject()
       }
+      if (!isEditing && event.key === 'ArrowLeft') {
+        event.preventDefault()
+        seekProject(Math.max(0, currentTime - 1 / project.fps))
+      }
+      if (!isEditing && event.key === 'ArrowRight') {
+        event.preventDefault()
+        seekProject(Math.min(project.duration, currentTime + 1 / project.fps))
+      }
+      if (!isEditing && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        setIsFullscreen(!isFullscreen)
+      }
+      if (!isEditing && (event.key === '?' || event.key === 'Slash')) {
+        event.preventDefault()
+        setShowShortcuts(!showShortcuts)
+      }
+      if (!isEditing && event.key.toLowerCase() === 's' && !(event.ctrlKey || event.metaKey)) {
+        event.preventDefault()
+        stopProject()
+      }
+      if (!isEditing && event.key.toLowerCase() === 'l') {
+        event.preventDefault()
+        setLoopPlayback(v => !v)
+      }
+      if (!isEditing && event.key === 'Home') {
+        event.preventDefault()
+        seekProject(0)
+      }
+      if (!isEditing && event.key.toLowerCase() === 'k' && selectedLayerIds.length > 0) {
+        event.preventDefault()
+        upsertKeyframeAtTime(selectedLayerIds[0])
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd' && selectedLayerIds.length > 0) {
+        event.preventDefault()
+        duplicateLayer(selectedLayerIds[0])
+      }
+      if (!isEditing && event.key === 'Delete' && selectedLayerIds.length > 0) {
+        event.preventDefault()
+        removeLayer(selectedLayerIds[0])
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -420,17 +515,39 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       layers: [...previous.layers, { ...layer, zIndex: previous.layers.length }],
       updatedAt: Date.now(),
     }))
-    setSelectedLayerId(layer.id)
+    setSelectedLayerIds([layer.id])
     setInspectorTab('scene')
+    showToast(setToasts, 'success', 'Layer added', `${layer.name} created`, 3000)
   }, [project.layers.length, project.width, project.height, project.duration])
 
   const removeLayer = useCallback((id) => {
     setProject((previous) => {
+      const removed = previous.layers.find(l => l.id === id)
       const remaining = previous.layers.filter((layer) => layer.id !== id)
-      setSelectedLayerId(current => (current === id ? remaining[0]?.id || null : current))
+      setSelectedLayerIds(prev => {
+        const next = prev.filter(lid => lid !== id)
+        if (next.length === 0 && prev.length > 0) {
+          return remaining.length > 0 ? [remaining[0].id] : []
+        }
+        return next
+      })
+      if (removed) showToast(setToasts, 'info', 'Layer removed', removed.name, 2500)
       return { ...previous, layers: remaining, updatedAt: Date.now() }
     })
   }, [])
+
+  const duplicateLayer = useCallback((id) => {
+    const source = project.layers.find(l => l.id === id)
+    const newId = crypto.randomUUID()
+    setProject((previous) => {
+      const layer = previous.layers.find(l => l.id === id)
+      if (!layer) return previous
+      const dup = { ...layer, id: newId, name: `${layer.name} copy`, keyframes: [...layer.keyframes], zIndex: previous.layers.length }
+      return { ...previous, layers: [...previous.layers, dup], updatedAt: Date.now() }
+    })
+    setSelectedLayerIds([newId])
+    if (source) showToast(setToasts, 'success', 'Layer duplicated', `${source.name} copy`, 3000)
+  }, [project.layers, setToasts])
 
   const updateLayer = useCallback((id, updates) => {
     setProject((previous) => ({
@@ -440,7 +557,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     }))
   }, [])
 
-  const selectedLayer = project.layers.find((layer) => layer.id === selectedLayerId) || null
+  const selectedLayer = project.layers.find((layer) => selectedLayerIds.includes(layer.id)) || null
 
   const activeLayerTransform = useMemo(() => {
     if (!selectedLayer) return null
@@ -589,6 +706,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       updatedAt: Date.now(),
     }))
     setInspectorTab('story')
+    showToast(setToasts, 'success', 'Shot added', shot.title, 3000)
   }
 
   const updateShot = (shotId, field, value) => setProject(previous => ({
@@ -600,11 +718,16 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     updatedAt: Date.now(),
   }))
 
-  const removeShot = (shotId) => setProject(previous => ({
-    ...previous,
-    story: { ...previous.story, shots: previous.story.shots.filter(shot => shot.id !== shotId) },
-    updatedAt: Date.now(),
-  }))
+  const removeShot = (shotId) => setProject(previous => {
+    const removed = previous.story.shots.find(shot => shot.id === shotId)
+    const result = {
+      ...previous,
+      story: { ...previous.story, shots: previous.story.shots.filter(shot => shot.id !== shotId) },
+      updatedAt: Date.now(),
+    }
+    if (removed) showToast(setToasts, 'info', 'Shot removed', removed.title, 2500)
+    return result
+  })
 
   const addCharacter = () => {
     const character = {
@@ -676,7 +799,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     setShotBusyId(shotId)
     setProductionError('')
     try {
-      const args = buildProductionRenderArgs({ ...project, story: { ...project.story, shots: [shot] } }, { motionProvider })
+      const args = buildProductionRenderArgs({ ...project, story: { ...project.story, shots: [shot] } }, { motionProvider, cloudMotionModel, localMotionModel })
       if (musicPrompt.trim()) args.music_prompt = musicPrompt.trim().slice(0, 2000)
       const { videoRenderTool } = await import('../tools/videoRender')
       const result = await videoRenderTool.execute(args, { signal: controller.signal, onProgress: message => setProductionProgress(String(message || `Rendering ${shot.title}…`)) })
@@ -745,7 +868,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       setIsPlaying(false)
       setCurrentTime(0)
       setProject(next)
-      setSelectedLayerId(next.layers[0]?.id || null)
+      setSelectedLayerIds(next.layers[0]?.id ? [next.layers[0].id] : [])
       setError('')
     } catch (switchError) { setError(switchError?.message || 'Could not open the saved project.') }
   }
@@ -758,7 +881,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     setIsPlaying(false)
     setCurrentTime(0)
     setProject(next)
-    setSelectedLayerId(next.layers[0]?.id || null)
+    setSelectedLayerIds(next.layers[0]?.id ? [next.layers[0].id] : [])
     setError('')
   }
 
@@ -772,7 +895,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     setProductionResults([])
     setProductionProgress('Preparing approved shots…')
     try {
-      const args = buildProductionRenderArgs(project, { motionProvider })
+      const args = buildProductionRenderArgs(project, { motionProvider, cloudMotionModel, localMotionModel })
       if (musicPrompt.trim()) args.music_prompt = musicPrompt.trim().slice(0, 2000)
       const { videoRenderTool } = await import('../tools/videoRender')
       const result = await videoRenderTool.execute(args, { signal: controller.signal, onProgress: message => setProductionProgress(String(message || 'Rendering…')) })
@@ -830,7 +953,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       setIsPlaying(false)
       setCurrentTime(0)
       setProject(next)
-      setSelectedLayerId(next.layers[0]?.id || null)
+      setSelectedLayerIds(next.layers[0]?.id ? [next.layers[0].id] : [])
       setError('')
     } catch (importError) {
       setError(importError?.message || 'Project file could not be imported.')
@@ -861,6 +984,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       const result = await engine.exportToMP4({ onProgress: setExportProgress, fileHandle, signal: controller.signal })
       if (result.savedToFile) {
         setSaveState('Saved locally')
+        showToast(setToasts, 'success', 'Export complete', 'Animation saved to disk', 3500)
       } else if (result.blob) {
         const url = URL.createObjectURL(result.blob)
         const link = document.createElement('a')
@@ -910,6 +1034,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   }
 
   const videoModelCaps = comfyReady?.text_video_models && typeof comfyReady.text_video_models === 'object' ? comfyReady.text_video_models : null
+  const falVideoModels = STUDIO_MODELS.filter(model => model.kind === 'video')
   const isModelFilename = (name) => typeof name === 'string' && !!name.trim() && !/^put[_ -]/i.test(name.trim())
   const videoDiffusionWeights = (videoModelCaps?.diffusionModels || []).filter(name => isModelFilename(name) && /wan|hunyuan/i.test(name))
   const svdWeights = (comfyReady?.svd_checkpoints || []).filter(isModelFilename)
@@ -983,6 +1108,8 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       }))
       const args = {
         motion_provider: motionProvider,
+        motion_model: motionProvider === 'fal' ? cloudMotionModel : undefined,
+        local_motion_model: localMotionModel || undefined,
         width: project.width,
         height: project.height,
         fps: project.fps,
@@ -1006,7 +1133,6 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
           motion_prompt: prompt,
           visual_prompt: prompt,
           narration: audioMode === 'tts' ? audioText.trim() : '',
-          plate_mode: characters.length ? 'background_only' : undefined,
           actors: characters.map(character => ({ character_id: character.id, shape: 'character', action: 'perform the story beat naturally' })),
           story_beat: prompt,
           transition: 'cut',
@@ -1045,7 +1171,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       : 'Built-in Ready'
 
   return (
-    <section className="animation-studio" role="dialog" aria-modal="true" aria-labelledby="animation-studio-title">
+    <section className={`animation-studio${isFullscreen ? ' is-fullscreen' : ''}`} role="dialog" aria-modal="true" aria-labelledby="animation-studio-title">
       <header className="animation-studio__header">
         <div className="animation-studio__identity">
           <div className="animation-studio__mark" aria-hidden="true"><Clapperboard size={18} /></div>
@@ -1134,6 +1260,17 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
             <span>{comfyBadgeLabel}</span>
           </button>
 
+          <button
+            type="button"
+            className="animation-fullscreen-toggle"
+            onClick={() => setIsFullscreen(!isFullscreen)}
+            title={isFullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen canvas (F)'}
+            aria-pressed={isFullscreen}
+          >
+            {isFullscreen ? <Minimize size={13} /> : <Maximize size={13} />}
+            <span>{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
+          </button>
+
           <button type="button" className="animation-button animation-button--export" onClick={handleExport} disabled={isExporting}>
             <Download size={14} />
             <span>{isExporting ? `Exporting ${Math.round(exportProgress * 100)}%` : 'Export MP4'}</span>
@@ -1214,6 +1351,12 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                 >
                   <Repeat size={14} />
                 </button>
+                <button type="button" className="animation-transport-btn" onClick={() => seekProject(Math.max(0, currentTime - 1 / project.fps))} title="Previous frame (Left)" aria-label="Previous frame">
+                  <SkipBack size={12} />
+                </button>
+                <button type="button" className="animation-transport-btn" onClick={() => seekProject(Math.min(project.duration, currentTime + 1 / project.fps))} title="Next frame (Right)" aria-label="Next frame">
+                  <SkipForward size={12} />
+                </button>
               </div>
 
               <div className="animation-transport-bar__group">
@@ -1226,8 +1369,8 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                 <button
                   type="button"
                   className="animation-button animation-button--subtle"
-                  onClick={() => selectedLayerId && upsertKeyframeAtTime(selectedLayerId)}
-                  disabled={!selectedLayerId}
+                  onClick={() => selectedLayerIds.length > 0 && upsertKeyframeAtTime(selectedLayerIds[0])}
+                  disabled={selectedLayerIds.length === 0}
                   title="Add keyframe at playhead"
                 >
                   <Diamond size={13} /><span>+ Keyframe</span>
@@ -1238,12 +1381,19 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
 
           <Timeline
             project={project}
-            selectedLayerId={selectedLayerId}
-            onSelectLayer={(id) => { setSelectedLayerId(id); setInspectorTab('scene') }}
+            selectedLayerIds={selectedLayerIds}
+            onSelectLayer={(id, multi) => {
+              if (multi) {
+                setSelectedLayerIds(prev => (prev.includes(id) ? prev.filter(lid => lid !== id) : [...prev, id]))
+              } else {
+                setSelectedLayerIds([id])
+              }
+              setInspectorTab('scene')
+            }}
             onUpdate={setProject}
             currentTime={currentTime}
             onSeek={seekProject}
-            onAddKeyframeAtPlayhead={() => selectedLayerId && upsertKeyframeAtTime(selectedLayerId)}
+            onAddKeyframeAtPlayhead={() => selectedLayerIds.length > 0 && upsertKeyframeAtTime(selectedLayerIds[0])}
           />
         </div>
 
@@ -1540,16 +1690,62 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                       <button type="button" className="animation-shot__status" onClick={() => addLayer('text')} title="Add text layer">+ Text</button>
                     </div>
                   </div>
+                  <div className="animation-layer-bulk">
+                    <button type="button" className="animation-button animation-button--ghost" onClick={() => setSelectedLayerIds(project.layers.map(l => l.id))} disabled={selectedLayerIds.length === project.layers.length} title="Select all layers"><span>Select All</span></button>
+                    <button type="button" className="animation-button animation-button--ghost" onClick={() => setSelectedLayerIds([])} disabled={selectedLayerIds.length === 0} title="Select no layers"><span>Select None</span></button>
+                  </div>
                   <div className="animation-layer-list">
                     {project.layers.map((layer) => (
                       <div
-                        className={`animation-layer${selectedLayerId === layer.id ? ' is-selected' : ''}`}
+                        className={`animation-layer${selectedLayerIds.includes(layer.id) ? ' is-selected' : ''}`}
                         key={layer.id}
                       >
                         <button
                           type="button"
                           className="animation-layer__select"
-                          onClick={() => setSelectedLayerId(layer.id)}
+                          onClick={(event) => {
+                            if (event.ctrlKey || event.metaKey) {
+                              setSelectedLayerIds(prev =>
+                                prev.includes(layer.id)
+                                  ? prev.filter(lid => lid !== layer.id)
+                                  : [...prev, layer.id]
+                              )
+                            } else {
+                              setSelectedLayerIds([layer.id])
+                            }
+                            setInspectorTab('scene')
+                          }}
+                          onDragStart={(event) => {
+                            setDraggedLayerId(layer.id)
+                            event.dataTransfer.effectAllowed = 'move'
+                            event.dataTransfer.setData('text/plain', layer.id)
+                          }}
+                          onDragOver={(event) => {
+                            event.preventDefault()
+                            event.dataTransfer.dropEffect = 'move'
+                          }}
+                          onDragEnter={(event) => {
+                            event.preventDefault()
+                            const index = project.layers.findIndex(l => l.id === layer.id)
+                            setDragOverIndex(index)
+                          }}
+                          onDragLeave={() => setDragOverIndex(null)}
+                          onDrop={(event) => {
+                            event.preventDefault()
+                            setDragOverIndex(null)
+                            if (!draggedLayerId || draggedLayerId === layer.id) return
+                            setProject(prev => {
+                              const layers = [...prev.layers]
+                              const fromIndex = layers.findIndex(l => l.id === draggedLayerId)
+                              const toIndex = layers.findIndex(l => l.id === layer.id)
+                              if (fromIndex === -1 || toIndex === -1) return prev
+                              const [moved] = layers.splice(fromIndex, 1)
+                              layers.splice(toIndex, 0, moved)
+                              layers.forEach((l, i) => { l.zIndex = i })
+                              return { ...prev, layers, updatedAt: Date.now() }
+                            })
+                            setDraggedLayerId(null)
+                          }}
                         >
                           <span className="animation-layer__swatch" style={{ background: layer.color }} />
                           <span className="animation-layer__name">{layer.name}</span>
@@ -1574,9 +1770,21 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                           >
                             {layer.locked ? <Lock size={13} /> : <Unlock size={13} />}
                           </button>
+                          <button
+                            type="button"
+                            className="animation-layer__mini-btn animation-layer__mini-btn--danger"
+                            onClick={() => duplicateLayer(layer.id)}
+                            title={`Duplicate ${layer.name}`}
+                            aria-label={`Duplicate ${layer.name}`}
+                          >
+                            <Copy size={13} />
+                          </button>
                         </div>
                       </div>
                     ))}
+                    {draggedLayerId && dragOverIndex !== null && (
+                      <div className="animation-layer-drop-indicator" />
+                    )}
                     {project.layers.length === 0 && <p className="animation-empty">Add a shape or text layer to start building this scene.</p>}
                   </div>
                 </section>
@@ -1590,67 +1798,75 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                   </div>
                   {selectedLayer ? (
                     <div className="animation-properties">
-                      <label className="animation-field">
-                        <span>Name</span>
-                        <input value={selectedLayer.name} onChange={(event) => updateLayer(selectedLayer.id, { name: event.target.value })} />
-                      </label>
+                      <div className="animation-collapsible is-open">
+                        <div className="animation-collapsible__head">
+                          <span>Layer basics</span>
+                          <span className="animation-collapsible__head__chevron">▼</span>
+                        </div>
+                        <div className="animation-collapsible__body">
+                          <label className="animation-field">
+                            <span>Name</span>
+                            <input value={selectedLayer.name} onChange={(event) => updateLayer(selectedLayer.id, { name: event.target.value })} />
+                          </label>
 
-                      {selectedLayer.type === 'shape' && (
-                        <div className="animation-field">
-                          <span>Geometry</span>
-                          <div className="animation-segmented">
-                            {['rect', 'circle', 'triangle'].map(shape => (
-                              <button
-                                type="button"
-                                key={shape}
-                                className={selectedLayer.shapeType === shape || (!selectedLayer.shapeType && shape === 'rect') ? 'is-active' : ''}
-                                onClick={() => updateLayer(selectedLayer.id, { shapeType: shape })}
-                              >
-                                {shape === 'rect' ? 'Rect' : shape === 'circle' ? 'Circle' : 'Triangle'}
-                              </button>
-                            ))}
+                          {selectedLayer.type === 'shape' && (
+                            <div className="animation-field">
+                              <span>Geometry</span>
+                              <div className="animation-segmented">
+                                {['rect', 'circle', 'triangle'].map(shape => (
+                                  <button
+                                    type="button"
+                                    key={shape}
+                                    className={selectedLayer.shapeType === shape || (!selectedLayer.shapeType && shape === 'rect') ? 'is-active' : ''}
+                                    onClick={() => updateLayer(selectedLayer.id, { shapeType: shape })}
+                                  >
+                                    {shape === 'rect' ? 'Rect' : shape === 'circle' ? 'Circle' : 'Triangle'}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {selectedLayer.type === 'text' && (
+                            <div className="animation-grid-2">
+                              <label className="animation-field">
+                                <span>Text content</span>
+                                <input value={selectedLayer.textContent || ''} onChange={(event) => updateLayer(selectedLayer.id, { textContent: event.target.value })} />
+                              </label>
+                              <label className="animation-field">
+                                <span>Font size</span>
+                                <input type="number" min="12" max="240" value={selectedLayer.fontSize || 48} onChange={(event) => updateLayer(selectedLayer.id, { fontSize: Math.max(12, Math.min(240, Number(event.target.value) || 48)) })} />
+                              </label>
+                            </div>
+                          )}
+
+                          <div className="animation-grid-2">
+                            <label className="animation-field">
+                              <span>Fill color <b>{selectedLayer.color || '#ff6b35'}</b></span>
+                              <input className="animation-field__color" type="color" value={selectedLayer.color || '#ff6b35'} onChange={(event) => updateLayer(selectedLayer.id, { color: event.target.value })} />
+                            </label>
+                            <label className="animation-field">
+                              <span>Opacity <b>{Math.round((selectedLayer.opacity ?? 1) * 100)}%</b></span>
+                              <input type="range" min="0" max="1" step="0.05" value={selectedLayer.opacity ?? 1} onChange={(event) => updateLayer(selectedLayer.id, { opacity: Number(event.target.value) })} />
+                            </label>
+                          </div>
+
+                          <div className="animation-grid-2">
+                            <label className="animation-field">
+                              <span>Start (s)</span>
+                              <input type="number" min="0" max={project.duration} step="0.25" value={selectedLayer.startTime ?? 0} onChange={(event) => updateLayer(selectedLayer.id, { startTime: Math.max(0, Math.min(project.duration, Number(event.target.value) || 0)) })} />
+                            </label>
+                            <label className="animation-field">
+                              <span>End (s)</span>
+                              <input type="number" min="0.25" max={project.duration} step="0.25" value={selectedLayer.endTime ?? project.duration} onChange={(event) => updateLayer(selectedLayer.id, { endTime: Math.max(0.25, Math.min(project.duration, Number(event.target.value) || project.duration)) })} />
+                            </label>
                           </div>
                         </div>
-                      )}
-
-                      {selectedLayer.type === 'text' && (
-                        <div className="animation-grid-2">
-                          <label className="animation-field">
-                            <span>Text content</span>
-                            <input value={selectedLayer.textContent || ''} onChange={(event) => updateLayer(selectedLayer.id, { textContent: event.target.value })} />
-                          </label>
-                          <label className="animation-field">
-                            <span>Font size</span>
-                            <input type="number" min="12" max="240" value={selectedLayer.fontSize || 48} onChange={(event) => updateLayer(selectedLayer.id, { fontSize: Math.max(12, Math.min(240, Number(event.target.value) || 48)) })} />
-                          </label>
-                        </div>
-                      )}
-
-                      <div className="animation-grid-2">
-                        <label className="animation-field">
-                          <span>Fill color <b>{selectedLayer.color || '#ff6b35'}</b></span>
-                          <input className="animation-field__color" type="color" value={selectedLayer.color || '#ff6b35'} onChange={(event) => updateLayer(selectedLayer.id, { color: event.target.value })} />
-                        </label>
-                        <label className="animation-field">
-                          <span>Opacity <b>{Math.round((selectedLayer.opacity ?? 1) * 100)}%</b></span>
-                          <input type="range" min="0" max="1" step="0.05" value={selectedLayer.opacity ?? 1} onChange={(event) => updateLayer(selectedLayer.id, { opacity: Number(event.target.value) })} />
-                        </label>
-                      </div>
-
-                      <div className="animation-grid-2">
-                        <label className="animation-field">
-                          <span>Start (s)</span>
-                          <input type="number" min="0" max={project.duration} step="0.25" value={selectedLayer.startTime ?? 0} onChange={(event) => updateLayer(selectedLayer.id, { startTime: Math.max(0, Math.min(project.duration, Number(event.target.value) || 0)) })} />
-                        </label>
-                        <label className="animation-field">
-                          <span>End (s)</span>
-                          <input type="number" min="0.25" max={project.duration} step="0.25" value={selectedLayer.endTime ?? project.duration} onChange={(event) => updateLayer(selectedLayer.id, { endTime: Math.max(0.25, Math.min(project.duration, Number(event.target.value) || project.duration)) })} />
-                        </label>
                       </div>
 
                       {activeLayerTransform && (
-                        <div className="animation-keyframe-box">
-                          <div className="animation-subheading">
+                        <div className="animation-collapsible is-open">
+                          <div className="animation-collapsible__head">
                             <span>Transform @ {formatTime(currentTime, true)}</span>
                             <button
                               type="button"
@@ -1660,7 +1876,9 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                               <Diamond size={11} />
                               <span>{activeLayerTransform.matchedKf ? 'Update KF' : 'Add KF'}</span>
                             </button>
+                            <span className="animation-collapsible__head__chevron">▼</span>
                           </div>
+                          <div className="animation-collapsible__body">
                           <div className="animation-grid-2">
                             <label className="animation-field">
                               <span>X (px)</span>
@@ -1704,6 +1922,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                               ))}
                             </div>
                           )}
+                        </div>
                         </div>
                       )}
 
@@ -1889,7 +2108,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                     <p>Hardware: {comfyRuntime.gpu}{vramTotalGB ? ` · ${vramTotalGB} GB VRAM` : ''}{ramTotalGB ? ` · ${ramFreeGB || 'unknown'} / ${ramTotalGB} GB system RAM free/total` : ''}.</p>
                   )}
                   {comfyReady?.desktop && comfyReady.running && !videoDiffusionWeights.length && !svdWeights.length && (
-                    <p className="animation-comfy-status__warning">No temporal video model weights are installed. The built-in route remains available and can create scene art with animated motion.</p>
+                    <p className="animation-comfy-status__warning">No temporal video model weights are installed. Auto mode will use generated scene stills with camera movement; characters will not move independently. Install a compatible model or select a Fal cloud video model for generated footage.</p>
                   )}
                   {comfyReady?.desktop && comfyReady.running && vramTotalGB && Number(vramTotalGB) < 8 && (
                     <p className="animation-comfy-status__warning">This GPU is below Wan 2.1 1.3B’s published 8.19 GB VRAM requirement. CPU text-encoder offload and smaller clips can help, but will be slower.</p>
@@ -1912,15 +2131,34 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                     <span className="animation-stage-badge">{audioMode === 'tts' ? 'TTS' : 'Music'}</span>
                   </div>
                   <label className="animation-field">
-                    <span>Video engine</span>
+                    <span>Video provider for this render</span>
                     <select value={motionProvider} onChange={event => setMotionProvider(event.target.value)} disabled={animationBusy || productionBusy}>
-                      <option value="builtin">Yogatik built-in · no ComfyUI</option>
-                      <option value="auto">Auto · local models, then built-in</option>
-                      <option value="comfy">Local ComfyUI · requires a running install</option>
-                      <option value="fal">Fal Kling · cloud usage may be billed</option>
+                      <option value="auto">Auto · local model first</option>
+                      <option value="builtin">Yogatik still compositor</option>
+                      <option value="comfy">Local temporal model · ComfyUI</option>
+                      <option value="fal">Fal cloud video · paid</option>
                     </select>
-                    <small>Built-in mode sends the scene prompt to Pollinations for a still image, then animates and renders it in Yogatik. Full AI-generated moving footage requires a compatible local model or a configured cloud video key.</small>
+                    <small>Choose a provider for this render, or leave Auto to use an available local motion model. The LLM can also set provider/model on each video_render call. Fal cloud generation is opt-in and billed by the provider.</small>
                   </label>
+                  {(motionProvider === 'auto' || motionProvider === 'comfy') && (
+                    <label className="animation-field">
+                      <span>Local video model</span>
+                      <select value={localMotionModel} onChange={event => setLocalMotionModel(event.target.value)} disabled={animationBusy || productionBusy}>
+                        <option value="">Auto-detect installed model</option>
+                        {videoDiffusionWeights.map(model => <option key={model} value={model}>{model}</option>)}
+                      </select>
+                      <small>Model choice applies to this render. Leave Auto-detect to let Yogatik choose a compatible installed model.</small>
+                    </label>
+                  )}
+                  {motionProvider === 'fal' && (
+                    <label className="animation-field">
+                      <span>Cloud video model</span>
+                      <select value={cloudMotionModel} onChange={event => setCloudMotionModel(event.target.value)} disabled={animationBusy || productionBusy}>
+                        {falVideoModels.map(model => <option key={model.id} value={model.id}>{model.name} · {model.provider}</option>)}
+                      </select>
+                      <small>{getStoredStudioApiKey()?.includes(':') ? 'Fal key is saved in Creative Media Studio.' : 'Requires a valid Fal API key saved in Creative Media Studio.'} Cloud usage is billed; this model is used for this render only.</small>
+                    </label>
+                  )}
                   <p className="animation-helper-copy">
                     Uses your story logline or visual direction ({project.width}×{project.height}, {project.fps} fps, {project.duration}s) together with the {audioMode === 'tts' ? 'TTS narration' : 'music'} prompt.
                   </p>
@@ -1984,8 +2222,125 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         </span>
         {error
           ? <span className="animation-studio__error" role="alert">{error}</span>
-          : <span className="animation-footer-hints">Space Play/Pause · Click timeline row for keyframes · Ctrl+Z Undo · Esc Close</span>}
+          : <span className="animation-footer-hints">Space Play/Pause · ← → Frame step · Click timeline row for keyframes · Ctrl+Z Undo · Esc Close</span>}
       </footer>
+
+      <section className="animation-toasts" aria-label="Notifications">
+        {toasts.map(toast => (
+          <Toast key={toast.id} toast={toast} onDismiss={() => setToasts(prev => prev.filter(t => t.id !== toast.id))} />
+        ))}
+      </section>
+
+      {showShortcuts && (
+        <section className="animation-shortcuts" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onClick={(e) => e.stopPropagation()}>
+          <div className="animation-shortcuts__header">
+            <span className="animation-shortcuts__title">Keyboard Shortcuts</span>
+            <button type="button" className="animation-shortcuts__close" onClick={() => setShowShortcuts(false)} aria-label="Close shortcuts panel">
+              <X size={16} strokeWidth={2} />
+            </button>
+          </div>
+          <div className="animation-shortcuts__body">
+            <div className="animation-shortcuts__group">
+              <div className="animation-shortcuts__group-title">Playback</div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Play / Pause</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">Space</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Stop</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">S</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Previous Frame</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">←</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Next Frame</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">→</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Jump to Start</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">Home</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Toggle Loop</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">L</span></span>
+              </div>
+            </div>
+
+            <div className="animation-shortcuts__group">
+              <div className="animation-shortcuts__group-title">Layers</div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Add Shape Layer</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">+</span> <span className="animation-shortcut__key">S</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Add Text Layer</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">+</span> <span className="animation-shortcut__key">T</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Add Keyframe at Playhead</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">K</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Duplicate Layer</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">Ctrl</span> <span className="animation-shortcut__key">D</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Remove Selected Layer</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">Delete</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Multi-select Layer</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">Ctrl</span> <span className="animation-shortcut__key">Click</span></span>
+              </div>
+            </div>
+
+            <div className="animation-shortcuts__group">
+              <div className="animation-shortcuts__group-title">View</div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Toggle Fullscreen Canvas</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">F</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Show Shortcuts Panel</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">?</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Close Animation Tab</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">Esc</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Undo</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">Ctrl</span> <span className="animation-shortcut__key">Z</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Redo</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">Ctrl</span> <span className="animation-shortcut__key">Y</span></span>
+              </div>
+            </div>
+
+            <div className="animation-shortcuts__group">
+              <div className="animation-shortcuts__group-title">Timeline</div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Zoom In / Out</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">+</span> / <span className="animation-shortcut__key">-</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Fit to Window</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">0</span></span>
+              </div>
+              <div className="animation-shortcut">
+                <span className="animation-shortcut__label">Toggle Snap</span>
+                <span className="animation-shortcut__keys"><span className="animation-shortcut__key">Shift</span> <span className="animation-shortcut__key">S</span></span>
+              </div>
+            </div>
+          </div>
+          <div className="animation-shortcuts__footer">
+            Hold <span className="animation-shortcut__key">Ctrl</span> / <span className="animation-shortcut__key">Cmd</span> + click layers to multi-select · Drag layers to reorder
+          </div>
+        </section>
+      )}
     </section>
   )
 }

@@ -4,10 +4,10 @@
    All inline styles in Button.jsx remain intact = zero regression.
    ============================================================ */
 
-/* Visible focus indicator for keyboard users (inline style sets outline:none) */
+/* Visible, theme-aware focus indicator for keyboard users. */
 .yoga-btn:focus-visible {
-  outline: 2px solid var(--color-accent, #6366f1) !important;
-  outline-offset: 3px !important;
+  outline: var(--focus-ring-width, 3px) solid var(--focus-ring-color, var(--accent, #ff6b35)) !important;
+  outline-offset: var(--focus-ring-offset, 2px) !important;
 }
 
 /* ---------- Primary (brand) ---------- */
@@ -21,7 +21,7 @@
 
 /* ---------- Secondary ---------- */
 .yoga-btn--secondary:hover:not(:disabled):not([aria-busy="true"]) {
-  background: var(--color-panelHover, #1a2234) !important;
+  background: var(--bg-tertiary, var(--color-panel-hover, #1a2233)) !important;
   transform: translateY(-1px);
 }
 .yoga-btn--secondary:active:not(:disabled):not([aria-busy="true"]) {
@@ -30,7 +30,7 @@
 
 /* ---------- Ghost ---------- */
 .yoga-btn--ghost:hover:not(:disabled):not([aria-busy="true"]) {
-  background: rgba(255, 255, 255, 0.06) !important;
+  background: var(--bg-tertiary, color-mix(in srgb, var(--text-primary, #fff) 8%, transparent)) !important;
   transform: translateY(-1px);
 }
 .yoga-btn--ghost:active:not(:disabled):not([aria-busy="true"]) {
@@ -62,6 +62,16 @@
   cursor: not-allowed !important;
   transform: none !important;
   filter: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yoga-btn,
+  .yoga-btn:hover,
+  .yoga-btn:active {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
 }
 
 /* ---------- Refinement: thinner, themed scrollbar for chat/panels ---------- */

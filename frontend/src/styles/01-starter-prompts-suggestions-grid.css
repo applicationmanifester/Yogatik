@@ -660,6 +660,13 @@
   color: var(--text-primary);
   border-color: var(--accent);
 }
+.code-block-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  z-index: 1;
+}
+.code-block-btn:active:not(:disabled) { transform: translateY(1px); }
+.code-block-btn:disabled { cursor: not-allowed; opacity: .55; }
 
 /* Artifact Panel Slide-Out */
 .artifact-panel {

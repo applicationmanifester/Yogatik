@@ -62,7 +62,7 @@ export const studioMediaGenTool = {
     },
   },
 
-  async execute(args = {}, { signal } = {}) {
+  async execute(args = {}, { signal, onProgress } = {}) {
     const {
       prompt,
       model: requestedModelId,
@@ -111,6 +111,7 @@ export const studioMediaGenTool = {
     }
 
     try {
+      onProgress?.({ progress: 5, message: 'Preparing Fal request' })
       const startFrameUrl = await toFalImageInput(args.start_frame_url)
       const payloadBundle = toPlatformPayload(targetModel.id, prompt, settings, { startFrameUrl })
       const result = await runFalQueue({
@@ -118,6 +119,7 @@ export const studioMediaGenTool = {
         payload: payloadBundle.body,
         apiKey,
         signal,
+        onProgress,
       })
       const resultUrl = extractFalMediaUrl(result, targetModel.kind)
       if (!resultUrl) throw new Error('Fal finished the request without returning an image or video URL.')
@@ -137,6 +139,7 @@ export const studioMediaGenTool = {
       }
 
       saveStoredStudioRun(runRecord)
+      onProgress?.({ progress: 100, message: 'Video ready' })
 
       return {
         success: true,

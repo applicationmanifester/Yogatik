@@ -24,10 +24,11 @@ import { startActivityTurn, publishStream, publishStep, endActivityTurn, setActi
 import { summariseToolResults } from './toolSummary'
 import { YogatikLogo } from './components/YogatikLogo'
 import { ToolResultCard, TOOL_ICONS } from './components/ToolResultCard'
+import { ToolCatalog } from './components/ToolCatalog'
 import { ComfyPanel } from './components/ComfyPanel'
 import { ContextMeter } from './components/ContextMeter'
 import { forceSettleAll } from './toolStatus'
-import A11yAnnouncer, { announce, announceAssertive } from './components/A11yAnnouncer'
+import { announce, announceAssertive } from './components/A11yAnnouncer'
 import { SkipLink } from './a11y/A11yComponents'
 import { SafeBranch } from './safeRender'
 import { trackConversation, trackSlashCommand, trackLiveSession, getExpertiseLevelSync, subscribeExpertise, hiddenForLevel } from './expertiseTracker'
@@ -688,7 +689,6 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
 
   const backupInput = useRef(null)
   const [toolPrefs, setToolPrefs] = useState([])
-  const [capQuery, setCapQuery] = useState('') // Capabilities page: filters the 200+ tool list
   const [showToolPicker, setShowToolPicker] = useState(false)
   // (settingsOpen used to gate a classic inline settings drawer here. That
   // drawer no longer renders anywhere — the provider/key/model controls it
@@ -2689,13 +2689,19 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     getTools(scopeId).then(setToolPrefs).catch(() => {})
   }, [scopeId])
 
+  useEffect(() => {
+    if (dashActive === 'capabilities') refreshToolPrefs()
+  }, [dashActive, refreshToolPrefs])
+
   const toggleTool = async (name, enabled) => {
     await setToolEnabled(name, enabled, scopeId)
     refreshToolPrefs()
   }
 
-  const toggleToolGroup = async (group, enabled) => {
-    const names = toolPrefs.filter(t => t.group === group).map(t => t.name)
+  const toggleToolGroup = async (group, enabled, visibleNames) => {
+    const names = Array.isArray(visibleNames)
+      ? visibleNames
+      : toolPrefs.filter(t => t.group === group).map(t => t.name)
     await setToolsEnabledBulk(names, enabled, scopeId)
     refreshToolPrefs()
   }
@@ -3420,7 +3426,11 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       )
       return
     }
-    doDelete()
+    showConfirm(
+      `Delete “${c?.title || 'New Chat'}”? This conversation can’t be recovered.`,
+      doDelete,
+      { okLabel: 'Delete Chat' }
+    )
   }
 
   /**
@@ -5627,7 +5637,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             {dashActive === 'capabilities' && (
               <Modal
                 embedded
-                title="AI Tools Configuration"
+                title="Tool catalog"
                 icon={<Wrench size={18} />}
                 onClose={closeDashboard}
                 footer={
@@ -5636,74 +5646,11 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                   </div>
                 }
               >
-                <div className="tool-picker-modal-content" style={{ maxHeight: '65vh', overflowY: 'auto', paddingRight: 4 }}>
-                  <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 12 }}>
-                    Enable or disable specific tools for the AI assistant ({toolPrefs.filter(t => t.enabled).length} of {toolPrefs.length} active).
-                  </p>
-                  <div className="cap-search" style={{ position: 'relative', marginBottom: 16 }}>
-                    <Search size={13} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', opacity: 0.5, pointerEvents: 'none' }} />
-                    <input
-                      type="text"
-                      value={capQuery}
-                      onChange={e => setCapQuery(e.target.value)}
-                      placeholder="Search tools…"
-                      aria-label="Search tools"
-                      style={{ width: '100%', padding: '8px 10px 8px 30px', borderRadius: 8, border: '1px solid var(--border-color, rgba(255,255,255,0.08))', background: 'var(--bg-secondary, rgba(255,255,255,0.03))', color: 'var(--text-primary)', fontSize: 13 }}
-                    />
-                    {capQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setCapQuery('')}
-                        aria-label="Clear search"
-                        style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex' }}
-                      >
-                        <X size={13} />
-                      </button>
-                    )}
-                  </div>
-                  {(() => {
-                    const q = capQuery.trim().toLowerCase()
-                    const groups = [...new Set(toolPrefs.map(t => t.group))]
-                    const visibleGroups = !q
-                      ? groups
-                      : groups.filter(g => g.toLowerCase().includes(q) || toolPrefs.some(t => t.group === g && t.name.toLowerCase().includes(q)))
-
-                    if (visibleGroups.length === 0) {
-                      return <div style={{ padding: '24px 8px', textAlign: 'center', color: 'var(--text-secondary)', fontSize: 13 }}>No tools match "{capQuery}"</div>
-                    }
-
-                    return visibleGroups.map(group => {
-                      const groupNameMatches = q && group.toLowerCase().includes(q)
-                      const inGroup = toolPrefs.filter(t => t.group === group && (!q || groupNameMatches || t.name.toLowerCase().includes(q)))
-                      if (inGroup.length === 0) return null
-                      const allOn = inGroup.every(t => t.enabled)
-                      return (
-                      <div key={group} className="tool-group-card" style={{ marginBottom: 16, background: 'var(--bg-secondary, rgba(255,255,255,0.03))', padding: 12, borderRadius: 8, border: '1px solid var(--border-color, rgba(255,255,255,0.08))' }}>
-                        <div className="tool-group-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid var(--border-color, rgba(255,255,255,0.06))' }}>
-                          <strong style={{ fontSize: 13, textTransform: 'capitalize' }}>{group}</strong>
-                          <button className="link-btn" style={{ fontSize: 12, color: 'var(--accent-color, #ff6b35)', background: 'none', border: 'none', cursor: 'pointer' }} onClick={() => toggleToolGroup(group, !allOn)}>
-                            {allOn ? 'Disable group' : 'Enable group'}
-                          </button>
-                        </div>
-                        <div className="tool-group-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8 }}>
-                          {inGroup.map(t => (
-                            <label key={t.name} className={`tool-toggle-item ${t.enabled ? 'active' : ''}`} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 6, background: t.enabled ? 'rgba(255,107,53,0.08)' : 'transparent', border: `1px solid ${t.enabled ? 'var(--accent-color, #ff6b35)' : 'var(--border-color, rgba(255,255,255,0.05))'}`, cursor: 'pointer' }}>
-                              <input
-                                type="checkbox"
-                                checked={t.enabled}
-                                onChange={e => toggleTool(t.name, e.target.checked)}
-                                style={{ accentColor: 'var(--accent-color, #ff6b35)' }}
-                              />
-                              <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-primary)' }}>
-                                {t.label || t.name.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
-                              </span>
-                            </label>
-                          ))}
-                        </div>
-                      </div>
-                    )})
-                  })()}
-                </div>
+                <ToolCatalog
+                  tools={toolPrefs}
+                  onToggleTool={toggleTool}
+                  onToggleGroup={toggleToolGroup}
+                />
               </Modal>
             )}
             {dashActive === 'providers' && (
@@ -6126,28 +6073,36 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             <div className="conv-group-label">{group.label}</div>
             {group.items.map(({ c, i }) => (
             <div key={c.id || c.clientId || `conv-${i}`} className={`conversation-item ${i === activeIdx ? 'active' : ''}`}
-              onClick={() => switchChat(i)}
+              role="group"
+              aria-label={`Conversation: ${c.title || 'New Chat'}`}
               onMouseEnter={() => c.id && preloadConversation(c.id)}
-              onDoubleClick={() => startRename(i)}>
+            >
               {renamingIdx === i ? (
                 <input className="conv-rename" aria-label="Conversation title" autoFocus value={renameText}
                   onChange={e => setRenameText(e.target.value)}
                   onBlur={commitRename}
-                  onClick={e => e.stopPropagation()}
                   onKeyDown={e => {
                     if (e.key === 'Enter') commitRename()
                     if (e.key === 'Escape') setRenamingIdx(null)
                   }} />
               ) : (
-                <span className="conv-title" title={c.title}>
-                  {c.title}
+                <button type="button" className="conv-title-button"
+                  onClick={() => switchChat(i)}
+                  onDoubleClick={() => startRename(i)}
+                  aria-current={i === activeIdx ? 'page' : undefined}
+                  aria-label={`Open conversation: ${c.title || 'New Chat'}`}
+                  title={c.title}
+                >
+                <span className="conv-title">
+                  <span className="conv-title-text">{c.title}</span>
                   {c.folder && (
-                    <span style={{ fontSize: 9.5, opacity: 0.75, padding: '1px 4px', borderRadius: 3, background: 'rgba(255,255,255,0.08)', marginLeft: 4 }}>
-                      📁 {c.folder}
+                    <span className="conv-folder-chip">
+                      <Folder size={10} aria-hidden="true" /> {c.folder}
                     </span>
                   )}
                   {!!(c.clientId && loadingMap[c.clientId]) && <span className="conv-streaming-dot" title="Generating response…" />}
                 </span>
+                </button>
               )}
               {i === activeIdx && renamingIdx !== i && (
                 <span className="conv-actions">
@@ -6165,10 +6120,10 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                   }} aria-label="Set tags" title="Tag conversation">
                     <Tag size={11} />
                   </button>
-                  <button className="icon-btn" onClick={e => { e.stopPropagation(); startRename(i) }} aria-label="Rename conversation">
+                  <button className="icon-btn" onClick={() => startRename(i)} aria-label="Rename conversation" title="Rename conversation">
                     <Pencil size={11} />
                   </button>
-                  <button className="icon-btn conv-delete" onClick={e => { e.stopPropagation(); deleteChat(i) }} aria-label="Delete conversation">
+                  <button className="icon-btn conv-delete" onClick={() => deleteChat(i)} aria-label="Delete conversation" title="Delete conversation">
                     <Trash2 size={12} />
                   </button>
                 </span>
@@ -6177,8 +6132,30 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             ))}
           </div>
           ))}
-          {convQuery && visibleConvs.length === 0 && (
-            <div className="conv-empty">No chats match "{convQuery}"</div>
+          {visibleConvs.length === 0 && (
+            <div className="conv-empty-state" role="status">
+              <span className="conv-empty-icon"><Sparkles size={17} aria-hidden="true" /></span>
+              <strong>
+                {deferredConvQuery
+                  ? `No chats match “${deferredConvQuery}”`
+                  : activeFolder
+                    ? `No chats in “${activeFolder}” yet`
+                    : activeTag
+                      ? `No chats tagged “${activeTag}” yet`
+                      : 'No conversations yet'}
+              </strong>
+              <span>
+                {deferredConvQuery || activeFolder || activeTag
+                  ? 'Try a different search or clear your filters.'
+                  : 'Start a chat and it will appear here.'}
+              </span>
+              {(deferredConvQuery || activeFolder || activeTag) && (
+                <button type="button" className="conv-clear-filters"
+                  onClick={() => { setConvQuery(''); setActiveFolder(null); setActiveTag(null) }}>
+                  Clear filters
+                </button>
+              )}
+            </div>
           )}
         </div>
 
@@ -6187,7 +6164,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
 
         {/* Clean Sidebar Footer: Settings, Providers & Keys, Persona & Tools Icon Bar */}
         <div className="sidebar-footer">
-          <div className="sidebar-action-icons-row" role="toolbar" aria-label="Settings, Providers and Keys">
+          <div className="sidebar-action-icons-row" role="toolbar" aria-label="Quick access">
             <button
               type="button"
               className="sidebar-action-icon-btn"
@@ -6196,6 +6173,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               aria-label="Settings & Dashboard"
             >
               <Sliders size={16} />
+              <span className="sidebar-action-icon-label">Settings</span>
             </button>
             <button
               type="button"
@@ -6205,6 +6183,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               aria-label="Providers & Keys"
             >
               <Key size={16} />
+              <span className="sidebar-action-icon-label">Keys</span>
               {Object.values(models).filter(m => m.available).length > 0 && (
                 <span className="sidebar-action-icon-badge">
                   {Object.values(models).filter(m => m.available).length}
@@ -6219,6 +6198,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               aria-label="Create Custom Persona"
             >
               <Sparkles size={16} />
+              <span className="sidebar-action-icon-label">Personas</span>
             </button>
             <button
               type="button"
@@ -6228,6 +6208,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               aria-label="AI Agents"
             >
               <Bot size={16} />
+              <span className="sidebar-action-icon-label">Agents</span>
             </button>
             <button
               type="button"
@@ -6237,6 +6218,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               aria-label="Capabilities"
             >
               <Wrench size={16} />
+              <span className="sidebar-action-icon-label">Tools</span>
             </button>
           </div>
 
@@ -7302,7 +7284,6 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
           )}
         </div>
 
-        <A11yAnnouncer />
         {checkin && (
           <div className="checkin-chip" role="note">
             <button

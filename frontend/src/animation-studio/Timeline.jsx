@@ -100,12 +100,13 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-export default function Timeline({ project, onUpdate, selectedLayerId, onSelectLayer, currentTime = 0, onSeek, onAddKeyframeAtPlayhead }) {
+export default function Timeline({ project, onUpdate, selectedLayerIds, onSelectLayer, currentTime = 0, onSeek, onAddKeyframeAtPlayhead }) {
   const [isDragging, setIsDragging] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [scrollLeft, setScrollLeft] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(800);
   const [themeRevision, setThemeRevision] = useState(0);
+  const [timelineSnap, setTimelineSnap] = useState(true);
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const pendingClickRef = useRef(null);
@@ -142,7 +143,7 @@ export default function Timeline({ project, onUpdate, selectedLayerId, onSelectL
     // Alternating rows + selection highlight across track area
     project.layers.forEach((layer, index) => {
       const y = HEADER_HEIGHT + index * ROW_HEIGHT;
-      if (selectedLayerId === layer.id) {
+      if (selectedLayerIds?.includes(layer.id)) {
         ctx.fillStyle = palette.rowSelected;
         ctx.fillRect(LEFT_GUTTER, y, width - LEFT_GUTTER, ROW_HEIGHT);
       } else if (index % 2 === 1) {
@@ -232,13 +233,13 @@ export default function Timeline({ project, onUpdate, selectedLayerId, onSelectL
         const barColor = layer.color || '#ff6b35';
 
         ctx.save();
-        ctx.globalAlpha = layer.visible ? (selectedLayerId === layer.id ? 0.34 : 0.22) : 0.09;
+        ctx.globalAlpha = layer.visible ? (selectedLayerIds?.includes(layer.id) ? 0.34 : 0.22) : 0.09;
         ctx.fillStyle = barColor;
         drawRoundedRect(ctx, clampedStart, y + 7, barW, ROW_HEIGHT - 14, 6);
         ctx.fill();
         ctx.globalAlpha = layer.visible ? 0.72 : 0.28;
         ctx.strokeStyle = barColor;
-        ctx.lineWidth = selectedLayerId === layer.id ? 1.5 : 1;
+        ctx.lineWidth = selectedLayerIds?.includes(layer.id) ? 1.5 : 1;
         ctx.stroke();
         ctx.restore();
       }
@@ -253,7 +254,7 @@ export default function Timeline({ project, onUpdate, selectedLayerId, onSelectL
         ctx.save();
         ctx.translate(x, cy);
         ctx.rotate(Math.PI / 4);
-        ctx.fillStyle = isAtPlayhead || selectedLayerId === layer.id ? palette.keyframeActive : palette.keyframeFill;
+        ctx.fillStyle = isAtPlayhead || selectedLayerIds?.includes(layer.id) ? palette.keyframeActive : palette.keyframeFill;
         ctx.fillRect(-size, -size, size * 2, size * 2);
         ctx.strokeStyle = palette.keyframeStroke;
         ctx.lineWidth = 1.6;
@@ -309,7 +310,7 @@ export default function Timeline({ project, onUpdate, selectedLayerId, onSelectL
     // Layer labels inside gutter
     project.layers.forEach((layer, index) => {
       const y = HEADER_HEIGHT + index * ROW_HEIGHT;
-      if (selectedLayerId === layer.id) {
+      if (selectedLayerIds?.includes(layer.id)) {
         ctx.fillStyle = palette.rowSelected;
         ctx.fillRect(0, y, LEFT_GUTTER - 1, ROW_HEIGHT - 1);
       }
@@ -322,7 +323,7 @@ export default function Timeline({ project, onUpdate, selectedLayerId, onSelectL
 
       // Layer name
       ctx.fillStyle = layer.locked ? palette.muted : layer.visible ? palette.text : palette.muted;
-      ctx.font = `${selectedLayerId === layer.id ? '650' : '500'} 12px ${palette.fontSans}`;
+      ctx.font = `${selectedLayerIds?.includes(layer.id) ? '650' : '500'} 12px ${palette.fontSans}`;
       ctx.textAlign = 'left';
       ctx.fillText(layer.name || 'Layer', 28, y + ROW_HEIGHT / 2 + 4, LEFT_GUTTER - 62);
 
@@ -381,7 +382,7 @@ export default function Timeline({ project, onUpdate, selectedLayerId, onSelectL
       ctx.fill();
       ctx.restore();
     }
-  }, [audioTracks, contentHeight, currentTime, project, pxPerSecond, selectedLayerId, totalLayerHeight]);
+  }, [audioTracks, contentHeight, currentTime, project, pxPerSecond, selectedLayerIds, totalLayerHeight]);
 
   useEffect(() => { drawTimeline(); }, [drawTimeline, scrollLeft, viewportWidth, themeRevision]);
 
@@ -420,7 +421,7 @@ export default function Timeline({ project, onUpdate, selectedLayerId, onSelectL
     } else if (y > HEADER_HEIGHT && y <= HEADER_HEIGHT + totalLayerHeight) {
       const layerIndex = Math.floor((y - HEADER_HEIGHT) / ROW_HEIGHT);
       const layer = project.layers[layerIndex];
-      if (layer) onSelectLayer(layer.id);
+      if (layer) onSelectLayer(layer.id, event.ctrlKey || event.metaKey);
     }
   }, [getTimeAt, onSeek, onSelectLayer, project.layers, totalLayerHeight]);
 
@@ -443,7 +444,7 @@ export default function Timeline({ project, onUpdate, selectedLayerId, onSelectL
       const layerIndex = Math.floor((start.y - HEADER_HEIGHT) / ROW_HEIGHT);
       const layer = project.layers[layerIndex];
       if (layer) {
-        onSelectLayer(layer.id);
+        onSelectLayer(layer.id, event.ctrlKey || event.metaKey);
         const time = getTimeAt(start.clientX);
         const existingIdx = layer.keyframes.findIndex(kf => Math.abs(kf.time - time) < Math.max(0.01, 6 / pxPerSecond));
         const keyframes = existingIdx >= 0
@@ -465,7 +466,7 @@ export default function Timeline({ project, onUpdate, selectedLayerId, onSelectL
         </span>
         <div className="animation-timeline__tools" aria-label="Timeline zoom controls">
           {onAddKeyframeAtPlayhead && (
-            <button type="button" className="animation-timeline__kf-btn" onClick={onAddKeyframeAtPlayhead} title="Add keyframe at playhead for selected layer" disabled={!selectedLayerId}>
+            <button type="button" className="animation-timeline__kf-btn" onClick={onAddKeyframeAtPlayhead} title="Add keyframe at playhead for selected layer" disabled={!selectedLayerIds?.length}>
               <Diamond size={12} /> <span>Keyframe</span>
             </button>
           )}
@@ -476,6 +477,9 @@ export default function Timeline({ project, onUpdate, selectedLayerId, onSelectL
             const available = Math.max(1, (containerRef.current?.clientWidth || 800) - LEFT_GUTTER - 24);
             setZoom(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, available / Math.max(1, project.duration))));
           }} title="Fit the full project" aria-label="Fit timeline to project"><ScanLine size={14} /></button>
+          <button type="button" className={`animation-timeline__snap-toggle${timelineSnap ? ' is-active' : ''}`} onClick={() => setTimelineSnap(!timelineSnap)} title="Toggle snap to grid" aria-pressed={timelineSnap}>
+            <span>Snap</span>
+          </button>
         </div>
       </div>
       <div className="animation-timeline__scroller" ref={containerRef} onScroll={event => setScrollLeft(event.currentTarget.scrollLeft)}
