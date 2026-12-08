@@ -79,10 +79,23 @@ async function writeUnique(directory, filename, bytes, storage) {
 }
 
 async function resolveFfmpeg() {
+  const localAppData = process.env.LOCALAPPDATA || ''
   const candidates = [
+    process.env.YOGATIK_FFMPEG_BIN,
     process.env.FFMPEG_PATH,
-    path.join(process.env.LOCALAPPDATA || '', 'Comfy-Desktop', 'ComfyUI-Installs', 'ComfyUI', 'ComfyUI', '.venv', 'Lib', 'site-packages', 'imageio_ffmpeg', 'binaries', 'ffmpeg-win-x86_64-v9.0.2.exe'),
+    localAppData ? path.join(localAppData, 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe') : '',
+    localAppData ? path.join(localAppData, 'Comfy-Desktop', 'ComfyUI-Installs', 'ComfyUI', 'ComfyUI', '.venv', 'Lib', 'site-packages', 'imageio_ffmpeg', 'binaries', 'ffmpeg-win-x86_64-v9.0.2.exe') : '',
   ].filter(Boolean)
+  if (localAppData) {
+    try {
+      const yogatikFfmpeg = path.join(localAppData, 'Yogatik', 'ffmpeg')
+      if (fs.existsSync(yogatikFfmpeg)) {
+        for (const entry of fs.readdirSync(yogatikFfmpeg, { withFileTypes: true })) {
+          if (entry.isDirectory()) candidates.push(path.join(yogatikFfmpeg, entry.name, 'bin', 'ffmpeg.exe'))
+        }
+      }
+    } catch {}
+  }
   for (const candidate of candidates) {
     try { await fs.promises.access(candidate, fs.constants.X_OK); return candidate } catch {}
   }

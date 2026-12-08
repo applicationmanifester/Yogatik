@@ -15,6 +15,23 @@ const url = require('url')
 const { spawn, exec } = require('child_process')
 const fs = require('fs')
 
+// Ensure Windows WinGet Links and Yogatik-managed ffmpeg dirs are on PATH so
+// terminal:run, mediaStorage, and video workers always discover ffmpeg/ffprobe.
+if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+  const extraDirs = [path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links')]
+  const yogatikFfmpegDir = path.join(process.env.LOCALAPPDATA, 'Yogatik', 'ffmpeg')
+  try {
+    if (fs.existsSync(yogatikFfmpegDir)) {
+      for (const entry of fs.readdirSync(yogatikFfmpegDir, { withFileTypes: true })) {
+        if (entry.isDirectory()) extraDirs.push(path.join(yogatikFfmpegDir, entry.name, 'bin'))
+      }
+    }
+  } catch { /* ignore */ }
+  const curPath = process.env.PATH || ''
+  const toPrepend = extraDirs.filter(d => fs.existsSync(d) && !curPath.toLowerCase().includes(d.toLowerCase()))
+  if (toPrepend.length) process.env.PATH = toPrepend.join(path.delimiter) + path.delimiter + curPath
+}
+
 const { registerFsBridge, initJournal, snapshot: fsSnapshot } = require('./fsBridge.cjs')
 const { writeFileAtomic } = require('./fsCore.cjs')
 
@@ -733,6 +750,23 @@ if (!gotLock) {
     ipcMain.handle('desktop:openVlc', async (_, targetPath) => {
       if (!targetPath) return { success: false, error: 'No path provided' }
       const fs = require('fs')
+
+// Ensure Windows WinGet Links and Yogatik-managed ffmpeg dirs are on PATH so
+// terminal:run, mediaStorage, and video workers always discover ffmpeg/ffprobe.
+if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+  const extraDirs = [path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links')]
+  const yogatikFfmpegDir = path.join(process.env.LOCALAPPDATA, 'Yogatik', 'ffmpeg')
+  try {
+    if (fs.existsSync(yogatikFfmpegDir)) {
+      for (const entry of fs.readdirSync(yogatikFfmpegDir, { withFileTypes: true })) {
+        if (entry.isDirectory()) extraDirs.push(path.join(yogatikFfmpegDir, entry.name, 'bin'))
+      }
+    }
+  } catch { /* ignore */ }
+  const curPath = process.env.PATH || ''
+  const toPrepend = extraDirs.filter(d => fs.existsSync(d) && !curPath.toLowerCase().includes(d.toLowerCase()))
+  if (toPrepend.length) process.env.PATH = toPrepend.join(path.delimiter) + path.delimiter + curPath
+}
       const norm = path.normalize(targetPath)
       const isWin = process.platform === 'win32'
       const isMac = process.platform === 'darwin'
