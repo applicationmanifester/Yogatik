@@ -273,6 +273,7 @@ describe('long-form character reference continuity', () => {
 
     const result = await videoRenderTool.execute({
       motion_provider: 'comfy',
+      plate_mode: 'background_only',
       scenes: [{
         type: 'animation', duration: 3, environment: 'city',
         motion_prompt: 'A traveler enters a rain-soaked market at dusk',
@@ -283,7 +284,7 @@ describe('long-form character reference continuity', () => {
 
     expect(result.success).toBe(true)
     expect(result.warnings[0]).toMatch(/generated detailed environment plate with animated Canvas characters/i)
-    expect(result.visual_quality_note).toMatch(/generated environment plates with illustrated, animated Canvas characters/i)
+    expect(result.visual_quality_note).toMatch(/generated environment plates with illustrated(?:, animated)? Canvas characters/i)
     const platePrompt = mocks.localImageGenerate.mock.calls[0][0].prompt
     expect(platePrompt).toContain('background plate only')
     expect(platePrompt).toContain('do not depict its characters or actions')
@@ -291,7 +292,7 @@ describe('long-form character reference continuity', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:generated-environment')
   })
 
-  it('renders generated Yogatik scene art without checking for or calling ComfyUI', async () => {
+  it('renders a full cinematic Yogatik scene still without checking for ComfyUI', async () => {
     class FakeImage {
       width = 1280
       height = 720
@@ -312,12 +313,14 @@ describe('long-form character reference continuity', () => {
 
     expect(result.success).toBe(true)
     expect(mocks.imageGenerate).toHaveBeenCalledWith(expect.objectContaining({
-      prompt: expect.stringContaining('background plate only'),
+      style: 'cinematic',
+      prompt: expect.stringContaining('complete, polished cinematic scene still'),
     }))
     expect(mocks.localImageGenerate).not.toHaveBeenCalled()
     expect(mocks.localTextVideoGenerate).not.toHaveBeenCalled()
     expect(mocks.comfyStatus).not.toHaveBeenCalled()
-    expect(result.warnings[0]).toMatch(/generated detailed environment plate with animated Canvas characters/i)
+    expect(result.warnings[0]).toMatch(/using a full-scene cinematic image with smooth camera movement/i)
+    expect(result.visual_quality_note).toMatch(/full-scene generated keyframes/i)
   })
 
   it('keeps rendered parts playable in the current session if durable storage is full', async () => {

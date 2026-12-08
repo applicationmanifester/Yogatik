@@ -16,6 +16,9 @@ import { comfyStatus, generateComfyImage, generateComfyAnimeImage, generateComfy
 import {
   isDesktopWithLocalDiffusion,
   localDiffusionStatus,
+  installLocalDiffusionRuntime,
+  startLocalDiffusion,
+  downloadLocalDiffusionModel,
   generateBuiltInDiffusionImage,
   generateBuiltInDiffusionVideo,
   executeNodeWorkflow,
@@ -34,6 +37,48 @@ function base64ToBlob(base64, mime) {
   const bytes = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
   return new Blob([bytes], { type: mime })
+}
+
+export const localRuntimeSetupTool = {
+  schema: {
+    description: 'Install or start Yogatik’s built-in local PyTorch/Diffusers runtime (.venv) and download local image/video models (e.g. Wan 2.1, AnimateDiff, Animagine XL) on Desktop.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['install_runtime', 'start_runtime', 'download_model', 'status'],
+          description: 'Action to perform: install_runtime (create Python .venv with PyTorch/Diffusers), start_runtime (start local diffusion server), download_model (download HuggingFace repo/model), or status.',
+        },
+        model_repo: {
+          type: 'string',
+          description: 'HuggingFace model repo ID to download when action is "download_model" (e.g. "Wan-AI/Wan2.1-T2V-1.3B-Diffusers" or "cagliostrolab/animagine-xl-3.1").',
+        },
+      },
+      required: ['action'],
+    },
+  },
+  async execute({ action, model_repo } = {}) {
+    if (!isDesktopWithLocalDiffusion()) return DESKTOP_ONLY
+    if (action === 'status') {
+      const status = await localDiffusionStatus()
+      return { success: true, ...status }
+    }
+    if (action === 'install_runtime') {
+      const res = await installLocalDiffusionRuntime()
+      return { success: res?.ok !== false, ...(res || {}) }
+    }
+    if (action === 'start_runtime') {
+      const res = await startLocalDiffusion()
+      return { success: res?.ok !== false, ...(res || {}) }
+    }
+    if (action === 'download_model') {
+      if (!model_repo) return { success: false, error: 'Provide model_repo when action is download_model.' }
+      const res = await downloadLocalDiffusionModel(model_repo)
+      return { success: res?.ok !== false, ...(res || {}) }
+    }
+    return { success: false, error: `Unknown action: ${action}` }
+  },
 }
 
 export const comfyStatusTool = {

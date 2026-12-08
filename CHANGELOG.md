@@ -1,3 +1,10 @@
+## [49.0.0] — 2026-12-08: Multi-GPU, Autonomous Local Setup & Malformed-JSON Repair
+
+- Add multi-GPU detection and utilization (`device_map="balanced"`, best-VRAM GPU selection, `OLLAMA_SCHED_SPREAD=1`) across `localDiffusionServer.py`, `localDiffusionDaemon.cjs`, `comfyDaemon.cjs`, and `ollamaDaemon.cjs`.
+- Add `local_runtime_setup` tool (`install_runtime`, `start_runtime`, `download_model`, `status`) so any LLM can initialize the Desktop local diffusion `.venv` and download models autonomously.
+- Add `tryParseRelaxedJson` and field recovery in `videoRender.js` to repair malformed LLM scene JSON.
+- Synchronize web, desktop, browser, Android, and iOS release metadata at `49.0.0`.
+
 ## [48.0.0] — 2026-12-08: Unrestricted Tools & Agents
 
 - Remove `MAX_TOOLS_PER_REQUEST` truncation so every LLM receives all registered tools without limits.

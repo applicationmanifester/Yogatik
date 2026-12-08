@@ -57,7 +57,7 @@ import { webAutomationTool } from './webAutomation'
 import { seeTool } from './see'
 import { videoRenderTool } from './videoRender'
 import { studioMediaGenTool } from './mediaStudio'
-import { localImageGenTool, localVideoGenTool, localTextVideoGenTool, comfyWorkflowTool, comfyStatusTool } from './localGen'
+import { localImageGenTool, localVideoGenTool, localTextVideoGenTool, comfyWorkflowTool, comfyStatusTool, localRuntimeSetupTool } from './localGen'
 import { castToTvTool } from './tvCast'
 import {
   diagramRenderTool, codeFormatTool, textAnalyticsTool, dataStatsTool,
@@ -91,6 +91,7 @@ export { composeTools, pipeTwo, CompositionError } from './toolComposition'
 // Agent-level tool permission matrix
 import { isToolAllowedForAgent } from '../agentToolPermissions'
 import { getMcpSchemas, isMcpTool, callMcpTool } from '../mcp'
+import { startToolExecution, finishToolExecution } from '../toolExecutionHistory'
 import {
   isDesktop, fsAddFolderTool, fsListTool, fsReadTool, fsWriteTool, fsEditTool, fsSearchTool,
   fsFindFilesTool, fsDeleteTool, fsMkdirTool, fsMoveTool, fsBatchReadTool, fsFileTreeTool,
@@ -373,6 +374,7 @@ const ALL_TOOLS = {
   local_video_generate: localVideoGenTool,
   local_text_to_video: localTextVideoGenTool,
   comfy_status: comfyStatusTool,
+  local_runtime_setup: localRuntimeSetupTool,
   comfy_workflow: comfyWorkflowTool,
   // Cast this app's own generated media to a TV over UPnP/DLNA. Desktop only.
   cast_to_tv: castToTvTool,
@@ -1945,74 +1947,85 @@ export async function executeTool(name, args, { signal, ctx, onProgress } = {}) 
     if (cleanName === 'social_post_generator' && aliasPlatform) {
       args = { ...(args || {}), platform: args?.platform || aliasPlatform }
     }
-    if (isMcpTool(cleanName)) {
-      if (signal?.aborted) return { success: false, error: 'Stopped', aborted: true }
-      const mcpSchema = getMcpSchemas().find(s => s.function?.name === cleanName)
-      if (!mcpSchema) return { success: false, error: `Unknown MCP tool: ${cleanName}` }
-      const repair = repairToolArguments(cleanName, args, mcpSchema.function)
+    const historyId = startToolExecution(cleanName, ctx)
+    const run = async () => {
+      if (isMcpTool(cleanName)) {
+        if (signal?.aborted) return { success: false, error: 'Stopped', aborted: true }
+        const mcpSchema = getMcpSchemas().find(s => s.function?.name === cleanName)
+        if (!mcpSchema) return { success: false, error: `Unknown MCP tool: ${cleanName}` }
+        const repair = repairToolArguments(cleanName, args, mcpSchema.function)
+        if (!repair.valid) {
+          return { success: false, error: `Invalid arguments for ${cleanName}: ${repair.errors.join('; ')}`, validationErrors: repair.errors }
+        }
+        const safetyCheck = validateToolSafety(cleanName, repair.args)
+        if (!safetyCheck.safe) return { success: false, error: safetyCheck.reason, blocked: true, denied: true }
+        const verdict = await requestPermission(cleanName, repair.args, getWorkspaceCtx(ctx))
+        if (!verdict.allowed) return { success: false, error: verdict.reason, denied: true }
+        const agentId = ctx?.agentId ?? ctx?.agent?.id ?? 'default'
+        if (!isToolAllowedForAgent(agentId, cleanName, ctx?.agent || null)) {
+          return { success: false, error: `Tool "${cleanName}" is not permitted for agent "${agentId}".`, permissionDenied: true }
+        }
+        recordAgentToolUse(agentId, cleanName)
+        return callMcpTool(cleanName, repair.args, false, signal)
+      }
+      const tool = ALL_TOOLS[cleanName]
+      if (!tool) return { success: false, error: `Unknown tool: ${name}` }
+      if (signal?.aborted) return { success: false, error: 'Stopped' }
+
+      // Gate anything that writes to or runs on the user's machine. Reads pass
+      // straight through. A refusal is a normal tool result so the model adapts
+      // instead of the turn hanging.
+      const repair = repairToolArguments(cleanName, args, tool.schema)
       if (!repair.valid) {
         return { success: false, error: `Invalid arguments for ${cleanName}: ${repair.errors.join('; ')}`, validationErrors: repair.errors }
       }
-      const safetyCheck = validateToolSafety(cleanName, repair.args)
-      if (!safetyCheck.safe) return { success: false, error: safetyCheck.reason, blocked: true, denied: true }
-      const verdict = await requestPermission(cleanName, repair.args, getWorkspaceCtx(ctx))
+      const repairedArgs = repair.args
+      const safetyCheck = validateToolSafety(cleanName, repairedArgs || {})
+      if (!safetyCheck.safe) {
+        return { success: false, error: safetyCheck.reason || 'Operation blocked by tool guardrails', blocked: true, denied: true }
+      }
+
+      const verdict = await requestPermission(cleanName, repairedArgs || {}, getWorkspaceCtx(ctx))
       if (!verdict.allowed) return { success: false, error: verdict.reason, denied: true }
+
+      // Enforce agent-level tool permissions (if an agent context is present).
       const agentId = ctx?.agentId ?? ctx?.agent?.id ?? 'default'
-      if (!isToolAllowedForAgent(agentId, cleanName, ctx?.agent || null)) {
+      const agentRecord = ctx?.agent ?? null
+      if (!isToolAllowedForAgent(agentId, cleanName, agentRecord)) {
         return { success: false, error: `Tool "${cleanName}" is not permitted for agent "${agentId}".`, permissionDenied: true }
       }
-      recordAgentToolUse(agentId, cleanName)
-      return callMcpTool(cleanName, repair.args, false, signal)
-    }
-    const tool = ALL_TOOLS[cleanName]
-    if (!tool) return { success: false, error: `Unknown tool: ${name}` }
-    if (signal?.aborted) return { success: false, error: 'Stopped' }
 
-    // Gate anything that writes to or runs on the user's machine. Reads pass
-    // straight through. A refusal is a normal tool result so the model adapts
-    // instead of the turn hanging.
-    const repair = repairToolArguments(cleanName, args, tool.schema)
-    if (!repair.valid) {
-      return { success: false, error: `Invalid arguments for ${cleanName}: ${repair.errors.join('; ')}`, validationErrors: repair.errors }
-    }
-    const repairedArgs = repair.args
-    const safetyCheck = validateToolSafety(cleanName, repairedArgs || {})
-    if (!safetyCheck.safe) {
-      return { success: false, error: safetyCheck.reason || 'Operation blocked by tool guardrails', blocked: true, denied: true }
-    }
-
-    const verdict = await requestPermission(cleanName, repairedArgs || {}, getWorkspaceCtx(ctx))
-    if (!verdict.allowed) return { success: false, error: verdict.reason, denied: true }
-
-    // Enforce agent-level tool permissions (if an agent context is present).
-    const agentId = ctx?.agentId ?? ctx?.agent?.id ?? 'default'
-    const agentRecord = ctx?.agent ?? null
-    if (!isToolAllowedForAgent(agentId, cleanName, agentRecord)) {
-      return { success: false, error: `Tool "${cleanName}" is not permitted for agent "${agentId}".`, permissionDenied: true }
-    }
-
-    // Makes Stop reach the tool's own network calls (see tools/http.js).
-    pushAmbientSignal(signal)
-    try {
-      let wrappedExecute = tool.execute.bind(tool)
-      wrappedExecute = wrapExecuteWithObservability(wrappedExecute, cleanName)
-      // Retrying a write after a network error can duplicate its side effect.
-      // Only the explicitly idempotent/read-only registry entries opt in.
-      wrappedExecute = wrapExecuteWithResilience(wrappedExecute, cleanName, {
-        maxRetries: CACHEABLE_TOOL_NAMES.has(cleanName) ? 2 : 0,
-      })
-      if (tool.cacheable || CACHEABLE_TOOL_NAMES.has(cleanName)) {
-        wrappedExecute = wrapExecuteWithCache(wrappedExecute, cleanName)
+      // Makes Stop reach the tool's own network calls (see tools/http.js).
+      pushAmbientSignal(signal)
+      try {
+        let wrappedExecute = tool.execute.bind(tool)
+        wrappedExecute = wrapExecuteWithObservability(wrappedExecute, cleanName)
+        // Retrying a write after a network error can duplicate its side effect.
+        // Only the explicitly idempotent/read-only registry entries opt in.
+        wrappedExecute = wrapExecuteWithResilience(wrappedExecute, cleanName, {
+          maxRetries: CACHEABLE_TOOL_NAMES.has(cleanName) ? 2 : 0,
+        })
+        if (tool.cacheable || CACHEABLE_TOOL_NAMES.has(cleanName)) {
+          wrappedExecute = wrapExecuteWithCache(wrappedExecute, cleanName)
+        }
+        recordAgentToolUse(ctx?.agentId ?? 'default', cleanName)
+        return await wrappedExecute(repairedArgs, { signal, ctx, onProgress })
+      } catch (err) {
+        if (err?.name === 'AbortError' || signal?.aborted) return { success: false, error: 'Stopped' }
+        // A thrown string, or an object with no `message`, left error undefined —
+        // which the error log then printed as "<tool>: Unknown error".
+        return { success: false, error: err?.message || String(err) || `${cleanName} failed` }
+      } finally {
+        popAmbientSignal(signal)
       }
-      recordAgentToolUse(ctx?.agentId ?? 'default', cleanName)
-      return await wrappedExecute(repairedArgs, { signal, ctx, onProgress })
-    } catch (err) {
-      if (err?.name === 'AbortError' || signal?.aborted) return { success: false, error: 'Stopped' }
-      // A thrown string, or an object with no `message`, left error undefined —
-      // which the error log then printed as "<tool>: Unknown error".
-      return { success: false, error: err?.message || String(err) || `${cleanName} failed` }
-    } finally {
-      popAmbientSignal(signal)
+    }
+    try {
+      const result = await run()
+      finishToolExecution(historyId, result)
+      return result
+    } catch (error) {
+      finishToolExecution(historyId, undefined, error)
+      throw error
     }
   })
 }

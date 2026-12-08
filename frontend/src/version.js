@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '48.0.0'
+export const APP_VERSION = '49.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 48.0.0 — Unrestricted Tools & Agents'
+export const APP_CODENAME = 'Yogatik 49.0.0 — Multi-GPU, Autonomous Local Setup & Malformed-JSON Repair'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,33 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "49.0.0",
+    "title": "Yogatik 49.0.0: Multi-GPU, Autonomous Local Setup & Malformed-JSON Repair",
+    "date": "December 8, 2026",
+    "codename": "Multi-GPU, Autonomous Local Setup & Malformed-JSON Repair",
+    "isLatest": true,
+    "highlights": [
+      ["Multi-GPU Local Compute: ", "Enumerates and utilizes all available GPUs across built-in Local Diffusion, ComfyUI, and Ollama."],
+      ["Autonomous Local Runtime Setup: ", "Added local_runtime_setup so any LLM can install the Python .venv, start the server, and download models."],
+      ["Resilient Video Render: ", "Added tryParseRelaxedJson and field recovery in video_render so malformed LLM scene JSON is repaired automatically."]
+    ],
+    "sections": [
+      {
+        "category": "Desktop & AI Runtime",
+        "items": [
+          { "title": "Multi-GPU Support", "description": "Added multi-GPU enumeration, balanced device_map loading, and OLLAMA_SCHED_SPREAD=1 across localDiffusionServer.py, localDiffusionDaemon.cjs, comfyDaemon.cjs, and ollamaDaemon.cjs." },
+          { "title": "Autonomous Runtime & Model Setup", "description": "Added local_runtime_setup tool so LLMs can install the .venv runtime, start Local Diffusion, and download HuggingFace models." },
+          { "title": "Video Render JSON Repair", "description": "Repaired trailing commas, Python literals, single quotes, and truncated braces in video_render scene inputs." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "48.0.0",
     "title": "Yogatik 48.0.0: Unrestricted Tools & Agents",
     "date": "December 8, 2026",
     "codename": "Unrestricted Tools & Agents",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Unrestricted Tool Access: ", "Removed MAX_TOOLS_PER_REQUEST truncation, skill/agent tool allowlist filtering, and DEFAULT_DISABLED so every LLM sees all registered tools."],
       ["Unrestricted Agent Delegation: ", "Removed delegation budgets, round limits, and child-agent tool restrictions across spawn_agents, crew_orchestrator, and multi-LLM orchestration."]
