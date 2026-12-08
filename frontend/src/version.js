@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '45.4.0'
+export const APP_VERSION = '46.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 45.4.0 — UI/UX Polish & Cross-Platform Release'
+export const APP_CODENAME = 'Yogatik 46.0.0 — Filesystem Reliability & Cross-Platform Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -22,6 +22,18 @@ export function markCurrentVersionAsSeen() {
 }
 
 export const APP_RELEASES = [
+  {
+    "version": "46.0.0",
+    "title": "Yogatik 46.0.0: Filesystem Reliability & Cross-Platform Release",
+    "date": "December 8, 2026",
+    "codename": "Filesystem Reliability & Cross-Platform Release",
+    "isLatest": true,
+    "highlights": [
+      ["Safer File Changes", "Reject stale writes and protect Git metadata during copy, move, and recursive delete operations."],
+      ["Better Search & Listings", "Honor case and context search options, expose paged listing metadata, and preserve depth-zero file searches."],
+      ["Cross-Platform Version Sync", "Align web, desktop, browser, Android, and iOS app metadata at 46.0.0."]
+    ]
+  },
   {
     "version": "45.4.0",
     "title": "Yogatik 45.4.0: UI/UX Polish & Cross-Platform Release",

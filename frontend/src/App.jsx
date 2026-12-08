@@ -183,6 +183,7 @@ const VideoStudioModal = safeLazy(() => import('./components/VideoStudioModal').
 const AnimationStudioModal = safeLazy(() => import('./animation-studio/index'))
 const NodeWorkflowStudioModal = safeLazy(() => import('./components/NodeWorkflowStudio'))
 const RagDocumentsModal = safeLazy(() => import('./components/RagDocumentsModal').then(m => ({ default: m.RagDocumentsModal })))
+const FeatureCenter = safeLazy(() => import('./components/FeatureCenter'))
 const ContextUsageModal = safeLazy(() => import('./components/ContextUsageModal').then(m => ({ default: m.ContextUsageModal })))
 const SessionReplayModal = safeLazy(() => import('./components/SessionReplayModal').then(m => ({ default: m.SessionReplayModal })))
 const PluginManagerModal = safeLazy(() => import('./components/PluginManagerModal').then(m => ({ default: m.PluginManagerModal })))
@@ -349,6 +350,7 @@ export default function App() {
       mediaStudio: false,
       videoStudio: false,
       animationStudio: false,
+      featureCenter: false,
     upgrade: false,
     onboarding: false,
     settings: false,
@@ -457,6 +459,7 @@ export default function App() {
   // one of the seven DashboardShell sections now, so it needs one.
   const [showPlugins, setShowPlugins] = useState(false)
   const [showTerminal, setShowTerminal] = useState(false)
+const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   // A BOOLEAN, deliberately: the terminal store notifies on every output chunk,
   // and subscribing App to that would re-render the whole shell per chunk —
   // exactly the regression StreamingMessage exists to prevent.
@@ -480,9 +483,9 @@ export default function App() {
   const [showTradingModal, setShowTradingModal] = useState(false)
   const [showMediaStudio, setShowMediaStudio] = useState(false)
   const [showVideoStudio, setShowVideoStudio] = useState(false)
-  const [showAnimationStudio, setShowAnimationStudio] = useState(false)
-  const [showNodeStudio, setShowNodeStudio] = useState(false)
-  const [videoStudioInitialUrl, setVideoStudioInitialUrl] = useState(null)
+   const [showAnimationStudio, setShowAnimationStudio] = useState(false)
+   const [showNodeStudio, setShowNodeStudio] = useState(false)
+   const [videoStudioInitialUrl, setVideoStudioInitialUrl] = useState(null)
   const [showSlashMenu, setShowSlashMenu] = useState(false)
   const [slashMenuIndex, setSlashMenuIndex] = useState(0)
   const [showMentionMenu, setShowMentionMenu] = useState(false)
@@ -1216,6 +1219,31 @@ export default function App() {
     url.searchParams.set('animation_studio', '1')
     const popup = window.open(url.toString(), 'yogatik-animation-studio', 'popup=yes,width=1680,height=1050,resizable=yes,scrollbars=no')
     if (!popup) setShowAnimationStudio(true)
+  }, [])
+
+  const handleOpenNodeWorkflowStudio = useCallback(async () => {
+    if (isDesktop() && window.__YOGATIK_DESKTOP__?.openToolWindow) {
+      try {
+        const result = await window.__YOGATIK_DESKTOP__.openToolWindow('node_workflow_studio')
+        if (result?.success && result?.isOpened !== false) return
+      } catch (e) { console.warn('[Yogatik] Node Workflow Studio pop-out failed:', e) }
+    }
+    const url = new URL(window.location.href)
+    url.searchParams.set('node_workflow_studio', '1')
+    const popup = window.open(url.toString(), 'yogatik-node-workflow-studio', 'popup=yes,width=1500,height=960,resizable=yes,scrollbars=no')
+    if (!popup) setShowNodeStudio(true)
+  }, [])
+
+  const handleOpenFeatureCenter = useCallback(async () => {
+    if (isDesktop() && window.__YOGATIK_DESKTOP__?.openToolWindow) {
+      try {
+        const result = await window.__YOGATIK_DESKTOP__.openToolWindow('feature_center')
+        if (result?.success && result?.isOpened !== false) return
+      } catch (e) {
+        console.warn('[Yogatik] Feature Center pop-out failed; opening in-app:', e)
+      }
+    }
+    setShowFeatureCenter(true)
   }, [])
 
   useEffect(() => { setWorkspaceContext(() => wsCtxRef.current) }, [])
@@ -2527,6 +2555,11 @@ export default function App() {
         } else {
           setShowDomainHub(v => !v)
         }
+      }
+      // Ctrl+Shift+F -> Feature Center
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'f' || e.key === 'F')) {
+        e.preventDefault()
+        handleOpenFeatureCenter()
       }
       // Escape -> Stop generation (only if THIS chat is generating AND no modal is open)
       if (e.key === 'Escape') {
@@ -5346,7 +5379,7 @@ export default function App() {
       { id: 'extensions-menu', group: 'Tools', label: '📦 Extensions & Power Tools (Trading, Torrents, Hub, Browser)', run: () => setExtensionsOpen(true) },
       { id: 'indian-stock-trading', group: 'Trading', label: '📈 Zerodha & Indian Stock Trading (NSE/BSE)', hint: 'Live & Paper Trading', run: () => handleOpenTradingTerminal() },
       { id: 'creative-media-studio', group: 'Tools', label: '🎬 Creative Media Studio (Kling, Seedance, Soul, Wan, Flux)', hint: 'AI Video & Image', run: () => handleOpenMediaStudio() },
-      { id: 'node-workflow-studio', group: 'Tools', label: '🔀 Node Workflow Studio (Comfy-style Built-in Image & Video)', hint: 'PyTorch / Diffusers', run: () => setShowNodeStudio(true) },
+      { id: 'node-workflow-studio', group: 'Tools', label: '🔀 Node Workflow Studio (Comfy-style Built-in Image & Video)', hint: 'Opens in its own window', run: () => handleOpenNodeWorkflowStudio() },
       { id: 'video-studio', group: 'Tools', label: isDesktop() ? 'Video Studio — Create long videos and animation' : '✂️ Video Studio & Precision Trimmer (VLC, WebCodecs, Audio Extract)', hint: isDesktop() ? 'Generate 3+ hour videos, play & edit' : 'Play & Edit Videos', run: () => handleOpenVideoStudio() },
       { id: 'file-editor', group: 'Tools', label: '📝 Create or edit a file in the workspace', hint: isDesktop() ? 'Workspace' : 'Desktop app', run: () => setShowFileEditor(true) },
       { id: 'workspace', group: 'View', label: '🗂️ File explorer & changes', hint: isDesktop() ? 'Ctrl+B' : 'Desktop app', run: () => setShowWorkspace(v => !v) },
@@ -5838,7 +5871,7 @@ export default function App() {
                     </p>
                   </div>
                   <div className="account-card" style={{ marginTop: 16 }}>
-                    <ComfyPanel onOpenNodeStudio={() => { closeDashboard(); setShowNodeStudio(true) }} />
+                    <ComfyPanel onOpenNodeStudio={() => { closeDashboard(); handleOpenNodeWorkflowStudio() }} />
                   </div>
                   <div className="account-card">
                     <div className="account-card-head">
@@ -6679,7 +6712,7 @@ export default function App() {
                     </button>
                     <button
                       className="extensions-item"
-                      onClick={() => { setShowNodeStudio(true); setExtensionsOpen(false) }}
+                      onClick={() => { handleOpenNodeWorkflowStudio(); setExtensionsOpen(false) }}
                       title="Node Workflow Studio — Built-in PyTorch/Diffusers & visual node pipeline for images & video"
                     >
                       <div className="extensions-item-icon">
@@ -6973,6 +7006,9 @@ export default function App() {
                       <button className="hero-btn secondary" onClick={() => setShowDomainHub(true)}>
                         <Globe size={15} /> Social Hub
                       </button>
+                      <button className="hero-btn secondary" onClick={handleOpenFeatureCenter}>
+                        <Sparkles size={15} /> Feature Center
+                      </button>
                       <button className="hero-btn secondary" onClick={installed ? handleShare : () => setShowDownloadModal(true)}>
                         {installed ? <><Share2 size={15} /> Share</> : <><Download size={15} /> Desktop App</>}
                       </button>
@@ -7001,6 +7037,13 @@ export default function App() {
                       title="Explore YouTube, X, Instagram, TikTok, LinkedIn, Naukri & Indeed"
                     >
                       <Globe size={16} /> Social &amp; Domain Hub
+                    </button>
+                    <button
+                      className="hero-btn secondary"
+                      onClick={handleOpenFeatureCenter}
+                      title="Open Feature Center"
+                    >
+                      <Sparkles size={16} /> Feature Center
                     </button>
                     <button
                       className="hero-btn secondary"
@@ -8768,6 +8811,15 @@ export default function App() {
               setSidebarOpen(true)
               navigateDashboard('providers')
             }}
+          />
+        </React.Suspense>
+      )}
+
+      {showFeatureCenter && (
+        <React.Suspense fallback={null}>
+          <FeatureCenter
+            isOpen={showFeatureCenter}
+            onClose={() => setShowFeatureCenter(false)}
           />
         </React.Suspense>
       )}

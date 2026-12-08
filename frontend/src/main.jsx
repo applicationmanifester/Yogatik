@@ -118,6 +118,7 @@ const isTrading = searchParams.get('stock_trading') === '1' || searchParams.get(
 const isTorrent = searchParams.get('torrent_downloader') === '1' || searchParams.get('torrents') === '1' || hashParams.get('torrent_downloader') === '1' || hashParams.get('torrents') === '1' || winType === 'torrent_downloader'
 const isDomainHub = searchParams.get('domain_hub') === '1' || searchParams.get('domainhub') === '1' || hashParams.get('domain_hub') === '1' || hashParams.get('domainhub') === '1' || winType === 'domain_hub'
 const isAnimationStudio = searchParams.get('animation_studio') === '1' || hashParams.get('animation_studio') === '1' || winType === 'animation_studio'
+const isNodeWorkflowStudio = searchParams.get('node_workflow_studio') === '1' || hashParams.get('node_workflow_studio') === '1' || winType === 'node_workflow_studio'
 
 if (isCompanion) document.documentElement.setAttribute('data-companion', '1')
 if (isVideoStudio) document.documentElement.setAttribute('data-video-studio', '1')
@@ -133,6 +134,7 @@ const TradingStandaloneView = React.lazy(() => import('./components/TradingStand
 const TorrentStandaloneView = React.lazy(() => import('./components/TorrentStandaloneView'))
 const DomainHubStandaloneView = React.lazy(() => import('./components/DomainHubStandaloneView'))
 const AnimationStudioStandaloneView = React.lazy(() => import('./animation-studio/AnimationStudioStandaloneView'))
+const NodeWorkflowStudioStandaloneView = React.lazy(() => import('./components/NodeWorkflowStudioStandaloneView'))
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
@@ -160,6 +162,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <DomainHubStandaloneView />
           ) : isAnimationStudio ? (
             <AnimationStudioStandaloneView />
+          ) : isNodeWorkflowStudio ? (
+            <NodeWorkflowStudioStandaloneView />
           ) : (
             <App />
           )}

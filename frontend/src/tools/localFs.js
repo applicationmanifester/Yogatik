@@ -258,8 +258,10 @@ export async function setHookTrust(trusted) {
  */
 
 /** Direct children of one directory. Throws on failure; the panel shows it. */
-export async function wsList(path = '', { recursive = false, includeIgnored = true, ctx = null } = {}) {
-  return invoke('fs_list', { path, recursive, includeIgnored }, ctx)
+export async function wsList(path = '', { recursive = false, includeIgnored = true, ctx = null, offset = 0, limit = 5000, metadata = false } = {}) {
+  const result = await invoke('fs_list', { path, recursive, includeIgnored, offset, limit, metadata }, ctx)
+  // Older desktop bridges return the legacy array even when metadata is asked.
+  return metadata && !Array.isArray(result) ? result : (Array.isArray(result) ? result : result?.entries || [])
 }
 
 export async function wsRead(path, opts = {}) {
@@ -483,6 +485,8 @@ export const fsListTool = {
         path: { type: 'string', description: 'Absolute path, or relative to this chat’s primary folder. "" or "." for the primary folder.' },
         recursive: { type: 'boolean', description: 'Recurse into subfolders (default false).' },
         include_ignored: { type: 'boolean', description: 'Include build/dependency folders like node_modules/.git (default false).' },
+        offset: { type: 'number', description: 'Zero-based entry offset for paging large listings (default 0).' },
+        limit: { type: 'number', description: 'Maximum entries to return (default 5000).' },
       },
       required: [],
     },
@@ -492,8 +496,22 @@ export const fsListTool = {
     const recursive = Boolean(args.recursive ?? args.Recursive ?? false)
     const include_ignored = Boolean(args.include_ignored ?? args.includeIgnored ?? false)
     return guard(async () => {
-      const entries = await invoke('fs_list', { path, recursive, includeIgnored: include_ignored }, opts?.ctx)
-      return ok({ tool: 'fs_list', path: path || '.', count: entries.length, entries })
+      const listing = await invoke('fs_list', {
+        path, recursive, includeIgnored: include_ignored,
+        offset: Math.max(0, Number(args.offset) || 0),
+        limit: Math.max(1, Math.min(5000, Number(args.limit) || 5000)),
+        metadata: true,
+      }, opts?.ctx)
+      const entries = Array.isArray(listing) ? listing : listing?.entries || []
+      return ok({
+        tool: 'fs_list', path: path || '.', count: entries.length, entries,
+        total_count: listing && !Array.isArray(listing) ? listing.total_count : entries.length,
+        scanned_count: listing?.scanned_count ?? entries.length,
+        offset: listing?.offset ?? 0,
+        truncated: !!listing?.truncated,
+        partial: !!listing?.partial,
+        next_offset: listing?.next_offset ?? null,
+      })
     })
   },
 }
@@ -904,18 +922,12 @@ export const fsWriteTool = {
       }
     }
     return guard(async () => {
-      // Record Workspace Time Machine snapshot for 1-click rollback if not dry run
+      // Capture the prior contents now, but journal only after the write succeeds.
+      let previousText = ''
       if (!dry_run) {
         try {
           const prev = globalFsCache.get(path, null, null, cacheScope(opts)) || (await invoke('fs_read', { path, maxBytes: 250000 }, opts?.ctx).catch(() => null))
-          const prevText = typeof prev === 'string' ? prev : prev?.content || ''
-          await recordSnapshot({
-            filePath: path,
-            previousContent: prevText,
-            newContent: String(content ?? ''),
-            toolName: 'fs_write',
-            description: `AI overwritten: ${path}`,
-          })
+          previousText = typeof prev === 'string' ? prev : prev?.content || ''
         } catch {}
       }
 
@@ -937,6 +949,16 @@ export const fsWriteTool = {
           message: `Dry-run preview for ${path} (${res.preview?.changes || 0} change(s))`,
         })
       }
+
+      try {
+        await recordSnapshot({
+          filePath: path,
+          previousContent: previousText,
+          newContent: String(content ?? ''),
+          toolName: 'fs_write',
+          description: `AI overwritten: ${path}`,
+        })
+      } catch {}
 
       globalFsCache.set(path, String(content ?? ''), Date.now(), null, cacheScope(opts))
       globalWorkspaceTrie.insert(path)
@@ -1304,7 +1326,8 @@ export const fsFindFilesTool = {
   async execute(args = {}, opts = {}) {
     const pattern = args.pattern ?? args.glob ?? args.query ?? args.name ?? args.search ?? ''
     const extension = args.extension ?? args.ext ?? ''
-    const max_depth = Number(args.max_depth ?? args.maxDepth ?? args.depth ?? 10) || 10
+    const requestedDepth = Number(args.max_depth ?? args.maxDepth ?? args.depth ?? 10)
+    const max_depth = Number.isFinite(requestedDepth) ? Math.max(0, requestedDepth) : 10
     const limit = Number(args.limit ?? args.max_results ?? args.maxResults ?? 100) || 100
     const include_ignored = Boolean(args.include_ignored ?? args.includeIgnored ?? false)
     if (!pattern && !extension) return fail('Either pattern or extension is required')

@@ -15,7 +15,7 @@ const { safeRegExp } = require('./safeRegex.cjs')
 const { looksBinary } = require('./searchFilter.cjs')
 
 /** One file's worth of matches. Reads are streamed line-wise to bound memory. */
-function scanFile(file, { query, useRegex, regex, maxPerFile, maxLineLength }) {
+function scanFile(file, { query, useRegex, regex, maxPerFile, maxLineLength, caseSensitive, contextLines }) {
   const out = []
   let buf
   try { buf = fs.readFileSync(file) } catch { return out }
@@ -27,10 +27,19 @@ function scanFile(file, { query, useRegex, regex, maxPerFile, maxLineLength }) {
     // pointless and slow, and it is never what a person is searching for.
     const line = lines[i]
     if (line.length > maxLineLength) continue
-    const hit = useRegex ? regex.test(line) : line.includes(query)
+    const hit = useRegex
+      ? regex.test(line)
+      : (caseSensitive ? line.includes(query) : line.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
     if (useRegex) regex.lastIndex = 0
     if (hit) {
-      out.push({ path: file, line: i + 1, text: line.slice(0, 400) })
+      const contextLimit = Math.max(0, Math.min(20, Number(contextLines) || 0))
+      const clip = value => value.length > maxLineLength ? `${value.slice(0, maxLineLength)}…` : value
+      const match = { path: file, line: i + 1, text: clip(line) }
+      if (contextLimit) {
+        match.context_before = lines.slice(Math.max(0, i - contextLimit), i).map(clip)
+        match.context_after = lines.slice(i + 1, i + 1 + contextLimit).map(clip)
+      }
+      out.push(match)
       if (out.length >= maxPerFile) break
     }
   }
@@ -41,11 +50,12 @@ function run() {
   const {
     files = [], query = '', useRegex = false,
     maxResults = 100, maxPerFile = 20, maxLineLength = 4000,
+    caseSensitive = false, contextLines = 0,
   } = workerData || {}
 
   let regex = null
   if (useRegex) {
-    const { regex: compiled, reason } = safeRegExp(query)
+    const { regex: compiled, reason } = safeRegExp(query, caseSensitive ? '' : 'i')
     if (!compiled) {
       // Refusing is the correct outcome, and the caller degrades to a literal
       // search rather than being told "no results" for a pattern that was
@@ -58,7 +68,7 @@ function run() {
 
   const results = []
   for (const file of files) {
-    const hits = scanFile(file, { query, useRegex, regex, maxPerFile, maxLineLength })
+    const hits = scanFile(file, { query, useRegex, regex, maxPerFile, maxLineLength, caseSensitive, contextLines })
     for (const h of hits) {
       results.push(h)
       if (results.length >= maxResults) {

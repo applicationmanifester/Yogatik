@@ -391,5 +391,30 @@ module.exports = { MovieBridge, registerMovieBridge };
 
 // If run directly, accept CLI args for testing
 if (require.main === module) {
-  // noop - this module is meant to be required by Electron main
+  const args = process.argv.slice(2);
+  if (args.includes('--player-event')) {
+    let input = '';
+    process.stdin.on('data', chunk => { input += chunk; });
+    process.stdin.on('end', () => {
+      try {
+        const payload = JSON.parse(input || '{}');
+        const action = payload.action || '';
+        const movie = payload.movie || {};
+        const response = {
+          ok: true,
+          action,
+          movie: movie.name || 'unknown',
+          timestamp: payload.timestamp || new Date().toISOString(),
+        };
+        process.stdout.write(JSON.stringify(response) + '\n');
+        process.exit(0);
+      } catch (err) {
+        process.stderr.write(String(err.message || err) + '\n');
+        process.exit(1);
+      }
+    });
+  } else {
+    console.error('Usage: node ipc_bridge.js --player-event  < stdin.json');
+    process.exit(2);
+  }
 }

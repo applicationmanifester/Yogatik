@@ -15,6 +15,12 @@ const TOOL_CONFIGS = {
     defaultSize: { width: 1680, height: 1050, minWidth: 1120, minHeight: 720 },
     boundsFile: 'animation-studio-window.json',
   },
+  node_workflow_studio: {
+    title: 'Yogatik Node Workflow Studio',
+    queryKey: 'node_workflow_studio',
+    defaultSize: { width: 1500, height: 960, minWidth: 980, minHeight: 640 },
+    boundsFile: 'node-workflow-studio-window.json',
+  },
   media_studio: {
     title: 'Yogatik Creative Media Studio (Kling 3, Seedance, Wan, Soul & Flux)',
     queryKey: 'media_studio',

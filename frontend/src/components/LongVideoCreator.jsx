@@ -85,7 +85,7 @@ export default function LongVideoCreator({ desktop, visible }) {
       <div className="long-video-content">
         <form className="long-video-form" onSubmit={start}>
           <h2>Create a long video</h2>
-          <p>Describe your video. Yogatik builds the scenes and exports a single MP4.</p>
+          <p>Describe your video. Yogatik plans the scenes, creates a continuous soundtrack and exports one MP4. Normal videos use cinematic local scenery or your own footage. Animation creates moving, illustrated landscapes.</p>
           <label>
             Video brief
             <textarea required rows={4} maxLength={4000} value={prompt} onChange={e => setPrompt(e.target.value)}

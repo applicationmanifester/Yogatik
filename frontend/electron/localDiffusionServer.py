@@ -238,6 +238,14 @@ def _optimize_pipe_memory(pipe, hw):
         pass
 
     if device == "cuda":
+        # Sequential offload trades speed for a much smaller peak GPU footprint.
+        # Prefer model-level offload first; use sequential offload on very small GPUs.
+        if vram_gb > 0 and vram_gb <= 4 and hasattr(pipe, "enable_sequential_cpu_offload"):
+            try:
+                pipe.enable_sequential_cpu_offload()
+                return
+            except Exception:
+                pass
         if vram_gb > 0 and vram_gb < 6.5 and hasattr(pipe, "enable_model_cpu_offload"):
             try:
                 pipe.enable_model_cpu_offload()

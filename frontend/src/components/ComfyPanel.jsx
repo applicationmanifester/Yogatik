@@ -29,6 +29,9 @@ export function ComfyPanel({ onOpenNodeStudio }) {
   const [customRepo, setCustomRepo] = useState('')
   const [installLog, setInstallLog] = useState('')
   const [error, setError] = useState('')
+  const [hfQuery, setHfQuery] = useState('animation video diffusion')
+  const [hfModels, setHfModels] = useState([])
+  const [hfBusy, setHfBusy] = useState(false)
 
   const hasDiff = isDesktopWithLocalDiffusion()
   const hasComfy = isDesktopWithComfy()
@@ -93,6 +96,18 @@ export function ComfyPanel({ onOpenNodeStudio }) {
     } finally {
       setDownloadingRepo('')
     }
+  }
+
+  const searchHuggingFace = async () => {
+    setHfBusy(true); setError('')
+    try {
+      const params = new URLSearchParams({ search: hfQuery.trim() || 'text-to-video', filter: 'text-to-video', sort: 'downloads', direction: '-1', limit: '12' })
+      const response = await fetch(`https://huggingface.co/api/models?${params}`)
+      if (!response.ok) throw new Error(`Hugging Face search failed (${response.status}).`)
+      const rows = await response.json()
+      setHfModels(rows.filter(m => m?.id).map(m => ({ id: m.id, downloads: m.downloads || 0, likes: m.likes || 0, pipeline: m.pipeline_tag || 'video generation', tags: (m.tags || []).filter(t => /diffusers|video|text-to-video|image-to-video/i.test(t)).slice(0, 3) })))
+    } catch (e) { setError(e?.message || 'Could not search Hugging Face.') }
+    finally { setHfBusy(false) }
   }
 
   const handleAttachModelsDir = async () => {
@@ -279,6 +294,16 @@ export function ComfyPanel({ onOpenNodeStudio }) {
           </div>
         </div>
       )}
+
+      <details style={{ marginTop: 10 }}>
+        <summary className="local-note" style={{ cursor: 'pointer', fontWeight: 600 }}>Search Hugging Face video models</summary>
+        <p className="local-note">Discover public video models by popularity. Check model cards and licenses before downloading; generation support depends on the runtime and GPU.</p>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <input value={hfQuery} onChange={e => setHfQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') searchHuggingFace() }} placeholder="Search video models" style={{ flex: 1, minWidth: 0, padding: '4px 8px', fontSize: 11.5, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-input)', color: 'var(--text-primary)' }} />
+          <button className="small-btn" onClick={searchHuggingFace} disabled={hfBusy}>{hfBusy ? <Loader2 size={11} className="spin" /> : <RefreshCw size={11} />} Search</button>
+        </div>
+        {hfModels.map(m => <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 6, fontSize: 11 }}><span><a href={`https://huggingface.co/${encodeURIComponent(m.id)}`} target="_blank" rel="noreferrer">{m.id}</a><span style={{ opacity: .7 }}> · {m.pipeline} · {m.downloads.toLocaleString()} downloads</span></span>{hasDiff && <button className="small-btn" onClick={() => handleDownloadModel(m.id)} disabled={!!downloadingRepo}>Download</button>}</div>)}
+      </details>
 
       {hasComfy && (
         <details style={{ marginTop: 10 }}>

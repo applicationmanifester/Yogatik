@@ -53,7 +53,9 @@ function describe(record) {
 }
 
 function workerPath() {
-  return path.join(app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '../..'), 'animation_movie_studio', 'long_job.py')
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'animation_movie_studio', 'long_job.py')
+    : path.resolve(__dirname, '../../animation_movie_studio/long_job.py')
 }
 
 function startWorker(record) {
@@ -63,8 +65,13 @@ function startWorker(record) {
   if (!fs.existsSync(entry)) throw new Error('The video render worker is missing. Reinstall Yogatik to restore it.')
   const binDir = path.join(process.resourcesPath, 'video-tools')
   const bundledPython = path.join(binDir, 'python', 'python.exe')
-  const python = process.env.YOGATIK_PYTHON || (fs.existsSync(bundledPython) ? bundledPython : process.platform === 'win32' ? 'py' : 'python3')
+  const pythonLauncher = process.platform === 'win32' ? 'py' : 'python3'
+  const python = process.env.YOGATIK_PYTHON || (fs.existsSync(bundledPython) ? bundledPython : pythonLauncher)
+  const pythonArgs = process.platform === 'win32' && !process.env.YOGATIK_PYTHON && python === 'py'
+    ? ['-3', entry, directory]
+    : [entry, directory]
   const env = { ...process.env, PYTHONUTF8: '1' }
+  if (process.env.YOGATIK_LONG_VIDEO_OFFLINE === '1') env.YOGATIK_LONG_VIDEO_OFFLINE = '1'
   for (const tool of ['ffmpeg', 'ffprobe']) {
     const key = 'YOGATIK_' + tool.toUpperCase() + '_BIN'
     const bundled = path.join(binDir, process.platform === 'win32' ? tool + '.exe' : tool)
@@ -73,7 +80,7 @@ function startWorker(record) {
   const log = fs.openSync(path.join(directory, 'worker.log'), 'a')
   let child
   try {
-    child = spawn(python, [entry, directory], { cwd: directory, env, windowsHide: true, detached: true, stdio: ['ignore', log, log] })
+    child = spawn(python, pythonArgs, { cwd: directory, env, windowsHide: true, detached: true, stdio: ['ignore', log, log] })
   } finally {
     fs.closeSync(log)
   }

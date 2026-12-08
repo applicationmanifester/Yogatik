@@ -84,6 +84,57 @@ function snapshot(ctx, op, target) {
   return entry
 }
 
+/** Reject writes based on a file version that has changed since it was read. */
+function assertExpectedHash(expectedHash, actualHash, rel) {
+  if (!expectedHash || expectedHash === actualHash) return
+  const err = new Error(
+    `File changed since it was read: ${rel}. Re-read the current file and reapply the change.`,
+  )
+  err.code = 'STALE_FILE'
+  throw err
+}
+
+async function assertFileHashStillMatches(file, expectedHash, rel) {
+  if (!expectedHash) return
+  let actualHash = null
+  try { actualHash = hashContent(await fs.promises.readFile(file)) }
+  catch (e) { if (e.code !== 'ENOENT') throw e }
+  assertExpectedHash(expectedHash, actualHash, rel)
+}
+
+/** Apply the protected-zone rule uniformly to every filesystem mutation. */
+function assertMutablePath(file, rootPath, rel, operation) {
+  if (!isImmutablePath(file, rootPath)) return
+  const err = new Error(`Cannot ${operation} ${rel}: Path is in an immutable protected zone.`)
+  err.code = FS_ERRORS.IMMUTABLE_ZONE
+  throw err
+}
+
+/** Refuse recursive directory operations that would carry nested .git metadata. */
+async function assertNoImmutableDescendant(target, operation, maxEntries = 50_000) {
+  let stat
+  try { stat = await fs.promises.lstat(target) } catch (e) { if (e.code === 'ENOENT') return; throw e }
+  if (!stat.isDirectory() || stat.isSymbolicLink()) return
+  const queue = [target]
+  let scanned = 0
+  while (queue.length) {
+    const dir = queue.pop()
+    let entries
+    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }) }
+    catch (e) { throw new Error(`Cannot safely ${operation}: unable to inspect ${dir} (${e.message}).`) }
+    for (const entry of entries) {
+      scanned++
+      if (entry.name.toLowerCase() === '.git') {
+        throw new Error(`Cannot ${operation}: ${path.join(dir, entry.name)} contains protected Git metadata.`)
+      }
+      if (scanned > maxEntries) {
+        throw new Error(`Cannot safely ${operation}: directory contains more than ${maxEntries} entries to inspect.`)
+      }
+      if (entry.isDirectory() && !entry.isSymbolicLink()) queue.push(path.join(dir, entry.name))
+    }
+  }
+}
+
 /** Compact line-level stats for the edited-files summary shown in chat. */
 function changedLineCounts(before, after) {
   const toLines = value => {
@@ -152,19 +203,35 @@ function runSearchWorker(workerData) {
 
 /** Register all fs_* IPC handlers. Roots IPC must be registered first. */
 function registerFsBridge() {
-  ipcMain.handle('fs_list', async (_e, { ctx, path: rel = '', recursive = false, includeIgnored = true }) => {
+  ipcMain.handle('fs_list', async (_e, { ctx, path: rel = '', recursive = false, includeIgnored = true, offset = 0, limit = 5000, metadata = false }) => {
     const dir = resolvePath(ctx, rel || '.')
     // A plain listing shows everything by default — the user asked what is in
     // a folder, and hiding node_modules from that answer is a lie. Search and
     // find prune; list does not, unless asked.
     // A non-recursive listing is the explorer's hot path and goes through the
     // per-directory cache; a recursive one is a one-off and does not.
-    const entries = recursive
-      ? (await scanRoot(dir, { maxDepth: 40, includeIgnored, withStats: true })).entries
-      : await listDir(dir, { includeIgnored, withStats: true })
-    return entries.slice(0, 5000).map((e) => ({
+    const scan = recursive
+      ? await scanRoot(dir, { maxDepth: 40, includeIgnored, withStats: true })
+      : { entries: await listDir(dir, { includeIgnored, withStats: true }), partial: false }
+    const entries = scan.entries
+    const pageOffset = Math.max(0, Number(offset) || 0)
+    const pageLimit = Math.max(1, Math.min(5000, Number(limit) || 5000))
+    const page = entries.slice(pageOffset, pageOffset + pageLimit)
+    const shaped = page.map((e) => ({
       name: e.name, path: e.path, is_dir: e.isDir, size: e.size ?? 0, mtimeMs: e.mtimeMs ?? 0,
     }))
+    if (!metadata) return shaped
+    const truncated = !!scan.partial || pageOffset + page.length < entries.length
+    return {
+      entries: shaped,
+      total_count: scan.partial ? null : entries.length,
+      scanned_count: entries.length,
+      offset: pageOffset,
+      returned_count: shaped.length,
+      truncated,
+      partial: !!scan.partial,
+      next_offset: pageOffset + shaped.length < entries.length ? pageOffset + shaped.length : null,
+    }
   })
 
   // Returns an OBJECT, not a bare string. The old handler sliced at maxBytes
@@ -212,15 +279,19 @@ function registerFsBridge() {
     try {
       const buf = await fs.promises.readFile(file)
       prior = { buf, ...decodeBuffer(buf), hash: hashContent(buf) }
-    } catch { /* new file */ }
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e
+    }
 
-    const stale = !!(expectedHash && prior && prior.hash !== expectedHash)
+    assertExpectedHash(expectedHash, prior?.hash || null, rel)
+    const stale = false
 
     if (encoding === 'base64') {
       const bytes = Buffer.from(String(content ?? ''), 'base64')
       if (dryRun) {
         return { path: file, dry_run: true, bytes: bytes.length, encoding: 'base64' }
       }
+      await assertFileHashStillMatches(file, expectedHash, rel)
       if (backup && prior) {
         await createBackupSnapshot(file, rootPath)
       }
@@ -266,6 +337,7 @@ function registerFsBridge() {
       throw new Error('This file is UTF-16BE, which cannot be written back without changing its encoding.')
     }
 
+    await assertFileHashStillMatches(file, expectedHash, rel)
     const journalEntry = snapshot(ctx, 'fs_write', file)
     await writeFileAtomic(file, bytes, { mode: await existingMode(file) })
     return {
@@ -296,7 +368,9 @@ function registerFsBridge() {
     if (binary) throw new Error('Refusing to edit a binary file as text.')
     if (readOnly) throw new Error('This file is UTF-16BE, which cannot be written back without changing its encoding.')
 
-    const stale = !!(expectedHash && hashContent(buf) !== expectedHash)
+    const currentHash = hashContent(buf)
+    assertExpectedHash(expectedHash, currentHash, rel)
+    const stale = false
     const eol = detectEol(text)
 
     // Match against LF-normalised text so an anchor copied from a previous
@@ -320,6 +394,7 @@ function registerFsBridge() {
       await createBackupSnapshot(file, rootPath)
     }
 
+    await assertFileHashStillMatches(file, expectedHash, rel)
     const journalEntry = snapshot(ctx, 'fs_edit', file)
     const bytes = encodeText(updated, { encoding, bom })
     await writeFileAtomic(file, bytes, { mode: await existingMode(file) })
@@ -353,7 +428,9 @@ function registerFsBridge() {
     const { text, encoding, bom, binary } = decodeBuffer(buf)
     if (binary) throw new Error('Refusing to edit a binary file as text.')
 
-    const stale = !!(expectedHash && hashContent(buf) !== expectedHash)
+    const currentHash = hashContent(buf)
+    assertExpectedHash(expectedHash, currentHash, rel)
+    const stale = false
     const eol = detectEol(text)
     const { toLf } = require('./fsCore.cjs')
 
@@ -389,6 +466,7 @@ function registerFsBridge() {
       }
     }
 
+    await assertFileHashStillMatches(file, expectedHash, rel)
     const journalEntry = snapshot(ctx, 'fs_multi_edit', file)
     const bytes = encodeText(finalText, { encoding, bom })
     await writeFileAtomic(file, bytes, { mode: await existingMode(file) })
@@ -412,22 +490,32 @@ function registerFsBridge() {
   })
 
   ipcMain.handle('fs_copy', async (_e, { ctx, src, dest, overwrite = false }) => {
-    const from = resolvePath(ctx, src)
-    const to = resolvePath(ctx, dest)
-    const exists = await fs.promises.stat(to).then(() => true).catch(() => false)
+    const fromResolved = resolvePathWithRoot(ctx, src)
+    const toResolved = resolvePathWithRoot(ctx, dest)
+    const from = fromResolved.absolutePath
+    const to = toResolved.absolutePath
+    assertMutablePath(from, fromResolved.rootPath, src, 'copy')
+    assertMutablePath(to, toResolved.rootPath, dest, 'copy to')
+    const sourceStat = await fs.promises.stat(from)
+    const destinationStat = await fs.promises.stat(to).catch((e) => { if (e.code === 'ENOENT') return null; throw e })
+    const exists = !!destinationStat
     if (exists && !overwrite) {
       throw new Error(`${dest} already exists. Pass overwrite:true to replace it.`)
     }
+    if (sourceStat.isDirectory()) await assertNoImmutableDescendant(from, 'copy a directory containing Git metadata')
+    if (destinationStat?.isDirectory()) await assertNoImmutableDescendant(to, 'overwrite a directory containing Git metadata')
     if (exists) snapshot(ctx, 'fs_copy', to)
     await fs.promises.mkdir(path.dirname(to), { recursive: true })
-    const st = await fs.promises.stat(from)
-    if (st.isDirectory()) await fs.promises.cp(from, to, { recursive: true, force: true })
-    else await fs.promises.copyFile(from, to)
+    if (sourceStat.isDirectory()) {
+      await fs.promises.cp(from, to, { recursive: true, force: true })
+    } else await fs.promises.copyFile(from, to)
+    invalidate(to)
+    try { codebaseMapInvalidate?.(to) } catch { /* cache only */ }
     return { src: from, dest: to, replaced: exists }
   })
 
   // Searches EVERY folder bound to this chat, not just the primary.
-  ipcMain.handle('fs_search', async (_e, { ctx, query, glob = '', regex = false, maxResults = 100 }) => {
+  ipcMain.handle('fs_search', async (_e, { ctx, query, glob = '', regex = false, maxResults = 100, caseSensitive = false, contextLines = 0 }) => {
     const roots = rootPathsFor(ctx)
     if (!roots.length) throw new Error('no folder granted')
     const nameRe = glob.trim() ? globToRegExp(glob.trim()) : null
@@ -458,13 +546,19 @@ function registerFsBridge() {
     // worker makes possible.
     const result = await runSearchWorker({
       files, query, useRegex: !!regex, maxResults,
+      caseSensitive: !!caseSensitive,
+      contextLines: Math.max(0, Math.min(20, Number(contextLines) || 0)),
     })
 
     if (result.rejected) {
       // The pattern was refused before it ran. Falling back to a literal search
       // is almost always what the user meant, and returning "no results" for a
       // pattern that was never executed would be a lie.
-      const literal = await runSearchWorker({ files, query, useRegex: false, maxResults })
+      const literal = await runSearchWorker({
+        files, query, useRegex: false, maxResults,
+        caseSensitive: !!caseSensitive,
+        contextLines: Math.max(0, Math.min(20, Number(contextLines) || 0)),
+      })
       return {
         results: literal.results || [],
         pattern_rejected: true,
@@ -521,7 +615,8 @@ function registerFsBridge() {
   })
 
   ipcMain.handle('fs_delete', async (_e, { ctx, path: rel, recursive = false }) => {
-    const target = resolvePath(ctx, rel)
+    const { absolutePath: target, rootPath } = resolvePathWithRoot(ctx, rel)
+    assertMutablePath(target, rootPath, rel, 'delete')
     if (rootPathsFor(ctx).some(r => path.resolve(r) === target)) {
       throw new Error('Deleting the root of a granted folder is not allowed.')
     }
@@ -530,6 +625,9 @@ function registerFsBridge() {
     catch (e) {
       if (e.code === 'ENOENT') throw new Error(`File not found: ${rel}`)
       throw e
+    }
+    if (stat.isDirectory() && recursive) {
+      await assertNoImmutableDescendant(target, 'recursively delete a directory containing Git metadata')
     }
     snapshot(ctx, 'fs_delete', target)
     if (stat.isDirectory()) {
@@ -542,7 +640,9 @@ function registerFsBridge() {
   })
 
   ipcMain.handle('fs_mkdir', async (_e, { ctx, path: rel }) => {
-    await fs.promises.mkdir(resolvePath(ctx, rel), { recursive: true })
+    const { absolutePath: target, rootPath } = resolvePathWithRoot(ctx, rel)
+    assertMutablePath(target, rootPath, rel, 'create directory at')
+    await fs.promises.mkdir(target, { recursive: true })
     invalidate()
     try { codebaseMapInvalidate?.() } catch { /* cache only */ }
     return null
@@ -721,7 +821,7 @@ function registerFsBridge() {
     })
     const files = checked.filter(Boolean)
     const searchRes = await runSearchWorker({ files, query, useRegex: !!regex, maxResults: Math.max(maxFiles * 10, 500) })
-    const uniqueMatchedFiles = [...new Set((searchRes.matches || []).map(m => m.path))].slice(0, Math.max(1, Math.min(500, Number(maxFiles) || 200)))
+    const uniqueMatchedFiles = [...new Set((searchRes.results || []).map(m => m.path))].slice(0, Math.max(1, Math.min(500, Number(maxFiles) || 200)))
     const pattern = regex ? new RegExp(query, 'g') : new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')
 
     const results = await runBounded(uniqueMatchedFiles, 16, async (absFile) => {
@@ -806,16 +906,31 @@ function registerFsBridge() {
   })
 
   ipcMain.handle('fs_move', async (_e, { ctx, src, dest, overwrite = false }) => {
-    const srcPath = resolvePath(ctx, src)
-    const destPath = resolvePath(ctx, dest)
+    const source = resolvePathWithRoot(ctx, src)
+    const destination = resolvePathWithRoot(ctx, dest)
+    const srcPath = source.absolutePath
+    const destPath = destination.absolutePath
+    assertMutablePath(srcPath, source.rootPath, src, 'move')
+    assertMutablePath(destPath, destination.rootPath, dest, 'move to')
+
+    const sourceStat = await fs.promises.stat(srcPath)
+    if (sourceStat.isDirectory()) {
+      await assertNoImmutableDescendant(srcPath, 'move a directory containing Git metadata')
+    }
 
     // MEASURED: moving s.txt onto an existing d.txt destroyed d.txt without a
     // word, and the journal had snapshotted the SOURCE — the side that
     // survived — so the destroyed file was unrecoverable. The destination is
     // the side that needs protecting.
-    const destExists = await fs.promises.stat(destPath).then(() => true).catch(() => false)
+    const destinationStat = await fs.promises.stat(destPath).catch((e) => { if (e.code === 'ENOENT') return null; throw e })
+    const destExists = !!destinationStat
     if (destExists && !overwrite) {
       throw new Error(`${dest} already exists. Pass overwrite:true to replace it (the current contents are journalled first).`)
+    }
+    if (destExists && sourceStat.isDirectory()) {
+      if (destinationStat.isDirectory()) {
+        await assertNoImmutableDescendant(destPath, 'overwrite a directory containing Git metadata')
+      }
     }
     if (destExists) snapshot(ctx, 'fs_move', destPath)
     snapshot(ctx, 'fs_move', srcPath)
@@ -829,8 +944,7 @@ function registerFsBridge() {
       // the only way across, and doing it in that order means a failure leaves
       // the original intact.
       if (e.code !== 'EXDEV') throw e
-      const st = await fs.promises.stat(srcPath)
-      if (st.isDirectory()) await fs.promises.cp(srcPath, destPath, { recursive: true, force: true })
+      if (sourceStat.isDirectory()) await fs.promises.cp(srcPath, destPath, { recursive: true, force: true })
       else await fs.promises.copyFile(srcPath, destPath)
       await fs.promises.rm(srcPath, { recursive: true, force: true })
     }
@@ -870,7 +984,13 @@ function registerFsBridge() {
     try {
       const buf = await fs.promises.readFile(file)
       prior = { buf, ...decodeBuffer(buf), hash: hashContent(buf) }
-    } catch { /* file may not exist yet */ }
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e
+    }
+
+    if (prior?.binary) {
+      throw new Error('Refusing to append text to a binary file. Use a byte-oriented tool if binary append is intended.')
+    }
 
     const addition = String(content ?? '')
     const priorText = prior ? prior.text : ''
