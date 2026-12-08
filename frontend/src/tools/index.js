@@ -121,6 +121,7 @@ import { financeTool } from './finance'
 import { marketDataTool } from './marketData'
 import { zerodhaTradeTool } from './zerodhaTrade'
 import { videoEditTool } from './videoEdit'
+import { videoStudioOpenTool } from './videoStudioOpen'
 import {
   gitStatusTool, gitLogTool, gitDiffTool,
   gitWorktreeListTool, gitWorktreeAddTool, gitWorktreeRemoveTool, gitWorktreePruneTool,
@@ -365,6 +366,7 @@ const ALL_TOOLS = {
   visual_verify: visualVerifyTool,
   video_render: videoRenderTool,
   video_edit: videoEditTool,
+  video_studio_open: videoStudioOpenTool,
   studio_media_generate: studioMediaGenTool,
   // Local on-device generation via a user-installed ComfyUI. Desktop only.
   local_image_generate: localImageGenTool,
@@ -1886,12 +1888,6 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
     }
   }
 
-  // Keep the on-demand discovery entry points visible even when their tool
-  // names have no lexical overlap with the user's task. Their results remain
-  // scoped to the same effective registry and agent permissions.
-  scores['tool_discovery'] = 10000
-  scores['agent_discovery'] = 10000
-
   const ranked = [...schemas].sort((a, b) => {
     const nameA = a.function?.name || a.name || ''
     const nameB = b.function?.name || b.name || ''
@@ -1899,7 +1895,26 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
     const scoreB = scores[nameB] || 0
     return scoreB - scoreA
   })
-  return (Number.isFinite(limit) && limit > 0) ? ranked.slice(0, limit) : ranked
+  if (!Number.isFinite(limit) || limit <= 0) return ranked
+  const selected = ranked.slice(0, limit)
+  const selectedNames = new Set(selected.map(schema => (schema.function || schema).name))
+  const discoveryNames = new Set(['tool_discovery', 'agent_discovery'])
+  // Reserve shortlist slots for discovery without pushing a directly relevant
+  // tool out of the lead position. Replace the lowest-ranked non-discovery
+  // entry when necessary; disabled and agent-scoped schemas are absent already.
+  for (const schema of schemas) {
+    const name = (schema.function || schema).name
+    if (!discoveryNames.has(name) || selectedNames.has(name)) continue
+    let replaceAt = -1
+    for (let i = selected.length - 1; i >= 0; i--) {
+      if (!discoveryNames.has((selected[i].function || selected[i]).name)) { replaceAt = i; break }
+    }
+    if (replaceAt < 0) continue
+    selectedNames.delete((selected[replaceAt].function || selected[replaceAt]).name)
+    selected[replaceAt] = schema
+    selectedNames.add(name)
+  }
+  return selected
 }
 
 /** Execute a tool by name */

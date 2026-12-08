@@ -597,8 +597,8 @@ describe('prompted tool calling (models without native tools)', () => {
   })
 
   it('adds discovered tool descriptions to later prompted model rounds', async () => {
-    const discovery = { type: 'function', function: { name: 'tool_discovery', description: 'Find tools.', parameters: { type: 'object', properties: { request: { type: 'string' } }, required: ['request'] } }
-    const hidden = { type: 'function', function: { name: 'special_tool', description: 'Do a specialized task.', parameters: { type: 'object', properties: { value: { type: 'string' } } } }
+    const discovery = { type: 'function', function: { name: 'tool_discovery', description: 'Find tools.', parameters: { type: 'object', properties: { request: { type: 'string' } }, required: ['request'] } } }
+    const hidden = { type: 'function', function: { name: 'special_tool', description: 'Do a specialized task.', parameters: { type: 'object', properties: { value: { type: 'string' } } } } }
     getToolSchemas.mockReturnValue([discovery, hidden])
     prioritizeToolSchemas.mockReturnValue([discovery])
     executeTool.mockResolvedValue({ success: true, discoveredToolNames: ['special_tool'] })
