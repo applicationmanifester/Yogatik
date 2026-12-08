@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '47.1.0'
+export const APP_VERSION = '47.2.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 47.1.0 — Live Calls & Creative Studio'
+export const APP_CODENAME = 'Yogatik 47.2.0 — Chat Toolbar & Folder Picker'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,41 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "47.2.0",
+    "title": "Yogatik 47.2.0: Chat Toolbar & Folder Picker",
+    "date": "December 8, 2026",
+    "codename": "Chat Toolbar & Folder Picker",
+    "isLatest": true,
+    "highlights": [
+      [
+        "Reliable Folder Picker",
+        "Keep the per-chat working-folder menu visible and usable at the edge of the window."
+      ],
+      [
+        "Clearer Chat Controls",
+        "Remove the persistent edition badge and arrange chat actions into clear, dedicated rows."
+      ],
+      [
+        "Cross-Platform Version Sync",
+        "Align web, desktop, browser, Android, and iOS metadata at 47.2.0."
+      ]
+    ],
+    "sections": [
+      {
+        "category": "Workspace & Navigation",
+        "items": [
+          { "title": "Chat Action Rows", "description": "Keep workspace columns, activity, and folder controls together in a dedicated lower row." },
+          { "title": "Working Folder Picker", "description": "Keep per-chat folder controls visible at window edges and allow long folder lists to scroll." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "47.1.0",
     "title": "Yogatik 47.1.0: Live Calls & Creative Studio",
     "date": "December 8, 2026",
     "codename": "Live Calls & Creative Studio",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Creative Studio Reliability", "Improve video production controls, audio generation, and render workflow reliability."],
       ["Live Call Coordination", "Improve live orchestration, session state, and audio interaction handling."],

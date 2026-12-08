@@ -1,3 +1,9 @@
+## [47.2.0] — 2026-12-08: Chat Toolbar & Folder Picker
+
+- Arrange chat header actions into clear rows and remove the persistent Personal badge.
+- Keep per-chat folder menus within the visible window and add keyboard/screen-reader state.
+- Synchronize web, desktop, browser, Android, and iOS version metadata at 47.2.0.
+
 ## [47.1.0] — 2026-12-08: Live Calls & Creative Studio
 
 - Improve video creation, audio generation, and studio workflow reliability.

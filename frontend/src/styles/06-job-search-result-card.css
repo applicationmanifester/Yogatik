@@ -471,8 +471,9 @@
 
 /* Per-chat working folders (desktop) — header chip popover */
 .roots-popover {
-  position: absolute; top: 100%; left: 0; right: auto; margin-top: 6px; z-index: 120;
+  position: absolute; top: calc(100% + 6px); left: auto; right: 0; margin-top: 0; z-index: 120;
   min-width: 280px; width: min(380px, calc(100vw - 32px)); max-width: min(440px, calc(100vw - 32px)); padding: 10px;
+  max-height: min(70vh, 560px); overflow-y: auto; overscroll-behavior: contain;
   background: var(--bg-elevated, #12161f); color: var(--text-primary);
   border: 1px solid var(--border, #2a3140); border-radius: 10px;
   box-shadow: 0 10px 30px rgba(0,0,0,.35);
@@ -492,7 +493,9 @@
   font-size: 10px; padding: 1px 6px; border-radius: 999px;
   background: var(--accent-soft, #23304a); color: var(--text-secondary);
 }
-@media (max-width: 768px) { .roots-popover { position: fixed; left: 8px; right: 8px; min-width: 0; } }
+@media (max-width: 768px) {
+  .roots-popover { min-width: 0; width: min(380px, calc(100vw - 16px)); max-width: calc(100vw - 16px); }
+}
 
 /* Extensions & Power Tools Menu */
 .extensions-wrap {

@@ -635,19 +635,38 @@
 }
 
 .chat-header-actions {
+  display: flex;
   flex: 0 1 auto;
-  flex-wrap: nowrap;
+  flex-direction: column;
+  align-items: stretch;
   justify-content: flex-end;
+  gap: 4px;
   min-width: 0;
-  max-width: calc(100% - 180px);
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
+  width: max-content;
+  max-width: min(440px, calc(100% - 180px));
+  overflow: visible;
 }
 
 .chat-header-actions > * {
   flex: 0 0 auto;
+}
+
+.header-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  width: max-content;
+  max-width: 100%;
+}
+
+.header-actions-row .header-btn-group {
+  flex: 0 0 auto;
+}
+
+.header-actions-row-columns .desktop-folder-indicator {
+  margin-right: 0 !important;
 }
 
 @container chatheader (max-width: 680px) {
@@ -659,6 +678,28 @@
   .chat-header-actions {
     gap: 2px;
     padding: 2px 4px;
+  }
+
+  .chat-header {
+    flex-wrap: wrap;
+  }
+
+  .chat-header-title {
+    flex: 1 1 100%;
+    min-width: 88px;
+  }
+
+  .chat-header-actions {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+    align-items: flex-start;
+  }
+
+  .header-actions-row {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    width: 100%;
   }
 
   .chat-header-actions .icon-btn {
@@ -716,17 +757,42 @@
 }
 
 @media (max-width: 768px) {
+  .chat-header {
+    flex-wrap: wrap;
+  }
+
   .chat-header-title {
     min-width: 88px;
-    flex: 1 1 88px;
+    flex: 1 1 100%;
   }
 
   .chat-header-actions {
-    scrollbar-width: none;
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+    align-items: flex-start;
+    overflow: visible;
   }
 
   .chat-header-actions::-webkit-scrollbar {
     display: none;
+  }
+
+  .header-actions-row {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .roots-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: auto;
+    right: 0;
+    width: min(380px, calc(100vw - 16px));
+    min-width: 0;
+    max-width: calc(100vw - 16px);
+    max-height: min(70vh, 560px);
   }
 
   /* Keep the compact, swipeable picker on phones and small split panes. */

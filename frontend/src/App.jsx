@@ -6436,9 +6436,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             </h1>
           </div>
           <div className="chat-header-actions header-actions">
-            {/* Both builds can be installed side by side and confusing them is
-                a real failure mode, so the personal one always says so. */}
-            {isPersonalEdition() && <span className="edition-badge" title="Personal build — no licence check">Personal</span>}
+            <div className="header-actions-row header-actions-row-quick">
             {/* Trial countdown / locked state. Silent while PRO: a paying user
                 does not need a permanent reminder that they are paying. */}
             {/* One subscription, two surfaces. The desktop chip counts down a
@@ -6468,202 +6466,6 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                   Go Pro
                 </button>
               ))}
-            {isDesktop() && (
-              <button
-                className={`icon-btn${showTerminal ? ' active' : ''}`}
-                style={{ position: 'relative' }}
-                onClick={handleOpenTerminal}
-                title="Open terminal in a separate window (Ctrl+`)"
-                aria-label="Open terminal in a separate window"
-                aria-pressed={showTerminal}
-              >
-                <TerminalSquare size={17} />
-                {/* The reason to surface this at all: an agent command running
-                    behind a closed drawer was previously invisible. */}
-                {agentTerminalBusy && <span className="term-live-dot" aria-label="A command is running" />}
-              </button>
-            )}
-            {isDesktop() && (
-              <button
-                className={`icon-btn${showWorkspace ? ' active' : ''}`}
-                onClick={() => setShowWorkspace(v => !v)}
-                title="Files, search and changes (Ctrl+B)"
-                aria-label="Toggle workspace"
-                aria-pressed={showWorkspace}
-              >
-                <PanelLeft size={17} />
-              </button>
-            )}
-            <button
-              className={`icon-btn${showActivity ? ' active' : ''}`}
-              onClick={() => setShowActivity(v => !v)}
-              title="Thinking & actions — what the model is reasoning and running"
-              aria-label="Toggle thinking and actions panel"
-              aria-pressed={showActivity}
-            >
-              <Activity size={17} />
-            </button>
-            {isDesktop() && (
-              <div ref={rootsWrapRef} className="desktop-folder-indicator" style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, marginRight: 8, color: 'var(--text-secondary)' }}>
-                <Folder size={15} />
-                <button
-                  type="button"
-                  className="small-btn roots-trigger"
-                  style={{ padding: '2px 8px', fontSize: 11, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                  onClick={() => setRootsOpen(o => !o)}
-                  title={chatRoots && chatRoots.length ? chatRoots.map(r => r?.path || '').filter(Boolean).join('\n') : 'No working folder for this chat'}
-                >
-                  {(!chatRoots || chatRoots.length === 0 || !chatRoots[0])
-                    ? 'No folder'
-                    : `${chatRoots[0]?.label || chatRoots[0]?.path || 'Folder'}${chatRoots.length > 1 ? ` +${chatRoots.length - 1}` : ''}`}
-                </button>
-                {rootsOpen && (
-                  <div className="roots-popover" role="dialog" aria-label="Working folders for this chat">
-                    <div className="roots-popover-head">
-                      <span className="roots-popover-title">Folders for this chat</span>
-                      <button className="icon-btn" onClick={() => setRootsOpen(false)}
-                        title="Close" aria-label="Close folders">
-                        <X size={14} />
-                      </button>
-                    </div>
-                    {(!chatRoots || chatRoots.length === 0) && <div className="roots-empty">No folder connected yet.</div>}
-                    {(chatRoots || []).filter(Boolean).map(r => {
-                      const isFav = isFavoriteLocation(r.path)
-                      return (
-                        <div key={r.id || r.path} className="roots-row">
-                          <button
-                            type="button"
-                            className="icon-btn roots-fav-btn"
-                            style={{ padding: '2px', color: isFav ? '#fbbf24' : 'var(--text-secondary)' }}
-                            onClick={() => handleToggleFavorite(r.path, r.label)}
-                            title={isFav ? 'Starred favorite (click to remove)' : 'Save as favorite location'}
-                            aria-label={isFav ? 'Starred favorite' : 'Save as favorite location'}
-                          >
-                            <Star size={13} fill={isFav ? '#fbbf24' : 'none'} stroke={isFav ? '#fbbf24' : 'currentColor'} />
-                          </button>
-                          <span className="roots-path" title={r.path}>{r.path}</span>
-                          {r.primary
-                            ? <span className="roots-badge">primary</span>
-                            : <button className="small-btn" onClick={() => handleMakePrimary(r.id)}>Make primary</button>}
-                          <button className="icon-btn" aria-label={`Remove ${r.label || r.path || 'folder'}`} onClick={() => handleRemoveFolder(r.id)}><Trash2 size={12} /></button>
-                        </div>
-                      )
-                    })}
-                    {chatRoots && chatRoots.length > 0 && chatRoots[0]?.source && chatRoots[0].source !== 'chat' && (
-                      <div className="roots-inherited">Inherited from {chatRoots[0].source}. Changing them here affects only this chat.</div>
-                    )}
-                    <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
-                      <button className="small-btn primary" onClick={() => handleAddFolder()} style={{ flex: 1 }}>
-                        <Plus size={12} style={{ marginRight: 4 }} /> Add folder…
-                      </button>
-                    </div>
-
-                    {/* ⭐ Favorite Project Locations */}
-                    <div className="roots-section" style={{ marginTop: '10px', paddingTop: '8px', borderTop: '1px solid var(--border-color, rgba(255,255,255,0.08))' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                        <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Star size={12} fill="#fbbf24" stroke="#fbbf24" /> Favorite Locations ({favLocations.length})
-                        </span>
-                      </div>
-
-                      {favLocations.length === 0 ? (
-                        <div style={{ fontSize: '10.5px', color: 'var(--text-secondary)', fontStyle: 'italic', padding: '4px 0' }}>
-                          Star (⭐) any project folder above to save it as a favorite location for 1-click access across chats.
-                        </div>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '140px', overflowY: 'auto' }}>
-                          {favLocations.map(fav => {
-                            const isCurrentlyActive = (chatRoots || []).some(cr => cr && cr.path && cr.path.toLowerCase() === fav.path.toLowerCase())
-                            return (
-                              <div key={fav.id || fav.path} className="roots-fav-row" style={{
-                                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
-                                padding: '4px 6px', borderRadius: '6px', background: 'var(--bg-secondary, rgba(255,255,255,0.02))'
-                              }}>
-                                <div style={{ minWidth: 0, flex: 1 }}>
-                                  <div style={{ fontSize: '11.5px', fontWeight: 500, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                    {fav.label || fav.path.split(/[/\\]/).pop()}
-                                  </div>
-                                  <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', direction: 'rtl', textAlign: 'left' }} title={fav.path}>
-                                    {fav.path}
-                                  </div>
-                                </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-                                  {isCurrentlyActive ? (
-                                    <span style={{ fontSize: '9.5px', padding: '1px 5px', borderRadius: '4px', background: 'rgba(34, 197, 94, 0.15)', color: '#4ade80' }}>Active</span>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      className="small-btn"
-                                      style={{ fontSize: '10.5px', padding: '2px 7px' }}
-                                      onClick={() => handleAddFolder(fav.path)}
-                                      title="Use this project location for this chat"
-                                    >
-                                      Use
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="icon-btn"
-                                    style={{ padding: '2px' }}
-                                    onClick={() => {
-                                      const updated = removeFavoriteLocation(fav.id || fav.path)
-                                      setFavLocations(updated)
-                                    }}
-                                    title="Remove from favorites"
-                                    aria-label="Remove from favorites"
-                                  >
-                                    <X size={11} />
-                                  </button>
-                                </div>
-                              </div>
-                            )
-                          })}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 🕒 Recent Project Locations */}
-                    {recentLocations.filter(r => !favLocations.some(f => f.path.toLowerCase() === r.path.toLowerCase())).length > 0 && (
-                      <div className="roots-section" style={{ marginTop: '8px', paddingTop: '6px', borderTop: '1px dashed var(--border-color, rgba(255,255,255,0.06))' }}>
-                        <div style={{ fontSize: '10.5px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Clock size={11} /> Recent Projects
-                        </div>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                          {recentLocations
-                            .filter(r => !favLocations.some(f => f.path.toLowerCase() === r.path.toLowerCase()))
-                            .slice(0, 3)
-                            .map(rec => {
-                              const isActive = (chatRoots || []).some(cr => cr && cr.path && cr.path.toLowerCase() === rec.path.toLowerCase())
-                              return (
-                                <button
-                                  key={rec.id || rec.path}
-                                  type="button"
-                                  className="small-btn"
-                                  style={{
-                                    fontSize: '10px',
-                                    padding: '2px 6px',
-                                    maxWidth: '140px',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                    whiteSpace: 'nowrap',
-                                    opacity: isActive ? 0.6 : 1
-                                  }}
-                                  disabled={isActive}
-                                  onClick={() => handleAddFolder(rec.path)}
-                                  title={`Use ${rec.path}`}
-                                >
-                                  {rec.label || rec.path.split(/[/\\]/).pop()}
-                                </button>
-                              )
-                            })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-            <ActiveTimerIndicator onShowToast={showToast} />
             <div className="header-btn-group header-cluster">
               <button
                 className="icon-btn"
@@ -6832,6 +6634,207 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               <button className="icon-btn" onClick={handleToggleTheme} aria-label="Toggle theme">
                 {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
               </button>
+            </div>
+            </div>
+            <div className="header-actions-row header-actions-row-columns">
+            {isDesktop() && (
+              <button
+                className={`icon-btn${showTerminal ? ' active' : ''}`}
+                style={{ position: 'relative' }}
+                onClick={handleOpenTerminal}
+                title="Open terminal in a separate window (Ctrl+`)"
+                aria-label="Open terminal in a separate window"
+                aria-pressed={showTerminal}
+              >
+                <TerminalSquare size={17} />
+                {/* The reason to surface this at all: an agent command running
+                    behind a closed drawer was previously invisible. */}
+                {agentTerminalBusy && <span className="term-live-dot" aria-label="A command is running" />}
+              </button>
+            )}
+            {isDesktop() && (
+              <button
+                className={`icon-btn${showWorkspace ? ' active' : ''}`}
+                onClick={() => setShowWorkspace(v => !v)}
+                title="Files, search and changes (Ctrl+B)"
+                aria-label="Toggle workspace"
+                aria-pressed={showWorkspace}
+              >
+                <PanelLeft size={17} />
+              </button>
+            )}
+            <button
+              className={`icon-btn${showActivity ? ' active' : ''}`}
+              onClick={() => setShowActivity(v => !v)}
+              title="Thinking & actions — what the model is reasoning and running"
+              aria-label="Toggle thinking and actions panel"
+              aria-pressed={showActivity}
+            >
+              <Activity size={17} />
+            </button>
+            {isDesktop() && (
+              <div ref={rootsWrapRef} className="desktop-folder-indicator" style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, marginRight: 8, color: 'var(--text-secondary)' }}>
+                <Folder size={15} />
+                <button
+                  type="button"
+                  className="small-btn roots-trigger"
+                  style={{ padding: '2px 8px', fontSize: 11, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  onClick={() => setRootsOpen(o => !o)}
+                  title={chatRoots && chatRoots.length ? chatRoots.map(r => r?.path || '').filter(Boolean).join('\n') : 'No working folder for this chat'}
+                  aria-haspopup="dialog"
+                  aria-expanded={rootsOpen}
+                >
+                  {(!chatRoots || chatRoots.length === 0 || !chatRoots[0])
+                    ? 'No folder'
+                    : `${chatRoots[0]?.label || chatRoots[0]?.path || 'Folder'}${chatRoots.length > 1 ? ` +${chatRoots.length - 1}` : ''}`}
+                </button>
+                {rootsOpen && (
+                  <div className="roots-popover" role="dialog" aria-label="Working folders for this chat">
+                    <div className="roots-popover-head">
+                      <span className="roots-popover-title">Folders for this chat</span>
+                      <button className="icon-btn" onClick={() => setRootsOpen(false)}
+                        title="Close" aria-label="Close folders">
+                        <X size={14} />
+                      </button>
+                    </div>
+                    {(!chatRoots || chatRoots.length === 0) && <div className="roots-empty">No folder connected yet.</div>}
+                    {(chatRoots || []).filter(Boolean).map(r => {
+                      const isFav = isFavoriteLocation(r.path)
+                      return (
+                        <div key={r.id || r.path} className="roots-row">
+                          <button
+                            type="button"
+                            className="icon-btn roots-fav-btn"
+                            style={{ padding: '2px', color: isFav ? '#fbbf24' : 'var(--text-secondary)' }}
+                            onClick={() => handleToggleFavorite(r.path, r.label)}
+                            title={isFav ? 'Starred favorite (click to remove)' : 'Save as favorite location'}
+                            aria-label={isFav ? 'Starred favorite' : 'Save as favorite location'}
+                          >
+                            <Star size={13} fill={isFav ? '#fbbf24' : 'none'} stroke={isFav ? '#fbbf24' : 'currentColor'} />
+                          </button>
+                          <span className="roots-path" title={r.path}>{r.path}</span>
+                          {r.primary
+                            ? <span className="roots-badge">primary</span>
+                            : <button className="small-btn" onClick={() => handleMakePrimary(r.id)}>Make primary</button>}
+                          <button className="icon-btn" aria-label={`Remove ${r.label || r.path || 'folder'}`} onClick={() => handleRemoveFolder(r.id)}><Trash2 size={12} /></button>
+                        </div>
+                      )
+                    })}
+                    {chatRoots && chatRoots.length > 0 && chatRoots[0]?.source && chatRoots[0].source !== 'chat' && (
+                      <div className="roots-inherited">Inherited from {chatRoots[0].source}. Changing them here affects only this chat.</div>
+                    )}
+                    <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
+                      <button className="small-btn primary" onClick={() => handleAddFolder()} style={{ flex: 1 }}>
+                        <Plus size={12} style={{ marginRight: 4 }} /> Add folder…
+                      </button>
+                    </div>
+
+                    {/* ⭐ Favorite Project Locations */}
+                    <div className="roots-section" style={{ marginTop: '10px', paddingTop: '8px', borderTop: '1px solid var(--border-color, rgba(255,255,255,0.08))' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                        <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <Star size={12} fill="#fbbf24" stroke="#fbbf24" /> Favorite Locations ({favLocations.length})
+                        </span>
+                      </div>
+
+                      {favLocations.length === 0 ? (
+                        <div style={{ fontSize: '10.5px', color: 'var(--text-secondary)', fontStyle: 'italic', padding: '4px 0' }}>
+                          Star (⭐) any project folder above to save it as a favorite location for 1-click access across chats.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '140px', overflowY: 'auto' }}>
+                          {favLocations.map(fav => {
+                            const isCurrentlyActive = (chatRoots || []).some(cr => cr && cr.path && cr.path.toLowerCase() === fav.path.toLowerCase())
+                            return (
+                              <div key={fav.id || fav.path} className="roots-fav-row" style={{
+                                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
+                                padding: '4px 6px', borderRadius: '6px', background: 'var(--bg-secondary, rgba(255,255,255,0.02))'
+                              }}>
+                                <div style={{ minWidth: 0, flex: 1 }}>
+                                  <div style={{ fontSize: '11.5px', fontWeight: 500, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                    {fav.label || fav.path.split(/[/\\]/).pop()}
+                                  </div>
+                                  <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', direction: 'rtl', textAlign: 'left' }} title={fav.path}>
+                                    {fav.path}
+                                  </div>
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                                  {isCurrentlyActive ? (
+                                    <span style={{ fontSize: '9.5px', padding: '1px 5px', borderRadius: '4px', background: 'rgba(34, 197, 94, 0.15)', color: '#4ade80' }}>Active</span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="small-btn"
+                                      style={{ fontSize: '10.5px', padding: '2px 7px' }}
+                                      onClick={() => handleAddFolder(fav.path)}
+                                      title="Use this project location for this chat"
+                                    >
+                                      Use
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="icon-btn"
+                                    style={{ padding: '2px' }}
+                                    onClick={() => {
+                                      const updated = removeFavoriteLocation(fav.id || fav.path)
+                                      setFavLocations(updated)
+                                    }}
+                                    title="Remove from favorites"
+                                    aria-label="Remove from favorites"
+                                  >
+                                    <X size={11} />
+                                  </button>
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 🕒 Recent Project Locations */}
+                    {recentLocations.filter(r => !favLocations.some(f => f.path.toLowerCase() === r.path.toLowerCase())).length > 0 && (
+                      <div className="roots-section" style={{ marginTop: '8px', paddingTop: '6px', borderTop: '1px dashed var(--border-color, rgba(255,255,255,0.06))' }}>
+                        <div style={{ fontSize: '10.5px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <Clock size={11} /> Recent Projects
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                          {recentLocations
+                            .filter(r => !favLocations.some(f => f.path.toLowerCase() === r.path.toLowerCase()))
+                            .slice(0, 3)
+                            .map(rec => {
+                              const isActive = (chatRoots || []).some(cr => cr && cr.path && cr.path.toLowerCase() === rec.path.toLowerCase())
+                              return (
+                                <button
+                                  key={rec.id || rec.path}
+                                  type="button"
+                                  className="small-btn"
+                                  style={{
+                                    fontSize: '10px',
+                                    padding: '2px 6px',
+                                    maxWidth: '140px',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                    opacity: isActive ? 0.6 : 1
+                                  }}
+                                  disabled={isActive}
+                                  onClick={() => handleAddFolder(rec.path)}
+                                  title={`Use ${rec.path}`}
+                                >
+                                  {rec.label || rec.path.split(/[/\\]/).pop()}
+                                </button>
+                              )
+                            })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            <ActiveTimerIndicator onShowToast={showToast} />
             </div>
           </div>
         </header>
