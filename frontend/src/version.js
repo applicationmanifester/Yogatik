@@ -32,6 +32,20 @@ export const APP_RELEASES = [
       ["Creative Studio Reliability", "Improve video production controls, audio generation, and render workflow reliability."],
       ["Live Call Coordination", "Improve live orchestration, session state, and audio interaction handling."],
       ["Cross-Platform Version Sync", "Align web, desktop, browser, Android, and iOS version metadata at 47.1.0."]
+    ],
+    "sections": [
+      {
+        "category": "Creative Studio",
+        "items": [
+          { "title": "Video and Audio Workflow", "description": "Improve video production controls, generated audio, and render handoff reliability." }
+        ]
+      },
+      {
+        "category": "Live Calls",
+        "items": [
+          { "title": "Session Coordination", "description": "Improve live orchestration, session state, and audio interaction handling." }
+        ]
+      }
     ]
   },
   {

@@ -31,20 +31,24 @@ export const videoStudioOpenTool = {
       }
     }
 
-    const result = await desktop.openVideoStudio({
-      ...(file_path ? { filePath: file_path } : { videoUrl: video_url }),
-      ...(name ? { videoName: name } : {}),
-    })
-    if (result?.success === false) {
-      return { success: false, error: result.error || 'Could not open Video Studio.' }
-    }
+    try {
+      const result = await desktop.openVideoStudio({
+        ...(file_path ? { filePath: file_path } : { videoUrl: video_url }),
+        ...(name ? { videoName: name } : {}),
+      })
+      if (result?.success === false) {
+        return { success: false, error: result.error || 'Could not open Video Studio.' }
+      }
 
-    return {
-      success: true,
-      tool: 'video_studio_open',
-      opened: Boolean(result?.isOpened ?? true),
-      source: file_path || video_url,
-      message: 'Opened the rendered video in Yogatik Video Studio.',
+      return {
+        success: true,
+        tool: 'video_studio_open',
+        opened: Boolean(result?.isOpened ?? true),
+        source: file_path || video_url,
+        message: 'Opened the rendered video in Yogatik Video Studio.',
+      }
+    } catch (error) {
+      return { success: false, error: error?.message || 'Could not open Video Studio.' }
     }
   },
 }

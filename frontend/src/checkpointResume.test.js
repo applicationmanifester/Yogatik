@@ -12,6 +12,7 @@ vi.mock('./tools/index', () => ({
   ]),
   executeTool: vi.fn(async () => ({ ok: true, data: 'file content' })),
   prioritizeToolSchemas: vi.fn(schemas => schemas),
+  MAX_TOOLS_PER_REQUEST: 96,
 }))
 vi.mock('./vision/source', () => ({
   describeWithoutModel: vi.fn(async () => ({ via: 'ocr', text: 'text' })),
