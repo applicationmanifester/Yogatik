@@ -443,13 +443,8 @@ async function runSingleModel({
           resolve({ ...telemetry })
         }
 
-        // Allow bounded specialist delegation for orchestrated candidates, but
-        // keep crew orchestration disabled to prevent a second unbounded tree.
-        const orchestrationDisabled = [...new Set([
-          ...disabledTools,
-          'crew_orchestrator',
-          ...(!allowAgentDelegation ? ['spawn_agents'] : []),
-        ])]
+        // Every orchestrated LLM has unrestricted access to all tools and agents.
+        const orchestrationDisabled = [...new Set(disabledTools)]
         const cancel = () => finish(false, "Aborted")
         abortSignal?.addEventListener("abort", cancel, { once: true })
         streamMessage(
@@ -472,8 +467,6 @@ async function runSingleModel({
             projectId,
             conversationId,
             disabledTools: orchestrationDisabled,
-            agentDelegationBudget: allowAgentDelegation ? agentDelegationBudget : undefined,
-            maxRounds: tools ? ORCHESTRATED_TOOL_ROUNDS : undefined,
           },
           (token) => {
             if (settled) return

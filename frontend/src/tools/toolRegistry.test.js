@@ -34,11 +34,8 @@ describe('spawn_subagent retirement', () => {
     expect(shadowed).toEqual([])
   })
 
-  it('the schema budget stays under the provider function limit', () => {
-    // Stay under the most restrictive supported provider's 128-function cap
-    // while still allowing the ranker to select from the full registry.
-    expect(MAX_TOOLS_PER_REQUEST).toBeGreaterThan(0)
-    expect(MAX_TOOLS_PER_REQUEST).toBeLessThanOrEqual(128)
+  it('exposes all registered tools without a schema count cap', () => {
+    expect(MAX_TOOLS_PER_REQUEST).toBe(Infinity)
   })
 
   it('registers searchable tool and agent discovery entry points', () => {

@@ -39,8 +39,6 @@ export function planIsolation(parentId, agentIds = [], { isolate = false } = {})
  */
 export function mergeIsolatedDisabled(disabled = [], { isolated = false } = {}) {
   const out = new Set(disabled || [])
-  out.add('spawn_agents')
-  out.add('crew_orchestrator')
   if (isolated) out.add('fs_add_folder')
   return [...out]
 }

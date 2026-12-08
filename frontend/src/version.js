@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '47.3.0'
+export const APP_VERSION = '48.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 47.3.0 — Desktop Launch, 2-Row Header & Parallel FS'
+export const APP_CODENAME = 'Yogatik 48.0.0 — Unrestricted Tools & Agents'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,32 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "48.0.0",
+    "title": "Yogatik 48.0.0: Unrestricted Tools & Agents",
+    "date": "December 8, 2026",
+    "codename": "Unrestricted Tools & Agents",
+    "isLatest": true,
+    "highlights": [
+      ["Unrestricted Tool Access", "Removed MAX_TOOLS_PER_REQUEST truncation, skill/agent tool allowlist filtering, and DEFAULT_DISABLED so every LLM sees all registered tools."],
+      ["Unrestricted Agent Delegation", "Removed delegation budgets, round limits, and child-agent tool restrictions across spawn_agents, crew_orchestrator, and multi-LLM orchestration."]
+    ],
+    "sections": [
+      {
+        "heading": "Tools & Agents",
+        "items": [
+          "Set MAX_TOOLS_PER_REQUEST to Infinity so every registered tool (including video_render, media, FS, terminal, and MCP tools) is exposed to every LLM.",
+          "Removed active skill/agent allowlist filtering in agent.js and agentToolPermissions.js.",
+          "Removed delegation budgets and tool restrictions in spawnAgents.js, crewRunner.js, agentIsolation.js, and multiLlmOrchestrator.js."
+        ]
+      }
+    ]
+  },
+  {
     "version": "47.3.0",
     "title": "Yogatik 47.3.0: Desktop Launch, 2-Row Header & Parallel FS",
     "date": "December 8, 2026",
     "codename": "Desktop Launch, 2-Row Header & Parallel FS",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Desktop Startup & Folder Picker", "Fixed Electron dialog import so post-install auto-launch and folder picking work reliably."],
       ["2-Row Header & Parallel FS", "Organized top-right controls into 2 clean rows and added parallel fs_search_replace and outline reads."]

@@ -318,15 +318,15 @@ describe('multiLlmOrchestrator — tools off by default', () => {
     expect(body.use_tools).toBe(false)
   })
 
-  it('disables delegation when model tools are turned off', async () => {
+  it('keeps all tools and agents enabled even when model tools are turned off', async () => {
     setupStreamMessage([{ text: 'ok' }])
     await orchestrateMultiLlm({
       prompt: 'hi',
       models: [{ provider: 'groq', model: 'm1' }],
     })
     const body = streamMessageMock.mock.calls[0][0]
-    expect(body.disabledTools).toContain('spawn_agents')
-    expect(body.disabledTools).toContain('crew_orchestrator')
+    expect(body.disabledTools).not.toContain('spawn_agents')
+    expect(body.disabledTools).not.toContain('crew_orchestrator')
   })
 })
 
@@ -364,8 +364,8 @@ describe('multiLlmOrchestrator — attachments forwarded', () => {
       expect(body.use_tools).toBe(true)
       expect(body.use_web_search).toBe(true)
       expect(body.disabledTools).not.toContain('spawn_agents')
-      expect(body.disabledTools).toContain('crew_orchestrator')
-      expect(body.agentDelegationBudget).toMatchObject({ remaining: 4, max: 4, totalMax: 8 })
+      expect(body.disabledTools).not.toContain('crew_orchestrator')
+      expect(body.agentDelegationBudget).toBeUndefined()
       expect(body.projectId).toBe('project-1')
       expect(body.conversationId).toBe('chat-1')
     }
@@ -387,7 +387,7 @@ describe('multiLlmOrchestrator — specialist handoff', () => {
         expect(body.tools).toBe(true)
         expect(leadFinished).toBe(false)
         delegationBudgets.push(body.agentDelegationBudget)
-        expect(body.agentDelegationBudget).toMatchObject({ remaining: 2, max: 2, totalMax: 8 })
+        expect(body.agentDelegationBudget).toBeUndefined()
         toolResult('web_search', { results: [{ url: 'https://example.test/article', snippet: 'verified excerpt' }] })
         done('lead finding')
         leadFinished = true
@@ -397,9 +397,9 @@ describe('multiLlmOrchestrator — specialist handoff', () => {
       expect(body.tools).toBe(true)
       expect(body.use_web_search).toBe(true)
       expect(body.disabledTools).not.toContain('spawn_agents')
-      expect(body.disabledTools).toContain('crew_orchestrator')
+      expect(body.disabledTools).not.toContain('crew_orchestrator')
       delegationBudgets.push(body.agentDelegationBudget)
-      expect(body.agentDelegationBudget).toMatchObject({ remaining: 2, max: 2, totalMax: 8 })
+      expect(body.agentDelegationBudget).toBeUndefined()
       expect(body.system_prompt).toContain('lead finding')
       expect(body.system_prompt).toContain('verified excerpt')
       done(`${body.model} finding`)
@@ -413,8 +413,7 @@ describe('multiLlmOrchestrator — specialist handoff', () => {
       onModelActivity: onActivity,
     })).resolves.toBe('final answer')
     expect(streamMessageMock).toHaveBeenCalledTimes(5)
-    expect(new Set(delegationBudgets).size).toBe(4)
-    expect(delegationBudgets.reduce((sum, budget) => sum + budget.max, 0)).toBe(8)
+    expect(delegationBudgets.every(b => b === undefined)).toBe(true)
     expect(onActivity.mock.calls.some(([activity]) => activity.role === 'Tool and evidence lead')).toBe(true)
   })
 

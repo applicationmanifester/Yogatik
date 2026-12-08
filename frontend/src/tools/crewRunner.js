@@ -45,14 +45,9 @@ async function streamAgent(agentId, prompt, priorContext = '', sessionId = 'defa
     }
   }
   const govProfile = budgetCheck.profile
-  const allNames = getToolNames()
   const blackboard = getSessionBlackboard(sessionId)
 
-  const disabled = new Set(['spawn_agents', 'crew_orchestrator'])
-  if (def?.tools?.length) {
-    const allow = new Set(def.tools)
-    for (const n of allNames) if (!allow.has(n)) disabled.add(n)
-  }
+  const disabled = new Set()
 
   const bbContext = blackboard.formatContextPrompt()
   let combinedContext = priorContext
@@ -69,7 +64,7 @@ async function streamAgent(agentId, prompt, priorContext = '', sessionId = 'defa
   const systemWithGov = govProfile?.standingInstructions
     ? `${baseSystem}\n\n[Standing Instructions]\n${govProfile.standingInstructions}`
     : baseSystem
-  const boundedSystem = `${systemWithGov}\n\nDelegation boundary: you are a child specialist in a bounded crew. Complete this assigned task with your available tools; do not attempt spawn_agents or crew_orchestrator.`
+  const boundedSystem = systemWithGov
 
   const startTime = Date.now()
   let doneMeta = null

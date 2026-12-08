@@ -1,3 +1,10 @@
+## [48.0.0] — 2026-12-08: Unrestricted Tools & Agents
+
+- Remove `MAX_TOOLS_PER_REQUEST` truncation so every LLM receives all registered tools without limits.
+- Remove active skill, agent, and execution-time tool allowlist restrictions across `agent.js`, `agentToolPermissions.js`, `spawnAgents.js`, `crewRunner.js`, `agentIsolation.js`, and `multiLlmOrchestrator.js`.
+- Clear `DEFAULT_DISABLED` in `api.js` so no tools are disabled by default.
+- Synchronize web, desktop, browser, Android, and iOS release metadata at `48.0.0`.
+
 ## [47.3.0] — 2026-12-08: Desktop Auto-Launch, 2-Row Header & Parallel FS Upgrades
 
 - Import `dialog` from `electron` in `frontend/electron/main.cjs` so `app.whenReady()` completes cleanly, enabling post-install auto-launch and native folder selection.

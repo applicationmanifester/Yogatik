@@ -2345,7 +2345,7 @@ export function canExecuteScheduledJobs() {
  * Both are already available as UI buttons (speaker on each message, mic in
  * the composer), so the agent does not need them by default.
  */
-const DEFAULT_DISABLED = ['tts', 'stt']
+const DEFAULT_DISABLED = []
 
 // Per chat, inheriting the global default (chatScope.js). A conversation that
 // has never had tools changed follows the global list and picks up changes to

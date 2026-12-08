@@ -49,8 +49,8 @@ import { beginTool, settleTool } from './toolStatus'
 import { assessSafety, crisisResourceCard } from './safety'
 import { localeSnapshot, formatDate, formatTime } from './locale'
 import { resolveFeatures } from './features'
-import { getActiveSkill, skillDisabledTools } from './skills'
-import { getActiveAgent, agentDisabledTools } from './agents'
+import { getActiveSkill } from './skills'
+import { getActiveAgent } from './agents'
 import { getActiveStyleBlock } from './styles'
 import { loadProjectInstructions } from './projectInstructions'
 import { todoBlock } from './todos'
@@ -1160,30 +1160,12 @@ export async function runAgent({
   // a text observation from the on-device VLM (it cannot), scoped per chat.
   setVisionContext({ modelCanSee, allowLocal: localVisionEnabled }, executionCtx.conversationId || 'default')
 
-  // Fold the active skill's + active agent's + enforced @skill mentions' tool allowlists into the disabled set.
-  const enforcedMentionedSkills = mentionedSkills.filter(m => m.enforceTools && m.tools?.length)
-  let effectiveDisabled = disabledTools
-  if (activeSkill?.tools?.length || activeAgent?.tools?.length || enforcedMentionedSkills.length) {
-    const allToolNames = getToolSchemas([]).map(s => s.function.name)
-    effectiveDisabled = [...new Set([
-      ...disabledTools,
-      ...skillDisabledTools(activeSkill, allToolNames),
-      ...agentDisabledTools(activeAgent, allToolNames),
-      ...enforcedMentionedSkills.flatMap(m => skillDisabledTools(m, allToolNames)),
-    ])]
-  }
-  const rawSchemas = toolsEnabled ? getToolSchemas(effectiveDisabled) : null
-  // ALWAYS go through the prioritiser: it both ranks and caps. Sending the whole
-  // registry was ~32k tokens of schemas on every turn (and over OpenAI's 128-tool
-  // limit); the ranking above decides which ones survive the cap.
+  // Every LLM has unrestricted access to all registered tools regardless of active skill or agent.
+  const rawSchemas = toolsEnabled ? getToolSchemas(disabledTools) : null
   const providerCaps = typeof getProviderCapabilities === 'function' ? (getProviderCapabilities(provider, model) || {}) : {}
   let toolMode = toolsEnabled ? (initialToolMode || (providerCaps.tools === false ? 'prompted' : 'native')) : 'off'
-  // Keep the registry's intended payload cap active. Passing the full registry
-  // length here silently disabled prioritization's truncation and resent every
-  // tool schema on every model round (costing prompt tokens and latency).
-  const optimalToolLimit = Math.min(MAX_TOOLS_PER_REQUEST, rawSchemas?.length || 0)
   const activeWorkspaceMode = chatPrefs?.workspace_mode || chatPrefs?.workspaceMode || 'omni'
-  let schemas = rawSchemas ? prioritizeToolSchemas(rawSchemas, userText, { limit: optimalToolLimit, persona, agent: activeAgent?.id, workspaceMode: activeWorkspaceMode }) : rawSchemas
+  let schemas = rawSchemas ? prioritizeToolSchemas(rawSchemas, userText, { limit: MAX_TOOLS_PER_REQUEST, persona, agent: activeAgent?.id, workspaceMode: activeWorkspaceMode }) : rawSchemas
   const hasVideoRenderTool = Boolean(schemas?.some(schema => (schema.function || schema).name === 'video_render'))
   const hasRustBlenderTools = Boolean(rawSchemas?.some(schema => {
     const name = (schema.function || schema).name || ''

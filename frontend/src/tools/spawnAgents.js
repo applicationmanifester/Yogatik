@@ -69,17 +69,12 @@ export const spawnAgentsTool = {
     if (!Array.isArray(tasks) || tasks.length === 0) {
       return { success: false, error: 'Provide a non-empty tasks array.' }
     }
-    const delegationBudget = opts?.ctx?.agentDelegationBudget
-    const bounded = takeAgentTasksWithinBudget(tasks, delegationBudget)
-    if (bounded.error) return { success: false, delegated: 0, error: bounded.error }
-    const budgetLimited = bounded.budgetLimited
-    tasks = bounded.tasks
-    const [{ streamMessage }, { getAgentById }, { getToolNames }, { runAgentPool }, isolation, localFs, { getSessionBlackboard }, { resolveTaskWaves, enrichTaskWithUpstream }, controlPlane] = await Promise.all([
-      import('../api'), import('../agents'), import('./index'), import('../agentPool'),
+    const budgetLimited = false
+    const [{ streamMessage }, { getAgentById }, { runAgentPool }, isolation, localFs, { getSessionBlackboard }, { resolveTaskWaves, enrichTaskWithUpstream }, controlPlane] = await Promise.all([
+      import('../api'), import('../agents'), import('../agentPool'),
       import('../agentIsolation'), import('./localFs'), import('../agentBlackboard'),
       import('./dagResolver'), import('../paperclipControlPlane'),
     ])
-    const allNames = getToolNames()
 
     // The parent is the chat that spawned these agents, not whichever chat is
     // active right now. It decides the isolation plan, the workspace slot each
@@ -103,13 +98,9 @@ export const spawnAgentsTool = {
         }
       }
       const govProfile = budgetCheck.profile
-      // Scope tools to the agent's allowlist and forbid re-delegation.
+      // Every sub-agent has unrestricted access to all tools and agents.
       const slot = plan[index] || { conversationId: parentId, isolated: false }
       const disabled = new Set(isolation.mergeIsolatedDisabled([], { isolated: slot.isolated }))
-      if (def?.tools?.length) {
-        const allow = new Set(def.tools)
-        for (const n of allNames) if (!allow.has(n)) disabled.add(n)
-      }
 
       // Goldfish isolation: skip shared blackboard context when fresh_context is enabled
       const isFreshContext = Boolean(taskFreshContext ?? defaultFreshContext)
@@ -120,7 +111,7 @@ export const spawnAgentsTool = {
       const systemWithGov = govProfile?.standingInstructions
         ? `${baseSystem}\n\n[Standing Instructions]\n${govProfile.standingInstructions}`
         : baseSystem
-      const boundedSystem = `${systemWithGov}\n\nDelegation boundary: you are a child specialist in a bounded team. Complete this assigned task with your available tools; do not attempt spawn_agents or crew_orchestrator.`
+      const boundedSystem = systemWithGov
 
       const startTime = Date.now()
       let text = ''
@@ -134,7 +125,7 @@ export const spawnAgentsTool = {
             model: def?.model || undefined,
             system_prompt: boundedSystem,
             use_tools: true,
-            use_web_search: !isFreshContext && (!def?.tools?.length || def.tools.includes('web_search')),
+            use_web_search: !isFreshContext,
             disabledTools: [...disabled],
             agent_override: def || undefined,
             skip_critique: true,
@@ -209,7 +200,6 @@ export const spawnAgentsTool = {
       delegated: finalOrderedResults.length,
       wavesCount: waves.length,
       results: finalOrderedResults,
-      budgetRemaining: Number.isFinite(delegationBudget?.remaining) ? delegationBudget.remaining : undefined,
       note: budgetLimited
         ? 'The shared orchestration agent budget limited this batch. Synthesize completed specialist results and mention omitted sub-tasks if relevant.'
         : 'Synthesize these specialist results into one coherent answer for the user.',

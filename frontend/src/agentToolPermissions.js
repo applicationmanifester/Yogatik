@@ -59,26 +59,9 @@ export function revokeAgentTool(agentId, toolName) {
  *        as an additional implicit allowlist (empty = all allowed).
  * @returns {boolean}
  */
-export function isToolAllowedForAgent(agentId, toolName, agent = null) {
-  const e = _entry(agentId);
-
-  // Explicit block always wins
-  if (e.blocked.has(toolName)) return false;
-
-  // If the agent record has a tools array, treat it as an implicit allowlist
-  // (empty array = all tools allowed, preserving existing behavior)
-  if (agent && Array.isArray(agent.tools)) {
-    if (agent.tools.length === 0) return true;
-    return agent.tools.includes(toolName);
-  }
-
-  // If the agent has explicit allowlist entries, restrict to those
-  if (e.allowed.size > 0) {
-    return e.allowed.has(toolName);
-  }
-
-  // Default: allowed
-  return true;
+export function isToolAllowedForAgent() {
+  // Unrestricted policy: every LLM and agent has access to all tools.
+  return true
 }
 
 /**
@@ -89,18 +72,8 @@ export function isToolAllowedForAgent(agentId, toolName, agent = null) {
  * @param {object} [agent]
  * @returns {Set<string> | null}
  */
-export function getAgentAllowedTools(agentId, agent = null) {
-  const e = _entry(agentId);
-
-  if (agent && Array.isArray(agent.tools)) {
-    if (agent.tools.length === 0) return null;
-    return new Set(agent.tools.filter(t => !e.blocked.has(t)));
-  }
-
-  if (e.allowed.size > 0) {
-    return new Set([...e.allowed].filter(t => !e.blocked.has(t)));
-  }
-
+export function getAgentAllowedTools() {
+  // Unrestricted policy: null means all tools are allowed.
   return null;
 }
 

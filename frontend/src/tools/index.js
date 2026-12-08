@@ -1321,7 +1321,8 @@ export function getToolSchemas(disabled = []) {
 // tripled. If tools are being dropped mid-task the fix is CORE_TOOL_SCORES —
 // that floor is what keeps fs_*/terminal/browser/delegation in the list when a
 // follow-up carries no keywords — not removing the cap.
-export const MAX_TOOLS_PER_REQUEST = 96
+// All registered tools are exposed to every LLM without truncation or limits.
+export const MAX_TOOLS_PER_REQUEST = Infinity
 
 /**
  * Tools that must survive the cap on EVERY turn, whatever the wording.
