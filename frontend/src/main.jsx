@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
+import { installThemeSync } from './themeSync'
 import CompanionView from './components/CompanionView'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ToastProvider } from './hooks/useToast'
@@ -14,6 +15,10 @@ import './styles.css'
 import './styles/plugins-replay-cost.css'
 import './styles/17-starter-cards.css'
 import { applyDocumentLocale } from './locale'
+
+// Standalone tool windows do not mount App, so apply the shared persisted theme
+// before rendering and listen for theme changes from the main window.
+installThemeSync()
 
 // Capture runtime errors/rejections to an on-device ring buffer for diagnostics.
 installErrorLog()

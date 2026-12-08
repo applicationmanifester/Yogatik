@@ -60,7 +60,6 @@ import { resolveFeatures, isEnabled } from './features.jsx'
 import { registerPrefsApplier } from './prefsSync'
 // New chat UI components
 import { sanitise } from './security'
-import { useThemeStore } from './themeStore'
 import { useLiveSessionStore } from './liveSessionStore'
 import { setLocalVLMConsent } from './vision/localVLM'
 import { setSegmentConsent } from './vision/sam'
