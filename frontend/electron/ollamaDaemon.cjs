@@ -204,8 +204,9 @@ async function startDaemon(bin) {
       detached: false,
       stdio: 'ignore',
       windowsHide: true,
-      // Inherit parent env so PATH is correct inside the child, and permit all origins.
-      env: { ...process.env, OLLAMA_ORIGINS: '*' },
+      // Inherit parent env so PATH is correct inside the child, permit all origins,
+      // and spread models across multiple GPUs when more than one GPU is present.
+      env: { ...process.env, OLLAMA_ORIGINS: '*', OLLAMA_SCHED_SPREAD: process.env.OLLAMA_SCHED_SPREAD ?? '1' },
     })
 
     _daemonProcess.on('error', err => log(`daemon error: ${err.message}`))

@@ -99,16 +99,31 @@ function execPromise(cmd, args, timeoutMs = 10000) {
 }
 
 async function detectNvidiaGpu() {
-  const res = await execPromise('nvidia-smi', ['--query-gpu=name,memory.total,memory.free', '--format=csv,noheader,nounits'], 5000)
+  const res = await execPromise('nvidia-smi', ['--query-gpu=index,name,memory.total,memory.free', '--format=csv,noheader,nounits'], 5000)
   if (!res.ok || !res.stdout.trim()) return null
-  const firstLine = res.stdout.trim().split(/\r?\n/)[0]
-  const parts = firstLine.split(',').map(s => s.trim())
-  const totalMb = Number(parts[1]) || 0
-  const freeMb = Number(parts[2]) || 0
+  const lines = res.stdout.trim().split(/\r?\n/).filter(Boolean)
+  const gpus = lines.map((line, i) => {
+    const parts = line.split(',').map(s => s.trim())
+    const totalMb = Number(parts[2]) || 0
+    const freeMb = Number(parts[3]) || 0
+    return {
+      index: Number.isFinite(Number(parts[0])) ? Number(parts[0]) : i,
+      name: parts[1] || 'NVIDIA GPU',
+      vramTotal: totalMb * 1024 * 1024,
+      vramFree: freeMb * 1024 * 1024,
+    }
+  })
+  if (!gpus.length) return null
+  const uniqueNames = [...new Set(gpus.map(g => g.name))]
+  const name = gpus.length === 1
+    ? gpus[0].name
+    : (uniqueNames.length === 1 ? `${gpus.length}x ${uniqueNames[0]}` : gpus.map(g => g.name).join(' + '))
   return {
-    name: parts[0] || 'NVIDIA GPU',
-    vramTotal: totalMb * 1024 * 1024,
-    vramFree: freeMb * 1024 * 1024,
+    name,
+    gpuCount: gpus.length,
+    gpus,
+    vramTotal: gpus.reduce((sum, g) => sum + g.vramTotal, 0),
+    vramFree: gpus.reduce((sum, g) => sum + g.vramFree, 0),
   }
 }
 
@@ -382,7 +397,15 @@ async function buildStatus() {
   let runtimeReady = !!health?.ready
   let venvReady = hasVenvInstalled()
   let sysPython = null
-  let gpu = health?.gpu ? { name: health.gpu, vramTotal: health.vram_total, vramFree: health.vram_free } : null
+  let gpu = health?.gpu
+    ? {
+        name: health.gpu,
+        gpuCount: health.gpu_count || (Array.isArray(health.gpus) ? health.gpus.length : 1),
+        gpus: health.gpus || [],
+        vramTotal: health.vram_total,
+        vramFree: health.vram_free,
+      }
+    : null
 
   if (!running) {
     gpu = await detectNvidiaGpu()
@@ -407,6 +430,8 @@ async function buildStatus() {
     modelsDir,
     extraDirs: _config.extraDirs || [],
     gpu: gpu?.name || null,
+    gpuCount: gpu?.gpuCount || health?.gpu_count || (gpu ? 1 : 0),
+    gpus: gpu?.gpus || health?.gpus || [],
     cuda: !!(health?.cuda || gpu),
     vramTotal,
     vramFree: gpu?.vramFree || health?.vram_free || 0,

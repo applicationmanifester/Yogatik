@@ -78,9 +78,14 @@ def _hw_info():
         "cuda": False,
         "mps": False,
         "device": "cpu",
+        "best_device": "cpu",
+        "best_gpu_index": 0,
+        "gpu_count": 0,
+        "gpus": [],
         "gpu": None,
         "vram_total": 0,
         "vram_free": 0,
+        "primary_vram_total": 0,
         "models_dir": MODELS_DIR,
         "extra_dirs": EXTRA_DIRS,
         "ready": bool(torch and diffusers and transformers and pil),
@@ -88,12 +93,34 @@ def _hw_info():
     if torch is not None:
         try:
             if torch.cuda.is_available():
+                count = max(1, int(torch.cuda.device_count()))
+                gpus = []
+                for idx in range(count):
+                    try:
+                        free_b, total_b = torch.cuda.mem_get_info(idx)
+                    except Exception:
+                        free_b, total_b = 0, 0
+                    gpus.append({
+                        "index": idx,
+                        "name": torch.cuda.get_device_name(idx),
+                        "vram_total": int(total_b),
+                        "vram_free": int(free_b),
+                    })
+                best = max(gpus, key=lambda g: (g["vram_free"], g["vram_total"], -g["index"]))
+                unique_names = list(dict.fromkeys(g["name"] for g in gpus))
+                gpu_label = best["name"] if count == 1 else (
+                    f"{count}x {unique_names[0]}" if len(unique_names) == 1 else " + ".join(g["name"] for g in gpus)
+                )
                 info["cuda"] = True
                 info["device"] = "cuda"
-                info["gpu"] = torch.cuda.get_device_name(0)
-                free_b, total_b = torch.cuda.mem_get_info(0)
-                info["vram_total"] = int(total_b)
-                info["vram_free"] = int(free_b)
+                info["best_gpu_index"] = best["index"]
+                info["best_device"] = f"cuda:{best['index']}"
+                info["gpu_count"] = count
+                info["gpus"] = gpus
+                info["gpu"] = gpu_label
+                info["vram_total"] = int(sum(g["vram_total"] for g in gpus))
+                info["vram_free"] = int(sum(g["vram_free"] for g in gpus))
+                info["primary_vram_total"] = int(best["vram_total"])
             elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
                 info["mps"] = True
                 info["device"] = "mps"
@@ -216,10 +243,25 @@ def _configure_scheduler(pipe, sampler_name="dpmpp_2m", scheduler="karras"):
         pass
 
 
+def _load_with_multi_gpu(cls, model_ref, hw, **kwargs):
+    """Use device_map='balanced' across multiple CUDA GPUs when supported."""
+    if hw.get("device") == "cuda" and hw.get("gpu_count", 0) > 1:
+        try:
+            pipe = cls.from_pretrained(model_ref, device_map="balanced", **kwargs)
+            pipe._yogatik_multi_gpu = True
+            return pipe
+        except Exception:
+            pass
+    return cls.from_pretrained(model_ref, **kwargs)
+
+
 def _optimize_pipe_memory(pipe, hw):
     torch = __import__("torch")
     device = hw["device"]
-    vram_gb = hw["vram_total"] / (1024 ** 3) if hw["vram_total"] else 0
+    best_idx = int(hw.get("best_gpu_index", 0) or 0)
+    best_dev = hw.get("best_device") or f"cuda:{best_idx}"
+    primary_bytes = hw.get("primary_vram_total") or hw.get("vram_total") or 0
+    vram_gb = primary_bytes / (1024 ** 3) if primary_bytes else 0
 
     try:
         if hasattr(pipe, "enable_attention_slicing"):
@@ -237,26 +279,44 @@ def _optimize_pipe_memory(pipe, hw):
     except Exception:
         pass
 
+    if getattr(pipe, "_yogatik_multi_gpu", False) or getattr(pipe, "hf_device_map", None):
+        return
+
     if device == "cuda":
         # Sequential offload trades speed for a much smaller peak GPU footprint.
         # Prefer model-level offload first; use sequential offload on very small GPUs.
         if vram_gb > 0 and vram_gb <= 4 and hasattr(pipe, "enable_sequential_cpu_offload"):
             try:
-                pipe.enable_sequential_cpu_offload()
+                pipe.enable_sequential_cpu_offload(gpu_id=best_idx)
                 return
+            except TypeError:
+                try:
+                    pipe.enable_sequential_cpu_offload()
+                    return
+                except Exception:
+                    pass
             except Exception:
                 pass
         if vram_gb > 0 and vram_gb < 6.5 and hasattr(pipe, "enable_model_cpu_offload"):
             try:
-                pipe.enable_model_cpu_offload()
+                pipe.enable_model_cpu_offload(gpu_id=best_idx)
                 return
+            except TypeError:
+                try:
+                    pipe.enable_model_cpu_offload()
+                    return
+                except Exception:
+                    pass
             except Exception:
                 pass
         try:
-            pipe.to("cuda")
+            pipe.to(best_dev)
         except Exception:
             if hasattr(pipe, "enable_model_cpu_offload"):
-                pipe.enable_model_cpu_offload()
+                try:
+                    pipe.enable_model_cpu_offload(gpu_id=best_idx)
+                except TypeError:
+                    pipe.enable_model_cpu_offload()
     elif device == "mps":
         pipe.to("mps")
     else:
@@ -271,7 +331,9 @@ def _clear_cache(keep_key=None):
     gc.collect()
     if torch is not None and torch.cuda.is_available():
         try:
-            torch.cuda.empty_cache()
+            for idx in range(max(1, int(torch.cuda.device_count()))):
+                with torch.cuda.device(idx):
+                    torch.cuda.empty_cache()
         except Exception:
             pass
 
@@ -317,7 +379,7 @@ def _load_image_pipeline(model_ref, mode="txt2img", hw=None):
             cls = AutoPipelineForInpainting
         else:
             cls = AutoPipelineForText2Image
-        pipe = cls.from_pretrained(model_ref, torch_dtype=dtype, cache_dir=cache_dir)
+        pipe = _load_with_multi_gpu(cls, model_ref, hw, torch_dtype=dtype, cache_dir=cache_dir)
 
     _optimize_pipe_memory(pipe, hw)
     _PIPE_CACHE[cache_key] = pipe
@@ -405,7 +467,11 @@ def generate_image(payload):
                 except Exception as le:
                     print(f"[local-diffusion] LoRA warning: {le}", flush=True)
 
-            gen_dev = "cuda" if hw["device"] == "cuda" and not getattr(pipe, "_offload_hook", None) else "cpu"
+            gen_dev = (
+                (hw.get("best_device") or "cuda")
+                if hw["device"] == "cuda" and not getattr(pipe, "_offload_hook", None) and not getattr(pipe, "_yogatik_multi_gpu", False)
+                else "cpu"
+            )
             generator = torch.Generator(device=gen_dev).manual_seed(seed)
 
             _set_progress(phase="sampling", message=f"Generating {width}x{height} ({steps} steps)…")
@@ -539,7 +605,7 @@ def generate_video(payload):
                     return {"success": False, "error": "image_base64 is required for img2vid"}
                 init_img = _decode_b64_image(payload["image_base64"]).resize((width, height))
                 svd_ref = _resolve_model_ref(payload.get("checkpoint") or payload.get("model"), "img2vid")
-                pipe = StableVideoDiffusionPipeline.from_pretrained(svd_ref, torch_dtype=dtype, cache_dir=cache_dir)
+                pipe = _load_with_multi_gpu(StableVideoDiffusionPipeline, svd_ref, hw, torch_dtype=dtype, cache_dir=cache_dir)
                 _optimize_pipe_memory(pipe, hw)
                 generator = torch.Generator(device="cpu").manual_seed(seed)
                 _set_progress(phase="sampling_video", message=f"Animating {num_frames} frames ({width}x{height})…")
@@ -561,7 +627,7 @@ def generate_video(payload):
                 vid_ref = _resolve_model_ref(payload.get("model") or payload.get("video_model"), "text2vid")
                 if "wan" in str(vid_ref).lower():
                     from diffusers import WanPipeline
-                    pipe = WanPipeline.from_pretrained(vid_ref, torch_dtype=dtype, cache_dir=cache_dir)
+                    pipe = _load_with_multi_gpu(WanPipeline, vid_ref, hw, torch_dtype=dtype, cache_dir=cache_dir)
                     _optimize_pipe_memory(pipe, hw)
                     generator = torch.Generator(device="cpu").manual_seed(seed)
                     out = pipe(

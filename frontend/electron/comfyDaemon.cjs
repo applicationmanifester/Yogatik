@@ -294,12 +294,27 @@ async function buildStatus() {
     }
     try {
       const stats = await httpJson('GET', '/system_stats')
-      const device = Array.isArray(stats?.devices) ? stats.devices[0] : null
+      const devices = Array.isArray(stats?.devices) ? stats.devices : []
+      const gpuDevices = devices.filter(d => String(d?.type || '').toLowerCase() !== 'cpu')
+      const activeDevices = gpuDevices.length ? gpuDevices : devices
+      const device = activeDevices[0] || null
+      const totalVram = activeDevices.reduce((sum, d) => sum + (Number.isFinite(d?.vram_total) ? d.vram_total : 0), 0)
+      const freeVram = activeDevices.reduce((sum, d) => sum + (Number.isFinite(d?.vram_free) ? d.vram_free : 0), 0)
+      const gpuNames = [...new Set(activeDevices.map(d => d?.name).filter(Boolean))]
       runtime = {
         version: stats?.system?.comfyui_version || null,
-        gpu: device?.name || null,
-        vramTotal: Number.isFinite(device?.vram_total) ? device.vram_total : null,
-        vramFree: Number.isFinite(device?.vram_free) ? device.vram_free : null,
+        gpu: activeDevices.length > 1
+          ? (gpuNames.length === 1 ? `${activeDevices.length}x ${gpuNames[0]}` : gpuNames.join(' + '))
+          : (device?.name || null),
+        gpuCount: activeDevices.length,
+        gpus: activeDevices.map((d, idx) => ({
+          index: idx,
+          name: d?.name || 'GPU',
+          vramTotal: Number.isFinite(d?.vram_total) ? d.vram_total : null,
+          vramFree: Number.isFinite(d?.vram_free) ? d.vram_free : null,
+        })),
+        vramTotal: totalVram > 0 ? totalVram : (Number.isFinite(device?.vram_total) ? device.vram_total : null),
+        vramFree: freeVram > 0 ? freeVram : (Number.isFinite(device?.vram_free) ? device.vram_free : null),
         ramTotal: Number.isFinite(stats?.system?.ram_total) ? stats.system.ram_total : null,
         ramFree: Number.isFinite(stats?.system?.ram_free) ? stats.system.ram_free : null,
       }
