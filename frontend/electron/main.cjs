@@ -7,7 +7,7 @@
 //   tui        — Terminal UI mode (blessed-based)
 //   headless   — Headless automation mode
 
-const { app, BrowserWindow, shell, globalShortcut, ipcMain, desktopCapturer, screen, clipboard, nativeImage, Menu } = require('electron')
+const { app, BrowserWindow, shell, globalShortcut, ipcMain, desktopCapturer, screen, clipboard, nativeImage, Menu, dialog } = require('electron')
 const path = require('path')
 const os = require('os')
 const http = require('http')
