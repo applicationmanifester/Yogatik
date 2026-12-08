@@ -1337,6 +1337,7 @@ const CORE_TOOL_SCORES = {
   fs_read: 40, fs_write: 40, fs_edit: 40, fs_patch: 40, fs_list: 40, fs_search: 38, fs_find_files: 38,
   fs_codebase_map: 36,
   terminal_run: 40, proc_start: 30, browser_control: 38, computer_control: 30,
+  video_studio_open: 30,
   spawn_agents: 34, agent_discovery: 34, tool_discovery: 34, memory: 34, doc_search: 34, web_search: 38, web_extract: 38, deep_research: 35, code_execute: 34,
   js_execute: 34, clipboard_access: 28, file_dialog: 28,
   // An image in the turn is the whole reason identify exists; without a floor
@@ -1488,7 +1489,7 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
 
   // Domain score boosts
   if (/youtube\.com|youtu\.be|video|watch|clip/i.test(text)) {
-    scores['youtube'] = 200
+    scores['youtube'] = 280
     scores['web_extract'] = 150
     scores['web_search'] = 100
     scores['summarize'] = 90
@@ -1571,6 +1572,9 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
   }
   if (/\b(librosa|analyze audio|audio analysis|beat timestamps|music tempo|spectral centroid|beat sync)\b/i.test(text)) {
     scores['librosa_analyze'] = 250
+  }
+  if (/\b(blender|3d render|three dimensional|video studio|open (?:the )?(?:render|video))\b/i.test(text)) {
+    scores['video_studio_open'] = Math.max(scores['video_studio_open'] || 0, 260)
   }
   if (/\b(animated short|story short|cartoon short|remotion|vertical video|9:16|youtube short|tiktok|reel|animation|animate|animated video|cartoon|2d animation|physics simulation|motion graphics)\b/i.test(text)) {
     scores['video_render'] = Math.max(scores['video_render'] || 0, 240)
@@ -1879,7 +1883,8 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
       const parts = fnName.split('__')
       const srvName = parts[1] || ''
       const toolSubName = parts.slice(2).join(' ')
-      if (srvName && text.includes(srvName.toLowerCase())) {
+      const readableServerName = srvName.toLowerCase().replace(/[_-]+/g, ' ')
+      if (srvName && (text.includes(srvName.toLowerCase()) || text.includes(readableServerName))) {
         scores[fnName] = Math.max(scores[fnName] || 0, 210)
       }
       if (toolSubName && text.includes(toolSubName.toLowerCase())) {
@@ -2046,7 +2051,7 @@ export const TOOL_CATEGORIES = {
   ],
   web: ['web_search', 'local_search', 'browser_control'],
   code: ['code_execute', 'js_execute', 'code_review_scan'],
-  media: ['image_generate', 'video_render', 'sticker_generate', 'text_to_audio'],
+  media: ['image_generate', 'video_render', 'video_edit', 'video_studio_open', 'sticker_generate', 'text_to_audio'],
   agent: ['spawn_agents', 'crew_orchestrator'],
   social: ['social_search', 'social_post_generator'],
   jobs: ['hireco_jobs'],

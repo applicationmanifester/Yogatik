@@ -27,6 +27,23 @@
   color: var(--text-primary, #f8fafc);
 }
 
+.blender-video-card {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(15, 48, 67, 0.72), rgba(20, 29, 41, 0.92));
+  color: var(--text-primary, #f8fafc);
+}
+
+.blender-video-card h3 { margin: 0 0 7px; font-size: 16px; }
+.blender-video-card p { margin: 0; color: var(--text-secondary, #aebdca); font-size: 12.5px; line-height: 1.55; }
+.blender-video-card .blender-video-requirements { margin-top: 6px; color: var(--text-muted, #94a3b8); font-size: 11.5px; }
+.blender-video-card .blender-video-status { color: #67e8f9; }
+.blender-video-card .blender-video-error { color: var(--danger, #ef6d74); }
+
 .long-video-creator h2, .long-video-creator h3, .long-video-creator p {
   margin: 0;
 }

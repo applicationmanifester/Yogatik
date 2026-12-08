@@ -12,6 +12,13 @@ const statusText = {
   completed: 'Video ready',
 }
 
+const BLENDER_USE_CASES = [
+  { id: 'product_render', label: 'Product turntable', description: 'Build a 3D product shot with a rotating camera.' },
+  { id: 'architectural_flythrough', label: 'Architecture fly-through', description: 'Animate a camera through a building or space.' },
+  { id: 'exploded_explainer', label: 'Exploded-view explainer', description: 'Separate and animate product parts for an explainer.' },
+  { id: 'game_cinematic', label: 'Game asset cinematic', description: 'Create and render a short 3D asset reveal.' },
+]
+
 export default function LongVideoCreator({ desktop, visible }) {
   const [prompt, setPrompt] = useState('')
   const [style, setStyle] = useState('normal')
@@ -22,6 +29,9 @@ export default function LongVideoCreator({ desktop, visible }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [pollError, setPollError] = useState('')
+  const [blenderPending, setBlenderPending] = useState(false)
+  const [blenderStatus, setBlenderStatus] = useState('')
+  const [blenderError, setBlenderError] = useState('')
   const requestVersion = useRef(0)
 
   useEffect(() => {
@@ -80,6 +90,36 @@ export default function LongVideoCreator({ desktop, visible }) {
     runAction(() => desktop.startLongVideo(options))
   }
 
+  async function startBlenderWorkflow(useCase) {
+    if (!prompt.trim() || blenderPending) return
+    const request = [
+      `Create a Blender-native 3D ${useCase.replace(/_/g, ' ')} video with the Rust Blender MCP connector.`,
+      'Use editable Blender geometry, materials, camera staging, lighting, and animation. Render a playable MP4, then open the exact local output path in Video Studio with video_studio_open so I can preview and edit it.',
+      `Brief: ${prompt.trim()}`,
+    ].join('\n\n')
+
+    setBlenderPending(true)
+    setBlenderStatus('')
+    setBlenderError('')
+    try {
+      const bridge = typeof window !== 'undefined' ? window.__YOGATIK_DESKTOP__ : null
+      if (bridge?.sendPromptToMain) {
+        const result = await bridge.sendPromptToMain(request)
+        if (result?.success === false) throw new Error('The main chat window is unavailable.')
+        setBlenderStatus('Sent to Yogatik AI in the main chat. The Rust Blender MCP connector is required for rendering.')
+        return
+      }
+
+      if (!navigator.clipboard?.writeText) throw new Error('This browser cannot send or copy the Blender render request.')
+      await navigator.clipboard.writeText(request)
+      setBlenderStatus('Copied the Blender render request. Paste it into Yogatik AI chat after connecting Rust Blender MCP.')
+    } catch (err) {
+      setBlenderError(err?.message || 'Could not send the Blender render request.')
+    } finally {
+      setBlenderPending(false)
+    }
+  }
+
   return (
     <section className="long-video-creator" aria-label="Create a long video" hidden={!visible}>
       <div className="long-video-content">
@@ -127,6 +167,29 @@ export default function LongVideoCreator({ desktop, visible }) {
             <Play size={15} /> Generate video
           </button>
         </form>
+        <section className="blender-video-card" aria-label="Blender 3D video workflows">
+          <div>
+            <h3>Render a 3D video with Blender</h3>
+            <p>Use real Blender geometry, materials, camera moves, and animation for product turntables, architecture, exploded-view explainers, and game cinematics. The request goes to Yogatik AI chat, then the rendered MP4 opens in Video Studio.</p>
+            <p className="blender-video-requirements">Requires the Rust Blender MCP connector, Blender 4.2 or newer, and its one-time Blender add-on install.</p>
+          </div>
+          <div className="long-video-actions">
+            {BLENDER_USE_CASES.map(useCase => (
+              <button
+                key={useCase.id}
+                type="button"
+                className="studio-header-pill-btn"
+                title={useCase.description}
+                disabled={!prompt.trim() || blenderPending}
+                onClick={() => startBlenderWorkflow(useCase.id)}
+              >
+                <Video size={14} /> {useCase.label}
+              </button>
+            ))}
+          </div>
+          {blenderStatus && <p className="blender-video-status" role="status">{blenderStatus}</p>}
+          {blenderError && <p className="blender-video-error" role="alert">{blenderError}</p>}
+        </section>
         <section className="long-video-job" aria-label="Latest video render">
           <h3>Latest render</h3>
           {job ? (

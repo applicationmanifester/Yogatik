@@ -19,6 +19,26 @@ import LongVideoCreator from './LongVideoCreator'
 
 const SAMPLE_VIDEO_URL = 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4'
 
+function filePathVideoUrl(filePath = '') {
+  const value = String(filePath || '').trim()
+  if (!value) return ''
+  if (/^file:\/\//i.test(value)) return value
+
+  const normalized = value.replace(/\\/g, '/')
+  if (/^[a-z]:\//i.test(normalized)) {
+    const drive = normalized.slice(0, 2)
+    const rest = normalized.slice(2).split('/').map(encodeURIComponent).join('/')
+    return `file:///${drive}${rest.startsWith('/') ? rest : `/${rest}`}`
+  }
+  if (normalized.startsWith('//')) {
+    const [, , host, ...parts] = normalized.split('/')
+    return `file://${host}/${parts.map(encodeURIComponent).join('/')}`
+  }
+
+  const encodedPath = normalized.split('/').map(encodeURIComponent).join('/')
+  return `file://${encodedPath.startsWith('/') ? '' : '/'}${encodedPath}`
+}
+
 const FILTER_PRESETS = [
   { id: 'normal', name: 'Clean / None', values: { brightness: 100, contrast: 100, saturate: 100, sepia: 0, hueRotate: 0, invert: false } },
   { id: 'cinematic', name: 'Cinematic Warm', values: { brightness: 105, contrast: 115, saturate: 110, sepia: 25, hueRotate: 0, invert: false } },
@@ -40,7 +60,7 @@ export function VideoStudioCore({
   const abortControllerRef = useRef(null)
 
   // Media state
-  const [videoSrc, setVideoSrc] = useState(initialVideoUrl || '')
+  const [videoSrc, setVideoSrc] = useState(initialVideoUrl || filePathVideoUrl(initialFilePath))
   const [videoName, setVideoName] = useState(initialVideoName || (initialVideoUrl ? 'Loaded Video' : ''))
   const [localFilePath, setLocalFilePath] = useState(initialFilePath || '')
   const [isSampleLoaded, setIsSampleLoaded] = useState(false)
@@ -125,6 +145,11 @@ export function VideoStudioCore({
       setVideoSrc(initialVideoUrl)
       setVideoName(initialVideoName || 'Project Media Clip')
       setLocalFilePath(initialFilePath || '')
+    } else if (initialFilePath) {
+      setShowCreator(false)
+      setVideoSrc(filePathVideoUrl(initialFilePath))
+      setVideoName(initialVideoName || initialFilePath.split(/[\\/]/).pop() || 'Rendered Video')
+      setLocalFilePath(initialFilePath)
     }
   }, [initialVideoUrl, initialVideoName, initialFilePath])
 
@@ -132,10 +157,10 @@ export function VideoStudioCore({
   useEffect(() => {
     if (!isDesktop || !window.__YOGATIK_DESKTOP__?.onVideoStudioLoadMedia) return
     const unbind = window.__YOGATIK_DESKTOP__.onVideoStudioLoadMedia(({ videoUrl, videoName, filePath }) => {
-      if (videoUrl) {
+      if (videoUrl || filePath) {
         setShowCreator(false)
-        setVideoSrc(videoUrl)
-        setVideoName(videoName || 'Loaded Media')
+        setVideoSrc(videoUrl || filePathVideoUrl(filePath))
+        setVideoName(videoName || filePath?.split(/[\\/]/).pop() || 'Loaded Media')
         setLocalFilePath(filePath || '')
         showToast(`Loaded ${videoName || 'video'}`)
       }

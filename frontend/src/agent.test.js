@@ -10,6 +10,7 @@ vi.mock('./tools/index', () => ({
   getToolSchemas: vi.fn(() => []),
   executeTool: vi.fn(async () => ({ ok: true })),
   prioritizeToolSchemas: vi.fn(schemas => schemas),
+  MAX_TOOLS_PER_REQUEST: 96,
 }))
 vi.mock('./vision/source', () => ({
   describeWithoutModel: vi.fn(async () => ({ via: 'ocr', text: 'INVOICE TOTAL 42.00' })),
