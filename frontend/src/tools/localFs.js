@@ -27,7 +27,7 @@ export function isDesktop() {
 export const DESKTOP_ONLY_TOOLS = new Set([
   'fs_add_folder', 'fs_list', 'fs_read', 'fs_write', 'fs_edit', 'fs_replace_content',
   'fs_multi_replace', 'fs_batch_replace', 'fs_patch', 'code_outline', 'fs_outline', 'fs_smart_read', 'fs_skim',
-  'fs_file_info', 'fs_copy', 'fs_batch_write', 'fs_search', 'fs_find_files', 'fs_codebase_map',
+  'fs_file_info', 'fs_copy', 'fs_batch_write', 'fs_batch_edit', 'fs_search', 'fs_find_files', 'fs_codebase_map',
   'fs_delete', 'fs_mkdir', 'fs_move', 'fs_batch_read', 'fs_file_tree', 'fs_undo', 'fs_git',
   'fs_exists', 'fs_write_append', 'fs_compute_hash', 'fs_lock', 'fs_unlock', 'fs_atomic_write', 'fs_ping',
   'doc_read', 'doc_edit',
@@ -710,16 +710,16 @@ export const fsCopyTool = {
 
 export const fsBatchReadTool = {
   schema: {
-    description: 'Read multiple text files in parallel inside the active workspace in a single round-trip. Desktop app only.',
+    description: 'Read multiple text files (or specific line ranges) in parallel inside the active workspace in a single round-trip. Desktop app only.',
     parameters: {
       type: 'object',
       properties: {
         paths: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Array of relative file paths to read concurrently.',
+          description: 'Array of relative file paths (or { path, start_line, limit, tail, line_numbers } objects) to read concurrently.',
         },
-        max_bytes_per_file: { type: 'number', description: 'Maximum bytes per file (default 250000).' },
+        max_bytes_per_file: { type: 'number', description: 'Maximum bytes per file (default 500000).' },
       },
       required: ['paths'],
     },
@@ -727,10 +727,15 @@ export const fsBatchReadTool = {
   async execute(args = {}, opts = {}) {
     const rawPaths = args.paths || args.files || args.file_paths || args.filepaths || []
     const paths = Array.isArray(rawPaths) ? rawPaths : (typeof rawPaths === 'string' ? [rawPaths] : [])
-    const max_bytes_per_file = Number(args.max_bytes_per_file ?? args.maxBytesPerFile ?? 250000) || 250000
+    const max_bytes_per_file = Number(args.max_bytes_per_file ?? args.maxBytesPerFile ?? 500000) || 500000
     if (!paths.length) return fail('paths array is required and must not be empty')
     return guard(async () => {
       const files = await invoke('fs_batch_read', { paths, maxBytesPerFile: max_bytes_per_file }, opts?.ctx)
+      for (const f of files) {
+        if (f?.success && !f.range && !f.truncated && f.path && f.content != null) {
+          globalFsCache.set(f.path, null, null, { ...f, totalLines: f.total_lines }, cacheScope(opts))
+        }
+      }
       return ok({ tool: 'fs_batch_read', count: files.length, files })
     })
   },
@@ -1609,6 +1614,27 @@ export const fsBatchReplaceTool = {
       return fail('changes array with at least one item is required')
     }
     return guard(async () => {
+      try {
+        const res = await invoke('fs_batch_edit', { changes, dryRun: !!dry_run }, opts?.ctx)
+        if (res && Array.isArray(res.results)) {
+          if (!dry_run) {
+            for (const r of res.results) {
+              if (r?.success && r.path) globalFsCache.invalidate(r.path)
+            }
+          }
+          return ok({
+            tool: 'fs_batch_replace',
+            total_files: res.total_files,
+            files_modified: res.files_modified,
+            total_replacements: res.total_replacements,
+            dry_run: !!dry_run,
+            results: res.results,
+          })
+        }
+      } catch (e) {
+        if (!/Unknown command/i.test(String(e?.message || e))) throw e
+      }
+
       const results = []
       let totalReplaced = 0
 
@@ -1738,6 +1764,33 @@ export const fsBatchWriteTool = {
     const files = Array.isArray(rawFiles) ? rawFiles : []
     if (!files.length) return fail('files array is required and must not be empty')
     return guard(async () => {
+      try {
+        const res = await invoke('fs_batch_write', { files }, opts?.ctx)
+        if (res && Array.isArray(res.written)) {
+          for (const w of res.written) {
+            if (w?.path) {
+              globalFsCache.invalidate(w.path)
+              globalWorkspaceTrie.insert(w.path)
+            }
+          }
+          const failed = Array.isArray(res.failed) ? res.failed : []
+          return {
+            success: failed.length === 0,
+            tool: 'fs_batch_write',
+            count: res.written.length,
+            written: res.written,
+            failed,
+            partial: failed.length > 0 && res.written.length > 0,
+            error: failed.length
+              ? `${failed.length} of ${files.length} file${files.length === 1 ? '' : 's'} could not be written: `
+                + failed.map(f => `${f.path} (${f.error})`).join('; ')
+              : undefined,
+          }
+        }
+      } catch (e) {
+        if (!/Unknown command/i.test(String(e?.message || e))) throw e
+      }
+
       const written = []
       const failed = []
       for (const f of files) {

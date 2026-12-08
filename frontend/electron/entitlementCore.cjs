@@ -75,7 +75,8 @@ const CHANNELS = {
   fs_list: P(CAP.FILES), fs_read: P(CAP.FILES), fs_write: P(CAP.FILES),
   fs_edit: P(CAP.FILES), fs_search: P(CAP.FILES), fs_find_files: P(CAP.FILES),
   fs_delete: P(CAP.FILES), fs_mkdir: P(CAP.FILES), fs_move: P(CAP.FILES),
-  fs_batch_read: P(CAP.FILES), fs_file_tree: P(CAP.FILES), fs_multi_edit: P(CAP.FILES),
+  fs_batch_read: P(CAP.FILES), fs_batch_write: P(CAP.FILES), fs_batch_edit: P(CAP.FILES),
+  fs_file_tree: P(CAP.FILES), fs_multi_edit: P(CAP.FILES),
   fs_stat: P(CAP.FILES), fs_copy: P(CAP.FILES), fs_codebase_map: P(CAP.FILES),
   fs_exists: P(CAP.FILES), fs_write_append: P(CAP.FILES), fs_compute_hash: P(CAP.FILES),
   fs_lock: P(CAP.FILES), fs_unlock: P(CAP.FILES), fs_atomic_write: P(CAP.FILES), fs_ping: P(CAP.FILES),
@@ -273,8 +274,8 @@ const CHANNELS = {
   'diffusion:execute-workflow': P(CAP.AUTOMATION),
   // Long-form multi-scene movie generator
   'movie:long:status': F, 'movie:long:open': F,
-  'movie:long:start': P(CAP.AUTOMATION), 'movie:long:pause': P(CAP.AUTOMATION),
-  'movie:long:resume': P(CAP.AUTOMATION), 'movie:long:source': P(CAP.AUTOMATION),
+  'movie:long:start': FA, 'movie:long:pause': FA,
+  'movie:long:resume': FA, 'movie:long:source': F,
   // Casting: finding devices on the LAN and reading playback state are
   // read-only (same split as comfy:status above); actually driving a
   // device — pushing media to it, transport control, volume — is CONTROL,

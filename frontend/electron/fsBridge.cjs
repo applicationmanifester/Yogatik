@@ -185,7 +185,20 @@ function registerFsBridge() {
     return { path: file, ...res }
   })
 
-  ipcMain.handle('fs_write', async (_e, { ctx, path: rel, content, expectedHash = null, keepEol = true, dryRun = false, backup = false, encoding = null }) => {
+  async function runBounded(items, limit, fn) {
+    const out = new Array(items.length)
+    let next = 0
+    const worker = async () => {
+      while (next < items.length) {
+        const i = next++
+        out[i] = await fn(items[i], i)
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+    return out
+  }
+
+  async function performWrite({ ctx, path: rel, content, expectedHash = null, keepEol = true, dryRun = false, backup = false, encoding = null }) {
     const { absolutePath: file, rootPath } = resolvePathWithRoot(ctx, rel)
     if (isImmutablePath(file, rootPath)) {
       const err = new Error(`Cannot write to ${rel}: Path is in an immutable protected zone.`)
@@ -193,16 +206,12 @@ function registerFsBridge() {
       throw err
     }
 
-    // What is on disk RIGHT NOW, which is not necessarily what the model read.
     let prior = null
     try {
       const buf = await fs.promises.readFile(file)
       prior = { buf, ...decodeBuffer(buf), hash: hashContent(buf) }
     } catch { /* new file */ }
 
-    // Warn-but-proceed on a lost update. Proceeding is only defensible because
-    // the journal below snapshots the CURRENT bytes first, so whatever the
-    // other program wrote is recoverable with fs_undo rather than gone.
     const stale = !!(expectedHash && prior && prior.hash !== expectedHash)
 
     if (encoding === 'base64') {
@@ -229,8 +238,6 @@ function registerFsBridge() {
       }
     }
 
-    // A model emits '\n' whatever it was handed. Writing that into a CRLF file
-    // rewrites every line and turns a one-line change into a whole-file diff.
     let text = String(content ?? '')
     if (keepEol && prior && !prior.binary) {
       const eol = detectEol(prior.text)
@@ -270,7 +277,9 @@ function registerFsBridge() {
         ? 'This file changed on disk after it was read — your write was applied on top. The previous content was journalled; fs_undo restores it.'
         : null,
     }
-  })
+  }
+
+  ipcMain.handle('fs_write', async (_e, args) => performWrite(args))
 
   ipcMain.handle('fs_edit', async (_e, { ctx, path: rel, oldString, newString, replaceAll, expectedHash = null, startLine = 0, start_line = 0, endLine = 0, end_line = 0, dryRun = false, backup = false }) => {
     const { absolutePath: file, rootPath } = resolvePathWithRoot(ctx, rel)
@@ -330,9 +339,14 @@ function registerFsBridge() {
    * intermediate state hit the disk and a watcher, a dev server and git all saw
    * it. Here every edit is applied in memory and the file is written once.
    */
-  ipcMain.handle('fs_multi_edit', async (_e, { ctx, path: rel, edits = [], expectedHash = null }) => {
+  async function performMultiEdit({ ctx, path: rel, edits = [], expectedHash = null, dryRun = false }) {
     if (!Array.isArray(edits) || !edits.length) throw new Error('edits must be a non-empty array')
-    const file = resolvePath(ctx, rel)
+    const { absolutePath: file, rootPath } = resolvePathWithRoot(ctx, rel)
+    if (isImmutablePath(file, rootPath)) {
+      const err = new Error(`Cannot edit ${rel}: Path is in an immutable protected zone.`)
+      err.code = FS_ERRORS.IMMUTABLE_ZONE
+      throw err
+    }
     const buf = await fs.promises.readFile(file)
     const { text, encoding, bom, binary } = decodeBuffer(buf)
     if (binary) throw new Error('Refusing to edit a binary file as text.')
@@ -341,31 +355,45 @@ function registerFsBridge() {
     const eol = detectEol(text)
     const { toLf } = require('./fsCore.cjs')
 
-    let working = toLf(text)
+    const originalLf = toLf(text)
+    let working = originalLf
     const applied = []
     for (let i = 0; i < edits.length; i++) {
-      const { oldString, old_string, newString, new_string, replaceAll, replace_all, startLine, start_line, endLine, end_line } = edits[i] || {}
+      const { oldString, old_string, search, newString, new_string, replace, replaceAll, replace_all, allow_multiple, startLine, start_line, endLine, end_line } = edits[i] || {}
       try {
         const r = applyEdit(
           working,
-          oldString ?? old_string,
-          newString ?? new_string,
-          replaceAll ?? replace_all ?? false,
+          oldString ?? old_string ?? search,
+          newString ?? new_string ?? replace,
+          replaceAll ?? replace_all ?? allow_multiple ?? false,
           { startLine: startLine || start_line || 0, endLine: endLine || end_line || 0 },
         )
         working = r.text
         applied.push({ index: i, replaced: r.replaced })
       } catch (e) {
-        // Nothing has touched the disk yet, so the file is exactly as it was.
         throw new Error(`Edit ${i + 1} of ${edits.length} failed: ${e.message}. No changes were written.`)
       }
     }
 
+    const finalText = applyEol(working, eol)
+    if (dryRun) {
+      return {
+        path: file,
+        dry_run: true,
+        edits: applied,
+        replaced: applied.reduce((n, a) => n + a.replaced, 0),
+        preview: generateDiffPreview(text, finalText, file),
+        ...changedLineCounts(originalLf, working),
+      }
+    }
+
     const journalEntry = snapshot(ctx, 'fs_multi_edit', file)
-    const bytes = encodeText(applyEol(working, eol), { encoding, bom })
+    const bytes = encodeText(finalText, { encoding, bom })
     await writeFileAtomic(file, bytes, { mode: await existingMode(file) })
-    return { path: file, edits: applied, replaced: applied.reduce((n, a) => n + a.replaced, 0), stale, hash: hashContent(bytes), journal_id: journalEntry?.id, ...changedLineCounts(toLf(text), working) }
-  })
+    return { path: file, edits: applied, replaced: applied.reduce((n, a) => n + a.replaced, 0), stale, hash: hashContent(bytes), journal_id: journalEntry?.id, ...changedLineCounts(originalLf, working) }
+  }
+
+  ipcMain.handle('fs_multi_edit', async (_e, args) => performMultiEdit(args))
 
   ipcMain.handle('fs_stat', async (_e, { ctx, path: rel }) => {
     const target = resolvePath(ctx, rel || '.')
@@ -535,30 +563,142 @@ function registerFsBridge() {
   // Both resolve every path through resolvePath(ctx, …), so they are confined to
   // the calling chat's folders exactly like the rest of the bridge.
 
-  ipcMain.handle('fs_batch_read', async (_e, { ctx, paths = [], maxBytesPerFile = 250000 }) => {
+  ipcMain.handle('fs_batch_read', async (_e, { ctx, paths = [], maxBytesPerFile = 500000 }) => {
     if (!Array.isArray(paths)) throw new Error('paths must be an array')
-    // Promise.all over the whole list opened every file at once: a few hundred
-    // paths is an EMFILE on Windows and a stalled main process everywhere else.
-    // A rolling window keeps the descriptor count bounded and is no slower —
-    // the disk was never going to serve 500 reads in parallel anyway.
-    const LIMIT = 16
-    const out = new Array(paths.length)
-    let next = 0
-    const worker = async () => {
-      while (next < paths.length) {
-        const i = next++
-        const rel = paths[i]
-        try {
-          const file = resolvePath(ctx, rel)
-          const res = await readFileSmart(file, { maxBytes: maxBytesPerFile })
-          out[i] = { path: rel, success: true, size: res.bytes, truncated: res.truncated, binary: res.binary, content: res.content, note: res.note || null }
-        } catch (e) {
-          out[i] = { path: rel, success: false, error: e?.message || String(e) }
+    return runBounded(paths, 32, async (entry) => {
+      const isObj = entry && typeof entry === 'object'
+      const rel = isObj ? entry.path : entry
+      try {
+        const file = resolvePath(ctx, rel)
+        const startLine = isObj ? Number(entry.start_line ?? entry.startLine ?? 0) : 0
+        const offset = isObj ? Number(entry.offset ?? (startLine > 0 ? startLine - 1 : 0)) : 0
+        const limit = isObj ? Number(entry.limit ?? 0) : 0
+        const tail = isObj ? Number(entry.tail ?? 0) : 0
+        const lineNumbers = isObj ? Boolean(entry.line_numbers ?? entry.lineNumbers ?? false) : false
+        const res = await readFileSmart(file, {
+          maxBytes: isObj && entry.maxBytes ? Number(entry.maxBytes) : maxBytesPerFile,
+          offset,
+          limit,
+          tail,
+          lineNumbers,
+        })
+        return {
+          path: rel,
+          success: true,
+          size: res.bytes,
+          hash: res.hash || null,
+          total_lines: res.totalLines,
+          range: res.range || null,
+          truncated: res.truncated,
+          binary: res.binary,
+          content: res.content,
+          note: res.note || null,
         }
+      } catch (e) {
+        return { path: rel, success: false, error: e?.message || String(e) }
       }
+    })
+  })
+
+  ipcMain.handle('fs_batch_write', async (_e, { ctx, files = [], keepEol = true, dryRun = false, backup = false }) => {
+    if (!Array.isArray(files)) throw new Error('files must be an array')
+    const results = await runBounded(files, 16, async (f) => {
+      const filePath = f?.path || f?.file || f?.filepath || f?.target_file
+      const content = f?.content ?? f?.text ?? f?.code ?? f?.data ?? ''
+      if (!filePath) return { path: null, success: false, error: 'entry has no path' }
+      try {
+        const r = await performWrite({
+          ctx,
+          path: filePath,
+          content: String(content),
+          expectedHash: f?.expectedHash ?? f?.expected_hash ?? null,
+          keepEol,
+          dryRun,
+          backup,
+          encoding: f?.encoding ?? null,
+        })
+        return {
+          path: filePath,
+          success: true,
+          bytes: r.bytes ?? String(content).length,
+          created: r.created,
+          added_lines: r.added_lines,
+          removed_lines: r.removed_lines,
+          journal_id: r.journal_id,
+          hash: r.hash,
+          dry_run: r.dry_run,
+          preview: r.preview,
+        }
+      } catch (e) {
+        return { path: filePath, success: false, error: e?.message || String(e) }
+      }
+    })
+    const written = results.filter(r => r.success)
+    const failed = results.filter(r => !r.success)
+    return {
+      success: failed.length === 0,
+      count: written.length,
+      written,
+      failed,
+      partial: failed.length > 0 && written.length > 0,
     }
-    await Promise.all(Array.from({ length: Math.min(LIMIT, paths.length) }, worker))
-    return out
+  })
+
+  ipcMain.handle('fs_batch_edit', async (_e, { ctx, changes = [], dryRun = false }) => {
+    if (!Array.isArray(changes) || !changes.length) throw new Error('changes must be a non-empty array')
+    // Group changes targeting the same file so each file is read, edited in
+    // memory, and atomically written once, while distinct files run in parallel.
+    const grouped = new Map()
+    const invalid = []
+    for (const item of changes) {
+      const filePath = item?.path || item?.file
+      if (!filePath) {
+        invalid.push({ path: null, success: false, error: 'path is required' })
+        continue
+      }
+      const list = grouped.get(filePath) || []
+      if (Array.isArray(item.edits) && item.edits.length) {
+        for (const ed of item.edits) list.push(ed)
+      } else {
+        list.push(item)
+      }
+      grouped.set(filePath, list)
+    }
+
+    const fileResults = await runBounded([...grouped.entries()], 16, async ([filePath, edits]) => {
+      try {
+        const r = await performMultiEdit({
+          ctx,
+          path: filePath,
+          edits,
+          expectedHash: edits[0]?.expectedHash ?? edits[0]?.expected_hash ?? null,
+          dryRun,
+        })
+        return {
+          path: filePath,
+          success: true,
+          replaced: r.replaced ?? 1,
+          added_lines: r.added_lines,
+          removed_lines: r.removed_lines,
+          hash: r.hash,
+          journal_id: r.journal_id,
+          dry_run: r.dry_run,
+          preview: r.preview,
+        }
+      } catch (e) {
+        return { path: filePath, success: false, error: e?.message || String(e) }
+      }
+    })
+
+    const results = [...invalid, ...fileResults]
+    const totalReplaced = fileResults.reduce((n, r) => n + (r.success ? (r.replaced || 0) : 0), 0)
+    return {
+      total_files: results.length,
+      files_modified: fileResults.filter(r => r.success).length,
+      total_replacements: totalReplaced,
+      dry_run: !!dryRun,
+      results,
+    }
   })
 
   ipcMain.handle('fs_file_tree', async (_e, { ctx, path: rel = '', maxDepth = 3, includeIgnored = false }) => {
