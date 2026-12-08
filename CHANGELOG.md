@@ -1,3 +1,18 @@
+## [47.0.0] — 2026-12-08: Detached Terminal & Cross-Platform Release
+
+- Open the desktop terminal in its own native window so it no longer reduces chat space.
+- Keep the detached terminal on the active chat's timeline and stream user and agent command output to every Yogatik window.
+- Synchronize web, desktop, standalone browser, Android, and iOS versions at `47.0.0`.
+
+## [46.0.0] — 2026-12-08: Filesystem Reliability & Cross-Platform Release
+
+- Reject stale-hash writes and edits instead of silently overwriting newer file contents.
+- Protect `.git` metadata across file mutations, including copy, move, and recursive directory deletion.
+- Refuse text append to binary files and propagate filesystem errors other than missing-file errors.
+- Honor case-sensitive and surrounding-context options in content search; expose paged listing counts and truncation state.
+- Preserve a requested depth of zero in filename search and only create rollback snapshots after successful writes.
+- Synchronize web, desktop, standalone browser, Android, and iOS version metadata at `46.0.0`.
+
 ## [45.4.0] — 2026-12-08: UI/UX Polish & Folder Popover Fixes
 
 - Fix `.roots-popover` clipping on the left edge when right-side panels are open and keep `.chat-header` on a predictable row.
@@ -1127,11 +1142,3 @@ Phase-1 (★★★, high-impact / low-effort) from the improvement roadmap.
 - Zero new dependencies. `diagnoseError`/`errorLog` reused, not duplicated.
 - KPI targets addressed: "avg UI latency < 120ms" perception (progress feedback),
   "errors per session ≤ 1" visibility. No change to the tool execution path itself.
-## [46.0.0] — 2026-12-08: Filesystem Reliability & Cross-Platform Release
-
-- Reject stale-hash writes and edits instead of silently overwriting newer file contents.
-- Protect `.git` metadata across file mutations, including copy, move, and recursive directory deletion.
-- Refuse text append to binary files and propagate filesystem errors other than missing-file errors.
-- Honor case-sensitive and surrounding-context options in content search; expose paged listing counts and truncation state.
-- Preserve a requested depth of zero in filename search and only create rollback snapshots after successful writes.
-- Synchronize web, desktop, standalone browser, Android, and iOS version metadata at `46.0.0`.
