@@ -1,7 +1,7 @@
 // Yogatik Service Worker — cache-first static shell, network-first API,
 // lazy image hints, and aggressive cache versioning.
 // Bump CACHE_NAME on every release to invalidate old shells.
-const CACHE_NAME = 'yogatik-v8';
+const CACHE_NAME = 'yogatik-v46.0.0';
 const CACHE_PREFIX = 'yogatik-';
 // Shell assets cached on install (immutable hashed chunks handled by fetch handler).
 const STATIC_ASSETS = [
@@ -30,8 +30,8 @@ const STATIC_ASSETS = [
 const API_PREFIX = '/api/';
 
 self.addEventListener('install', (e) => {
-  // Skip waiting immediately so new version activates ASAP.
-  // Cache name bump (v8) already invalidates old shells.
+  // Skip waiting immediately so the release activates ASAP.
+  // The release-specific cache name invalidates any older cached app shell.
   e.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).then(() => self.skipWaiting()));
 });
 
