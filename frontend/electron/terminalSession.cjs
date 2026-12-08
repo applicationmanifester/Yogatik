@@ -44,7 +44,14 @@ function send(channel, payload) {
   // separate native objects, and the webContents is torn down FIRST — so there
   // is a real window during quit where !isDestroyed() is true and reading
   // .webContents throws "Object has been destroyed".
-  safeSend(getWindow?.(), channel, payload)
+  const targets = new Set()
+  try {
+    const { BrowserWindow } = require('electron')
+    for (const win of BrowserWindow?.getAllWindows?.() || []) targets.add(win)
+  } catch { /* Electron is unavailable in pure Node tooling */ }
+  const mainWindow = getWindow?.()
+  if (mainWindow) targets.add(mainWindow)
+  for (const win of targets) safeSend(win, channel, payload)
 }
 
 function sessionFor(chatId) {

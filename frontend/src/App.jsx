@@ -1233,6 +1233,23 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     if (!popup) setShowNodeStudio(true)
   }, [])
 
+  const handleOpenTerminal = useCallback(async () => {
+    if (isDesktop() && window.__YOGATIK_DESKTOP__?.openToolWindow) {
+      try {
+        const result = await window.__YOGATIK_DESKTOP__.openToolWindow('terminal', {
+          conversationId: wsCtxRef.current.conversationId,
+        })
+        if (result?.success && result?.isOpened !== false) {
+          setShowTerminal(false)
+          return
+        }
+      } catch (error) {
+        console.warn('[Yogatik] Terminal pop-out failed; opening the in-app terminal:', error)
+      }
+    }
+    setShowTerminal(true)
+  }, [])
+
   const handleOpenFeatureCenter = useCallback(async () => {
     if (isDesktop() && window.__YOGATIK_DESKTOP__?.openToolWindow) {
       try {
@@ -2544,7 +2561,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       // is open.
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !e.repeat && (e.key === '`' || e.key === '~' || (e.code === 'Backquote' && e.key === '`'))) {
         e.preventDefault()
-        setShowTerminal(v => !v)
+        handleOpenTerminal()
       }
       // Alt+D -> Social Media & Domain Intelligence Hub
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'd' || e.key === 'D')) {
@@ -4855,7 +4872,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
         setInput('')
         break
       case '/terminal':
-        setShowTerminal(true)
+        handleOpenTerminal()
         setInput('')
         break
       case '/export':
@@ -5374,7 +5391,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       { id: 'agents-panel', group: 'View', label: '🤖 Specialized Agents Panel (Researcher, Modeller, Swarms...)', hint: 'Specialist AI', run: () => navigateDashboard('agents') },
       // Desktop-only surfaces. They are listed on the web too and say so when
       // opened, rather than being silently absent depending on the build.
-      { id: 'terminal', group: 'Tools', label: '⌨️ Terminal — watch the assistant, run your own', hint: 'Ctrl+`', run: () => setShowTerminal(true) },
+      { id: 'terminal', group: 'Tools', label: '⌨️ Terminal — watch the assistant, run your own', hint: 'Ctrl+`', run: handleOpenTerminal },
       { id: 'extensions-menu', group: 'Tools', label: '📦 Extensions & Power Tools (Trading, Torrents, Hub, Browser)', run: () => setExtensionsOpen(true) },
       { id: 'indian-stock-trading', group: 'Trading', label: '📈 Zerodha & Indian Stock Trading (NSE/BSE)', hint: 'Live & Paper Trading', run: () => handleOpenTradingTerminal() },
       { id: 'creative-media-studio', group: 'Tools', label: '🎬 Creative Media Studio (Kling, Seedance, Soul, Wan, Flux)', hint: 'AI Video & Image', run: () => handleOpenMediaStudio() },
@@ -6455,9 +6472,9 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               <button
                 className={`icon-btn${showTerminal ? ' active' : ''}`}
                 style={{ position: 'relative' }}
-                onClick={() => setShowTerminal(v => !v)}
-                title="Terminal — watch what the assistant runs, or run your own (Ctrl+`)"
-                aria-label="Toggle terminal"
+                onClick={handleOpenTerminal}
+                title="Open terminal in a separate window (Ctrl+`)"
+                aria-label="Open terminal in a separate window"
                 aria-pressed={showTerminal}
               >
                 <TerminalSquare size={17} />
@@ -6647,7 +6664,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               </div>
             )}
             <ActiveTimerIndicator onShowToast={showToast} />
-            <div className="header-btn-group" style={{ display: 'inline-flex', alignItems: 'center', gap: 2, background: 'var(--bg-secondary, rgba(255,255,255,0.03))', padding: '2px 4px', borderRadius: 8, border: '1px solid var(--border-color, rgba(255,255,255,0.06))' }}>
+            <div className="header-btn-group header-cluster">
               <button
                 className="icon-btn"
                 onClick={() => navigateDashboard('agents')}
@@ -6807,7 +6824,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 )}
               </div>
             </div>
-            <div className="header-btn-group" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+            <div className="header-btn-group header-cluster header-cluster-quiet">
               <button className="icon-btn" onClick={() => setShowPalette(true)} title="Universal Search & Commands (Ctrl+K)" aria-label="Universal Search"><Search size={17} /></button>
               {/* Must not be `onClick={handleExport}`: React would pass the click
                   event as the format argument. */}
@@ -6867,13 +6884,20 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             </div>
           ) : allMessages.length === 0 && !isStreamingHere && !arena ? (
             <div className="welcome">
-              <h1
-                onClick={() => setShowOverviewModal(true)}
-                style={{ display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'center', cursor: 'pointer', userSelect: 'none' }}
-                title="Click for App Overview & Workflow"
-              >
-                <YogatikLogo size={48} /> Yogatik
-              </h1>
+              <div className="welcome-brand">
+                <p className="welcome-kicker">Local-first assistant</p>
+                <h1
+                  className="welcome-title"
+                  onClick={() => setShowOverviewModal(true)}
+                  title="Click for App Overview & Workflow"
+                >
+                  <YogatikLogo size={52} />
+                  <span>Yogatik</span>
+                </h1>
+                <p className="welcome-tagline">
+                  Chat, research, and run tools on this device. History stays in your browser unless you choose to sync.
+                </p>
+              </div>
 
               {localBoot && !localBoot.ready && !localBoot.error ? (
                 <div className="setup-card">
@@ -8751,6 +8775,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             open={showTerminal}
             onClose={() => setShowTerminal(false)}
             conversationId={scopeId}
+            onPopOut={handleOpenTerminal}
             onUpgrade={() => setShowUpgrade(true)}
           />
         </React.Suspense>

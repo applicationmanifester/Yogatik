@@ -103,6 +103,12 @@ contextBridge.exposeInMainWorld('__YOGATIK_DESKTOP__', {
   isDomainHubOpen: () => ipcRenderer.invoke('domain-hub:is-open'),
   openToolWindow: (toolId, params) => ipcRenderer.invoke('tool-window:open', { toolId, params }),
   closeToolWindow: (toolId) => ipcRenderer.invoke('tool-window:close', { toolId }),
+  onToolWindowParams: (toolId, cb) => {
+    if (typeof toolId !== 'string' || !/^[a-z0-9_-]+$/.test(toolId) || typeof cb !== 'function') return () => {}
+    const handler = (_e, params) => { try { cb(params || {}) } catch {} }
+    ipcRenderer.on(`${toolId}:params`, handler)
+    return () => ipcRenderer.removeListener(`${toolId}:params`, handler)
+  },
   sendPromptToMain: (prompt) => ipcRenderer.invoke('desktop:send-prompt-to-main', { prompt }),
   onExecutePromptFromWindow: (cb) => {
     const handler = (_e, data) => { try { cb(data) } catch {} }
@@ -804,6 +810,7 @@ contextBridge.exposeInMainWorld('__YOGATIK_RUST__', {
 contextBridge.exposeInMainWorld('__YOGATIK_MEDIA__', {
   saveGeneratedMedia: (payload) => ipcRenderer.invoke('media:save-generated', payload),
   joinGeneratedVideos: (payload) => ipcRenderer.invoke('media:join-generated-videos', payload),
+  exportMkv: (payload) => ipcRenderer.invoke('media:export-mkv', payload),
   // ── ComfyUI video ──────────────────────────────────────────────────────
   comfyStatus: () => ipcRenderer.invoke('comfy:status'),
   comfySetRoot: (root) => ipcRenderer.invoke('comfy:set-root', { root }),

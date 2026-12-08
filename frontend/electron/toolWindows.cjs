@@ -45,6 +45,12 @@ const TOOL_CONFIGS = {
     defaultSize: { width: 1150, height: 820, minWidth: 850, minHeight: 600 },
     boundsFile: 'domain-hub-window.json',
   },
+  terminal: {
+    title: 'Yogatik Terminal',
+    queryKey: 'terminal',
+    defaultSize: { width: 1100, height: 780, minWidth: 800, minHeight: 550 },
+    boundsFile: 'terminal-window.json',
+  },
 }
 
 function getBoundsFilePath(fileName) {
@@ -108,7 +114,11 @@ function createToolWindow(toolId, params = {}) {
     existing.show()
     existing.focus()
     if (params && Object.keys(params).length > 0) {
-      safeSend(existing, `${toolId}:params`, params)
+      const deliverParams = () => safeSend(existing, `${toolId}:params`, params)
+      try {
+        if (existing.webContents?.isLoading()) existing.webContents.once('did-finish-load', deliverParams)
+        else deliverParams()
+      } catch { deliverParams() }
     }
     return existing
   }

@@ -1101,6 +1101,14 @@ body.ws-resizing { cursor: col-resize; user-select: none; }
   font-size: 12px;
   flex: none;
 }
+.term-drawer.standalone {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 100vh;
+  min-height: 100dvh;
+  border: 0;
+}
 .term-resize {
   position: absolute; top: -3px; left: 0; right: 0; height: 7px;
   cursor: ns-resize; z-index: 2;

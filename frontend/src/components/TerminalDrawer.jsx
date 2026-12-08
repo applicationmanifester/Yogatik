@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   TerminalSquare, X, Square, Trash2, CornerDownLeft, Bot, User, Play,
-  ChevronRight, ChevronDown, Copy, Check, Lock,
+  ChevronRight, ChevronDown, Copy, Check, Lock, ExternalLink,
 } from 'lucide-react'
 import { parseAnsiToSegments } from '../terminal/ansi'
 import { useTerminal } from '../terminal/useTerminal'
@@ -132,7 +132,7 @@ function Block({ block, onStop, onRerun }) {
   )
 }
 
-export default function TerminalDrawer({ open, onClose, conversationId, onUpgrade }) {
+export default function TerminalDrawer({ open, onClose, conversationId, onUpgrade, onPopOut, standalone = false }) {
   const [height, setHeight] = useState(() => {
     const saved = Number(localStorage.getItem('yogatik.terminal.height'))
     return clampTerminalHeight(saved >= MIN_HEIGHT ? saved : DEFAULT_HEIGHT)
@@ -242,7 +242,7 @@ export default function TerminalDrawer({ open, onClose, conversationId, onUpgrad
           <Lock size={22} />
           <p>The terminal is locked</p>
           <span>Shell access is part of Yogatik Pro. Chat and every browser-based tool keep working.</span>
-          <button className="ws-primary-btn" onClick={onUpgrade}>View plans</button>
+          {onUpgrade && <button className="ws-primary-btn" onClick={onUpgrade}>View plans</button>}
         </div>
       )
     }
@@ -263,17 +263,19 @@ export default function TerminalDrawer({ open, onClose, conversationId, onUpgrad
   }
 
   return (
-    <div className="term-drawer" style={{ height }} role="region" aria-label="Terminal">
-      <div
-        className="term-resize"
-        onPointerDown={startResize}
-        role="separator"
-        aria-label="Resize terminal and chat panes"
-        aria-orientation="horizontal"
-        aria-valuemin={MIN_HEIGHT}
-        aria-valuemax={Math.round(maxTerminalHeight())}
-        aria-valuenow={Math.round(height)}
-      />
+    <div className={`term-drawer${standalone ? ' standalone' : ''}`} style={standalone ? undefined : { height }} role="region" aria-label="Terminal">
+      {!standalone && (
+        <div
+          className="term-resize"
+          onPointerDown={startResize}
+          role="separator"
+          aria-label="Resize terminal and chat panes"
+          aria-orientation="horizontal"
+          aria-valuemin={MIN_HEIGHT}
+          aria-valuemax={Math.round(maxTerminalHeight())}
+          aria-valuenow={Math.round(height)}
+        />
+      )}
 
       <div className="term-bar">
         <TerminalSquare size={13} />
@@ -286,6 +288,11 @@ export default function TerminalDrawer({ open, onClose, conversationId, onUpgrad
           {ptyAvailable ? 'interactive' : 'commands'}
         </span>
         <span className="ws-spacer" />
+        {!standalone && onPopOut && (
+          <button className="icon-btn" onClick={onPopOut} title="Open terminal in a separate window" aria-label="Open terminal in a separate window">
+            <ExternalLink size={13} />
+          </button>
+        )}
         <button className="icon-btn" onClick={clear} title="Clear finished blocks" aria-label="Clear terminal"><Trash2 size={13} /></button>
         <button className="icon-btn" onClick={onClose} title="Close (Ctrl+`)" aria-label="Close terminal"><X size={14} /></button>
       </div>

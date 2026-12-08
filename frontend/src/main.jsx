@@ -14,6 +14,7 @@ import { prewarmNeuralVoice } from './live/voice'
 import './styles.css'
 import './styles/plugins-replay-cost.css'
 import './styles/17-starter-cards.css'
+import './styles/18-shell-polish.css'
 import { applyDocumentLocale } from './locale'
 
 // Standalone tool windows do not mount App, so apply the shared persisted theme
@@ -124,6 +125,7 @@ const isTorrent = searchParams.get('torrent_downloader') === '1' || searchParams
 const isDomainHub = searchParams.get('domain_hub') === '1' || searchParams.get('domainhub') === '1' || hashParams.get('domain_hub') === '1' || hashParams.get('domainhub') === '1' || winType === 'domain_hub'
 const isAnimationStudio = searchParams.get('animation_studio') === '1' || hashParams.get('animation_studio') === '1' || winType === 'animation_studio'
 const isNodeWorkflowStudio = searchParams.get('node_workflow_studio') === '1' || hashParams.get('node_workflow_studio') === '1' || winType === 'node_workflow_studio'
+const isTerminal = searchParams.get('terminal') === '1' || hashParams.get('terminal') === '1' || winType === 'terminal'
 
 if (isCompanion) document.documentElement.setAttribute('data-companion', '1')
 if (isVideoStudio) document.documentElement.setAttribute('data-video-studio', '1')
@@ -140,6 +142,7 @@ const TorrentStandaloneView = React.lazy(() => import('./components/TorrentStand
 const DomainHubStandaloneView = React.lazy(() => import('./components/DomainHubStandaloneView'))
 const AnimationStudioStandaloneView = React.lazy(() => import('./animation-studio/AnimationStudioStandaloneView'))
 const NodeWorkflowStudioStandaloneView = React.lazy(() => import('./components/NodeWorkflowStudioStandaloneView'))
+const TerminalStandaloneView = React.lazy(() => import('./components/TerminalStandaloneView'))
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
@@ -169,6 +172,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <AnimationStudioStandaloneView />
           ) : isNodeWorkflowStudio ? (
             <NodeWorkflowStudioStandaloneView />
+          ) : isTerminal ? (
+            <TerminalStandaloneView />
           ) : (
             <App />
           )}
