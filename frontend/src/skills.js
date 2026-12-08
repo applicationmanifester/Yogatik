@@ -229,13 +229,14 @@ Follow this 6-stage pipeline:
 2. SCRIPT (~3.7 words/s, 55-70s): Structure strictly into beats — Hook (1-line absurd fact) -> Setting (year, place) -> Escalation (3-4 building beats) -> Snap (the breaking moment) -> Deadpan double line ("Luckily... / Unluckily...") -> Everyday analogy -> Consequence -> Callback twist. Never narrate what the viewer already sees.
 3. VOICE & TIMING: Generate steady-tone narration and word timestamps (words.json). Every visual reaction must land 0-3 frames before its trigger word.
 4. STYLE, SHOTS & AUDIO:
-   - Choose a fitting video_render creative_style (neon-tubes, ink-press, watercolor, paper-cut, product-launch, or pixel-art) and optionally name a Video ShotCraft shot_recipe such as spotlight-sweep, exploded-view, card-stack, or flying-words. Use varied framing and purposeful camera moves.
+   - Choose a fitting video_render creative_style (neon-tubes, ink-press, watercolor, paper-cut, product-launch, or pixel-art). Set shot_recipe project-wide or per scene when useful: spotlight-sweep, exploded-view, card-stack, or flying-words have native Canvas effects as well as generated-footage direction. Use varied framing and purposeful camera moves.
    - When the user supplies a local music file and asks for beat sync, call librosa_analyze on its path, then align scene cuts and actor keyframes to the returned beat_times_seconds. If librosa is missing, explain the optional Python install from frontend/electron/requirements-librosa.txt.
-   - Use pixel_fx to produce Pixelfx code when a project needs palette-aware pixel-art effects. Use threeui action generate_physics_scene for an interactive React Three Fiber physics demo. Use the Blender MCP connector only when the user asks to work in Blender and that local connector is configured.
+   - Use pixel_fx to produce Pixelfx code when a project needs palette-aware pixel-art effects. Use threeui action generate_physics_scene for an interactive React Three Fiber physics demo. Use the Blender MCP connector only when the user asks for Blender-native 3D or animation and that local connector is configured.
+   - For Blender-native shorts, plan a concise production brief first: subject, visual style, shot intent, 9:16 framing, duration, and frame rate. Route the request through Blender MCP tools in this order: reference/blocking, key poses and motion, camera/lens/composition, lighting and render settings, preview, then final render. Inspect the camera at the start, middle, and end of camera moves with the Rust connector's look tool; refine framing or motion before final quality. Use a low-cost render preview before a long final render, then check duration, frame range, resolution, and visible output. Fetch the product_render MCP prompt for product turntables when available. Open the exact returned local MP4 path with video_studio_open when the user wants Video Studio editing. Use video_render for Yogatik narration, titles, music, and timeline composition when the Blender source is accessible.
 5. PRODUCTION MODE:
    - Desktop/CLI (when workspace & terminal_run are available with Node/Remotion/Python/ffmpeg): Scaffold a 1080x1920 @ 30fps Three.js + Remotion project (story.ts shot/camera/DOF plan, world.ts sky/fog/lighting, toon.ts/cast.ts 2D ink-outlined bean-head billboards on NOINK layer, ink.ts/lensblur.ts/grade.ts post-processing), synthesize Python SFX + ducked score (music +3 dB, SFX -6 dB), render 2K (1440x2560, --scale 1.3333), and run frame QA (black/white/frozen/pop frames & loudness).
    - Browser-native fallback (no local Remotion): Generate scene stills with image_generate or kinetic diagrams with manim_anim, then render a 9:16 vertical MP4 (width: 1080, height: 1920, fps: 30, transition: "fade") with video_render and Kokoro narration.`,
-    tools: ['video_render', 'threeui', 'manim_anim', 'pixel_fx', 'librosa_analyze', 'image_generate', 'tts', 'web_search', 'fs_read', 'fs_write', 'terminal_run'],
+    tools: ['video_render', 'video_studio_open', 'mcp_prompt', 'mcp_search_tools', 'mcp__rust_blender_mcp__*', 'threeui', 'manim_anim', 'pixel_fx', 'librosa_analyze', 'image_generate', 'tts', 'web_search', 'fs_read', 'fs_write', 'terminal_run'],
     starters: [
       'Make a 60s animated short about {{topic}}',
       'Write a beat-by-beat animated short script and shot plan for {{historical_event}}',
@@ -484,7 +485,13 @@ export async function getActiveSkill(conversationId) {
 export function skillDisabledTools(skill, allToolNames = []) {
   if (!skill?.tools?.length) return []
   const allow = new Set(skill.tools)
-  return allToolNames.filter(n => !allow.has(n))
+  // Skills can allow a dynamic family of MCP tools without listing schemas
+  // that only exist after a user's connector is discovered. Only a non-empty
+  // prefix wildcard is supported; exact tool names keep their existing rules.
+  const allowedPrefixes = skill.tools
+    .filter(name => typeof name === 'string' && name.length > 1 && name.endsWith('*'))
+    .map(name => name.slice(0, -1))
+  return allToolNames.filter(name => !allow.has(name) && !allowedPrefixes.some(prefix => name.startsWith(prefix)))
 }
 
 /** Share: one skill → JSON string. */
