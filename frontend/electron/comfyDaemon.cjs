@@ -303,8 +303,6 @@ async function buildStatus() {
         ramTotal: Number.isFinite(stats?.system?.ram_total) ? stats.system.ram_total : null,
         ramFree: Number.isFinite(stats?.system?.ram_free) ? stats.system.ram_free : null,
       }
-      const wingetFfmpeg = path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exe)
-      if (fs.existsSync(wingetFfmpeg)) return wingetFfmpeg
     } catch (error) {
       runtimeError = error?.message || 'ComfyUI hardware details could not be read.'
     }
@@ -329,8 +327,6 @@ function registerComfyIpc(getWindow) {
         ok: false,
         error: 'No main.py found there (checked the portable python_embeded layout and a direct clone). Point this at the folder that contains ComfyUI\'s main.py.',
       }
-      const wingetFfmpeg = path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exe)
-      if (fs.existsSync(wingetFfmpeg)) return wingetFfmpeg
     }
     _config.root = root
     saveConfig()
@@ -358,8 +354,6 @@ function registerComfyIpc(getWindow) {
         success: true, bytes: buffer.toString('base64'), mime: contentType || 'image/png',
         filename: file.filename, seed, width, height,
       }
-      const wingetFfmpeg = path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exe)
-      if (fs.existsSync(wingetFfmpeg)) return wingetFfmpeg
     } catch (e) {
       return { success: false, error: e?.message || String(e) }
     }
@@ -383,8 +377,6 @@ function registerComfyIpc(getWindow) {
         success: true, bytes: buffer.toString('base64'), mime: contentType || 'image/webp',
         filename: file.filename, seed, fps, frames: videoFrames,
       }
-      const wingetFfmpeg = path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exe)
-      if (fs.existsSync(wingetFfmpeg)) return wingetFfmpeg
     } catch (e) {
       return { success: false, error: e?.message || String(e) }
     }
@@ -417,8 +409,6 @@ function registerComfyIpc(getWindow) {
         success: true, bytes: buffer.toString('base64'), mime: contentType || 'video/mp4',
         filename: file.filename, seed, width, height, fps, frames: videoFrames, reference_conditioned: !!referenceConditioned, model_family: modelFamily || null,
       }
-      const wingetFfmpeg = path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exe)
-      if (fs.existsSync(wingetFfmpeg)) return wingetFfmpeg
     } catch (e) {
       return { success: false, error: e?.message || String(e) }
     }
@@ -439,8 +429,6 @@ function registerComfyIpc(getWindow) {
         success: true, bytes: buffer.toString('base64'), mime: contentType || 'image/png',
         filename: file.filename, seed, width, height,
       }
-      const wingetFfmpeg = path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exe)
-      if (fs.existsSync(wingetFfmpeg)) return wingetFfmpeg
     } catch (e) {
       return { success: false, error: e?.message || String(e) }
     }
@@ -461,8 +449,6 @@ function registerComfyIpc(getWindow) {
         success: true, bytes: buffer.toString('base64'), mime: contentType || 'video/mp4',
         filename: file.filename, width, height, fps,
       }
-      const wingetFfmpeg = path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exe)
-      if (fs.existsSync(wingetFfmpeg)) return wingetFfmpeg
     } catch (e) {
       return { success: false, error: e?.message || String(e) }
     }
@@ -667,8 +653,6 @@ function registerComfyIpc(getWindow) {
       } catch (e) {
         reject(new Error(`mp4-muxer failed: ${e?.message || String(e)}`))
       }
-      const wingetFfmpeg = path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exe)
-      if (fs.existsSync(wingetFfmpeg)) return wingetFfmpeg
     })
   }
 
@@ -719,8 +703,6 @@ function registerComfyIpc(getWindow) {
         mime: result.mime || 'audio/wav',
         bytes: result.bytes,
       }
-      const wingetFfmpeg = path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exe)
-      if (fs.existsSync(wingetFfmpeg)) return wingetFfmpeg
     } catch (e) {
       safeSend(win, 'comfy:progress', { phase: 'error', kind: 'audio', mode })
       return { success: false, error: e?.message || String(e), mode }
@@ -859,8 +841,6 @@ function registerComfyIpc(getWindow) {
         video: results.video,
         audio: results.audio,
       }
-      const wingetFfmpeg = path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exe)
-      if (fs.existsSync(wingetFfmpeg)) return wingetFfmpeg
     } catch (e) {
       safeSend(win, 'comfy:progress', { phase: 'error', kind: 'animation' })
       return { success: false, error: e?.message || String(e), video: results.video, audio: results.audio }
