@@ -1,3 +1,9 @@
+## [47.1.0] — 2026-12-08: Live Calls & Creative Studio
+
+- Improve video creation, audio generation, and studio workflow reliability.
+- Improve live orchestration, session state, and audio interaction handling.
+- Synchronize web, desktop, standalone browser, Android, and iOS versions at `47.1.0`.
+
 ## [47.0.0] — 2026-12-08: Detached Terminal & Cross-Platform Release
 
 - Open the desktop terminal in its own native window so it no longer reduces chat space.

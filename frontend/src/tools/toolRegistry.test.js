@@ -40,6 +40,11 @@ describe('spawn_subagent retirement', () => {
     expect(MAX_TOOLS_PER_REQUEST).toBeGreaterThan(0)
     expect(MAX_TOOLS_PER_REQUEST).toBeLessThanOrEqual(128)
   })
+
+  it('registers searchable tool and agent discovery entry points', () => {
+    expect(typeof ALL_TOOLS.tool_discovery?.execute).toBe('function')
+    expect(typeof ALL_TOOLS.agent_discovery?.execute).toBe('function')
+  })
 })
 
 describe('fs_codebase_map registration', () => {

@@ -34,6 +34,7 @@ const ALLOWED_CHANNELS = new Set([
   // Media studio
   'media:save-generated',
   'media:join-generated-videos',
+  'media:export-mkv',
   // Music daemon
   'music:status',
   'music:set-root',

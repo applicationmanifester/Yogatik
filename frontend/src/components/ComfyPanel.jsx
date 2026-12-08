@@ -30,6 +30,7 @@ export function ComfyPanel({ onOpenNodeStudio }) {
   const [installLog, setInstallLog] = useState('')
   const [error, setError] = useState('')
   const [hfQuery, setHfQuery] = useState('animation video diffusion')
+  const [hfTask, setHfTask] = useState('text-to-video')
   const [hfModels, setHfModels] = useState([])
   const [hfBusy, setHfBusy] = useState(false)
 
@@ -101,11 +102,16 @@ export function ComfyPanel({ onOpenNodeStudio }) {
   const searchHuggingFace = async () => {
     setHfBusy(true); setError('')
     try {
-      const params = new URLSearchParams({ search: hfQuery.trim() || 'text-to-video', filter: 'text-to-video', sort: 'downloads', direction: '-1', limit: '12' })
+      const params = new URLSearchParams({ search: hfQuery.trim() || 'video diffusion', sort: 'downloads', direction: '-1', limit: '12' })
+      if (hfTask !== 'all') params.set('filter', hfTask)
       const response = await fetch(`https://huggingface.co/api/models?${params}`)
       if (!response.ok) throw new Error(`Hugging Face search failed (${response.status}).`)
       const rows = await response.json()
-      setHfModels(rows.filter(m => m?.id).map(m => ({ id: m.id, downloads: m.downloads || 0, likes: m.likes || 0, pipeline: m.pipeline_tag || 'video generation', tags: (m.tags || []).filter(t => /diffusers|video|text-to-video|image-to-video/i.test(t)).slice(0, 3) })))
+      setHfModels(rows.filter(m => {
+        if (!m?.id) return false
+        const tags = Array.isArray(m.tags) ? m.tags : []
+        return /video|text-to-video|image-to-video/i.test(m.pipeline_tag || '') || tags.some(tag => /video|text-to-video|image-to-video/i.test(tag))
+      }).map(m => ({ id: m.id, downloads: m.downloads || 0, likes: m.likes || 0, pipeline: m.pipeline_tag || 'video model', tags: (m.tags || []).filter(t => /diffusers|video|text-to-video|image-to-video/i.test(t)).slice(0, 3) })))
     } catch (e) { setError(e?.message || 'Could not search Hugging Face.') }
     finally { setHfBusy(false) }
   }
@@ -299,10 +305,16 @@ export function ComfyPanel({ onOpenNodeStudio }) {
         <summary className="local-note" style={{ cursor: 'pointer', fontWeight: 600 }}>Search Hugging Face video models</summary>
         <p className="local-note">Discover public video models by popularity. Check model cards and licenses before downloading; generation support depends on the runtime and GPU.</p>
         <div style={{ display: 'flex', gap: 6 }}>
+          <select value={hfTask} onChange={e => setHfTask(e.target.value)} aria-label="Hugging Face video task" style={{ padding: '4px 6px', fontSize: 11.5, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}>
+            <option value="text-to-video">Text to video</option>
+            <option value="image-to-video">Image to video</option>
+            <option value="all">All video tasks</option>
+          </select>
           <input value={hfQuery} onChange={e => setHfQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') searchHuggingFace() }} placeholder="Search video models" style={{ flex: 1, minWidth: 0, padding: '4px 8px', fontSize: 11.5, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-input)', color: 'var(--text-primary)' }} />
           <button className="small-btn" onClick={searchHuggingFace} disabled={hfBusy}>{hfBusy ? <Loader2 size={11} className="spin" /> : <RefreshCw size={11} />} Search</button>
         </div>
-        {hfModels.map(m => <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 6, fontSize: 11 }}><span><a href={`https://huggingface.co/${encodeURIComponent(m.id)}`} target="_blank" rel="noreferrer">{m.id}</a><span style={{ opacity: .7 }}> · {m.pipeline} · {m.downloads.toLocaleString()} downloads</span></span>{hasDiff && <button className="small-btn" onClick={() => handleDownloadModel(m.id)} disabled={!!downloadingRepo}>Download</button>}</div>)}
+        {hfModels.map(m => <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 6, fontSize: 11 }}><span><a href={`https://huggingface.co/${m.id.split('/').map(encodeURIComponent).join('/')}`} target="_blank" rel="noreferrer">{m.id}</a><span style={{ opacity: .7 }}> · {m.pipeline} · {m.downloads.toLocaleString()} downloads</span></span>{hasDiff && <button className="small-btn" onClick={() => handleDownloadModel(m.id)} disabled={!d?.running || !!downloadingRepo} title={d?.running ? 'Download to the managed model folder' : 'Install and start the local diffusion runtime first'}>{d?.running ? 'Download' : 'Start engine to download'}</button>}</div>)}
+        {hfModels.length === 0 && <p className="local-note">Search for video models to see matching Hugging Face repositories.</p>}
       </details>
 
       {hasComfy && (

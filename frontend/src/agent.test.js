@@ -25,7 +25,7 @@ vi.mock('./mcp', () => ({
 }))
 
 const { streamChat } = await import('./llm')
-const { getToolSchemas, executeTool } = await import('./tools/index')
+const { getToolSchemas, executeTool, prioritizeToolSchemas } = await import('./tools/index')
 const { describeWithoutModel } = await import('./vision/source')
 const { getMcpServers, setMcpServers, refreshMcpTools } = await import('./mcp')
 const { runAgent, hasUnexecutedToolIntent } = await import('./agent')
@@ -49,6 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   getToolSchemas.mockReturnValue([])
   executeTool.mockResolvedValue({ ok: true })
+  prioritizeToolSchemas.mockImplementation(schemas => schemas)
   getMcpServers.mockResolvedValue([])
   setMcpServers.mockResolvedValue(undefined)
   refreshMcpTools.mockResolvedValue([])
@@ -574,6 +575,41 @@ describe('prompted tool calling (models without native tools)', () => {
     const onDone = vi.fn()
     await runAgent({ ...base, initialToolMode: 'prompted', onDone })
     expect(onDone.mock.calls[0][0].content).toBe('Paris is the capital.')
+  })
+
+  it('adds a discovered tool schema to the next native model round', async () => {
+    const discovery = { type: 'function', function: { name: 'tool_discovery', description: 'Find tools.', parameters: { type: 'object', properties: { request: { type: 'string' } }, required: ['request'] } } }
+    const hidden = { type: 'function', function: { name: 'special_tool', description: 'Do a specialized task.', parameters: { type: 'object', properties: { value: { type: 'string' } } } } }
+    getToolSchemas.mockReturnValue([discovery, hidden])
+    prioritizeToolSchemas.mockReturnValue([discovery])
+    executeTool.mockResolvedValue({ success: true, discoveredToolNames: ['special_tool'] })
+    scriptRounds([
+      { toolCalls: [{ name: 'tool_discovery', parsedArgs: { request: 'specialized task' } }] },
+      { tokens: ['done'] },
+    ])
+
+    await runAgent({ ...base })
+
+    expect(streamChat.mock.calls[0][0].tools.map(tool => tool.function.name)).toEqual(['tool_discovery'])
+    expect(streamChat.mock.calls[1][0].tools.map(tool => tool.function.name)).toContain('special_tool')
+    const discoveryCall = executeTool.mock.calls.find(([name]) => name === 'tool_discovery')
+    expect(discoveryCall[2].ctx.availableToolSchemas).toContain(hidden)
+  })
+
+  it('adds discovered tool descriptions to later prompted model rounds', async () => {
+    const discovery = { type: 'function', function: { name: 'tool_discovery', description: 'Find tools.', parameters: { type: 'object', properties: { request: { type: 'string' } }, required: ['request'] } }
+    const hidden = { type: 'function', function: { name: 'special_tool', description: 'Do a specialized task.', parameters: { type: 'object', properties: { value: { type: 'string' } } } }
+    getToolSchemas.mockReturnValue([discovery, hidden])
+    prioritizeToolSchemas.mockReturnValue([discovery])
+    executeTool.mockResolvedValue({ success: true, discoveredToolNames: ['special_tool'] })
+    scriptRounds([
+      { tokens: ['```json\n{"tool_calls":[{"name":"tool_discovery","arguments":{"request":"specialized task"}}]}\n```'] },
+      { tokens: ['done'] },
+    ])
+
+    await runAgent({ ...base, initialToolMode: 'prompted' })
+
+    expect(streamChat.mock.calls[1][0].messages[0].content).toContain('special_tool(value?: string)')
   })
 })
 

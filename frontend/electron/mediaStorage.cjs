@@ -4,6 +4,7 @@ const fs = require('fs')
 const path = require('path')
 const os = require('os')
 const { spawn } = require('child_process')
+const { randomUUID } = require('node:crypto')
 
 const MIME_EXT = {
   'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif',
@@ -130,6 +131,65 @@ function runFfmpeg(executable, args, timeoutMs = 60 * 60 * 1000) {
   })
 }
 
+async function exportMatroska({ bytes, inputMime, defaultName }, { dialog, BrowserWindow, event }) {
+  if (!(Buffer.isBuffer(bytes) || bytes instanceof Uint8Array || bytes instanceof ArrayBuffer)) {
+    throw new TypeError('Rendered video bytes are required')
+  }
+  const input = bytes instanceof ArrayBuffer ? Buffer.from(bytes) : Buffer.from(bytes)
+  if (!input.length) throw new TypeError('Rendered video is empty')
+  const mime = String(inputMime || '').split(';')[0].toLowerCase()
+  const inputExt = mime === 'video/mp4' ? '.mp4' : mime === 'video/webm' ? '.webm' : ''
+  if (!inputExt) throw new TypeError('MKV export accepts an MP4 or WebM render from Video Studio')
+  if (!dialog?.showSaveDialog) throw new Error('The native save dialog is unavailable.')
+
+  const owner = BrowserWindow?.fromWebContents?.(event?.sender)
+  const options = {
+    title: 'Export video as Matroska',
+    defaultPath: safeFilename(defaultName || `yogatik-video-${Date.now()}.mkv`, 'video/x-matroska'),
+    filters: [{ name: 'Matroska video', extensions: ['mkv'] }],
+  }
+  const selection = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options)
+  if (selection.canceled || !selection.filePath) return { success: false, canceled: true }
+
+  let outputPath = selection.filePath
+  if (path.extname(outputPath).toLowerCase() !== '.mkv') outputPath += '.mkv'
+  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'yogatik-video-export-'))
+  const inputPath = path.join(tempDir, `render${inputExt}`)
+  const outputDir = path.dirname(outputPath)
+  const stagingPath = path.join(outputDir, `.${path.basename(outputPath, '.mkv')}.yogatik-${randomUUID()}.mkv`)
+  const backupPath = `${outputPath}.yogatik-${randomUUID()}.bak`
+  let movedExisting = false
+  try {
+    await fs.promises.writeFile(inputPath, input)
+    const ffmpeg = await resolveFfmpeg()
+    await runFfmpeg(ffmpeg, [
+      '-hide_banner', '-loglevel', 'error', '-y', '-i', inputPath,
+      '-map', '0:v:0', '-map', '0:a?',
+      '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-b:a', '192k', '-f', 'matroska', stagingPath,
+    ])
+    const stat = await fs.promises.stat(stagingPath)
+    if (!stat.isFile() || stat.size === 0) throw new Error('FFmpeg created an empty MKV file.')
+    try {
+      await fs.promises.rename(outputPath, backupPath)
+      movedExisting = true
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error
+    }
+    await fs.promises.rename(stagingPath, outputPath)
+    if (movedExisting) await fs.promises.rm(backupPath, { force: true })
+    return { success: true, path: outputPath, bytes: stat.size, mime: 'video/x-matroska' }
+  } catch (error) {
+    if (movedExisting) {
+      await fs.promises.rename(backupPath, outputPath).catch(() => {})
+    }
+    throw new Error(`Could not create the MKV file: ${error.message}`)
+  } finally {
+    await fs.promises.rm(stagingPath, { force: true }).catch(() => {})
+    await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 async function joinGeneratedVideos({ parts, filename } = {}) {
   if (!Array.isArray(parts) || parts.length < 2) throw new TypeError('At least two rendered parts are required')
   const roots = getRoots()
@@ -218,9 +278,13 @@ function partHasAudio(part) {
   return Boolean(part?.has_audio ?? part?.narrated ?? part?.audio_generated)
 }
 
-function registerMediaStorageIpc({ ipcMain }) {
+function registerMediaStorageIpc({ ipcMain, dialog, BrowserWindow }) {
   ipcMain.handle('media:save-generated', async (_event, payload = {}) => writeMedia(payload))
   ipcMain.handle('media:join-generated-videos', async (_event, payload = {}) => joinGeneratedVideos(payload))
+  ipcMain.handle('media:export-mkv', async (event, payload = {}) => {
+    try { return await exportMatroska(payload, { dialog, BrowserWindow, event }) }
+    catch (error) { return { success: false, error: error?.message || String(error) } }
+  })
 }
 
-module.exports = { registerMediaStorageIpc, writeMedia, joinGeneratedVideos, safeFilename }
+module.exports = { registerMediaStorageIpc, writeMedia, joinGeneratedVideos, safeFilename, exportMatroska }

@@ -113,9 +113,12 @@ const stdioBridge = () =>
 let _id = 0
 
 /** One JSON-RPC round-trip over HTTP with timeout guard. */
-async function httpRpc(url, method, params, { headers = {}, sessionId, timeoutMs = 25000 } = {}) {
+async function httpRpc(url, method, params, { headers = {}, sessionId, timeoutMs = 25000, signal: externalSignal } = {}) {
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
+  const abortFromCaller = () => controller.abort(externalSignal?.reason)
+  if (externalSignal?.aborted) abortFromCaller()
+  else externalSignal?.addEventListener('abort', abortFromCaller, { once: true })
 
   try {
     const resp = await fetch(url, {
@@ -137,6 +140,7 @@ async function httpRpc(url, method, params, { headers = {}, sessionId, timeoutMs
     return { result: body?.result, sessionId: newSession }
   } finally {
     clearTimeout(timeoutId)
+    externalSignal?.removeEventListener('abort', abortFromCaller)
   }
 }
 
@@ -324,14 +328,15 @@ export function getMcpSchemas() {
 export function isMcpTool(name) { return typeof name === 'string' && name.startsWith('mcp__') }
 
 /** Invoke a discovered MCP tool by its namespaced name with multi-part normalization & session retry. */
-export async function callMcpTool(name, args, _retried = false) {
+export async function callMcpTool(name, args, _retried = false, signal) {
+  if (signal?.aborted) return { success: false, error: 'Stopped', aborted: true }
   const entry = _tools.get(name)
   if (!entry) return { success: false, error: `Unknown MCP tool: ${name}` }
   const server = _servers.get(entry.serverId)
   if (!server) return { success: false, error: `Server ${entry.serverId} not connected` }
 
   try {
-    const { result } = await transportRpc(server, 'tools/call', { name: entry.tool.name, arguments: args || {} })
+    const { result } = await transportRpc(server, 'tools/call', { name: entry.tool.name, arguments: args || {} }, { signal })
     const normalized = normalizeMcpCallResult(result)
 
     return {
@@ -346,7 +351,7 @@ export async function callMcpTool(name, args, _retried = false) {
     }
   } catch (e) {
     if (!_retried && isSessionError(e.message) && await reconnectServer(entry.serverId)) {
-      return callMcpTool(name, args, true)
+      return callMcpTool(name, args, true, signal)
     }
     return { success: false, tool: name, error: e.message }
   }

@@ -1,14 +1,11 @@
 /**
- * 38-Model Generation Catalog & Payload Mappers
- * Adapted from wide-trace/open-higgsfield for Yogatik.
- *
- * Covers Kling 3, ByteDance Seedance 2.0 & 2.5, Wan 2.6/2.7/3, Soul 2/Cinema,
- * Flux, Ideogram, LTX, and more.
+ * Model metadata and Fal payload mappers for Yogatik's Creative Media Studio.
+ * The visible catalog is filtered to endpoints with verified request schemas.
  */
 
 export const STUDIO_CATEGORIES = ['all', 'video', 'image']
 
-export const STUDIO_MODELS = [
+const STUDIO_CANDIDATES = [
   // ── Video Models ──────────────────────────────────────────────────────────
   {
     id: 'kling-3-turbo',
@@ -318,6 +315,72 @@ export const STUDIO_MODELS = [
   },
 ]
 
+// Keep the picker limited to Fal endpoints that Yogatik has an explicit
+// payload mapping for. The upstream 38-model list mixed product names with
+// non-Fal route names, so most entries could never return a generated asset.
+const VERIFIED_FAL_ENDPOINTS = {
+  'kling-3-pro': {
+    platformPath: 'fal-ai/kling-video/v3/pro/text-to-video',
+    imageToVideoPath: 'fal-ai/kling-video/v3/pro/image-to-video',
+    imageInputField: 'start_image_url',
+    aspectRatios: ['16:9', '9:16', '1:1'],
+    durations: ['5s', '10s', '15s'],
+    resolutions: [],
+    supportsMotion: false,
+    supportsStartFrame: true,
+    acceptsAspectRatio: true,
+    acceptsResolution: false,
+  },
+  'kling-3-std': {
+    platformPath: 'fal-ai/kling-video/v3/standard/text-to-video',
+    imageToVideoPath: 'fal-ai/kling-video/v3/standard/image-to-video',
+    imageInputField: 'start_image_url',
+    aspectRatios: ['16:9', '9:16', '1:1'],
+    durations: ['5s', '10s', '15s'],
+    resolutions: [],
+    supportsMotion: false,
+    supportsStartFrame: true,
+    acceptsAspectRatio: true,
+    acceptsResolution: false,
+  },
+  'seedance-2.5': {
+    platformPath: 'bytedance/seedance-2.5/us/text-to-video',
+    imageToVideoPath: 'bytedance/seedance-2.5/us/image-to-video',
+    imageInputField: 'image_url',
+    aspectRatios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
+    durations: ['5s', '10s', '15s', '30s'],
+    resolutions: ['480p', '720p', '1080p', '4k'],
+    supportsMotion: false,
+    supportsStartFrame: true,
+    acceptsAspectRatio: true,
+    acceptsResolution: true,
+  },
+  'wan-2.7': {
+    platformPath: 'fal-ai/wan/v2.7/text-to-video',
+    aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'],
+    durations: ['5s', '10s', '15s'],
+    resolutions: ['720p', '1080p'],
+    supportsMotion: false,
+    supportsStartFrame: false,
+    acceptsAspectRatio: true,
+    acceptsResolution: true,
+  },
+  'flux-1.1-pro': {
+    platformPath: 'fal-ai/flux-pro/v1.1',
+    aspectRatios: [],
+    durations: [],
+    resolutions: [],
+    supportsMotion: false,
+    supportsStartFrame: false,
+    acceptsAspectRatio: false,
+    acceptsResolution: false,
+  },
+}
+
+export const STUDIO_MODELS = STUDIO_CANDIDATES
+  .filter(model => Object.hasOwn(VERIFIED_FAL_ENDPOINTS, model.id))
+  .map(model => ({ ...model, ...VERIFIED_FAL_ENDPOINTS[model.id] }))
+
 export function getStudioModel(id) {
   return STUDIO_MODELS.find(m => m.id === id) || STUDIO_MODELS[0]
 }
@@ -333,21 +396,21 @@ export function toPlatformPayload(modelId, prompt, settings = {}, options = {}) 
     prompt: prompt.trim(),
   }
 
-  if (settings.aspectRatio) {
+  if (model.acceptsAspectRatio && settings.aspectRatio && !options.startFrameUrl) {
     payload.aspect_ratio = settings.aspectRatio
   }
-  if (settings.resolution) {
+  if (model.acceptsResolution && settings.resolution) {
     payload.resolution = settings.resolution
   }
   if (isVideo && settings.duration) {
     payload.duration = settings.duration.replace('s', '')
   }
-  if (isVideo && settings.motion !== undefined) {
-    payload.motion_bucket = Number(settings.motion) || 5
-  }
+  if (isVideo) payload.generate_audio = false
   if (options.startFrameUrl) {
-    payload.image_url = options.startFrameUrl
-    payload.start_frame = options.startFrameUrl
+    if (!model.imageToVideoPath || !model.imageInputField) {
+      throw new Error(`${model.name} does not support a reference image in Yogatik.`)
+    }
+    payload[model.imageInputField] = options.startFrameUrl
   }
   if (options.endFrameUrl) {
     payload.end_frame = options.endFrameUrl
@@ -357,7 +420,7 @@ export function toPlatformPayload(modelId, prompt, settings = {}, options = {}) 
   }
 
   return {
-    path: model.platformPath,
+    path: options.startFrameUrl ? model.imageToVideoPath : model.platformPath,
     body: payload,
   }
 }

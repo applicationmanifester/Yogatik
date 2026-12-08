@@ -253,6 +253,7 @@ const CHANNELS = {
   // configured media folder is a local convenience and must remain available.
   'media:save-generated': F,
   'media:join-generated-videos': F,
+  'media:export-mkv': F,
   // Local model discovery & management & inference (free)
   'ollama:status': F, 'ollama:start': F, 'ollama:list': F, 'ollama:pull': F, 'ollama:cancel': F,
   'ollama:chat-stream': F, 'ollama:chat-abort': F,

@@ -27,6 +27,15 @@ async function request(path, opts = {}) {
   return res.text();
 }
 
+async function requestBlob(path) {
+  const headers = {}
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('yogatik_token') : null
+  if (token) headers.Authorization = `Bearer ${token}`
+  const res = await fetch(`${API_BASE}${path}`, { headers, credentials: 'include' })
+  if (!res.ok) throw new Error((await res.text().catch(() => '')) || `Request failed: ${res.status}`)
+  return res.blob()
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // VOICE / TTS (P0-3, P0-5)
 // ═════════════════════════════════════════════════════════════════
@@ -170,6 +179,12 @@ export const audioStudioAPI = {
   generateAudio: (body) => request('/v1/audio/generate', { method: 'POST', body: JSON.stringify(body) }),
   getStatus: (jobId) => request(`/v1/audio/status/${jobId}`),
   getOutput: (filename) => `${API_BASE}/v1/audio/output/${filename}`,
+  downloadOutput: (outputUrl) => {
+    if (typeof outputUrl !== 'string' || !/^\/v1\/audio\/output\/[A-Za-z0-9._-]+$/.test(outputUrl)) {
+      throw new Error('Invalid audio output path.')
+    }
+    return requestBlob(outputUrl)
+  },
 };
 
 // ║──── KEYFRAME / VIDEO EXTEND (P0-7)

@@ -49,6 +49,9 @@ export const TOOL_RISK = {
 /** Unknown tools are 'read': this layer must not silently gate the other 80
  *  tools (weather, calculator, …) that never touch the user's machine. */
 export function riskOf(tool) {
+  // Arbitrary MCP tools can mutate external accounts or data. Until the user
+  // saves an allow rule, treat them like writes instead of silently allowing.
+  if (String(tool || '').startsWith('mcp__')) return 'write'
   return TOOL_RISK[tool] || 'read'
 }
 

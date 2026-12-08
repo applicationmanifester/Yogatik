@@ -111,7 +111,11 @@ export function wrapExecuteWithObservability(execute, toolName) {
     try {
       const result = await execute.call(this, args, ctx);
       const duration = performance.now() - start;
-      metric.recordSuccess(duration);
+      if (result?.success === false || (result?.error && result?.success !== true)) {
+        metric.recordFailure(result.error || `${toolName} returned success:false`, duration);
+      } else {
+        metric.recordSuccess(duration);
+      }
       return result;
     } catch (err) {
       const duration = performance.now() - start;

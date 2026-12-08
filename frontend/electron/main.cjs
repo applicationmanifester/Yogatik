@@ -619,7 +619,7 @@ if (!gotLock) {
     entitlement.load(app.getPath('userData'))
     entitlement.installGate(ipcMain)
     entitlement.registerEntitlementIpc(ipcMain, { shell })
-    registerMediaStorageIpc({ ipcMain })
+    registerMediaStorageIpc({ ipcMain, dialog, BrowserWindow })
 
     registerDeepLink({ getWindow })
 

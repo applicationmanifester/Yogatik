@@ -4,7 +4,7 @@
  * Wires backend API routes → Zustand stores → React UI.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   useVoiceStore,
   useRAGStore,
@@ -25,9 +25,12 @@ import {
   useBrowserAgentStore,
   useAgentTemplateStore,
 } from '../stores';
+import { audioStudioAPI } from '../apiClient';
+import { textToAudioTool } from '../tools/textToAudio';
+import { encodeAudioBlobToMp3 } from '../audio/encodeToMp3';
 
 const FEATURES = [
-  { id: 'voice', label: 'Voice & Audio Studio', icon: '🎙️', desc: 'TTS, voice cloning, SFX, background audio' },
+  { id: 'voice', label: 'Voice & Audio Studio', icon: '🎙️', desc: 'Text-to-speech with available voices' },
   { id: 'rag', label: 'RAG / Knowledge Base', icon: '📚', desc: 'Document indexing & semantic search' },
   { id: 'workflow', label: 'Node Workflow Studio', icon: '🔗', desc: 'Visual node-graph automation' },
   { id: 'automation', label: 'OS Automation', icon: '🤖', desc: 'Macros, cron, browser agent' },
@@ -36,9 +39,9 @@ const FEATURES = [
   { id: 'models', label: 'Model Marketplace', icon: '📦', desc: 'LLM, diffusion, TTS model catalog' },
   { id: 'code', label: 'Code Intelligence', icon: '💻', desc: 'Completions, refactor, symbols' },
   { id: 'agenticCode', label: 'Agentic Coding', icon: '🧑‍💻', desc: 'Autonomous pair programmer' },
-  { id: 'lipsync', label: 'Lip-Sync Avatars', icon: '🗣️', desc: 'Talking-head video generation' },
-  { id: 'audioStudio', label: 'Audio Studio', icon: '🎵', desc: 'SFX, ambient, music generation' },
-  { id: 'keyframe', label: 'Keyframe / Video Extend', icon: '⏯️', desc: 'Extend video beyond original length' },
+  { id: 'lipsync', label: 'Lip-Sync Avatars', icon: '🗣️', desc: 'Audio/video mux; lip animation model not connected' },
+  { id: 'audioStudio', label: 'Audio Studio', icon: '🎵', desc: 'MP3/WAV narration, music and ambience' },
+  { id: 'keyframe', label: 'Keyframe / Video Extend', icon: '⏯️', desc: 'Video extension needs a compatible model service' },
   { id: 'sync', label: 'Cloud Sync', icon: '☁️', desc: 'Encrypted cross-device sync' },
   { id: 'enterprise', label: 'Enterprise Security', icon: '🔐', desc: 'Audit logs, RBAC, SSO' },
   { id: 'templates', label: 'Project Templates', icon: '🏗️', desc: 'One-click project scaffolding' },
@@ -59,9 +62,6 @@ export default function FeatureCenter() {
   const model = useModelStore();
   const code = useCodeStore();
   const agenticCode = useAgenticCodeStore();
-  const lipsync = useLipsyncStore();
-  const audioStudio = useAudioStudioStore();
-  const keyframe = useKeyframeStore();
   const sync = useSyncStore();
   const enterprise = useEnterpriseStore();
   const template = useTemplateStore();
@@ -91,7 +91,7 @@ export default function FeatureCenter() {
       <header style={styles.header}>
         <h1 style={styles.title}>Yogatik Feature Center</h1>
         <p style={styles.subtitle}>
-          All P0–P4 features integrated — backend API routes + Zustand stores + React UI
+          A unified hub for Yogatik features. Some media tools need a configured local model or provider.
         </p>
       </header>
 
@@ -170,7 +170,7 @@ function VoiceDetail() {
   return (
     <div style={styles.detail}>
       <h2 style={styles.detailH2}>🎙️ Voice & Audio Studio</h2>
-      <p style={styles.detailP}>Text-to-speech, voice cloning, SFX generation</p>
+      <p style={styles.detailP}>Text-to-speech with the available local and cloud voices.</p>
       <textarea
         style={styles.textarea}
         value={text}
@@ -576,10 +576,7 @@ function LipsyncDetail() {
     <div style={styles.detail}>
       <h2 style={styles.detailH2}>🗣️ Lip-Sync Avatars</h2>
       <p style={styles.detailP}>
-        Sync audio to avatar mouth movements (Wav2Lip / SadTalker)
-      </p>
-      <p style={styles.detailP}>
-        Select video + audio files in the Video Studio to generate lip-synced output.
+        The current backend can replace a video’s audio track. True mouth animation needs Wav2Lip, SadTalker, or a connected cloud provider and is not configured.
       </p>
       <ul style={styles.list}>
         {store.jobs.map((j) => (
@@ -592,38 +589,152 @@ function LipsyncDetail() {
 
 function AudioStudioDetail() {
   const store = useAudioStudioStore();
-  const [prompt, setPrompt] = useState('Ambient forest sounds');
+  const [mode, setMode] = useState('music');
+  const [audioType, setAudioType] = useState('music');
+  const [prompt, setPrompt] = useState('Warm cinematic ambient soundtrack with soft strings and a gentle pulse');
+  const [duration, setDuration] = useState(20);
+  const [format, setFormat] = useState('mp3');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [audioUrl, setAudioUrl] = useState('');
+  const [filename, setFilename] = useState('');
+  const [musicReady, setMusicReady] = useState(null);
+  const [musicChecking, setMusicChecking] = useState(false);
+
+  const refreshMusicStatus = useCallback(async () => {
+    const bridge = typeof window !== 'undefined' ? window.__YOGATIK_MEDIA__ : null;
+    if (!bridge?.musicStatus) {
+      setMusicReady(false);
+      return;
+    }
+    setMusicChecking(true);
+    try {
+      const status = await bridge.musicStatus();
+      setMusicReady(!!status?.running);
+    } catch {
+      setMusicReady(false);
+    } finally {
+      setMusicChecking(false);
+    }
+  }, []);
+
+  useEffect(() => { refreshMusicStatus(); }, [refreshMusicStatus]);
+
+  useEffect(() => () => {
+    if (audioUrl.startsWith('blob:')) URL.revokeObjectURL(audioUrl);
+  }, [audioUrl]);
 
   const handleGenerate = async () => {
-    await store.generateAudio({ prompt, type: 'ambient', duration: 10 });
+    if (!prompt.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    setAudioUrl('');
+    setFilename('');
+    try {
+      if (mode === 'voice') {
+        const result = await textToAudioTool.execute({ text: prompt, output_format: format, engine: 'auto' });
+        if (!result?.success || !result.audio_url) throw new Error(result?.error || 'Narration did not produce an audio file.');
+        setAudioUrl(result.audio_url);
+        setFilename(result.filename || `yogatik-narration.${format}`);
+      } else {
+        let blob;
+        const mediaBridge = typeof window !== 'undefined' ? window.__YOGATIK_MEDIA__ : null;
+        if (mediaBridge?.musicGenerate) {
+          const result = await mediaBridge.musicGenerate({ prompt, durationSeconds: duration, genre: audioType === 'ambient' ? 'ambient' : '' });
+          if (!result?.success || !result.bytes) throw new Error(result?.error || 'The local audio service returned no soundtrack.');
+          const binary = atob(result.bytes);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+          blob = new Blob([bytes], { type: result.mime || 'audio/wav' });
+          if (result.filename) setFilename(result.filename);
+        } else {
+          const jobId = await store.generateAudio({ prompt, type: audioType, duration, genre: audioType === 'ambient' ? 'ambient' : '' });
+          let job = null;
+          for (let attempt = 0; attempt < 480; attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            job = await store.checkStatus(jobId);
+            if (job?.status === 'completed' || job?.status === 'failed') break;
+          }
+          if (!job || job.status === 'failed') throw new Error(job?.error || 'Music generation failed. Check that the local MusicGen or Stable Audio service is running.');
+          if (job.status !== 'completed' || !job.outputUrl) throw new Error('Music generation is still running. Reopen Audio Studio and check the job status.');
+          blob = await audioStudioAPI.downloadOutput(job.outputUrl);
+        }
+        if (format === 'mp3' && blob.type !== 'audio/mpeg') blob = await encodeAudioBlobToMp3(blob);
+        setAudioUrl(URL.createObjectURL(blob));
+        setFilename(`yogatik-${audioType}-${Date.now()}.${format}`);
+      }
+    } catch (e) {
+      setError(e?.message || String(e));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <div style={styles.detail}>
       <h2 style={styles.detailH2}>🎵 Audio Studio</h2>
-      <p style={styles.detailP}>SFX, ambient, background music generation</p>
-      <input
-        style={styles.input}
+      <p style={styles.detailP}>Generate narrated MP3/WAV files or original music and ambience.</p>
+      <select style={styles.input} value={mode} onChange={(e) => setMode(e.target.value)}>
+        <option value="music">Music / ambience (local MusicGen)</option>
+        <option value="voice">Narration (Kokoro / ElevenLabs)</option>
+      </select>
+      {mode === 'music' && (
+        <>
+          <select style={styles.input} value={audioType} onChange={(e) => setAudioType(e.target.value)}>
+            <option value="music">Music bed</option>
+            <option value="ambient">Ambient bed</option>
+          </select>
+          <select style={styles.input} value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
+            <option value={10}>10 seconds</option><option value={20}>20 seconds</option><option value={30}>30 seconds</option><option value={60}>60 seconds</option>
+          </select>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <p style={styles.detailP}>
+              {musicReady === true
+                ? 'Local music generation service is connected.'
+                : musicReady === false
+                  ? (typeof window !== 'undefined' && window.__YOGATIK_MEDIA__?.musicStatus
+                    ? 'No local MusicGen/Stable Audio service is responding. Start the service, then check again.'
+                    : 'Music uses the backend’s local MusicGen/Stable Audio service; availability is checked when you generate.')
+                  : 'Checking the local audio service…'}
+            </p>
+            {typeof window !== 'undefined' && window.__YOGATIK_MEDIA__?.musicStatus && (
+              <button type="button" style={styles.button} onClick={refreshMusicStatus} disabled={musicChecking}>
+                {musicChecking ? 'Checking…' : 'Check service'}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      <textarea
+        style={styles.textarea}
+        rows={mode === 'voice' ? 4 : 3}
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
-        placeholder="Describe the sound..."
+        placeholder={mode === 'voice' ? 'Text to narrate…' : 'Describe the soundtrack…'}
       />
-      <button onClick={handleGenerate} style={styles.button}>
-        Generate Audio
+      <select style={styles.input} value={format} onChange={(e) => setFormat(e.target.value)} aria-label="Output format">
+        <option value="mp3">MP3 output</option><option value="wav">WAV output</option>
+      </select>
+      <button onClick={handleGenerate} style={styles.button} disabled={busy || !prompt.trim()}>
+        {busy ? 'Generating…' : mode === 'voice' ? `Create ${format.toUpperCase()}` : 'Generate soundtrack'}
       </button>
+      {error && <p role="alert" style={{ ...styles.detailP, color: '#b91c1c' }}>{error}</p>}
+      {audioUrl && (
+        <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
+          <audio controls src={audioUrl} style={{ width: '100%' }} />
+          <a href={audioUrl} download={filename} style={styles.button}>Download {filename}</a>
+        </div>
+      )}
+      <p style={styles.detailP}>Dedicated text-to-SFX generation is not configured yet. Music prompts will never be returned as spoken words.</p>
     </div>
   );
 }
 
 function KeyframeDetail() {
-  const store = useKeyframeStore();
-
   return (
     <div style={styles.detail}>
       <h2 style={styles.detailH2}>⏯️ Keyframe / Video Extend</h2>
-      <p style={styles.detailP}>
-        Extend video beyond its original length with keyframe control
-      </p>
+      <p style={styles.detailP}>Video continuation is not configured yet. Yogatik will report this clearly instead of saving a placeholder clip.</p>
     </div>
   );
 }

@@ -1,16 +1,21 @@
 /**
  * liveSessionStore.js — Persistent "live" session state for video/audio
- * generation orchestration via ComfyUI.
+ * generation orchestration via ComfyUI and real-time WebSocket streaming.
  *
  * Tracks the current live generation session:
  *   • sessionId — unique id for the current live run
- *   • status — 'idle' | 'generating' | 'rendering' | 'muxing' | 'done' | 'error'
+ *   • status — 'idle' | 'generating' | 'rendering' | 'muxing' | 'streaming' | 'done' | 'error'
  *   • prompt — the user's generation prompt
  *   • frames — generated frame URIs (or local file paths)
  *   • audioTrack — generated/imported audio URI/path
  *   • videoOutput — final muxed video file path
  *   • progress — 0..1 completion
  *   • error — last error message
+ *   • wsUrl — WebSocket URL for live audio streaming
+ *   • isStreaming — whether a live audio stream is active
+ *   • isSpeaking — whether the assistant is currently speaking
+ *   • canInterrupt — whether the user can barge-in/interrupt
+ *   • latencyMs — last measured end-to-end latency
  *
  * Persisted in localStorage so a restart doesn't lose an in-flight session.
  */
@@ -31,6 +36,11 @@ export const useLiveSessionStore = create(
       error: null,
       startedAt: null,
       finishedAt: null,
+      wsUrl: null,
+      isStreaming: false,
+      isSpeaking: false,
+      canInterrupt: false,
+      latencyMs: null,
 
       startSession: (prompt) => {
         const sessionId = 'live_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
@@ -43,6 +53,11 @@ export const useLiveSessionStore = create(
           videoOutput: null,
           progress: 0,
           error: null,
+          wsUrl: null,
+          isStreaming: false,
+          isSpeaking: false,
+          canInterrupt: false,
+          latencyMs: null,
           startedAt: Date.now(),
           finishedAt: null,
         });
@@ -72,6 +87,26 @@ export const useLiveSessionStore = create(
         set({ status: 'error', error: String(err) });
       },
 
+      setWsUrl: (url) => {
+        set({ wsUrl: url });
+      },
+
+      setStreaming: (streaming) => {
+        set({ isStreaming: streaming });
+      },
+
+      setSpeaking: (speaking) => {
+        set({ isSpeaking: speaking });
+      },
+
+      setCanInterrupt: (can) => {
+        set({ canInterrupt: can });
+      },
+
+      setLatencyMs: (ms) => {
+        set({ latencyMs: ms });
+      },
+
       reset: () => {
         set({
           sessionId: null,
@@ -82,6 +117,11 @@ export const useLiveSessionStore = create(
           videoOutput: null,
           progress: 0,
           error: null,
+          wsUrl: null,
+          isStreaming: false,
+          isSpeaking: false,
+          canInterrupt: false,
+          latencyMs: null,
           startedAt: null,
           finishedAt: null,
         });
@@ -101,6 +141,11 @@ export const useLiveSessionStore = create(
         error: state.error,
         startedAt: state.startedAt,
         finishedAt: state.finishedAt,
+        wsUrl: state.wsUrl,
+        isStreaming: state.isStreaming,
+        isSpeaking: state.isSpeaking,
+        canInterrupt: state.canInterrupt,
+        latencyMs: state.latencyMs,
       }),
     }
   )

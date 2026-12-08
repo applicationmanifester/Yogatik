@@ -58,8 +58,8 @@ export function StarterCards({ onSelectPrompt }) {
   return (
     <section className="starter-cards" aria-label="Sample prompts">
       <div className="starter-cards-heading">
-        <span>Pick a starting point</span>
-        <span>Choose a sample and Yogatik will start it for you.</span>
+        <span>Start from a sample</span>
+        <span>One click sends the prompt.</span>
       </div>
       <div className="starter-cards-grid">
         {STARTER_CATEGORIES.map(cat => {

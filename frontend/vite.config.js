@@ -142,6 +142,7 @@ export default defineConfig({
   },
   esbuild: {
     legalComments: 'none',
+    drop: ['console', 'debugger'],
   },
   clearScreen: false,
   server: {
@@ -162,22 +163,7 @@ export default defineConfig({
     sourcemap: false,
     assetsInlineLimit: 4096,
     chunkSizeWarningLimit: 900,
-    minify: 'terser',
-    terserOptions: {
-      compress: {
-        drop_console: true,
-        drop_debugger: true,
-        pure_funcs: ['console.log', 'console.info', 'console.debug', 'console.warn'],
-        passes: 3,
-      },
-      mangle: {
-        safari10: true,
-      },
-      output: {
-        comments: false,
-        ascii_only: true,
-      },
-    },
+    minify: 'esbuild',
     reportCompressedSize: false,
     rollupOptions: {
       cache: false,

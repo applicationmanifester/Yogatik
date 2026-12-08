@@ -653,5 +653,27 @@ describe('Open Public APIs Tools', () => {
        expect(res.success).toBe(false)
        expect(res.error).toContain('describe what you want to accomplish')
      })
+
+     it('returns live schemas only from the current permission-filtered registry', async () => {
+       const enabledSchema = {
+         type: 'function',
+         function: {
+           name: 'craft_sculpture',
+           description: 'Create a sculpture from a text description.',
+           parameters: { type: 'object', properties: { prompt: { type: 'string' } }, required: ['prompt'] },
+         },
+       }
+       const res = await toolDiscoveryTool.execute(
+         { request: 'craft a sculpture', limit: 5 },
+         { ctx: { availableToolSchemas: [enabledSchema] } },
+       )
+
+       expect(res.discoveredToolNames).toContain('craft_sculpture')
+       expect(res.suggestions[0]).toEqual({
+         name: 'craft_sculpture',
+         description: enabledSchema.function.description,
+         parameters: enabledSchema.function.parameters,
+       })
+     })
    })
 })

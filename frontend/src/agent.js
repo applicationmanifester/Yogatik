@@ -164,6 +164,16 @@ export function isRealtimeOrSearchQuery(text) {
   return patterns.some(p => p.test(t.slice(0, 300)))
 }
 
+/** True for direct requests to create a video, rather than questions about video tools. */
+function isDirectVideoGenerationRequest(text = '') {
+  if (typeof text !== 'string' || !text.trim()) return false
+  const query = text.trim()
+  if (/^(?:how|what|why|where|when|which|who)\b/i.test(query)
+    || /^(?:can i|could i|is it possible|what services|which service)\b/i.test(query)) return false
+  if (/\b(?:i|we)\s+(?:can't|cannot|am unable|are unable)\b[\s\S]{0,60}\b(?:make|create|generate|render|produce|animate|build|export)\b/i.test(query)) return false
+  return /\b(?:make|create|generate|render|produce|animate|build|export)\b[\s\S]{0,100}\b(?:videos?|animations?|animated|movies?|films?|clips?)\b/i.test(query)
+}
+
 export function isResearchQuery(text) {
   if (!text || typeof text !== 'string') return false
   const t = text.trim()
@@ -613,7 +623,7 @@ export async function runAgent({
   // Run all independent pre-LLM lookups concurrently instead of a sequential
   // waterfall — cuts startup latency on every chat, sub-agent, and Live turn.
   const [
-    { getToolSchemas, prioritizeToolSchemas, executeTool },
+    { getToolSchemas, prioritizeToolSchemas, executeTool, MAX_TOOLS_PER_REQUEST = 96 },
     constitutionBlock,
     chatPrefs,
     activeSkill,
@@ -1167,9 +1177,19 @@ export async function runAgent({
   // limit); the ranking above decides which ones survive the cap.
   const providerCaps = typeof getProviderCapabilities === 'function' ? (getProviderCapabilities(provider, model) || {}) : {}
   let toolMode = toolsEnabled ? (initialToolMode || (providerCaps.tools === false ? 'prompted' : 'native')) : 'off'
-  const optimalToolLimit = rawSchemas?.length || 0
+  // Keep the registry's intended payload cap active. Passing the full registry
+  // length here silently disabled prioritization's truncation and resent every
+  // tool schema on every model round (costing prompt tokens and latency).
+  const optimalToolLimit = Math.min(MAX_TOOLS_PER_REQUEST, rawSchemas?.length || 0)
   const activeWorkspaceMode = chatPrefs?.workspace_mode || chatPrefs?.workspaceMode || 'omni'
-  const schemas = rawSchemas ? prioritizeToolSchemas(rawSchemas, userText, { limit: optimalToolLimit, persona, agent: activeAgent?.id, workspaceMode: activeWorkspaceMode }) : rawSchemas
+  let schemas = rawSchemas ? prioritizeToolSchemas(rawSchemas, userText, { limit: optimalToolLimit, persona, agent: activeAgent?.id, workspaceMode: activeWorkspaceMode }) : rawSchemas
+  const hasVideoRenderTool = Boolean(schemas?.some(schema => (schema.function || schema).name === 'video_render'))
+  const videoRequest = isDirectVideoGenerationRequest(userText)
+  const videoRenderDirective = videoRequest
+    ? hasVideoRenderTool
+      ? '\n\nCURRENT TURN — VIDEO CREATION: The user directly requested a video/animation. The `video_render` tool is available in this turn. Use it to create the requested media now; do not answer with an offer to prepare prompts for another platform or claim rendering tools are unavailable. Build a concise, valid scenes array from the user brief, use Yogatik’s built-in renderer by default, and be clear about any visual limitations reported by the tool.'
+      : '\n\nCURRENT TURN — VIDEO CREATION: This model call does not include the `video_render` tool. Do not claim that Yogatik as a whole cannot render video and do not pretend a render happened. Tell the user this chat/model call has no render tool enabled, and suggest enabling Tools for this chat or switching to an agent/provider that exposes media tools.'
+    : ''
 
   // 'native' → OpenAI-style tools array. 'prompted' → JSON protocol in the
   // system prompt, for models that 400 on a tools array or providers that lack native tool support (e.g. NVIDIA, local).
@@ -1185,7 +1205,9 @@ export async function runAgent({
   // had zero information that any tool existed, which reads as "cannot access
   // tools" rather than the documented "calls them unreliably" trade-off.
   if (toolMode === 'prompted' && schemas?.length) {
-    messages[0] = { role: 'system', content: systemBase + buildToolPrompt(schemas) }
+    messages[0] = { role: 'system', content: systemBase + videoRenderDirective + buildToolPrompt(schemas) }
+  } else if (videoRenderDirective && messages[0]?.role === 'system') {
+    messages[0].content += videoRenderDirective
   }
 
   /** Switch to the text protocol and re-run the round. */
@@ -1194,7 +1216,7 @@ export async function runAgent({
     tools = null
     messages[0] = {
       role: 'system',
-      content: systemBase + buildToolPrompt(schemas),
+      content: systemBase + videoRenderDirective + buildToolPrompt(schemas),
     }
     onStatus?.('This model lacks native tool calling — using the text protocol')
     onToolModeChange?.('prompted')
@@ -1714,12 +1736,15 @@ function safelyParseToolArgs(raw) {
             if (isReflexHit && reflexTrack && reflexTrack.sig === sig) {
               reflexTrack.hit = true
             }
+            const toolContext = tc.name === 'tool_discovery'
+              ? { ...executionCtx, availableToolSchemas: rawSchemas || [] }
+              : (executionCtx.conversationId || executionCtx.projectId || executionCtx.agentDelegationBudget ? executionCtx : null)
             const result = isReflexHit
               ? await reflexCache.get(sig)
               : await executeTool(tc.name, args, {
                 signal,
                 ...(tc.name === 'video_render' ? { onProgress: (status) => onStatus?.(status) } : {}),
-                ...(executionCtx.conversationId || executionCtx.projectId || executionCtx.agentDelegationBudget ? { ctx: executionCtx } : {})
+                ...(toolContext ? { ctx: toolContext } : {})
               })
             seenCalls.set(sig, result)
             return settleOne(i, tc, result)
@@ -1829,6 +1854,35 @@ function safelyParseToolArgs(raw) {
           role: 'user',
           content: untrusted ? guardExternal(untrusted.name, formatted) : formatted,
         })
+      }
+
+      // Discovery returns names only. Resolve those names back to the exact
+      // schemas from this turn's permission-filtered registry before exposing
+      // them to the next model call. This lets the model reach relevant tools
+      // beyond the initial 96-schema shortlist without bypassing tool toggles
+      // or the active agent's allowlist.
+      const discoveredNames = round.flatMap((tc, i) =>
+        tc.name === 'tool_discovery' && results[i]?.success
+          ? (Array.isArray(results[i].discoveredToolNames) ? results[i].discoveredToolNames : [])
+          : [])
+      if (discoveredNames.length && Array.isArray(rawSchemas) && Array.isArray(schemas)) {
+        const allowedByName = new Map(rawSchemas.map(schema => {
+          const fn = schema.function || schema
+          return [fn.name, schema]
+        }))
+        const alreadyVisible = new Set(schemas.map(schema => (schema.function || schema).name))
+        const additions = [...new Set(discoveredNames)]
+          .filter(name => allowedByName.has(name) && !alreadyVisible.has(name))
+          .map(name => allowedByName.get(name))
+          .slice(0, Math.max(0, 128 - schemas.length))
+        if (additions.length) {
+          schemas = [...schemas, ...additions]
+          if (toolMode === 'native') {
+            tools = schemas
+          } else if (toolMode === 'prompted') {
+            messages[0] = { role: 'system', content: systemBase + videoRenderDirective + buildToolPrompt(schemas) }
+          }
+        }
       }
 
       // Restate the fact right next to the freshest evidence, every round it

@@ -9,6 +9,7 @@ import {
   getStoredStudioApiKey, saveStoredStudioApiKey, getStoredStudioRuns,
   saveStoredStudioRun, deleteStoredStudioRun, toggleFavoriteStudioRun
 } from '../mediaStudioCatalog'
+import { runFalQueue, toFalImageInput, extractFalMediaUrl } from '../tools/falQueue'
 
 export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandalone = false }) {
   const [category, setCategory] = useState('all')
@@ -23,6 +24,9 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
   const [startFrameUrl, setStartFrameUrl] = useState('')
   const [isGenerating, setIsGenerating] = useState(false)
   const [generatingProgress, setGeneratingProgress] = useState(0)
+  const [generatingStage, setGeneratingStage] = useState('')
+  const [generationError, setGenerationError] = useState('')
+  const generationControllerRef = useRef(null)
 
   // API Key modal
   const [apiKey, setApiKey] = useState(getStoredStudioApiKey)
@@ -42,8 +46,15 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
     setMediaError(false)
   }, [activeViewerRun])
 
+  useEffect(() => {
+    if (!isOpen) generationControllerRef.current?.abort()
+  }, [isOpen])
+
+  useEffect(() => () => generationControllerRef.current?.abort(), [])
+
   // Sync settings when model changes
   useEffect(() => {
+    if (!selectedModel.supportsStartFrame) setStartFrameUrl('')
     setSettings(prev => ({
       ...selectedModel.defaultSettings,
       ...prev,
@@ -85,78 +96,44 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
   // Handle generation submission
   const handleGenerate = async () => {
     if (!prompt.trim() || isGenerating) return
+    setGenerationError('')
+    if (!apiKey || !apiKey.includes(':')) {
+      setGenerationError('Connect a valid Fal API key before generating. Cloud runs are billed by Fal.')
+      setShowKeyModal(true)
+      return
+    }
+    if (startFrameUrl && !selectedModel.supportsStartFrame) {
+      setGenerationError(`${selectedModel.name} does not support a starting image.`)
+      return
+    }
 
     setIsGenerating(true)
     setGeneratingProgress(10)
-
-    const payload = toPlatformPayload(selectedModelId, prompt, settings, { startFrameUrl })
+    setGeneratingStage('Preparing request…')
+    const controller = new AbortController()
+    generationControllerRef.current = controller
     const runId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
 
-    // Simulation progress timer for responsive feedback
-    const progressInterval = setInterval(() => {
-      setGeneratingProgress(p => {
-        if (p >= 90) {
-          clearInterval(progressInterval)
-          return 90
-        }
-        return p + Math.floor(Math.random() * 15 + 5)
-      })
-    }, 300)
-
     try {
-      // Calculate aspect ratio dimensions for AI image generation
-      let width = 1280
-      let height = 720
-      if (settings.aspectRatio === '1:1') { width = 1024; height = 1024 }
-      else if (settings.aspectRatio === '9:16') { width = 720; height = 1280 }
-      else if (settings.aspectRatio === '4:3') { width = 1024; height = 768 }
-      else if (settings.aspectRatio === '3:4') { width = 768; height = 1024 }
-      else if (settings.aspectRatio === '21:9') { width = 1344; height = 576 }
-
       const cleanPrompt = prompt.trim()
-      const encoded = encodeURIComponent(cleanPrompt.slice(0, 180))
-      const seed = Math.floor(Math.random() * 1000000)
-      const aiImageUrl = `https://image.pollinations.ai/prompt/${encoded}?width=${width}&height=${height}&model=flux&nologo=true&seed=${seed}`
+      const startImage = await toFalImageInput(startFrameUrl)
+      const payload = toPlatformPayload(selectedModelId, cleanPrompt, settings, { startFrameUrl: startImage })
+      setGeneratingStage('Waiting for Fal…')
+      const result = await runFalQueue({
+        endpoint: payload.path,
+        payload: payload.body,
+        apiKey: apiKey.trim(),
+        signal: controller.signal,
+        onProgress: ({ progress, message }) => {
+          setGeneratingProgress(progress)
+          setGeneratingStage(`${message} ${progress}%`)
+        },
+      })
+      const generatedMediaUrl = extractFalMediaUrl(result, selectedModel.kind)
+      if (!generatedMediaUrl) throw new Error('Fal completed the job without returning media. Nothing was added to your gallery.')
 
-      let generatedMediaUrl = ''
-      let isLive = false
-
-      // If user has provided a platform key, attempt live Fal generation
-      if (apiKey && apiKey.includes(':')) {
-        try {
-          const baseUrl = 'https://queue.fal.run'
-          const endpoint = `${baseUrl}/${payload.path}`
-          const res = await fetch(endpoint, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Key ${apiKey.trim()}`,
-            },
-            body: JSON.stringify(payload.body),
-          })
-          if (res.ok) {
-            const data = await res.json()
-            generatedMediaUrl = data?.video?.url || data?.images?.[0]?.url || data?.url || ''
-            if (generatedMediaUrl) isLive = true
-          }
-        } catch (e) {
-          console.warn('[MediaStudio] Live generation call error:', e)
-        }
-      }
-
-      await new Promise(resolve => setTimeout(resolve, 1400))
-      clearInterval(progressInterval)
       setGeneratingProgress(100)
-
-      const isVideo = selectedModel.kind === 'video'
-      if (!generatedMediaUrl) {
-        if (isVideo) {
-          // Reliable CORS video preview stream
-          generatedMediaUrl = 'https://assets.mixkit.co/videos/preview/mixkit-stars-in-space-1610-large.mp4'
-        } else {
-          generatedMediaUrl = aiImageUrl
-        }
-      }
+      setGeneratingStage('Saving result…')
 
       const newRun = {
         id: runId,
@@ -166,23 +143,45 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
         prompt: cleanPrompt,
         settings: { ...settings },
         mediaUrl: generatedMediaUrl,
-        posterUrl: aiImageUrl,
+        posterUrl: selectedModel.kind === 'video' ? (startFrameUrl || '') : generatedMediaUrl,
         timestamp: Date.now(),
         favorite: false,
         aspectRatio: settings.aspectRatio || '16:9',
-        isLiveKey: isLive,
+        isLiveKey: true,
       }
 
       const updatedRuns = saveStoredStudioRun(newRun)
       setRuns(updatedRuns)
       setIsGenerating(false)
       setGeneratingProgress(0)
+      setGeneratingStage('')
     } catch (err) {
-      clearInterval(progressInterval)
       setIsGenerating(false)
       setGeneratingProgress(0)
-      console.error('[MediaStudio] Generation error:', err)
+      setGeneratingStage('')
+      if (err?.name !== 'AbortError') setGenerationError(err?.message || 'Generation failed.')
     }
+    if (generationControllerRef.current === controller) generationControllerRef.current = null
+  }
+
+  const handleStartFrame = (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      setGenerationError('Choose an image file for the starting frame.')
+      event.target.value = ''
+      return
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      setGenerationError('The starting image must be 25 MB or smaller.')
+      event.target.value = ''
+      return
+    }
+    setGenerationError('')
+    const reader = new FileReader()
+    reader.onload = () => setStartFrameUrl(String(reader.result || ''))
+    reader.onerror = () => setGenerationError('Could not read the starting image.')
+    reader.readAsDataURL(file)
   }
 
   const handleSaveKey = () => {
@@ -200,7 +199,7 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
   }
 
   const handleReuse = (run) => {
-    setSelectedModelId(run.modelId)
+    setSelectedModelId(getStudioModel(run.modelId).id)
     setPrompt(run.prompt)
     if (run.settings) {
       setSettings(run.settings)
@@ -233,7 +232,7 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
             <div>
               <div className="studio-title-row">
                 <h3 className="studio-title">Creative Media Studio</h3>
-                <span className="studio-model-count">38 Models</span>
+                <span className="studio-model-count">{STUDIO_MODELS.length} Verified Models</span>
                 <span className="studio-open-badge">Kling &middot; Seedance &middot; Wan &middot; Flux</span>
               </div>
               <p className="studio-subtitle">Unified image and video synthesis studio for creators</p>
@@ -306,7 +305,7 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
                     <div className="studio-models-search-bar">
                       <input
                         type="text"
-                        placeholder="Search 38 models (Kling, Seedance, Wan, Soul, Flux)..."
+                        placeholder={`Search ${STUDIO_MODELS.length} verified models (Kling, Seedance, Wan, Flux)...`}
                         value={searchQuery}
                         onChange={e => setSearchQuery(e.target.value)}
                         autoFocus
@@ -349,6 +348,23 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
                   }
                 }}
               />
+
+              {selectedModel.kind === 'video' && selectedModel.supportsStartFrame && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+                  <label className="small-btn" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                    <ImageIcon size={13} />
+                    {startFrameUrl ? 'Replace starting image' : 'Add starting image'}
+                    <input type="file" accept="image/*" onChange={handleStartFrame} hidden />
+                  </label>
+                  {startFrameUrl && (
+                    <>
+                      <img src={startFrameUrl} alt="Video starting frame" style={{ width: 44, height: 34, objectFit: 'cover', borderRadius: 5 }} />
+                      <button type="button" className="small-btn" onClick={() => setStartFrameUrl('')}>Remove</button>
+                    </>
+                  )}
+                  <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Image-to-video uses your image as the opening frame.</span>
+                </div>
+              )}
 
               {/* Dynamic Parameter Pills Row */}
               <div className="studio-params-row">
@@ -426,7 +442,7 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
                   {isGenerating ? (
                     <>
                       <RefreshCw size={15} className="spin-icon" />
-                      Generating {generatingProgress}%
+                          {generatingStage || `Generating ${generatingProgress}%`}
                     </>
                   ) : (
                     <>
@@ -436,6 +452,12 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
                   )}
                 </button>
               </div>
+              {generationError && (
+                <div role="alert" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 10, padding: '9px 11px', borderRadius: 8, color: '#fecaca', background: 'rgba(127,29,29,.28)', border: '1px solid rgba(248,113,113,.35)', fontSize: 12 }}>
+                  <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                  <span>{generationError}</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -533,6 +555,9 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
                       <div className="studio-card-meta">
                         <span className="studio-card-model">{run.modelName}</span>
                         <span className="studio-card-kind">{run.kind.toUpperCase()}</span>
+                        {!(run.isLiveKey === true || run.live === true) && (
+                          <span style={{ fontSize: 9, letterSpacing: '.04em', color: '#fbbf24' }}>LEGACY PREVIEW</span>
+                        )}
                       </div>
                       <p className="studio-card-prompt" title={run.prompt}>{run.prompt}</p>
                     </div>
@@ -571,14 +596,14 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
                     <div style={{ marginTop: 12, padding: '10px 14px', background: 'rgba(236,72,153,0.1)', border: '1px solid rgba(236,72,153,0.25)', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 12, width: '100%', boxSizing: 'border-box' }}>
                       <AlertCircle size={18} color="#ec4899" style={{ flexShrink: 0 }} />
                       <div style={{ fontSize: 13, color: '#f3f4f6', flexGrow: 1 }}>
-                        <strong>{activeViewerRun.modelName} Visual Generated</strong>
+                        <strong>Video preview could not be played here</strong>
                         <div style={{ color: '#9ca3af', fontSize: 12, marginTop: 2 }}>
-                          Flux AI visual rendered from prompt. Add your Platform API Key for dedicated 4K cloud video rendering.
+                          The generated file is still available from Fal. Open it in your browser or download it below.
                         </div>
                       </div>
-                      <button className="hero-btn primary small-btn" onClick={() => setShowKeyModal(true)}>
-                        <Key size={12} /> Add Key
-                      </button>
+                      <a className="hero-btn primary small-btn" href={activeViewerRun.mediaUrl} target="_blank" rel="noreferrer">
+                        <ExternalLink size={12} /> Open video
+                      </a>
                     </div>
                   </div>
                 ) : (
@@ -606,6 +631,12 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
                     <X size={16} />
                   </button>
                 </div>
+
+                {!(activeViewerRun.isLiveKey === true || activeViewerRun.live === true) && (
+                  <p style={{ color: '#fbbf24', fontSize: 11, margin: '8px 0 0' }}>
+                    This saved item is a legacy preview and was not returned by the selected Fal model.
+                  </p>
+                )}
 
                 <div className="studio-viewer-prompt-card">
                   <div className="studio-viewer-prompt-header">
@@ -672,14 +703,14 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
               <div className="studio-key-header">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <Key size={18} color="#ec4899" />
-                  <h4>Platform API Key (Fal / Higgsfield)</h4>
+                  <h4>Fal API Key</h4>
                 </div>
                 <button className="icon-btn" onClick={() => setShowKeyModal(false)}>
                   <X size={16} />
                 </button>
               </div>
               <p className="studio-key-desc">
-                Enter your platform API key formatted as <code>id:secret</code>. All 38 generation models run directly with your own credentials without markups.
+                Enter your Fal API key formatted as <code>id:secret</code>. Yogatik sends your prompt to Fal’s verified model endpoints; Fal bills cloud generation to your account. The key is saved in this app’s local storage.
               </p>
               <input
                 type="password"

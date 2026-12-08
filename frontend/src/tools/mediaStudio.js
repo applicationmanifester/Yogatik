@@ -2,8 +2,7 @@
  * Creative Media Studio Tool (`studio_media_generate`)
  *
  * Allows agents and users to generate high-fidelity cinematic video and
- * imagery using Kling 3, ByteDance Seedance 2.5, Wan 2.7, Soul Cinema, Flux,
- * and the 38-model catalog adapted from open-higgsfield.
+ * imagery using the Fal model endpoints explicitly mapped by Yogatik.
  */
 
 import {
@@ -13,10 +12,11 @@ import {
   getStoredStudioApiKey,
   saveStoredStudioRun,
 } from '../mediaStudioCatalog.js'
+import { runFalQueue, toFalImageInput, extractFalMediaUrl } from './falQueue'
 
 export const studioMediaGenTool = {
   schema: {
-    description: 'Generate cinematic AI videos or professional images using Kling 3, Seedance 2.5, Wan, Soul Cinema, or Flux models.',
+    description: 'Generate real media using verified Fal endpoints: Kling 3 Standard/Pro, Seedance 2.5, Wan 2.7, or FLUX 1.1 Pro. Requires a Fal API key saved in Creative Media Studio. Cloud usage is billed by Fal.',
     parameters: {
       type: 'object',
       properties: {
@@ -26,7 +26,8 @@ export const studioMediaGenTool = {
         },
         model: {
           type: 'string',
-          description: 'Model ID to use. Kling 3: "kling-3-turbo", "kling-3-std", "kling-3-pro". Seedance: "seedance-2.5-fast", "seedance-2.0". Wan: "wan-2.7-prime". Soul: "soul-cinema". Flux: "flux-1-dev", "flux-1-pro".',
+          enum: ['kling-3-pro', 'kling-3-std', 'seedance-2.5', 'wan-2.7', 'flux-1.1-pro'],
+          description: 'Supported model IDs: "kling-3-pro", "kling-3-std", "seedance-2.5", "wan-2.7", or "flux-1.1-pro".',
         },
         kind: {
           type: 'string',
@@ -36,11 +37,11 @@ export const studioMediaGenTool = {
         aspect_ratio: {
           type: 'string',
           enum: ['16:9', '9:16', '1:1', '21:9', '4:3'],
-          description: 'Aspect ratio (e.g. "16:9" for cinematic/desktop, "9:16" for mobile, "1:1" for square).',
+          description: 'Aspect ratio for models that support it (e.g. "16:9", "9:16", "1:1").',
         },
         duration: {
           type: 'string',
-          enum: ['5s', '10s'],
+          enum: ['5s', '10s', '15s', '30s'],
           description: 'Video duration in seconds (default "5s"). Only applicable to video models.',
         },
         resolution: {
@@ -51,6 +52,10 @@ export const studioMediaGenTool = {
         motion: {
           type: 'number',
           description: 'Camera and subject motion intensity scale (1-10, default 5).',
+        },
+        start_frame_url: {
+          type: 'string',
+          description: 'Optional public URL or data URL for the starting image when using a supported image-to-video model.',
         },
       },
       required: ['prompt'],
@@ -78,11 +83,14 @@ export const studioMediaGenTool = {
 
     // Resolve model
     let targetModel = STUDIO_MODELS.find(m => m.id === requestedModelId)
+    if (requestedModelId && !targetModel) {
+      return { success: false, error: `Unsupported model "${requestedModelId}". Choose one of the verified Creative Media Studio models.` }
+    }
     if (!targetModel) {
       if (kind === 'image') {
-        targetModel = STUDIO_MODELS.find(m => m.id === 'flux-1-dev') || STUDIO_MODELS.find(m => m.kind === 'image')
+        targetModel = STUDIO_MODELS.find(m => m.id === 'flux-1.1-pro') || STUDIO_MODELS.find(m => m.kind === 'image')
       } else {
-        targetModel = STUDIO_MODELS.find(m => m.id === 'kling-3-turbo') || STUDIO_MODELS[0]
+        targetModel = STUDIO_MODELS.find(m => m.id === 'kling-3-pro') || STUDIO_MODELS.find(m => m.kind === 'video')
       }
     }
 
@@ -93,77 +101,58 @@ export const studioMediaGenTool = {
       motion: targetModel.kind === 'video' ? Math.min(10, Math.max(1, Number(motion) || 5)) : undefined,
     }
 
-    const payloadBundle = toPlatformPayload(targetModel.id, prompt, settings)
     const apiKey = getStoredStudioApiKey()
+    if (!apiKey || !apiKey.includes(':')) {
+      return { success: false, error: 'Connect a valid Fal API key in Creative Media Studio before generating. No demo clip will be recorded as a generation.' }
+    }
 
-    let resultUrl = ''
-    let isLive = false
+    if (args.start_frame_url && !targetModel.supportsStartFrame) {
+      return { success: false, error: `${targetModel.name} does not accept a start-frame image.` }
+    }
 
-    if (apiKey && apiKey.includes(':')) {
-      // Connect to Higgsfield / Fal endpoint if key is provided
-      try {
-        const baseUrl = 'https://queue.fal.run'
-        const endpoint = `${baseUrl}/${payloadBundle.path}`
+    try {
+      const startFrameUrl = await toFalImageInput(args.start_frame_url)
+      const payloadBundle = toPlatformPayload(targetModel.id, prompt, settings, { startFrameUrl })
+      const result = await runFalQueue({
+        endpoint: payloadBundle.path,
+        payload: payloadBundle.body,
+        apiKey,
+        signal,
+      })
+      const resultUrl = extractFalMediaUrl(result, targetModel.kind)
+      if (!resultUrl) throw new Error('Fal finished the request without returning an image or video URL.')
 
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Key ${apiKey}`,
-          },
-          body: JSON.stringify(payloadBundle.body),
-          signal,
-        })
-
-        if (res.ok) {
-          const data = await res.json()
-          resultUrl = data?.video?.url || data?.images?.[0]?.url || data?.url || ''
-          isLive = true
-        }
-      } catch (err) {
-        if (signal?.aborted) throw err
-        console.warn('Studio live API call failed, using studio demo preview:', err)
+      const runRecord = {
+        id: `run_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        modelId: targetModel.id,
+        modelName: targetModel.name,
+        kind: targetModel.kind,
+        prompt: prompt.trim(),
+        settings,
+        mediaUrl: resultUrl,
+        url: resultUrl,
+        timestamp: Date.now(),
+        live: true,
+        favorite: false,
       }
-    }
 
-    // High quality aesthetic preview fallback if live generation is offline or without key
-    if (!resultUrl) {
-      if (targetModel.kind === 'video') {
-        resultUrl = 'https://assets.mixkit.co/videos/preview/mixkit-stars-in-space-1610-large.mp4'
-      } else {
-        const encoded = encodeURIComponent(prompt.slice(0, 100))
-        resultUrl = `https://image.pollinations.ai/prompt/${encoded}?width=1280&height=720&model=flux&nologo=true`
+      saveStoredStudioRun(runRecord)
+
+      return {
+        success: true,
+        tool: 'studio_media_generate',
+        id: runRecord.id,
+        model: targetModel.id,
+        model_name: targetModel.name,
+        kind: targetModel.kind,
+        media_url: resultUrl,
+        prompt: runRecord.prompt,
+        settings,
+        is_live: true,
+        message: `${targetModel.kind === 'video' ? '🎬 Video' : '🖼️ Image'} generated with ${targetModel.name}: "${prompt.slice(0, 80)}"`,
       }
-    }
-
-    const runRecord = {
-      id: `run_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      modelId: targetModel.id,
-      modelName: targetModel.name,
-      kind: targetModel.kind,
-      prompt: prompt.trim(),
-      settings,
-      status: 'completed',
-      url: resultUrl,
-      timestamp: Date.now(),
-      live: isLive,
-      favorite: false,
-    }
-
-    saveStoredStudioRun(runRecord)
-
-    return {
-      success: true,
-      tool: 'studio_media_generate',
-      id: runRecord.id,
-      model: targetModel.id,
-      model_name: targetModel.name,
-      kind: targetModel.kind,
-      media_url: resultUrl,
-      prompt: runRecord.prompt,
-      settings,
-      is_live: isLive,
-      message: `${targetModel.kind === 'video' ? '🎬 Video' : '🖼️ Image'} generated with ${targetModel.name}: "${prompt.slice(0, 80)}"`,
+    } catch (error) {
+      return { success: false, error: error?.message || String(error), provider: 'fal', model: targetModel.id }
     }
   },
 }

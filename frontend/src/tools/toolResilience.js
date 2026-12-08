@@ -126,6 +126,15 @@ function backoffDelay(attempt, baseDelayMs, maxDelayMs) {
   return capped + jitter;
 }
 
+function isTransientToolFailure(result) {
+  if (!result || typeof result !== 'object') return false
+  if (result.retryable === true) return true
+  const status = Number(result.status || result.statusCode || result.httpStatus)
+  if (status === 408 || status === 425 || status === 429 || status >= 500) return true
+  return /\b(408|425|429|500|502|503|504)\b|timeout|timed out|temporarily unavailable|connection reset|network error|fetch failed/i
+    .test(String(result.error || result.message || ''))
+}
+
 /**
  * Wrap a tool's execute function with retry + circuit breaker resilience.
  * @param {Function} execute - original tool.execute(args, ctx)
@@ -165,7 +174,16 @@ export function wrapExecuteWithResilience(execute, toolName, config = {}) {
 
       try {
         const result = await execute.call(this, args, ctx);
-        state.recordSuccess();
+        const failed = result?.success === false || Boolean(result?.error)
+        if (failed) {
+          state.recordFailure()
+          if (attempt < cfg.maxRetries && isTransientToolFailure(result)) {
+            await _sleep(backoffDelay(attempt, cfg.baseDelayMs, cfg.maxDelayMs))
+            continue
+          }
+        } else {
+          state.recordSuccess();
+        }
         return result;
       } catch (err) {
         state.recordFailure();

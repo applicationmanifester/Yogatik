@@ -39,6 +39,12 @@ export const useAudioStudioStore = create(
           return job;
         } catch (e) {
           console.warn('Audio store: checkStatus failed', e.message);
+          const failed = { id: jobId, status: 'failed', error: e.message || 'Could not read the audio job status.' };
+          set((s) => ({
+            jobs: s.jobs.map((j) => (j.id === jobId ? { ...j, ...failed } : j)),
+            activeJobId: s.activeJobId === jobId ? null : s.activeJobId,
+          }));
+          return failed;
         }
       },
     }),

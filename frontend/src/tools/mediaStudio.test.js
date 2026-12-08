@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { studioMediaGenTool } from './mediaStudio'
 import { getStoredStudioRuns } from '../mediaStudioCatalog'
 
@@ -7,6 +7,8 @@ describe('studioMediaGenTool', () => {
     localStorage.clear()
     vi.clearAllMocks()
   })
+
+  afterEach(() => vi.unstubAllGlobals())
 
   it('validates schema requirements', () => {
     expect(studioMediaGenTool.schema.description).toBeDefined()
@@ -20,38 +22,51 @@ describe('studioMediaGenTool', () => {
     expect(res.error).toBe('prompt is required')
   })
 
-  it('generates mock media asset in preview mode and records in history', async () => {
-    const res = await studioMediaGenTool.execute({
-      prompt: 'A futuristic cybernetic tiger running through neon jungle',
-      model: 'kling-3-turbo',
-      kind: 'video',
-      aspect_ratio: '16:9',
-      duration: '5s',
-      motion: 7,
-    })
-
-    expect(res.success).toBe(true)
-    expect(res.tool).toBe('studio_media_generate')
-    expect(res.model).toBe('kling-3-turbo')
-    expect(res.media_url).toBeDefined()
-    expect(res.settings.aspectRatio).toBe('16:9')
-
-    const history = getStoredStudioRuns()
-    expect(history.length).toBe(1)
-    expect(history[0].prompt).toBe('A futuristic cybernetic tiger running through neon jungle')
+  it('rejects an unsupported model instead of silently generating with another model', async () => {
+    const res = await studioMediaGenTool.execute({ prompt: 'A quiet forest', model: 'imaginary-video-model' })
+    expect(res.success).toBe(false)
+    expect(res.error).toMatch(/Unsupported model/)
+    expect(getStoredStudioRuns()).toHaveLength(0)
   })
 
-  it('supports image models like flux-1-dev', async () => {
+  it('does not record a stock preview as generated video when Fal is not configured', async () => {
     const res = await studioMediaGenTool.execute({
-      prompt: 'A hyperrealistic oil painting of an ancient library',
-      model: 'flux-1-dev',
-      kind: 'image',
-      aspect_ratio: '1:1',
-      resolution: '1080p',
+      prompt: 'A futuristic cybernetic tiger running through neon jungle',
+      model: 'kling-3-pro',
     })
 
-    expect(res.success).toBe(true)
-    expect(res.kind).toBe('image')
-    expect(res.media_url).toContain('pollinations')
+    expect(res.success).toBe(false)
+    expect(res.error).toMatch(/Connect a valid Fal API key/)
+    expect(getStoredStudioRuns()).toHaveLength(0)
+  })
+
+  it('waits for the real Fal queue result and records the generated video URL', async () => {
+    localStorage.setItem('yogatik_studio_platform_key', 'key-id:key-secret')
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ request_id: 'q1', status_url: 'https://queue/status/q1', response_url: 'https://queue/result/q1' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'COMPLETED' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ video: { url: 'https://cdn.example/clip.mp4' } }) }))
+
+    const res = await studioMediaGenTool.execute({ prompt: 'A tiger runs', model: 'kling-3-pro' })
+    expect(res).toMatchObject({ success: true, model: 'kling-3-pro', media_url: 'https://cdn.example/clip.mp4', is_live: true })
+    expect(fetch.mock.calls[0][0]).toBe('https://queue.fal.run/fal-ai/kling-video/v3/pro/text-to-video')
+    expect(getStoredStudioRuns()[0].mediaUrl).toBe('https://cdn.example/clip.mp4')
+  })
+
+  it('supports verified FLUX Pro image generation through the Fal queue', async () => {
+    localStorage.setItem('yogatik_studio_platform_key', 'key-id:key-secret')
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ request_id: 'q2', status_url: 'https://queue/status/q2', response_url: 'https://queue/result/q2' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'COMPLETED' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ images: [{ url: 'https://cdn.example/image.jpg' }] }) }))
+
+    const res = await studioMediaGenTool.execute({
+      prompt: 'A hyperrealistic oil painting of an ancient library',
+      model: 'flux-1.1-pro',
+      kind: 'image',
+    })
+
+    expect(res).toMatchObject({ success: true, kind: 'image', media_url: 'https://cdn.example/image.jpg' })
+    expect(fetch.mock.calls[0][0]).toBe('https://queue.fal.run/fal-ai/flux-pro/v1.1')
   })
 })

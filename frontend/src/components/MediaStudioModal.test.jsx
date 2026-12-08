@@ -24,7 +24,7 @@ describe('MediaStudioModal Component', () => {
     render(<MediaStudioModal isOpen={true} onClose={() => {}} />)
 
     expect(screen.getByText('Creative Media Studio')).toBeDefined()
-    expect(screen.getByText(/38 Models/i)).toBeDefined()
+    expect(screen.getByText(/5 Verified Models/i)).toBeDefined()
     expect(screen.getByPlaceholderText(/Describe your video scene/i)).toBeDefined()
     expect(screen.getByRole('button', { name: /Render Video/i })).toBeDefined()
   })
@@ -58,6 +58,15 @@ describe('MediaStudioModal Component', () => {
       fireEvent.change(select, { target: { value: '9:16' } })
       expect(select.value).toBe('9:16')
     }
+  })
+
+  it('requires a Fal key instead of displaying a demo video as a generation', () => {
+    render(<MediaStudioModal isOpen={true} onClose={() => {}} />)
+    fireEvent.change(screen.getByPlaceholderText(/Describe your video scene/i), { target: { value: 'A fox leaps over a stream' } })
+    fireEvent.click(screen.getByRole('button', { name: /Render Video/i }))
+    expect(screen.getByRole('alert').textContent).toMatch(/Connect a valid Fal API key/)
+    expect(screen.getByText('Fal API Key')).toBeDefined()
+    expect(screen.getByText('No creations yet')).toBeDefined()
   })
 
   it('renders existing runs from storage in the gallery and opens viewer on click', () => {

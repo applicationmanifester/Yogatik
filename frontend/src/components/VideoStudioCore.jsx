@@ -92,6 +92,7 @@ export function VideoStudioCore({
   const [isExporting, setIsExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
   const [exportStage, setExportStage] = useState('')
+  const [exportFormat, setExportFormat] = useState('native')
   const [actionSuccess, setActionSuccess] = useState('')
   const [actionError, setActionError] = useState('')
 
@@ -104,6 +105,7 @@ export function VideoStudioCore({
   const [isFullscreen, setIsFullscreen] = useState(false)
   const isDesktop = typeof window !== 'undefined' && Boolean(window.__YOGATIK_ELECTRON__ || window.__YOGATIK_DESKTOP__)
   const desktop = typeof window !== 'undefined' ? window.__YOGATIK_DESKTOP__ : null
+  const supportsMkvExport = typeof window !== 'undefined' && typeof window.__YOGATIK_MEDIA__?.exportMkv === 'function'
   const supportsCreation = typeof desktop?.startLongVideo === 'function'
   const [showCreator, setShowCreator] = useState(() => supportsCreation && !initialVideoUrl)
 
@@ -472,6 +474,20 @@ export function VideoStudioCore({
         onProgress: (p) => setExportProgress(p),
         signal: controller.signal,
       })
+
+      if (exportFormat === 'mkv') {
+        if (!supportsMkvExport) throw new Error('MKV export requires the Yogatik desktop app with FFmpeg available.')
+        setExportStage('Converting to Matroska…')
+        const result = await window.__YOGATIK_MEDIA__.exportMkv({
+          bytes: await blob.arrayBuffer(),
+          inputMime: blob.type,
+          defaultName: `${videoName.replace(/\.[^/.]+$/, '')}_trimmed_${formatTime(trimStart)}-${formatTime(trimEnd)}.mkv`,
+        })
+        if (result?.canceled) return
+        if (!result?.success) throw new Error(result?.error || 'FFmpeg could not create the MKV file.')
+        showToast(`MKV export saved: ${result.path}`)
+        return
+      }
 
       const downloadUrl = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -1390,6 +1406,15 @@ export function VideoStudioCore({
             )}
 
             <div className="export-buttons-stack">
+              {supportsMkvExport && (
+                <label className="studio-param-item" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                  <span className="studio-param-label">Export format</span>
+                  <select className="studio-select" value={exportFormat} onChange={e => setExportFormat(e.target.value)} disabled={isExporting}>
+                    <option value="native">MP4 / browser default</option>
+                    <option value="mkv">MKV (Matroska)</option>
+                  </select>
+                </label>
+              )}
               <button
                 className="hero-btn primary studio-export-btn"
                 onClick={handleExportTrimmedVideo}
@@ -1397,7 +1422,7 @@ export function VideoStudioCore({
                 title="Render trimmed clip with active speed, color FX and overlay burned in"
               >
                 <Download size={15} />
-                <span>Trim & Export Clip ({formatTime(selectedDuration)})</span>
+                <span>{exportFormat === 'mkv' ? 'Trim & Export MKV' : 'Trim & Export Clip'} ({formatTime(selectedDuration)})</span>
               </button>
 
               <button

@@ -131,6 +131,7 @@ import {
   uuidTool, passwordTool, numberBaseTool, cronTool, timezoneTool, thesaurusTool, countryTool,
 } from './moretools'
 import { spawnAgentsTool } from './spawnAgents'
+import { agentDiscoveryTool } from './agentDiscovery'
 import { schedulerTool } from './scheduler'
 import { timerTool } from './timer'
 import { socialSearchTool } from './socialSearch'
@@ -495,6 +496,7 @@ const ALL_TOOLS = {
   sub_agent_runner: subAgentRunnerTool,
   // Multi-agent delegation: hand focused sub-tasks to specialist sub-agents.
   spawn_agents: spawnAgentsTool,
+  agent_discovery: agentDiscoveryTool,
   // OS-Level Screen Monitoring, Cross-App Computer Use & Browser Autopilot
   screen_inspect: screenInspectTool,
   desktop_action: desktopActionTool,
@@ -1333,7 +1335,7 @@ const CORE_TOOL_SCORES = {
   fs_read: 40, fs_write: 40, fs_edit: 40, fs_patch: 40, fs_list: 40, fs_search: 38, fs_find_files: 38,
   fs_codebase_map: 36,
   terminal_run: 40, proc_start: 30, browser_control: 38, computer_control: 30,
-  spawn_agents: 34, memory: 34, doc_search: 34, web_search: 38, web_extract: 38, deep_research: 35, code_execute: 34,
+  spawn_agents: 34, agent_discovery: 34, tool_discovery: 34, memory: 34, doc_search: 34, web_search: 38, web_extract: 38, deep_research: 35, code_execute: 34,
   js_execute: 34, clipboard_access: 28, file_dialog: 28,
   // An image in the turn is the whole reason identify exists; without a floor
   // the 64-tool cap can drop it exactly when it is needed.
@@ -1346,6 +1348,9 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
   // No message to rank by still goes through scoring, so the core floor applies
   // and the cap does not decide by registry order alone.
   const text = typeof userMessage === 'string' ? userMessage.toLowerCase() : ''
+  const intentWords = new Set(text.match(/[a-z0-9][a-z0-9_-]{2,}/g) || [])
+  const intentStopWords = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'about', 'please', 'could', 'would', 'should', 'want', 'need', 'make', 'help', 'using', 'use', 'now', 'then', 'you', 'your', 'what', 'when', 'where', 'which', 'who', 'how'])
+  for (const word of intentStopWords) intentWords.delete(word)
 
   const scores = {
     ...CORE_TOOL_SCORES,
@@ -1571,8 +1576,22 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
     scores['threeui'] = Math.max(scores['threeui'] || 0, 190)
     scores['tts'] = Math.max(scores['tts'] || 0, 190)
   }
+  // Plain requests such as "make a video about..." or "create an animation"
+  // must keep the renderer in the capped schema list. The narrower animation
+  // matcher above misses common wording like "generate a 5-minute video".
+  // Exclude informational questions so they don't trigger generation tools.
+  const asksHowTo = /^\s*(?:how|what|why|where|when|which|who)\b/i.test(text)
+    || /\b(?:how to|can i(?: use)?|could i(?: use)?|what services|which service|free tools? for)\b/i.test(text)
+  const asksForVideo = /\b(?:make|create|generate|render|produce|animate|build|export)\b[\s\S]{0,100}\b(?:videos?|animations?|animated|movies?|films?|clips?)\b/i.test(text)
+  if (asksForVideo && !asksHowTo) {
+    scores['video_render'] = Math.max(scores['video_render'] || 0, 320)
+  }
+  const asksForImage = /\b(?:make|create|generate|draw|render|produce)\b[\s\S]{0,80}\b(?:images?|pictures?|photos?|illustrations?|portraits?)\b/i.test(text)
+  if (asksForImage && !asksHowTo) {
+    scores['image_generate'] = Math.max(scores['image_generate'] || 0, 320)
+  }
   if (/\b(image|picture|photo|draw|illustration|photorealistic|wallpaper|portrait|painting)\b/i.test(text) && !/\b(diagram|flowchart|lifecycle|architecture|schema)\b/i.test(text)) {
-    scores['image_generate'] = 200
+    scores['image_generate'] = Math.max(scores['image_generate'] || 0, 200)
   }
   // Only surface the local/ComfyUI tools when the request actually asks for
   // local, offline or on-device generation — image_generate/video_render work
@@ -1828,6 +1847,29 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
     scores['studio_media_generate'] = 240
   }
 
+  // Backstop the hand-tuned rules with lightweight schema relevance. This lets
+  // newly added and niche tools rank well without a separate regex rule for each
+  // one. Exact tool-name mentions are strong evidence; description word overlap
+  // is deliberately a small boost so generic words cannot outrank specific rules.
+  for (const schema of schemas) {
+    const fn = schema.function || schema
+    const name = String(fn.name || '').toLowerCase()
+    const normalizedName = name.replace(/[_-]+/g, ' ')
+    if (normalizedName.length > 2 && (text.includes(normalizedName) || text.includes(name))) {
+      scores[name] = Math.max(scores[name] || 0, 260)
+      continue
+    }
+    const nameWords = normalizedName.match(/[a-z0-9]{3,}/g) || []
+    let nameHits = 0
+    for (const word of nameWords) if (intentWords.has(word)) nameHits++
+    if (!nameHits) continue
+    const descriptionWords = new Set((String(fn.description || '').toLowerCase().match(/[a-z0-9]{4,}/g) || []).filter(w => !intentStopWords.has(w)))
+    let descriptionHits = 0
+    for (const word of intentWords) if (descriptionWords.has(word)) descriptionHits++
+    const relevance = Math.min(105, 58 + nameHits * 18 + Math.min(5, descriptionHits) * 3)
+    scores[name] = Math.max(scores[name] || 0, relevance)
+  }
+
   // Dynamic boost for any discovered MCP tool matching user intent words
   for (const s of schemas) {
     const fnName = s.function?.name || s.name || ''
@@ -1843,6 +1885,12 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
       }
     }
   }
+
+  // Keep the on-demand discovery entry points visible even when their tool
+  // names have no lexical overlap with the user's task. Their results remain
+  // scoped to the same effective registry and agent permissions.
+  scores['tool_discovery'] = 10000
+  scores['agent_discovery'] = 10000
 
   const ranked = [...schemas].sort((a, b) => {
     const nameA = a.function?.name || a.name || ''
@@ -1876,7 +1924,25 @@ export async function executeTool(name, args, { signal, ctx, onProgress } = {}) 
     if (cleanName === 'social_post_generator' && aliasPlatform) {
       args = { ...(args || {}), platform: args?.platform || aliasPlatform }
     }
-    if (isMcpTool(cleanName)) return callMcpTool(cleanName, args)
+    if (isMcpTool(cleanName)) {
+      if (signal?.aborted) return { success: false, error: 'Stopped', aborted: true }
+      const mcpSchema = getMcpSchemas().find(s => s.function?.name === cleanName)
+      if (!mcpSchema) return { success: false, error: `Unknown MCP tool: ${cleanName}` }
+      const repair = repairToolArguments(cleanName, args, mcpSchema.function)
+      if (!repair.valid) {
+        return { success: false, error: `Invalid arguments for ${cleanName}: ${repair.errors.join('; ')}`, validationErrors: repair.errors }
+      }
+      const safetyCheck = validateToolSafety(cleanName, repair.args)
+      if (!safetyCheck.safe) return { success: false, error: safetyCheck.reason, blocked: true, denied: true }
+      const verdict = await requestPermission(cleanName, repair.args, getWorkspaceCtx(ctx))
+      if (!verdict.allowed) return { success: false, error: verdict.reason, denied: true }
+      const agentId = ctx?.agentId ?? ctx?.agent?.id ?? 'default'
+      if (!isToolAllowedForAgent(agentId, cleanName, ctx?.agent || null)) {
+        return { success: false, error: `Tool "${cleanName}" is not permitted for agent "${agentId}".`, permissionDenied: true }
+      }
+      recordAgentToolUse(agentId, cleanName)
+      return callMcpTool(cleanName, repair.args, false, signal)
+    }
     const tool = ALL_TOOLS[cleanName]
     if (!tool) return { success: false, error: `Unknown tool: ${name}` }
     if (signal?.aborted) return { success: false, error: 'Stopped' }
@@ -1909,7 +1975,11 @@ export async function executeTool(name, args, { signal, ctx, onProgress } = {}) 
     try {
       let wrappedExecute = tool.execute.bind(tool)
       wrappedExecute = wrapExecuteWithObservability(wrappedExecute, cleanName)
-      wrappedExecute = wrapExecuteWithResilience(wrappedExecute, cleanName)
+      // Retrying a write after a network error can duplicate its side effect.
+      // Only the explicitly idempotent/read-only registry entries opt in.
+      wrappedExecute = wrapExecuteWithResilience(wrappedExecute, cleanName, {
+        maxRetries: CACHEABLE_TOOL_NAMES.has(cleanName) ? 2 : 0,
+      })
       if (tool.cacheable || CACHEABLE_TOOL_NAMES.has(cleanName)) {
         wrappedExecute = wrapExecuteWithCache(wrappedExecute, cleanName)
       }

@@ -57,7 +57,7 @@ describe('tool prioritization and schema availability', () => {
     const core = [
       'fs_read', 'fs_write', 'fs_edit', 'fs_list', 'fs_search',
       'terminal_run', 'browser_control', 'spawn_agents', 'memory', 'doc_search',
-      'web_search', 'code_execute',
+      'web_search', 'code_execute', 'tool_discovery', 'agent_discovery',
     ]
     for (const msg of ['hello there', '', 'now do the same for the other one']) {
       const kept = namesOf(prioritizeToolSchemas(schemas(), msg))

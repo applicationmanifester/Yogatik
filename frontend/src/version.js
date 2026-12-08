@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '47.0.0'
+export const APP_VERSION = '47.1.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 47.0.0 — Detached Terminal & Cross-Platform Release'
+export const APP_CODENAME = 'Yogatik 47.1.0 — Live Calls & Creative Studio'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,23 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "47.1.0",
+    "title": "Yogatik 47.1.0: Live Calls & Creative Studio",
+    "date": "December 8, 2026",
+    "codename": "Live Calls & Creative Studio",
+    "isLatest": true,
+    "highlights": [
+      ["Creative Studio Reliability", "Improve video production controls, audio generation, and render workflow reliability."],
+      ["Live Call Coordination", "Improve live orchestration, session state, and audio interaction handling."],
+      ["Cross-Platform Version Sync", "Align web, desktop, browser, Android, and iOS version metadata at 47.1.0."]
+    ]
+  },
+  {
     "version": "47.0.0",
     "title": "Yogatik 47.0.0: Detached Terminal & Cross-Platform Release",
     "date": "December 8, 2026",
     "codename": "Detached Terminal & Cross-Platform Release",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Dedicated Terminal Window", "Open the shared per-chat terminal in its own desktop window without shrinking the chat."],
       ["Live Shared Output", "Watch commands stream in the terminal window and switch its timeline with the active chat."],

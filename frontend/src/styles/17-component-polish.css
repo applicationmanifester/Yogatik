@@ -1,0 +1,82 @@
+/* ============================================================
+   Yogatik UI Polish — component state & focus refinement
+   Additive layer: only targets .yoga-btn (opt-in via Button.jsx)
+   All inline styles in Button.jsx remain intact = zero regression.
+   ============================================================ */
+
+/* Visible focus indicator for keyboard users (inline style sets outline:none) */
+.yoga-btn:focus-visible {
+  outline: 2px solid var(--color-accent, #6366f1) !important;
+  outline-offset: 3px !important;
+}
+
+/* ---------- Primary (brand) ---------- */
+.yoga-btn--primary:hover:not(:disabled):not([aria-busy="true"]) {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px rgba(255, 107, 53, 0.5) !important;
+}
+.yoga-btn--primary:active:not(:disabled):not([aria-busy="true"]) {
+  transform: translateY(0) scale(0.97);
+}
+
+/* ---------- Secondary ---------- */
+.yoga-btn--secondary:hover:not(:disabled):not([aria-busy="true"]) {
+  background: var(--color-panelHover, #1a2234) !important;
+  transform: translateY(-1px);
+}
+.yoga-btn--secondary:active:not(:disabled):not([aria-busy="true"]) {
+  transform: translateY(0) scale(0.985);
+}
+
+/* ---------- Ghost ---------- */
+.yoga-btn--ghost:hover:not(:disabled):not([aria-busy="true"]) {
+  background: rgba(255, 255, 255, 0.06) !important;
+  transform: translateY(-1px);
+}
+.yoga-btn--ghost:active:not(:disabled):not([aria-busy="true"]) {
+  transform: translateY(0) scale(0.985);
+}
+
+/* ---------- Outline ---------- */
+.yoga-btn--outline:hover:not(:disabled):not([aria-busy="true"]) {
+  border-color: var(--color-accent, #6366f1) !important;
+  color: var(--color-accent, #6366f1) !important;
+  transform: translateY(-1px);
+}
+.yoga-btn--outline:active:not(:disabled):not([aria-busy="true"]) {
+  transform: translateY(0) scale(0.985);
+}
+
+/* ---------- Danger ---------- */
+.yoga-btn--danger:hover:not(:disabled):not([aria-busy="true"]) {
+  background: rgba(239, 68, 68, 0.22) !important;
+  transform: translateY(-1px);
+}
+.yoga-btn--danger:active:not(:disabled):not([aria-busy="true"]) {
+  transform: translateY(0) scale(0.97);
+}
+
+/* ---------- Disabled (reinforce inline opacity/cursor) ---------- */
+.yoga-btn:disabled {
+  opacity: 0.5 !important;
+  cursor: not-allowed !important;
+  transform: none !important;
+  filter: none !important;
+}
+
+/* ---------- Refinement: thinner, themed scrollbar for chat/panels ---------- */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-bg, #0a0e14);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.10);
+  border-radius: 8px;
+  border: 2px solid var(--color-bg, #0a0e14);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.18);
+}

@@ -1000,10 +1000,25 @@ export const toolDiscoveryTool = {
       required: ['request'],
     },
   },
-  async execute({ request = '', category = '' } = {}) {
+  async execute({ request = '', category = '', limit = 10 } = {}, { ctx } = {}) {
     try {
       if (!request.trim()) {
         return { success: false, error: 'Please describe what you want to accomplish' }
+      }
+
+      // Prefer the caller's effective registry: it already reflects this
+      // conversation's disabled tools and the active agent's allowlist. The
+      // dynamic import is a fallback for direct callers/tests and avoids a
+      // static tools ↔ registry import cycle.
+      const availableSchemas = Array.isArray(ctx?.availableToolSchemas)
+        ? ctx.availableToolSchemas
+        : (await import('./index')).getToolSchemas([])
+      const schemasByName = new Map(availableSchemas.map(schema => {
+        const fn = schema.function || schema
+        return [fn.name, { name: fn.name, description: fn.description || '', parameters: fn.parameters || { type: 'object', properties: {} } }]
+      }))
+      if (!schemasByName.size) {
+        return { success: true, tool: 'tool_discovery', request, category: category || undefined, suggestions: [], discoveredToolNames: [], message: 'No tools are enabled for this chat or agent.' }
       }
 
       const text = request.toLowerCase()
@@ -1035,6 +1050,24 @@ export const toolDiscoveryTool = {
 
       // Score tools based on request relevance
       const toolScores = {}
+
+      // Search the live registry too, so newly-added or MCP tools are
+      // discoverable without another hand-maintained keyword list.
+      const requestWords = new Set(text.match(/[a-z0-9][a-z0-9_-]{2,}/g) || [])
+      const ignoredWords = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'about', 'please', 'could', 'would', 'should', 'want', 'need', 'make', 'help', 'using', 'use', 'what', 'when', 'where', 'which', 'who', 'how', 'tool', 'tools'])
+      for (const word of ignoredWords) requestWords.delete(word)
+      for (const schema of availableSchemas) {
+        const fn = schema.function || schema
+        const name = String(fn.name || '')
+        if (!name) continue
+        const searchable = `${name.replace(/[_-]+/g, ' ')} ${fn.description || ''}`.toLowerCase()
+        const words = new Set(searchable.match(/[a-z0-9][a-z0-9_-]{2,}/g) || [])
+        let score = 0
+        for (const word of requestWords) if (words.has(word)) score += 12
+        if (text.includes(name.toLowerCase()) || text.includes(name.replace(/_/g, ' ').toLowerCase())) score += 100
+        if (categoryFilter && searchable.includes(categoryFilter)) score += 40
+        if (score > 0) toolScores[name] = Math.max(toolScores[name] || 0, score)
+      }
 
       // Check each tool against the request
       allTools.forEach(toolName => {
@@ -1143,26 +1176,17 @@ export const toolDiscoveryTool = {
       // Get top scoring tools
       const sortedTools = Object.entries(toolScores)
         .sort(([, scoreA], [, scoreB]) => scoreB - scoreA)
-        .slice(0, 10)
+        .slice(0, Math.max(1, Math.min(20, Number(limit) || 10)))
         .map(([toolName]) => toolName)
+        .filter(toolName => schemasByName.has(toolName))
       
       // If no specific matches, return some popular/general tools
       const suggestions = sortedTools.length > 0 
         ? sortedTools 
-        : ['web_search', 'deep_research', 'code_execute', 'image_generate', 'data_convert', 'summarize', 'translate']
+        : ['web_search', 'deep_research', 'code_execute', 'image_generate', 'data_convert', 'summarize', 'translate'].filter(name => schemasByName.has(name))
       
-      // Keep discovery independent of the full tool registry. The registry
-      // imports many provider SDKs and local-only adapters; loading that graph
-      // for a lightweight suggestion request made this tool time out in the
-      // browser and created a circular dependency back into this module.
       const toolDetails = suggestions
-        .map(toolName => {
-          return {
-            name: toolName,
-            description: `${toolName.replace(/_/g, ' ')} tool`,
-            parameters: { type: 'object', properties: {} }
-          }
-        })
+        .map(toolName => schemasByName.get(toolName))
       
       return {
         success: true,
@@ -1170,6 +1194,7 @@ export const toolDiscoveryTool = {
         request: request,
         category: category || undefined,
         suggestions: toolDetails,
+        discoveredToolNames: toolDetails.map(tool => tool.name),
         message: `Found ${toolDetails.length} relevant tools for your request`
       }
     } catch (e) {
