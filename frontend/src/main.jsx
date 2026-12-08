@@ -14,7 +14,6 @@ import { prewarmNeuralVoice } from './live/voice'
 import './styles.css'
 import './styles/plugins-replay-cost.css'
 import './styles/17-starter-cards.css'
-import './styles/18-shell-polish.css'
 import { applyDocumentLocale } from './locale'
 
 // Standalone tool windows do not mount App, so apply the shared persisted theme
