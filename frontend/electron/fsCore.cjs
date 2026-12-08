@@ -460,6 +460,16 @@ async function existingMode(file) {
  * @param {number} [opts.offset]    1-based first line, for a ranged read
  * @param {number} [opts.limit]     number of lines to return
  */
+function extractOutline(allLines) {
+  const sigRe = /^(?:\s*)(?:export\s+(?:default\s+)?(?:async\s+)?(?:function|class|const|let|type|interface|enum)\b|(?:async\s+)?function\s+[A-Za-z_$][\w$]*|class\s+[A-Za-z_$][\w$]*|(?:const|let)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>|def\s+[A-Za-z_]\w*|async\s+def\s+[A-Za-z_]\w*|func\s+|(?:pub\s+)?(?:async\s+)?fn\s+|(?:pub\s+)?(?:struct|enum|trait|impl)\s+|ipcMain\.handle\(|#{1,3}\s+\S)/
+  const out = []
+  for (let i = 0; i < allLines.length; i++) {
+    const line = allLines[i]
+    if (sigRe.test(line)) out.push(`${i + 1}: ${line.trimEnd()}`)
+  }
+  return out
+}
+
 async function readFileSmart(file, {
   maxBytes = 100_000_000,
   offset = 0,
@@ -468,6 +478,7 @@ async function readFileSmart(file, {
   find = '',
   surround = 10,
   lineNumbers = false,
+  signaturesOnly = false,
 } = {}) {
   const stat = await fs.promises.stat(file)
   if (stat.isDirectory()) throw new Error('Path is a directory, not a file')
@@ -493,6 +504,19 @@ async function readFileSmart(file, {
     hash: hashContent(buf),
     mtimeMs: stat.mtimeMs,
     lines: totalLines,
+  }
+
+  if (signaturesOnly) {
+    const outline = extractOutline(allLines)
+    const content = outline.join('\n')
+    return {
+      ...base,
+      content,
+      returned_lines: outline.length,
+      estimated_tokens: Math.round(content.length / 3.8),
+      truncated: false,
+      note: `Outline of ${totalLines} lines (${outline.length} symbol/signature lines). Use start_line & limit to read any section.`,
+    }
   }
 
   let start = 0

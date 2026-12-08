@@ -94,7 +94,7 @@ import { getMcpSchemas, isMcpTool, callMcpTool } from '../mcp'
 import {
   isDesktop, fsAddFolderTool, fsListTool, fsReadTool, fsWriteTool, fsEditTool, fsSearchTool,
   fsFindFilesTool, fsDeleteTool, fsMkdirTool, fsMoveTool, fsBatchReadTool, fsFileTreeTool,
-  fsReplaceContentTool, fsMultiReplaceTool, fsBatchReplaceTool, fsFileInfoTool, fsBatchWriteTool, fsCopyTool,
+  fsReplaceContentTool, fsMultiReplaceTool, fsBatchReplaceTool, fsSearchReplaceTool, fsFileInfoTool, fsBatchWriteTool, fsCopyTool,
   fsUndoTool, fsGitTool, fsCodebaseMapTool, getWorkspaceCtx, withWorkspaceContext,
   fsExistsTool, fsWriteAppendTool, fsComputeHashTool, fsLockTool, fsUnlockTool, fsAtomicWriteTool, fsPingTool,
   DESKTOP_ONLY_TOOLS as REAL_DESKTOP_ONLY_TOOLS,
@@ -415,6 +415,7 @@ const ALL_TOOLS = {
   fs_copy: fsCopyTool,
   identify: identifyTool,
   fs_batch_write: fsBatchWriteTool,
+  fs_search_replace: fsSearchReplaceTool,
   fs_search: fsSearchTool,
   fs_find_files: fsFindFilesTool,
   fs_delete: fsDeleteTool,

@@ -171,7 +171,9 @@ function registerFsBridge() {
   // and returned the fragment with nothing to mark it — the model could not
   // tell a whole file from its first 500KB, and rewrote files from the half it
   // had seen. `offset`/`limit` are the supported way to page through a big one.
-  ipcMain.handle('fs_read', async (_e, { ctx, path: rel, maxBytes = 100_000_000, offset = 0, limit = 0, tail = 0, find = '', surround = 10, lineNumbers = false, encoding = null }) => {
+  const READ_LIMIT = Math.min(64, Math.max(24, require('os').cpus().length * 4))
+
+  ipcMain.handle('fs_read', async (_e, { ctx, path: rel, maxBytes = 100_000_000, offset = 0, limit = 0, tail = 0, find = '', surround = 10, lineNumbers = false, signaturesOnly = false, encoding = null }) => {
     const file = resolvePath(ctx, rel)
     if (encoding === 'base64') {
       const stat = await fs.promises.stat(file)
@@ -181,7 +183,7 @@ function registerFsBridge() {
       const buf = await fs.promises.readFile(file)
       return { path: file, base64: buf.toString('base64'), bytes: buf.length, hash: hashContent(buf), encoding: 'base64' }
     }
-    const res = await readFileSmart(file, { maxBytes, offset, limit, tail, find, surround, lineNumbers })
+    const res = await readFileSmart(file, { maxBytes, offset, limit, tail, find, surround, lineNumbers, signaturesOnly })
     return { path: file, ...res }
   })
 
@@ -434,15 +436,15 @@ function registerFsBridge() {
     // and everything any nested .gitignore excludes are already gone, so search
     // never reads a dependency tree, and a second search pays nothing to walk.
     const { entries } = await getIndex(roots, { includeIgnored: false })
-    const files = []
-    for (const e of entries) {
-      if (e.isDir) continue
-      if (nameRe && !nameRe.test(e.name)) continue
+    const candidates = entries.filter(e => !e.isDir && (!nameRe || nameRe.test(e.name)))
+    const checked = await runBounded(candidates, READ_LIMIT, async (e) => {
       try {
-        if ((await fs.promises.stat(e.path)).size > MAX_SEARCH_FILE_BYTES) continue
-      } catch { continue }
-      files.push(e.path)
-    }
+        return (await fs.promises.stat(e.path)).size <= MAX_SEARCH_FILE_BYTES ? e.path : null
+      } catch {
+        return null
+      }
+    })
+    const files = checked.filter(Boolean)
 
     // The scan runs on a WORKER, and the reason is not speed.
     //
@@ -565,7 +567,7 @@ function registerFsBridge() {
 
   ipcMain.handle('fs_batch_read', async (_e, { ctx, paths = [], maxBytesPerFile = 500000 }) => {
     if (!Array.isArray(paths)) throw new Error('paths must be an array')
-    return runBounded(paths, 32, async (entry) => {
+    return runBounded(paths, READ_LIMIT, async (entry) => {
       const isObj = entry && typeof entry === 'object'
       const rel = isObj ? entry.path : entry
       try {
@@ -575,12 +577,14 @@ function registerFsBridge() {
         const limit = isObj ? Number(entry.limit ?? 0) : 0
         const tail = isObj ? Number(entry.tail ?? 0) : 0
         const lineNumbers = isObj ? Boolean(entry.line_numbers ?? entry.lineNumbers ?? false) : false
+        const signaturesOnly = isObj ? Boolean(entry.signatures_only ?? entry.signaturesOnly ?? false) : false
         const res = await readFileSmart(file, {
           maxBytes: isObj && entry.maxBytes ? Number(entry.maxBytes) : maxBytesPerFile,
           offset,
           limit,
           tail,
           lineNumbers,
+          signaturesOnly,
         })
         return {
           path: rel,
@@ -696,6 +700,63 @@ function registerFsBridge() {
       total_files: results.length,
       files_modified: fileResults.filter(r => r.success).length,
       total_replacements: totalReplaced,
+      dry_run: !!dryRun,
+      results,
+    }
+  })
+
+  ipcMain.handle('fs_search_replace', async (_e, { ctx, query, replace, glob = '', regex = false, maxFiles = 200, dryRun = false }) => {
+    if (!query || replace == null) throw new Error('query and replace are required')
+    const roots = rootPathsFor(ctx)
+    if (!roots.length) throw new Error('no folder granted')
+    const nameRe = glob.trim() ? globToRegExp(glob.trim()) : null
+    const { entries } = await getIndex(roots, { includeIgnored: false })
+    const candidates = entries.filter(e => !e.isDir && (!nameRe || nameRe.test(e.name)))
+    const checked = await runBounded(candidates, READ_LIMIT, async (e) => {
+      try {
+        return (await fs.promises.stat(e.path)).size <= MAX_SEARCH_FILE_BYTES ? e.path : null
+      } catch {
+        return null
+      }
+    })
+    const files = checked.filter(Boolean)
+    const searchRes = await runSearchWorker({ files, query, useRegex: !!regex, maxResults: Math.max(maxFiles * 10, 500) })
+    const uniqueMatchedFiles = [...new Set((searchRes.matches || []).map(m => m.path))].slice(0, Math.max(1, Math.min(500, Number(maxFiles) || 200)))
+    const pattern = regex ? new RegExp(query, 'g') : new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')
+
+    const results = await runBounded(uniqueMatchedFiles, 16, async (absFile) => {
+      try {
+        const rootMatch = roots.find(r => absFile.startsWith(r)) || roots[0]
+        if (isImmutablePath(absFile, rootMatch)) {
+          return { path: absFile, success: false, error: 'Path is in an immutable protected zone.' }
+        }
+        const buf = await fs.promises.readFile(absFile)
+        const { text, encoding, bom, binary } = decodeBuffer(buf)
+        if (binary) return { path: absFile, success: false, error: 'Binary file skipped' }
+        let count = 0
+        const updated = text.replace(pattern, (...m) => {
+          count++
+          if (regex) return String(replace).replace(/\$(\d+|&)/g, (_, g) => (g === '&' ? m[0] : (m[Number(g)] ?? '')))
+          return String(replace)
+        })
+        if (count === 0) return { path: absFile, success: true, replaced: 0 }
+        if (dryRun) {
+          return { path: absFile, success: true, dry_run: true, replaced: count, preview: generateDiffPreview(text, updated, absFile) }
+        }
+        const journalEntry = snapshot(ctx, 'fs_search_replace', absFile)
+        const bytes = encodeText(updated, { encoding, bom })
+        await writeFileAtomic(absFile, bytes, { mode: await existingMode(absFile) })
+        return { path: absFile, success: true, replaced: count, hash: hashContent(bytes), journal_id: journalEntry?.id }
+      } catch (e) {
+        return { path: absFile, success: false, error: e?.message || String(e) }
+      }
+    })
+
+    const modified = results.filter(r => r.success && r.replaced > 0)
+    return {
+      total_files: uniqueMatchedFiles.length,
+      files_modified: modified.length,
+      total_replacements: modified.reduce((n, r) => n + r.replaced, 0),
       dry_run: !!dryRun,
       results,
     }

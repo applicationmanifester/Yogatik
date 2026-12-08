@@ -27,7 +27,7 @@ export function isDesktop() {
 export const DESKTOP_ONLY_TOOLS = new Set([
   'fs_add_folder', 'fs_list', 'fs_read', 'fs_write', 'fs_edit', 'fs_replace_content',
   'fs_multi_replace', 'fs_batch_replace', 'fs_patch', 'code_outline', 'fs_outline', 'fs_smart_read', 'fs_skim',
-  'fs_file_info', 'fs_copy', 'fs_batch_write', 'fs_batch_edit', 'fs_search', 'fs_find_files', 'fs_codebase_map',
+  'fs_file_info', 'fs_copy', 'fs_batch_write', 'fs_batch_edit', 'fs_search_replace', 'fs_search', 'fs_find_files', 'fs_codebase_map',
   'fs_delete', 'fs_mkdir', 'fs_move', 'fs_batch_read', 'fs_file_tree', 'fs_undo', 'fs_git',
   'fs_exists', 'fs_write_append', 'fs_compute_hash', 'fs_lock', 'fs_unlock', 'fs_atomic_write', 'fs_ping',
   'doc_read', 'doc_edit',
@@ -586,6 +586,7 @@ export const fsReadTool = {
         : ''
       const surround = Number(args.surround ?? args.context_lines ?? 10) || 10
       const lineNumbers = Boolean(args.with_line_numbers ?? args.line_numbers ?? args.numbered ?? args.WithLineNumbers)
+      const signaturesOnly = Boolean(args.signatures_only ?? args.signaturesOnly ?? args.outline)
 
       let offset = Number(rawStart) > 0 ? Number(rawStart) : 0
       let limit = 0
@@ -597,7 +598,7 @@ export const fsReadTool = {
       }
 
       // In-memory cache hit only for complete, unbounded full-file reads (<0.01ms)
-      if (!offset && !limit && !tail && !find && !args.max_bytes) {
+      if (!offset && !limit && !tail && !find && !signaturesOnly && !args.max_bytes) {
         // Scoped to the CALLING chat: a path-only key served chat A's file to
         // chat B whenever both used the same relative path, reported as a
         // successful cached read.
@@ -628,6 +629,7 @@ export const fsReadTool = {
         find,
         surround,
         lineNumbers,
+        signaturesOnly,
       }, opts?.ctx)
       if (typeof res === 'string') {
         globalFsCache.set(path, res, Date.now(), null, cacheScope(opts))
@@ -1888,6 +1890,46 @@ export const fsGitTool = {
         return ok({ tool: 'fs_git', action: 'commit', message, ...res })
       }
       return fail(`Unknown git action: ${action}. Valid actions: status, diff, log, stage, unstage, commit, file_history`)
+    })
+  },
+}
+
+export const fsSearchReplaceTool = {
+  schema: {
+    name: 'fs_search_replace',
+    description: 'Search and replace text or regex across all matching files in the workspace in a single atomic parallel call. Records undo snapshots. Desktop app only.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Exact string or regular expression pattern to match.' },
+        replace: { type: 'string', description: 'Replacement string (supports $1/$& capture groups when regex=true).' },
+        glob: { type: 'string', description: 'Optional filename glob filter (e.g. "*.js", "*.ts").' },
+        regex: { type: 'boolean', description: 'Treat query as a regular expression (default false).' },
+        max_files: { type: 'number', description: 'Maximum matched files to modify (default 200).' },
+        dry_run: { type: 'boolean', description: 'Preview diffs without writing to disk.' },
+      },
+      required: ['query', 'replace'],
+    },
+  },
+  async execute(args = {}, opts = {}) {
+    const query = args.query ?? args.search ?? args.pattern
+    const replace = args.replace ?? args.new_string ?? ''
+    if (!query || replace == null) return fail('query and replace are required')
+    return guard(async () => {
+      const res = await invoke('fs_search_replace', {
+        query: String(query),
+        replace: String(replace),
+        glob: args.glob || '',
+        regex: !!args.regex,
+        maxFiles: Number(args.max_files ?? args.maxFiles ?? 200) || 200,
+        dryRun: !!(args.dry_run ?? args.dryRun),
+      }, opts?.ctx)
+      if (!args.dry_run && !args.dryRun && Array.isArray(res?.results)) {
+        for (const r of res.results) {
+          if (r?.success && r.path) globalFsCache.invalidate(r.path)
+        }
+      }
+      return ok({ tool: 'fs_search_replace', ...res })
     })
   },
 }
