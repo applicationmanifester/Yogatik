@@ -1,5 +1,54 @@
 {
   "tag_name": "v46.0.0",
-  "published_at": null,
-  "assets": []
+  "published_at": "2026-12-08T05:56:02.0000000Z",
+  "assets": [
+    {
+      "name": "browser.yml",
+      "size": 346,
+      "updated_at": "2026-12-08T05:59:42Z",
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v46.0.0/browser.yml"
+    },
+    {
+      "name": "latest.yml",
+      "size": 332,
+      "updated_at": "2026-12-08T05:59:37Z",
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v46.0.0/latest.yml"
+    },
+    {
+      "name": "Yogatik-Setup.exe",
+      "size": 227298510,
+      "updated_at": "2026-12-08T05:59:34Z",
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v46.0.0/Yogatik-Setup.exe"
+    },
+    {
+      "name": "Yogatik-Setup.exe.blockmap",
+      "size": 237158,
+      "updated_at": "2026-12-08T05:59:36Z",
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v46.0.0/Yogatik-Setup.exe.blockmap"
+    },
+    {
+      "name": "Yogatik-v46.0.0-android.apk",
+      "size": 10564561,
+      "updated_at": "2026-12-08T05:56:02Z",
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v46.0.0/Yogatik-v46.0.0-android.apk"
+    },
+    {
+      "name": "Yogatik-v46.0.0-ios.ipa",
+      "size": 6064705,
+      "updated_at": "2026-12-08T05:57:14Z",
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v46.0.0/Yogatik-v46.0.0-ios.ipa"
+    },
+    {
+      "name": "YogatikBrowser-Setup.exe",
+      "size": 105991882,
+      "updated_at": "2026-12-08T05:59:40Z",
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v46.0.0/YogatikBrowser-Setup.exe"
+    },
+    {
+      "name": "YogatikBrowser-Setup.exe.blockmap",
+      "size": 110996,
+      "updated_at": "2026-12-08T05:59:41Z",
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v46.0.0/YogatikBrowser-Setup.exe.blockmap"
+    }
+  ]
 }
