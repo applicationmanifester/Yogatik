@@ -308,25 +308,108 @@ function inferSceneEnvironment(prompt, existing) {
   return existing || 'stage'
 }
 
+/** Best-effort JSON parser that repairs common LLM formatting quirks. */
+function tryParseRelaxedJson(raw) {
+  const text = String(raw || '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '').trim()
+  if (!text) return { ok: false, value: null, text }
+  try {
+    return { ok: true, value: JSON.parse(text), text }
+  } catch { /* try repairs */ }
+
+  let repaired = text
+    // Replace trailing commas before } or ]
+    .replace(/,\s*([}\]])/g, '$1')
+    // Replace unquoted Python/JS literals when used as values
+    .replace(/(:\s*)True\b/g, '$1true')
+    .replace(/(:\s*)False\b/g, '$1false')
+    .replace(/(:\s*)None\b/g, '$1null')
+
+  // Escape raw newlines/carriage returns inside double-quoted strings
+  let inString = false
+  let escaped = ''
+  for (let i = 0; i < repaired.length; i++) {
+    const ch = repaired[i]
+    if (ch === '"' && repaired[i - 1] !== '\\') {
+      inString = !inString
+      escaped += ch
+    } else if (inString && ch === '\n') {
+      escaped += '\\n'
+    } else if (inString && ch === '\r') {
+      escaped += '\\r'
+    } else if (inString && ch === '\t') {
+      escaped += '\\t'
+    } else {
+      escaped += ch
+    }
+  }
+  repaired = escaped
+
+  // Balance unclosed braces/brackets if truncated
+  const stack = []
+  let inStr2 = false
+  for (let i = 0; i < repaired.length; i++) {
+    const ch = repaired[i]
+    if (ch === '"' && repaired[i - 1] !== '\\') inStr2 = !inStr2
+    if (inStr2) continue
+    if (ch === '{' || ch === '[') stack.push(ch === '{' ? '}' : ']')
+    else if (ch === '}' || ch === ']') stack.pop()
+  }
+  if (inStr2) repaired += '"'
+  if (stack.length) repaired += stack.reverse().join('')
+
+  try {
+    return { ok: true, value: JSON.parse(repaired), text }
+  } catch { /* try single-quote to double-quote fallback */ }
+
+  try {
+    const singleToDouble = repaired
+      .replace(/([{,]\s*)'([^']+?)'(\s*:)/g, '$1"$2"$3')
+      .replace(/:\s*'([^']*?)'(\s*[,}\]])/g, ': "$1"$2')
+    return { ok: true, value: JSON.parse(singleToDouble), text }
+  } catch {
+    return { ok: false, value: null, text }
+  }
+}
+
 /** Repair the common case where a model sends each scene as a JSON string. */
 function normalizeVideoScene(source, index) {
   if (typeof source === 'string') {
-    const text = source.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '').trim()
+    const { ok, value: parsed, text } = tryParseRelaxedJson(source)
     if (!text) throw new Error(`Scene ${index + 1} is empty. Pass a scene object with a type and content.`)
-    try {
-      const parsed = JSON.parse(text)
+    if (ok) {
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+      if (Array.isArray(parsed) && parsed.length === 1 && parsed[0] && typeof parsed[0] === 'object' && !Array.isArray(parsed[0])) {
+        return parsed[0]
+      }
       if (Array.isArray(parsed)) {
         throw new Error(`Scene ${index + 1} must be an object, but the model returned an array.`)
       }
-    } catch (error) {
-      if (error.message.startsWith(`Scene ${index + 1} must be an object`)) throw error
-      if (text.startsWith('{') || text.startsWith('[')) {
-        throw new Error(`Scene ${index + 1} contains malformed JSON. Pass a valid scene object.`)
-      }
-      // A plain-text scene description is useful as visual direction. Treat it
-      // as an animation prompt rather than spreading its characters into keys.
     }
+    if (text.startsWith('{') || text.startsWith('[')) {
+      // Recover key string fields from malformed JSON instead of failing the whole render.
+      const recovered = {}
+      const strField = (k) => {
+        const m = text.match(new RegExp(`["']${k}["']\\s*:\\s*["']([\\s\\S]*?)["'](?=\\s*[,}\\]])`, 'i'))
+        return m ? m[1].trim() : ''
+      }
+      const numField = (k) => {
+        const m = text.match(new RegExp(`["']${k}["']\\s*:\\s*(\\d+(?:\\.\\d+)?)`, 'i'))
+        return m ? Number(m[1]) : undefined
+      }
+      for (const k of ['type', 'heading', 'title', 'body', 'text', 'narration', 'motion_prompt', 'prompt', 'style', 'shot_recipe', 'camera', 'lighting']) {
+        const v = strField(k)
+        if (v) recovered[k] = v
+      }
+      const dur = numField('duration')
+      if (Number.isFinite(dur) && dur > 0) recovered.duration = dur
+      if (Object.keys(recovered).length > 0) {
+        if (!recovered.type) recovered.type = recovered.motion_prompt || recovered.prompt ? 'animation' : 'text'
+        return recovered
+      }
+      return { type: 'animation', motion_prompt: text.replace(/^[{[\s]+|[}\]\s]+$/g, '').trim() || `Scene ${index + 1}` }
+    }
+    // A plain-text scene description is useful as visual direction. Treat it
+    // as an animation prompt rather than spreading its characters into keys.
     return { type: 'animation', motion_prompt: text }
   }
   if (!source || typeof source !== 'object' || Array.isArray(source)) {
@@ -362,7 +445,12 @@ function normalizeShotRecipe(value) {
 function prepareVideoScenePrompts(input = {}) {
   let sourceScenes = input.scenes
   if (typeof sourceScenes === 'string') {
-    try { sourceScenes = JSON.parse(sourceScenes) } catch {
+    const parsedScenes = tryParseRelaxedJson(sourceScenes)
+    if (parsedScenes.ok && Array.isArray(parsedScenes.value)) {
+      sourceScenes = parsedScenes.value
+    } else if (parsedScenes.ok && parsedScenes.value && typeof parsedScenes.value === 'object') {
+      sourceScenes = [parsedScenes.value]
+    } else {
       throw new Error('The scenes argument must be an array of scene objects or a JSON-encoded array.')
     }
   }
