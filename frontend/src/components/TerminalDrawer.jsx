@@ -294,7 +294,7 @@ export default function TerminalDrawer({ open, onClose, conversationId, onUpgrad
           </button>
         )}
         <button className="icon-btn" onClick={clear} title="Clear finished blocks" aria-label="Clear terminal"><Trash2 size={13} /></button>
-        <button className="icon-btn" onClick={onClose} title="Close (Ctrl+`)" aria-label="Close terminal"><X size={14} /></button>
+        <button className="icon-btn" onClick={onClose} title={standalone ? 'Close terminal window' : 'Close (Ctrl+`)'} aria-label={standalone ? 'Close terminal window' : 'Close terminal'}><X size={14} /></button>
       </div>
 
       {error && <div className="ws-notice error">{error}</div>}

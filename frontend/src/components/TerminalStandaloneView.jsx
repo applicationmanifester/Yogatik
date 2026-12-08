@@ -19,7 +19,19 @@ export default function TerminalStandaloneView() {
     const unsubscribe = desktop?.onToolWindowParams?.('terminal', params => {
       if (params?.conversationId != null) setConversationId(String(params.conversationId))
     })
-    return () => unsubscribe?.()
+    const onKeyDown = event => {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey
+        && (event.key === '`' || event.key === '~' || event.code === 'Backquote')) {
+        event.preventDefault()
+        if (desktop?.closeToolWindow) desktop.closeToolWindow('terminal')
+        else window.close()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      unsubscribe?.()
+      window.removeEventListener('keydown', onKeyDown)
+    }
   }, [])
 
   const close = () => {
