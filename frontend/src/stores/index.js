@@ -21,24 +21,3 @@ export { useTemplateStore } from './useTemplateStore';
 export { useCronStore } from './useCronStore';
 export { useBrowserAgentStore } from './useBrowserAgentStore';
 export { useAgentTemplateStore } from './useAgentTemplateStore';
-
-export const allStores = {
-  voice: useVoiceStore,
-  rag: useRAGStore,
-  workflow: useWorkflowStore,
-  automation: useAutomationStore,
-  collab: useCollabStore,
-  plugin: usePluginStore,
-  model: useModelStore,
-  code: useCodeStore,
-  agenticCode: useAgenticCodeStore,
-  lipsync: useLipsyncStore,
-  audioStudio: useAudioStudioStore,
-  keyframe: useKeyframeStore,
-  sync: useSyncStore,
-  enterprise: useEnterpriseStore,
-  template: useTemplateStore,
-  cron: useCronStore,
-  browserAgent: useBrowserAgentStore,
-  agentTemplate: useAgentTemplateStore,
-};
