@@ -29,16 +29,16 @@ export const APP_RELEASES = [
     "codename": "Unrestricted Tools & Agents",
     "isLatest": true,
     "highlights": [
-      ["Unrestricted Tool Access", "Removed MAX_TOOLS_PER_REQUEST truncation, skill/agent tool allowlist filtering, and DEFAULT_DISABLED so every LLM sees all registered tools."],
-      ["Unrestricted Agent Delegation", "Removed delegation budgets, round limits, and child-agent tool restrictions across spawn_agents, crew_orchestrator, and multi-LLM orchestration."]
+      ["Unrestricted Tool Access: ", "Removed MAX_TOOLS_PER_REQUEST truncation, skill/agent tool allowlist filtering, and DEFAULT_DISABLED so every LLM sees all registered tools."],
+      ["Unrestricted Agent Delegation: ", "Removed delegation budgets, round limits, and child-agent tool restrictions across spawn_agents, crew_orchestrator, and multi-LLM orchestration."]
     ],
     "sections": [
       {
-        "heading": "Tools & Agents",
+        "category": "Tools & Agents",
         "items": [
-          "Set MAX_TOOLS_PER_REQUEST to Infinity so every registered tool (including video_render, media, FS, terminal, and MCP tools) is exposed to every LLM.",
-          "Removed active skill/agent allowlist filtering in agent.js and agentToolPermissions.js.",
-          "Removed delegation budgets and tool restrictions in spawnAgents.js, crewRunner.js, agentIsolation.js, and multiLlmOrchestrator.js."
+          { "title": "Full Tool Exposure", "description": "Set MAX_TOOLS_PER_REQUEST to Infinity so every registered tool (video_render, media, FS, terminal, MCP) is available to every LLM." },
+          { "title": "Unrestricted Skills & Agents", "description": "Removed active skill/agent allowlist filtering in agent.js and agentToolPermissions.js." },
+          { "title": "Unbounded Orchestration", "description": "Removed delegation budgets and tool restrictions in spawnAgents.js, crewRunner.js, agentIsolation.js, and multiLlmOrchestrator.js." }
         ]
       }
     ]
