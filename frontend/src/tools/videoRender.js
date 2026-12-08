@@ -335,6 +335,29 @@ function normalizeVideoScene(source, index) {
   return source
 }
 
+const SHOT_RECIPE_GUIDES = {
+  'spotlight-sweep': {
+    prompt: 'A soft, controlled key light sweeps from left to right across the subject; hold the framing steady and preserve readable text.',
+    lighting: 'soft warm spotlight sweeping left to right with restrained falloff',
+  },
+  'exploded-view': {
+    prompt: 'Separate the product into a few clear component layers that move outward from the assembled center, pause for inspection, then settle; preserve part identity and avoid adding invented labels.',
+    camera: 'centered product close-up, slow pull back as components separate, steady inspection framing',
+  },
+  'card-stack': {
+    prompt: 'Bring clean UI or content cards in one at a time with a short depth-like lift and settle; keep each card aligned and its text readable.',
+    camera: 'front-facing composition, staggered card-stack entrance, gentle settle',
+  },
+  'flying-words': {
+    prompt: 'Reveal the key words in a deliberate sequence, each arriving from a small offset and settling cleanly; preserve exact spelling and keep the words legible.',
+    camera: 'graphic close-up with purposeful word-by-word motion',
+  },
+}
+
+function normalizeShotRecipe(value) {
+  return String(value || '').trim().toLowerCase().replace(/[\s_]+/g, '-')
+}
+
 /** Recover a scene's visual intent when a model put the prompt in narration. */
 function prepareVideoScenePrompts(input = {}) {
   let sourceScenes = input.scenes
@@ -357,6 +380,22 @@ function prepareVideoScenePrompts(input = {}) {
   const selectedDirection = creativeDirections[input.creative_style]
   const scenes = sourceScenes.map((source, index) => {
     const scene = { ...normalizeVideoScene(source, index) }
+    const sceneType = String(scene.type || (scene.image_url || scene.url ? 'image' : scene.steps ? 'steps' : scene.data ? 'bars' : 'text')).toLowerCase()
+    const recipeName = normalizeShotRecipe(scene.shot_recipe || input.shot_recipe)
+    const recipe = SHOT_RECIPE_GUIDES[recipeName]
+    if (recipeName) {
+      scene.shot_recipe = recipeName
+      if (recipe) scene.shot_effect = recipeName
+      if (recipeName === 'flying-words' && ['title', 'outro', 'text'].includes(sceneType)) {
+        scene.reveal ||= 'word-flight'
+      }
+      if (recipeName === 'spotlight-sweep') {
+        scene.lighting ||= recipe?.lighting
+        if (sceneType === 'image') scene.motion ||= 'right'
+      }
+      if (recipeName === 'card-stack') scene.transition ||= 'slide-up'
+      if (recipe?.camera) scene.camera = [scene.camera, recipe.camera].filter(Boolean).join('; ')
+    }
     if (scene.type !== 'animation') return scene
     const prompt = String(
       scene.motion_prompt || scene.visual_prompt || scene.description || scene.prompt || input.prompt ||
@@ -369,10 +408,9 @@ function prepareVideoScenePrompts(input = {}) {
       scene.style ||= selectedDirection.canvasStyle
       if (scene.motion_prompt) scene.motion_prompt = `${scene.motion_prompt}. Visual treatment: ${selectedDirection.prompt}`
     }
-    if (input.shot_recipe && scene.motion_prompt) {
-      const recipe = String(input.shot_recipe).replace(/[-_]+/g, ' ').trim()
-      scene.camera = [scene.camera, recipe].filter(Boolean).join('; ')
-      scene.motion_prompt = `${scene.motion_prompt}. Shot recipe: ${recipe}. Follow the named framing and camera move while keeping the product and readable text unobstructed.`
+    if (recipeName && scene.motion_prompt) {
+      const direction = recipe?.prompt || `Use the ${recipeName.replace(/-/g, ' ')} shot recipe.`
+      scene.motion_prompt = `${scene.motion_prompt}. Shot recipe (${recipeName}): ${direction}`
     }
     const inferred = inferSceneEnvironment(prompt, scene.environment)
     if (!scene.environment || (scene.environment === 'space' && inferred !== 'space')) scene.environment = inferred
@@ -825,7 +863,7 @@ export const videoRenderTool = {
               transition_duration: { type: 'number', description: 'Optional transition duration in seconds (0–1); otherwise use the project-wide fade.' },
               voice: { type: 'string', enum: Object.keys(VOICES), description: 'Optional per-scene voice override for multi-speaker videos' },
               speed: { type: 'number', description: 'Optional per-scene speaking speed (0.6-1.5)' },
-              reveal: { type: 'string', enum: ['fade', 'typewriter', 'word'], description: 'Text reveal animation: fade (default), typewriter (characters print), or word (words pop in one by one)' },
+              reveal: { type: 'string', enum: ['fade', 'typewriter', 'word', 'word-flight'], description: 'Text reveal animation: fade, typewriter, word-by-word, or word-flight (words rise and settle one at a time).' },
               shake: { type: 'object', description: 'Camera shake, e.g. {amp:0.012, freq:28, decay:7, at:0}. Punch a physics impact or hard cut.', properties: { amp: { type: 'number' }, freq: { type: 'number' }, decay: { type: 'number' }, at: { type: 'number' } } },
               text: { type: 'string' },
               subtitle: { type: 'string' },
@@ -840,6 +878,7 @@ export const videoRenderTool = {
               motion_clip_loop: { type: 'boolean', description: 'Repeat the short motion clip to fill the scene. Default false; after the clip ends, hold its last frame.' },
               motion_clip_overlay: { type: 'boolean', description: 'Draw the Canvas actors and particles over a footage plate. Auto-generated full-scene shots default this off to avoid duplicating their characters.' },
               camera: { type: 'string', description: 'Shot framing and camera move, e.g. wide establishing shot, slow dolly in, handheld close-up.' },
+              shot_recipe: { type: 'string', description: 'Optional scene-level shot card, overriding the project-wide recipe. spotlight-sweep adds a moving light, exploded-view spreads multiple vector actors, card-stack styles text rows as cards, and flying-words animates title/text.' },
               lighting: { type: 'string', description: 'Lighting direction for generated footage, e.g. warm sunrise rim light or cool moonlit rain.' },
               caption: { type: 'string' },
               motion: { type: 'string', enum: ['in', 'out', 'left', 'right', 'up', 'none'] },
@@ -1032,7 +1071,7 @@ export const videoRenderTool = {
         },
         shot_recipe: {
           type: 'string',
-          description: 'Optional Video ShotCraft shot-card name, such as spotlight-sweep, exploded-view, card-stack, or flying-words. Yogatik passes it into camera direction for generated footage.',
+          description: 'Optional project-wide shot recipe; a scene-level shot_recipe overrides it. Native effects: spotlight-sweep adds a moving light, exploded-view spreads multiple vector actors, card-stack styles text rows as cards, and flying-words animates title/text. Recipes also guide compatible generated animation footage; other shot-card names are passed as prompt guidance.',
         },
         style: {
           type: 'string',
@@ -1898,6 +1937,7 @@ export const videoRenderTool = {
         story_beat: scene.story_beat || scene.description || '',
         visual_prompt: scene.motion_prompt || scene.visual_prompt || '',
         camera: scene.camera || '',
+        shot_recipe: scene.shot_recipe || null,
         characters: (scene.actors || []).map(actor => actor.character_id).filter(Boolean),
         takes: (scene._motionSegments || []).map(({ provider, model, seed, fps, frames, duration_sec, media_id, memory_mode }) => ({ provider, model, seed, fps, frames, duration_sec, media_id, memory_mode })),
       })),

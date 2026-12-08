@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '47.2.0'
+export const APP_VERSION = '47.3.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 47.2.0 — Chat Toolbar & Folder Picker'
+export const APP_CODENAME = 'Yogatik 47.3.0 — Desktop Launch, 2-Row Header & Parallel FS'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,32 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "47.3.0",
+    "title": "Yogatik 47.3.0: Desktop Launch, 2-Row Header & Parallel FS",
+    "date": "December 8, 2026",
+    "codename": "Desktop Launch, 2-Row Header & Parallel FS",
+    "isLatest": true,
+    "highlights": [
+      ["Desktop Startup & Folder Picker", "Fixed Electron dialog import so post-install auto-launch and folder picking work reliably."],
+      ["2-Row Header & Parallel FS", "Organized top-right controls into 2 clean rows and added parallel fs_search_replace and outline reads."]
+    ],
+    "sections": [
+      {
+        "category": "Desktop & Workspace",
+        "items": [
+          { "title": "Main Process & Folder Picker", "description": "Imported dialog in main.cjs so app.whenReady() registers all IPCs and opens the window." },
+          { "title": "2-Row Header Controls", "description": "Grouped top-right utilities into 2 horizontal rows with unclipped Favorite Locations." },
+          { "title": "Vast-Codebase FS Tools", "description": "Added parallel fs_batch_write, fs_batch_edit, fs_search_replace, and signatures_only outline reads." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "47.2.0",
     "title": "Yogatik 47.2.0: Chat Toolbar & Folder Picker",
     "date": "December 8, 2026",
     "codename": "Chat Toolbar & Folder Picker",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "Reliable Folder Picker",

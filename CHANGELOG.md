@@ -1,3 +1,10 @@
+## [47.3.0] — 2026-12-08: Desktop Auto-Launch, 2-Row Header & Parallel FS Upgrades
+
+- Import `dialog` from `electron` in `frontend/electron/main.cjs` so `app.whenReady()` completes cleanly, enabling post-install auto-launch and native folder selection.
+- Organize top-right chat header controls into 2 clean horizontal rows and unclip `Favorite Locations` in the folder popover.
+- Escape stray backticks in `frontend/src/skills.js` and add parallel `fs_batch_write`, `fs_batch_edit`, `fs_search_replace`, and `signatures_only` outline reads.
+- Synchronize web, desktop, browser, Android, and iOS release metadata at `47.3.0`.
+
 ## [47.2.0] — 2026-12-08: Chat Toolbar & Folder Picker
 
 - Arrange chat header actions into clear rows and remove the persistent Personal badge.

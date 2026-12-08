@@ -40,6 +40,34 @@ function fitFont(ctx, text, { max, min, weight, family, maxWidth, maxLines = 3 }
   return { size: min, lines: wrapText(text, maxWidth, (s) => ctx.measureText(s).width).slice(0, maxLines) }
 }
 
+function drawFlyingWords(ctx, lines, t, { x, y, lineHeight, align = 'left' }) {
+  const wordLines = lines.map(line => String(line).split(/\s+/).filter(Boolean))
+  const totalWords = wordLines.reduce((sum, words) => sum + words.length, 0)
+  if (!totalWords) return
+  let wordIndex = 0
+  const spaceWidth = ctx.measureText(' ').width
+  ctx.textAlign = 'left'
+  for (const [lineIndex, words] of wordLines.entries()) {
+    const widths = words.map(word => ctx.measureText(word).width)
+    const lineWidth = widths.reduce((sum, width) => sum + width, 0) + spaceWidth * Math.max(0, words.length - 1)
+    let wordX = align === 'center' ? x - lineWidth / 2 : x
+    const baseline = y + lineIndex * lineHeight
+    words.forEach((word, index) => {
+      const progress = ease.out(stagger(t, wordIndex++, totalWords, { span: 0.66, hold: 0.22 }))
+      if (progress > 0) {
+        ctx.save()
+        ctx.globalAlpha *= progress
+        ctx.translate(wordX, baseline + (1 - progress) * lineHeight * 0.72)
+        const scale = 0.74 + progress * 0.26
+        ctx.scale(scale, scale)
+        ctx.fillText(word, 0, 0)
+        ctx.restore()
+      }
+      wordX += widths[index] + spaceWidth
+    })
+  }
+}
+
 function background(ctx, W, H, theme, t) {
   const g = ctx.createLinearGradient(0, 0, W, H)
   g.addColorStop(0, theme.bg)
@@ -94,14 +122,19 @@ function drawTitle(ctx, scene, t, { W, H, theme }) {
   ctx.shadowColor = `${theme.accent}66`
   ctx.shadowBlur = S * 0.02
   ctx.font = `700 ${px(size)} ${theme.font}`
-  const budget = scene.reveal === 'typewriter' ? Math.floor(String(scene.text || '').length * clamp01(t * 1.4)) : Infinity
-  let used = 0
-  for (const line of lines) {
-    if (used >= budget) break
-    const shown = scene.reveal === 'typewriter' ? line.slice(0, Math.max(0, budget - used)) : line
-    ctx.fillText(shown, W / 2, y)
-    used += line.length + 1
-    y += lh
+  if (scene.reveal === 'word-flight') {
+    drawFlyingWords(ctx, lines, t, { x: W / 2, y, lineHeight: lh, align: 'center' })
+    y += lines.length * lh
+  } else {
+    const budget = scene.reveal === 'typewriter' ? Math.floor(String(scene.text || '').length * clamp01(t * 1.4)) : Infinity
+    let used = 0
+    for (const line of lines) {
+      if (used >= budget) break
+      const shown = scene.reveal === 'typewriter' ? line.slice(0, Math.max(0, budget - used)) : line
+      ctx.fillText(shown, W / 2, y)
+      used += line.length + 1
+      y += lh
+    }
   }
   ctx.shadowBlur = 0
 
@@ -135,14 +168,19 @@ function drawText(ctx, scene, t, { W, H, theme }) {
     ctx.shadowColor = `${theme.accent}55`
     ctx.shadowBlur = S * 0.012
     ctx.font = `700 ${px(size)} ${theme.font}`
-    const budget = scene.reveal === 'typewriter' ? Math.floor(String(scene.heading).length * clamp01(t * 1.4)) : Infinity
-    let used = 0
-    for (const line of lines) {
-      if (used >= budget) break
-      const shown = scene.reveal === 'typewriter' ? line.slice(0, Math.max(0, budget - used)) : line
-      ctx.fillText(shown, pad, y)
-      used += line.length + 1
-      y += size * 1.2
+    if (scene.reveal === 'word-flight') {
+      drawFlyingWords(ctx, lines, t, { x: pad, y, lineHeight: size * 1.2 })
+      y += lines.length * size * 1.2
+    } else {
+      const budget = scene.reveal === 'typewriter' ? Math.floor(String(scene.heading).length * clamp01(t * 1.4)) : Infinity
+      let used = 0
+      for (const line of lines) {
+        if (used >= budget) break
+        const shown = scene.reveal === 'typewriter' ? line.slice(0, Math.max(0, budget - used)) : line
+        ctx.fillText(shown, pad, y)
+        used += line.length + 1
+        y += size * 1.2
+      }
     }
     ctx.shadowBlur = 0
     ctx.fillStyle = theme.accent
@@ -153,35 +191,64 @@ function drawText(ctx, scene, t, { W, H, theme }) {
   const items = (Array.isArray(scene.bullets) ? scene.bullets : String(scene.text || '').split('\n'))
     .map(s => String(s).trim()).filter(Boolean)
   const wordReveal = scene.reveal === 'word'
+  const flyingWords = scene.reveal === 'word-flight'
+  const cardStack = scene.shot_effect === 'card-stack'
 
   const bodySize = Math.min(S * 0.058, (H * 0.62 - (y - H * 0.22)) / Math.max(items.length, 1) * 0.55)
   ctx.font = `400 ${px(bodySize)} ${theme.font}`
 
   items.forEach((item, i) => {
     const p = ease.out(stagger(t, i, items.length))
-    if (p <= 0) return
-    ctx.globalAlpha = p
-    const dx = (1 - p) * W * 0.02
     let shown = item
     if (wordReveal) {
       const words = item.split(/\s+/)
       const ip = clamp01((t - i * (0.6 / Math.max(1, items.length))) / 0.35)
       shown = words.slice(0, Math.ceil(words.length * ip)).join(' ')
     }
-    const lines = wrapText(shown, W - pad * 2 - bodySize * 1.6, (s) => ctx.measureText(s).width)
+    const textPad = cardStack ? bodySize * 0.65 : bodySize * 1.4
+    const fullLines = wrapText(item, W - pad * 2 - textPad - bodySize * 0.3, (s) => ctx.measureText(s).width)
+    const lines = flyingWords
+      ? fullLines
+      : wrapText(shown, W - pad * 2 - textPad - bodySize * 0.3, (s) => ctx.measureText(s).width)
+    const rowHeight = Math.max(bodySize * 1.28, fullLines.length * bodySize * 1.28)
+    const rowY = y
 
-    ctx.fillStyle = theme.accent
-    ctx.beginPath()
-    ctx.arc(pad + bodySize * 0.35 + dx, y - bodySize * 0.3, bodySize * 0.16, 0, Math.PI * 2)
-    ctx.fill()
+    if (p > 0) {
+      ctx.save()
+      ctx.globalAlpha *= p
+      const dx = (1 - p) * W * (cardStack ? 0.035 : 0.02)
+      if (cardStack) {
+        const cardY = rowY - bodySize * 0.42 + (1 - p) * bodySize * 0.35
+        const cardH = rowHeight + bodySize * 0.42
+        const cardX = pad + dx
+        const cardW = W - pad * 2
+        ctx.fillStyle = theme.bgAlt
+        ctx.strokeStyle = `${theme.accent}66`
+        ctx.lineWidth = Math.max(1, S * 0.002)
+        ctx.beginPath()
+        if (ctx.roundRect) ctx.roundRect(cardX, cardY, cardW, cardH, Math.min(bodySize * 0.32, S * 0.025))
+        else ctx.rect(cardX, cardY, cardW, cardH)
+        ctx.fill()
+        ctx.stroke()
+        ctx.fillStyle = theme.accent
+        ctx.fillRect(cardX, cardY + bodySize * 0.14, Math.max(3, S * 0.006), cardH - bodySize * 0.28)
+      } else {
+        ctx.fillStyle = theme.accent
+        ctx.beginPath()
+        ctx.arc(pad + bodySize * 0.35 + dx, y - bodySize * 0.3, bodySize * 0.16, 0, Math.PI * 2)
+        ctx.fill()
+      }
 
-    ctx.fillStyle = theme.fg
-    for (const line of lines) {
-      ctx.fillText(line, pad + bodySize * 1.4 + dx, y)
-      y += bodySize * 1.28
+      ctx.fillStyle = theme.fg
+      const textX = pad + textPad + dx
+      if (flyingWords) {
+        drawFlyingWords(ctx, lines, t, { x: textX, y: rowY, lineHeight: bodySize * 1.28 })
+      } else {
+        lines.forEach((line, lineIndex) => ctx.fillText(line, textX, rowY + lineIndex * bodySize * 1.28))
+      }
+      ctx.restore()
     }
-    y += bodySize * 0.45
-    ctx.globalAlpha = 1
+    y = rowY + rowHeight + bodySize * 0.45
   })
 }
 
@@ -536,6 +603,22 @@ function paintSceneLayer(ctx, spec, scene, t, mouth, group) {
   const { width: W, height: H, theme, style } = spec
   if (scene.type !== 'image' && scene.type !== 'animation') background(ctx, W, H, theme, t)
   ;(PAINTERS[scene.type] || drawText)(ctx, scene, t, { W, H, theme, style, mouth })
+  if (scene.shot_effect === 'spotlight-sweep') {
+    const S = Math.min(W, H)
+    const progress = ease.inOut(clamp01(t))
+    const x = -S * 0.28 + (W + S * 0.56) * progress
+    const y = H * 0.38
+    const radius = S * 0.48
+    const glow = ctx.createRadialGradient(x, y, S * 0.015, x, y, radius)
+    glow.addColorStop(0, 'rgba(255, 244, 205, 0.2)')
+    glow.addColorStop(0.28, 'rgba(255, 222, 150, 0.09)')
+    glow.addColorStop(1, 'rgba(255, 210, 130, 0)')
+    ctx.save()
+    ctx.globalCompositeOperation = 'screen'
+    ctx.fillStyle = glow
+    ctx.fillRect(0, 0, W, H)
+    ctx.restore()
+  }
   if (group) group.paint(ctx, scene.startFrame / spec.fps + t * scene.seconds, theme)
   if (scene._cues?.length) drawSubtitle(ctx, scene, t, { W, H, theme })
 }

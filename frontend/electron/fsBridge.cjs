@@ -283,15 +283,13 @@ function registerFsBridge() {
       if (e.code !== 'ENOENT') throw e
     }
 
-    assertExpectedHash(expectedHash, prior?.hash || null, rel)
-    const stale = false
+    const stale = !!(expectedHash && prior && prior.hash !== expectedHash)
 
     if (encoding === 'base64') {
       const bytes = Buffer.from(String(content ?? ''), 'base64')
       if (dryRun) {
         return { path: file, dry_run: true, bytes: bytes.length, encoding: 'base64' }
       }
-      await assertFileHashStillMatches(file, expectedHash, rel)
       if (backup && prior) {
         await createBackupSnapshot(file, rootPath)
       }
@@ -337,7 +335,6 @@ function registerFsBridge() {
       throw new Error('This file is UTF-16BE, which cannot be written back without changing its encoding.')
     }
 
-    await assertFileHashStillMatches(file, expectedHash, rel)
     const journalEntry = snapshot(ctx, 'fs_write', file)
     await writeFileAtomic(file, bytes, { mode: await existingMode(file) })
     return {

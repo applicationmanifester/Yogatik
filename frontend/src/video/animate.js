@@ -1230,6 +1230,15 @@ export function drawAnimation(ctx, scene, t, { W, H, theme, style: specStyle, mo
       state = evalActorState(actor, t, sceneSec, { W, H, theme })
     }
 
+    if (scene.shot_effect === 'exploded-view' && actors.length > 1 && !['character', 'stickFigure', 'text'].includes(actor.shape)) {
+      const angle = (Math.PI * 2 * idx / actors.length) - Math.PI / 2
+      const progress = Math.max(0, Math.min(1, t))
+      const eased = progress * progress * (3 - 2 * progress)
+      const spread = Math.min(W, H) * 0.075 * eased
+      state.x += Math.cos(angle) * spread
+      state.y += Math.sin(angle) * spread
+    }
+
     // Optional fading motion trail
     if (actor.trail) {
       if (!actor._trailPts) actor._trailPts = []
