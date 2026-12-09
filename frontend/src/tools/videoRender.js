@@ -1031,7 +1031,7 @@ export const videoRenderTool = {
             required: ['id'],
           },
         },
-        motion_provider: { type: 'string', enum: ['auto', 'builtin', 'comfy', 'fal'], description: 'Per-render animation backend. auto prefers an available local temporal model and can use the built-in AnimateDiff default when needed; builtin forces Yogatik Local Diffusion; comfy forces the optional local ComfyUI engine; fal selects paid cloud video only when explicitly requested and requires a saved Fal API key. If local temporal generation is unavailable, Yogatik reports that and uses its documented still/Canvas fallback. Honor an explicit user-selected provider.' },
+        motion_provider: { type: 'string', enum: ['auto', 'builtin', 'comfy', 'fal'], description: 'Per-render animation backend. Defaults to comfy, which forces the optional local ComfyUI engine for video generation; builtin forces Yogatik Local Diffusion; auto prefers an available local temporal model and can use the built-in AnimateDiff default when needed; fal selects paid cloud video only when explicitly requested and requires a saved Fal API key. If local temporal generation is unavailable, Yogatik reports that and uses its documented still/Canvas fallback. Honor an explicit user-selected provider.' },
         motion_model: { type: 'string', enum: ['kling-3-pro', 'kling-3-std', 'kling-3-standard', 'seedance-2.5', 'wan-2.7'], description: 'Cloud video model for this render. Used only with motion_provider="fal"; supports Kling 3 Pro/Standard, Seedance 2.5, and Wan 2.7. Fal usage may be billed; do not select it unless the user chooses a cloud model.' },
         local_motion_model: { type: 'string', description: 'Optional installed local temporal model. Choose an AnimateDiff/Wan text-to-video model, an SVD image-to-video model, or a compatible ComfyUI Wan/Hunyuan model. Leave blank for automatic detection.' },
         video_memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], description: 'ComfyUI temporal-video memory profile. auto adapts latent size, frames, steps and text-encoder placement to detected hardware; quality keeps requested/default settings.' },
@@ -1387,7 +1387,7 @@ export const videoRenderTool = {
       const rawLocalMotionModel = String(args.local_motion_model || '').trim()
       const modelSelection = rawLocalMotionModel.match(/^(builtin|comfy)::(.+)$/i)
       const localMotionModel = modelSelection ? modelSelection[2].trim() : rawLocalMotionModel
-      const motionProvider = modelSelection ? modelSelection[1].toLowerCase() : (args.motion_provider || 'auto')
+      const motionProvider = modelSelection ? modelSelection[1].toLowerCase() : (args.motion_provider || 'comfy')
       const requestedSvdModel = /svd|stable.video/i.test(localMotionModel) ? localMotionModel : ''
       const localTextVideoModel = requestedSvdModel ? undefined : localMotionModel || undefined
       const useLocalModels = ['comfy', 'auto', 'builtin'].includes(motionProvider)
@@ -2311,7 +2311,7 @@ export const videoRenderTool = {
         (clips.some(clip => clip?.pcm?.length > 0)
           ? ' Narration includes burnt-in subtitles; scene lengths were stretched to fit each line.'
           : ' No narration was requested or available.') +
-        ` Motion mode: ${args.motion_provider || 'auto'}${args.motion_provider === 'fal' ? ` (${args.motion_model || 'kling-3-pro'})` : args.local_motion_model ? ` (${args.local_motion_model})` : ''}.` +
+        ` Motion mode: ${args.motion_provider || 'comfy'}${args.motion_provider === 'fal' ? ` (${args.motion_model || 'kling-3-pro'})` : args.local_motion_model ? ` (${args.local_motion_model})` : ''}.` +
         (generatedMusic.length ? ' Generated audio is mixed into the soundtrack.' : soundtrack ? ' Procedural music is mixed into the soundtrack.' : ''),
     }
   },
