@@ -82,6 +82,10 @@ let loading = null
 
 const CACHE_FLAG = 'yogatik.narrator.cached'
 
+/** TTS memoization cache: key = `${voice}:${speed}:${text}` */
+const ttsCache = new Map()
+const MAX_TTS_CACHE = 200
+
 /**
  * Has this browser downloaded the voice before? The weights live in the
  * browser's HTTP cache, which we cannot inspect, so a flag is dropped after the
@@ -140,14 +144,37 @@ export async function synthesize(text, { voice = DEFAULT_VOICE, speed = 1, onPro
   const clean = cleanForSpeech(text)
   if (!clean) return { pcm: new Float32Array(0), sampleRate: SAMPLE_RATE, seconds: 0 }
 
+  const clampedSpeed = Math.min(1.5, Math.max(0.6, speed))
+  const cacheKey = `${voice}:${clampedSpeed}:${clean}`
+  
+  // Check cache first
+  const cached = ttsCache.get(cacheKey)
+  if (cached) {
+    return { pcm: cached.pcm.slice(), sampleRate: cached.sampleRate, seconds: cached.seconds }
+  }
+
   const engine = await loadNarrator(onProgress)
   const audio = await engine.generate(clean, {
     voice: VOICES[voice] ? voice : DEFAULT_VOICE,
-    speed: Math.min(1.5, Math.max(0.6, speed)),
+    speed: clampedSpeed,
   })
   const pcm = audio.audio instanceof Float32Array ? audio.audio : new Float32Array(audio.audio)
   const sampleRate = audio.sampling_rate || SAMPLE_RATE
-  return { pcm, sampleRate, seconds: pcm.length / sampleRate }
+  const result = { pcm, sampleRate, seconds: pcm.length / sampleRate }
+
+  // Cache the result (clone for safety since Float32Array may be reused)
+  if (ttsCache.size >= MAX_TTS_CACHE) {
+    const firstKey = ttsCache.keys().next().value
+    ttsCache.delete(firstKey)
+  }
+  ttsCache.set(cacheKey, { pcm: pcm.slice(), sampleRate, seconds: result.seconds })
+
+  return result
+}
+
+/** Clear the TTS cache (useful for testing or memory pressure) */
+export function clearTTSCache() {
+  ttsCache.clear()
 }
 
 /**

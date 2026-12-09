@@ -252,7 +252,7 @@ export default function Timeline({ project, onUpdate, selectedLayerIds, onSelect
         if (x < LEFT_GUTTER - 8 || x > width + 8) return;
         const cy = y + ROW_HEIGHT / 2;
         const isAtPlayhead = Math.abs(kf.time - currentTime) < 0.08;
-        const isDragged = dragKf.current && dragKf.current.layerIndex === index && dragKf.current.kfIndex === kfi;
+        const isDragged = dragKf && dragKf.layerIndex === index && dragKf.kfIndex === kfi;
         const size = isDragged ? 8 : (isAtPlayhead ? 6 : 5);
 
         ctx.save();
@@ -424,7 +424,7 @@ export default function Timeline({ project, onUpdate, selectedLayerIds, onSelect
         ctx.fillText(label, tx + 6, 17);
       }
     }
-  }, [audioTracks, contentHeight, currentTime, project, pxPerSecond, selectedLayerIds, totalLayerHeight, hoverTime]);
+  }, [audioTracks, contentHeight, currentTime, dragKf, project, pxPerSecond, selectedLayerIds, totalLayerHeight, hoverTime]);
 
   const drawOverview = useCallback(() => {
     const canvas = overviewRef.current;
@@ -646,7 +646,7 @@ export default function Timeline({ project, onUpdate, selectedLayerIds, onSelect
         />
         <div className="animation-timeline__scroller" ref={containerRef} onScroll={event => setScrollLeft(event.currentTarget.scrollLeft)}
         onMouseDown={handleMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={() => { setHoverTime(null); setDragKf(null); }}
-        onTouchStart={event => handleMouseDown(event.touches[0])} onTouchMove={event => { if (isDragging || dragKf.current) handleMouseMove(event.touches[0]); }} onTouchEnd={handleMouseUp}>
+        onTouchStart={event => handleMouseDown(event.touches[0])} onTouchMove={event => { if (isDragging || dragKf) handleMouseMove(event.touches[0]); }} onTouchEnd={handleMouseUp}>
         <div className="animation-timeline__surface" style={{ width: contentWidth, height: contentHeight }}>
           <canvas ref={canvasRef} className="animation-timeline__canvas" />
         </div>

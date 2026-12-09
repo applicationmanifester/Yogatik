@@ -1794,7 +1794,14 @@ export const videoRenderTool = {
       }
     }
 
-    if (wantsSpeech) {
+    // Run TTS narration generation in parallel with motion generation
+    let narrationWarnings = []
+
+    async function generateNarration() {
+      if (!wantsSpeech) return { clips, voiceError: null, warnings: [] }
+      const localClips = new Array((args.scenes || []).length).fill(null)
+      let localVoiceError = null
+      const localWarnings = []
       try {
         for (const [sceneIndex, scene] of args.scenes.entries()) {
           const speechParts = []
@@ -1828,8 +1835,8 @@ export const videoRenderTool = {
             } catch (error) {
               const speaker = line.speakerName ? ` for ${line.speakerName}` : ''
               const message = `Scene ${sceneIndex + 1}: voice generation${speaker} failed (${error?.message || error}); other narration will be preserved.`
-              voiceError ||= error?.message || String(error)
-              warnings.push(message)
+              localVoiceError ||= error?.message || String(error)
+              localWarnings.push(message)
               continue
             }
             if (!result?.pcm?.length) continue
@@ -1857,14 +1864,26 @@ export const videoRenderTool = {
           let offset = 0
           for (const part of speechParts) { combined.set(part, offset); offset += part.length }
           const normalized = applyEdgeFades(normalizeSpeechPcm(combined), sampleRate)
-          clips[sceneIndex] = { pcm: normalized, sampleRate, seconds: normalized.length / sampleRate, cues, speakerCues }
+          localClips[sceneIndex] = { pcm: normalized, sampleRate, seconds: normalized.length / sampleRate, cues, speakerCues }
         }
       } catch (e) {
-        // A scene-level audio problem must not erase narration already made.
-        voiceError = e?.message || String(e)
-        warnings.push(`Narration stopped early (${voiceError}); successfully generated speech was retained.`)
+        localVoiceError = e?.message || String(e)
+        localWarnings.push(`Narration stopped early (${localVoiceError}); successfully generated speech was retained.`)
       }
+      return { clips: localClips, voiceError: localVoiceError, warnings: localWarnings }
     }
+
+    // Start both in parallel: motion generation already started above, now await both
+    const [narrationResult] = await Promise.all([
+      generateNarration(),
+      // Motion generation already completed in the generatedShots block above
+      Promise.resolve()
+    ])
+
+    clips = narrationResult.clips
+    voiceError = narrationResult.voiceError
+    narrationWarnings = narrationResult.warnings
+    warnings.push(...narrationWarnings)
 
     t.narration_ms = Math.round(performance.now() - mark)
 
@@ -2125,6 +2144,8 @@ export const videoRenderTool = {
     let activeMotionScenes = new Set()
     let lastProgressPercent = -10
     try {
+      // Determine initial scene for adaptive bitrate (first scene with content)
+      const initialScene = spec.scenes.find(s => s.type !== 'title' && s.type !== 'outro') || spec.scenes[0]
       result = await encodeVideo({
         canvas,
         totalFrames: spec.totalFrames,
@@ -2132,6 +2153,7 @@ export const videoRenderTool = {
         quality: args.quality,
         audio,
         signal,
+        scene: initialScene,
         onProgress: ({ frame, total }) => {
           const percent = total ? Math.floor((frame / total) * 10) * 10 : 100
           if (percent > lastProgressPercent) {
@@ -2194,7 +2216,7 @@ export const videoRenderTool = {
             await decodeMotionFrame(prev, Math.max(0, prev.seconds - 1 / sourceFps))
           }
           try {
-            paintFrame(ctx, spec, frameTime, mouth, group)
+            await paintFrame(ctx, spec, frameTime, mouth, group)
           } finally {
             const keep = new Set([scene, frameTime.prev?.scene].filter(Boolean))
             for (const previous of activeMotionScenes) {

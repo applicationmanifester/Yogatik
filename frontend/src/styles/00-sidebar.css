@@ -216,6 +216,8 @@ html, body {
 }
 .conversation-list { display: flex; flex-direction: column; gap: 1px; }
 .conversation-item {
+  display: flex;
+  align-items: center;
   padding: 10px 12px;
   border-radius: 8px;
   cursor: pointer;

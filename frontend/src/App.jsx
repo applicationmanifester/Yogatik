@@ -6093,6 +6093,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               role="group"
               aria-label={`Conversation: ${c.title || 'New Chat'}`}
               onMouseEnter={() => c.id && preloadConversation(c.id)}
+              onClick={() => switchChat(i)}
             >
               {renamingIdx === i ? (
                 <input className="conv-rename" aria-label="Conversation title" autoFocus value={renameText}
@@ -6101,7 +6102,9 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                   onKeyDown={e => {
                     if (e.key === 'Enter') commitRename()
                     if (e.key === 'Escape') setRenamingIdx(null)
-                  }} />
+                  }}
+                  onClick={e => e.stopPropagation()}
+                />
               ) : (
                 <button type="button" className="conv-title-button"
                   onClick={() => switchChat(i)}

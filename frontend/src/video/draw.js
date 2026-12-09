@@ -599,8 +599,80 @@ const PAINTERS = {
   metric: drawMetric,
 }
 
-function paintSceneLayer(ctx, spec, scene, t, mouth, group) {
+/** Detect if a scene is fully static (no time-varying content). */
+function isStaticScene(scene) {
+  const staticTypes = ['title', 'outro', 'text', 'quote', 'metric', 'bars', 'steps']
+  if (!staticTypes.includes(scene.type)) return false
+  // Check for any animation-inducing properties
+  if (scene.reveal === 'typewriter' || scene.reveal === 'word-flight') return false
+  if (scene.shot_effect && ['spotlight-sweep', 'card-stack', 'flying-words', 'exploded-view'].includes(scene.shot_effect)) return false
+  if (scene.motion && scene.motion !== 'none') return false
+  if (scene.particles) return false
+  if (scene.shake) return false
+  if (scene._image && scene.motion && scene.motion !== 'none') return false // Ken Burns on image
+  if (scene._motionFrame) return false // Has generated motion
+  if (scene.actors?.some(a => a.keyframes?.length || a.physics || a.orbit || a.bob || a.spin || a.pulse || a.trail || a.lipsync)) return false
+  return true
+}
+
+/** Get or create a cached bitmap for a static scene. */
+async function getStaticSceneBitmap(scene, spec, t, mouth, group) {
+  const W = spec.width, H = spec.height
+  // Create cache key based on scene content (not time)
+  const cacheKey = `${scene.type}:${scene.reveal}:${scene.shot_effect}:${scene.motion}:${JSON.stringify(scene.text || scene.heading || scene.bullets || scene.quote || scene.data || scene.steps || scene.metric || {})}:${scene.actors?.length || 0}`
+  
+  if (!scene._staticBitmapCache) scene._staticBitmapCache = new Map()
+  
+  let cached = scene._staticBitmapCache.get(cacheKey)
+  if (cached) return cached
+
+  // Render to offscreen canvas
+  const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : document.createElement('canvas')
+  canvas.width = W
+  canvas.height = H
+  const offCtx = canvas.getContext('2d')
+  
+  if (scene.type !== 'image' && scene.type !== 'animation') background(offCtx, W, H, spec.theme, t)
+  ;(PAINTERS[scene.type] || drawText)(offCtx, scene, t, { W, H, theme: spec.theme, style: spec.style, mouth })
+  if (scene.shot_effect === 'spotlight-sweep') {
+    const S = Math.min(W, H)
+    const progress = ease.inOut(clamp01(t))
+    const x = -S * 0.28 + (W + S * 0.56) * progress
+    const y = H * 0.38
+    const radius = S * 0.48
+    const glow = offCtx.createRadialGradient(x, y, S * 0.015, x, y, radius)
+    glow.addColorStop(0, 'rgba(255, 244, 205, 0.2)')
+    glow.addColorStop(0.28, 'rgba(255, 222, 150, 0.09)')
+    glow.addColorStop(1, 'rgba(255, 210, 130, 0)')
+    offCtx.save()
+    offCtx.globalCompositeOperation = 'screen'
+    offCtx.fillStyle = glow
+    offCtx.fillRect(0, 0, W, H)
+    offCtx.restore()
+  }
+  if (group) group.paint(offCtx, scene.startFrame / spec.fps + t * scene.seconds, spec.theme)
+  if (scene._cues?.length) drawSubtitle(offCtx, scene, t, { W, H, theme: spec.theme })
+
+  cached = canvas
+  scene._staticBitmapCache.set(cacheKey, cached)
+  // Limit cache size
+  if (scene._staticBitmapCache.size > 3) {
+    const firstKey = scene._staticBitmapCache.keys().next().value
+    scene._staticBitmapCache.delete(firstKey)
+  }
+  return cached
+}
+
+async function paintSceneLayer(ctx, spec, scene, t, mouth, group) {
   const { width: W, height: H, theme, style } = spec
+  
+  // Static scene optimization: cache and reuse bitmap
+  if (isStaticScene(scene)) {
+    const bitmap = await getStaticSceneBitmap(scene, spec, t, mouth, group)
+    ctx.drawImage(bitmap, 0, 0)
+    return
+  }
+  
   if (scene.type !== 'image' && scene.type !== 'animation') background(ctx, W, H, theme, t)
   ;(PAINTERS[scene.type] || drawText)(ctx, scene, t, { W, H, theme, style, mouth })
   if (scene.shot_effect === 'spotlight-sweep') {
@@ -784,7 +856,7 @@ function getTransitionCtx(spec, W, H) {
 }
 
 /** Paint one frame of the whole video. */
-export function paintFrame(ctx, spec, { scene, t, alpha, prev }, mouth, group) {
+export async function paintFrame(ctx, spec, { scene, t, alpha, prev }, mouth, group) {
   const { width: W, height: H, theme } = spec
 
   // ── Letterbox / pillarbox for cinema aspect ratios ──
@@ -816,12 +888,12 @@ export function paintFrame(ctx, spec, { scene, t, alpha, prev }, mouth, group) {
     if (tCtx) {
       // Preserve the last-seen mouth pose when crossfading from the prior
       // narrated scene so lip-sync does not disappear for a frame.
-      paintSceneLayer(ctx, spec, prev.scene, prev.t, prev.scene._mouthState || null)
+      await paintSceneLayer(ctx, spec, prev.scene, prev.t, prev.scene._mouthState || null)
       tCtx.save()
       tCtx.clearRect(0, 0, W, H)
       tCtx.textBaseline = 'alphabetic'
       tCtx.translate(shake.dx * W, shake.dy * H)
-      paintSceneLayer(tCtx, spec, scene, t, mouth, group)
+      await paintSceneLayer(tCtx, spec, scene, t, mouth, group)
       tCtx.restore()
 
       const tr = scene.transition || spec.transition || 'fade'
@@ -866,13 +938,13 @@ export function paintFrame(ctx, spec, { scene, t, alpha, prev }, mouth, group) {
       }
       if (tr === 'glitch') ctx.globalAlpha = 1
     } else {
-      paintSceneLayer(ctx, spec, scene, t, mouth, group)
+      await paintSceneLayer(ctx, spec, scene, t, mouth, group)
       ctx.globalAlpha = 1 - alpha
       ctx.fillStyle = '#000'
       ctx.fillRect(0, 0, W, H)
     }
   } else {
-    paintSceneLayer(ctx, spec, scene, t, mouth, group)
+    await paintSceneLayer(ctx, spec, scene, t, mouth, group)
     // Fade from/to black at very start/end of video.
     if (alpha < 1) {
       ctx.globalAlpha = 1 - alpha

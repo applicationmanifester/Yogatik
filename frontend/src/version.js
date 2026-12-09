@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '51.0.0'
+export const APP_VERSION = '52.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 51.0.0 — Animation Studio & Native Temporal Video'
+export const APP_CODENAME = 'Yogatik 52.0.0 — Video Rendering & Chat Performance'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,41 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "52.0.0",
+    "title": "Yogatik 52.0.0: Video Rendering & Chat Performance",
+    "date": "December 9, 2026",
+    "codename": "Video Rendering & Chat Performance",
+    "isLatest": true,
+    "highlights": [
+      ["Faster Scene Rendering", "Cache static video scenes and use scene-aware encoding settings to improve render efficiency and output quality."],
+      ["Narration Reuse", "Cache synthesized speech so repeated narration avoids unnecessary voice generation."],
+      ["Chat and Timeline Reliability", "Fix conversation row selection and keyframe dragging state across pointer and touch input."],
+      ["Platform Release Sync", "Align web, desktop, standalone browser, Android, and iOS metadata on version 52.0.0."]
+    ],
+    "sections": [
+      {
+        "category": "Video Rendering",
+        "items": [
+          { "title": "Static Scene Reuse", "description": "Reuse cached scene bitmaps for static content during video encoding." },
+          { "title": "Scene-Aware Encoding", "description": "Pass scene context into the encoder bitrate selection path." },
+          { "title": "Narration Cache", "description": "Memoize local speech synthesis results and expose cache clearing for memory pressure." }
+        ]
+      },
+      {
+        "category": "Chat and Animation Studio",
+        "items": [
+          { "title": "Conversation Selection", "description": "Make the full conversation row select the corresponding chat." },
+          { "title": "Timeline Input", "description": "Keep keyframe drag state consistent across redraws and touch input." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "51.0.0",
     "title": "Yogatik 51.0.0: Animation Studio & Native Temporal Video",
     "date": "December 9, 2026",
     "codename": "Animation Studio & Native Temporal Video",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Animation Studio Workspace", "Add a dedicated studio window with improved timeline editing, image layers, canvas presets, and clearer local render controls."],
       ["Native Temporal Video", "Route local video generation to AnimateDiff/Wan text-to-video and SVD image-to-video, with reference chaining for longer scenes."],

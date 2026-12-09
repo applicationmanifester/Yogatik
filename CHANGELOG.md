@@ -1,3 +1,10 @@
+## [52.0.0] — 2026-12-09: Video Rendering & Chat Performance
+
+- Cache static video scenes and pass scene context into bitrate selection to reduce repeated work and improve output quality.
+- Reuse local speech synthesis results and preserve responsive playback controls.
+- Fix conversation selection across the chat row and keyframe drag state across pointer and touch input.
+- Synchronize web, desktop, browser, Android, and iOS release metadata at `52.0.0`.
+
 ## [51.0.0] — 2026-12-09: Animation Studio & Native Temporal Video
 
 - Open Animation Studio in a dedicated window with improved canvas, timeline, image-layer and render-provider controls.
