@@ -6093,7 +6093,10 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               role="group"
               aria-label={`Conversation: ${c.title || 'New Chat'}`}
               onMouseEnter={() => c.id && preloadConversation(c.id)}
-              onClick={() => switchChat(i)}
+              onClick={event => {
+                if (event.target instanceof Element && event.target.closest('button, input, a, [role="button"]')) return
+                switchChat(i)
+              }}
             >
               {renamingIdx === i ? (
                 <input className="conv-rename" aria-label="Conversation title" autoFocus value={renameText}
