@@ -4,7 +4,7 @@
  * when frames happen, so a 60s video can render in a few seconds.
  */
 
-import { ease, stagger, wrapText, kenBurns, coverFit, shakeOffset } from './timeline'
+import { ease, stagger, wrapText, kenBurns, coverFit, shakeOffset, letterbox } from './timeline'
 import { cueAt } from './audio'
 import { drawAnimation } from './animate'
 
@@ -627,34 +627,143 @@ function paintSceneLayer(ctx, spec, scene, t, mouth, group) {
  * Cinematic finish: a colour grade wash, a soft vignette and optional film
  * grain. All cheap, all deterministic (grain keyed on the frame index).
  */
+/**
+ * Cinematic post-processing stack applied to every painted frame.
+ * Order: color grade -> vignette -> chromatic aberration -> film grain -> motion blur.
+ */
 function applyPostFx(ctx, spec, W, H, frame) {
   const { theme } = spec
-  if (spec.grade?.tint) {
+  const grade = spec.grade || {}
+
+  // ── 1. Color grade (LUT-style channel curves + tint overlay) ──
+  if (grade.tint || grade.rCurve || grade.gCurve || grade.bCurve) {
     ctx.save()
-    ctx.globalAlpha = Math.min(0.5, Math.max(0, spec.grade.alpha ?? 0.12))
-    ctx.fillStyle = spec.grade.tint
-    ctx.fillRect(0, 0, W, H)
-    ctx.restore()
-  }
-  if (spec.vignette) {
-    const S = Math.min(W, H)
-    const g = ctx.createRadialGradient(W / 2, H / 2, S * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75)
-    g.addColorStop(0, '#00000000')
-    g.addColorStop(1, '#000000aa')
-    ctx.fillStyle = g
-    ctx.fillRect(0, 0, W, H)
-  }
-  if (spec.grain) {
-    ctx.save()
-    ctx.globalAlpha = 0.05
-    for (let i = 0; i < 900; i++) {
-      const gx = grain01(frame, i * 3 + 1) * W
-      const gy = grain01(frame, i * 3 + 2) * H
-      ctx.fillStyle = grain01(frame, i * 3 + 3) > 0.5 ? '#ffffff' : '#000000'
-      ctx.fillRect(gx, gy, 1.5, 1.5)
+    if (grade.tint) {
+      ctx.globalAlpha = Math.min(0.5, Math.max(0, grade.alpha ?? 0.12))
+      ctx.fillStyle = grade.tint
+      ctx.fillRect(0, 0, W, H)
+    }
+    if (grade.rCurve || grade.gCurve || grade.bCurve) {
+      // Per-channel curve remap via getImageData/putImageData for filmic LUT look.
+      const id = ctx.getImageData(0, 0, W, H)
+      const d = id.data
+      const rFn = grade.rCurve ? buildCurveFn(grade.rCurve) : null
+      const gFn = grade.gCurve ? buildCurveFn(grade.gCurve) : null
+      const bFn = grade.bCurve ? buildCurveFn(grade.bCurve) : null
+      for (let i = 0; i < d.length; i += 4) {
+        if (rFn) d[i]     = rFn(d[i])
+        if (gFn) d[i + 1] = gFn(d[i + 1])
+        if (bFn) d[i + 2] = bFn(d[i + 2])
+      }
+      ctx.putImageData(id, 0, 0)
     }
     ctx.restore()
   }
+
+  // ── 2. Vignette (configurable strength/shape) ──
+  if (spec.vignette) {
+    const S = Math.min(W, H)
+    const strength = spec.vignetteStrength ?? 0.45
+    const g = ctx.createRadialGradient(
+      W / 2, H / 2, S * (spec.vignetteInner ?? 0.35),
+      W / 2, H / 2, Math.max(W, H) * (spec.vignetteOuter ?? 0.85)
+    )
+    g.addColorStop(0, 'rgba(0,0,0,0)')
+    g.addColorStop(1, `rgba(0,0,0,${strength})`)
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, W, H)
+  }
+
+  // ── 3. Chromatic aberration (RGB channel offset at edges) ──
+  if (spec.chromaAberration) {
+    const strength = spec.chromaAberrationStrength ?? 8
+    const source = ctx.getImageData(0, 0, W, H)
+    const shifted = ctx.createImageData(W, H)
+    const src = source.data
+    const dst = shifted.data
+    const offset = Math.max(0, Math.round(strength * 0.4))
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4
+        const redX = Math.min(W - 1, x + offset)
+        const redY = Math.min(H - 1, y + offset)
+        const blueX = Math.max(0, x - offset)
+        const blueY = Math.max(0, y - offset)
+        dst[i] = src[(redY * W + redX) * 4]
+        dst[i + 1] = src[i + 1]
+        dst[i + 2] = src[(blueY * W + blueX) * 4 + 2]
+        dst[i + 3] = src[i + 3]
+      }
+    }
+    ctx.putImageData(shifted, 0, 0)
+  }
+
+  // ── 4. Film grain (temporal animated noise) ──
+  if (spec.filmGrain || spec.grain) {
+    const density = spec.filmGrainDensity ?? 900
+    const mono = spec.filmGrainMono ?? false
+    const grainAlpha = spec.filmGrainAlpha ?? 0.06
+    ctx.save()
+    ctx.globalAlpha = grainAlpha
+    for (let i = 0; i < density; i++) {
+      const gx = grain01(frame * 17 + i * 3 + 1) * W
+      const gy = grain01(frame * 23 + i * 3 + 2) * H
+      let color
+      if (mono) {
+        const v = Math.round(grain01(frame * 31 + i * 5) * 255)
+        color = `rgb(${v},${v},${v})`
+      } else {
+        const r = Math.round(grain01(frame * 71 + i * 3) * 255)
+        const g = Math.round(grain01(frame * 113 + i * 7) * 255)
+        const b = Math.round(grain01(frame * 137 + i * 11) * 255)
+        color = `rgb(${r},${g},${b})`
+      }
+      ctx.fillStyle = color
+      const size = 1.25 + grain01(frame * 151 + i * 13) * 1.25
+      ctx.fillRect(gx, gy, size, size)
+    }
+    ctx.restore()
+  }
+
+  // ── 5. Motion blur (frame accumulation / temporal smear) ──
+  if (spec.motionBlur && spec._motionBlurCanvas) {
+    const amount = spec.motionBlurStrength ?? 0.35
+    ctx.save()
+    ctx.globalAlpha = amount
+    ctx.drawImage(spec._motionBlurCanvas, 0, 0)
+    ctx.restore()
+  }
+}
+
+/** Build a piecewise-linear curve function from a curve spec like "0/0 0.5/0.75 1/1". */
+function buildCurveFn(specStr) {
+  const rawPoints = specStr.trim().split(/\s+/).map(p => p.split('/').map(Number))
+  const scale = rawPoints.some(([x, y]) => Math.abs(x) > 1 || Math.abs(y) > 1) ? 255 : 1
+  const points = rawPoints.map(([x, y]) => ({ x: x / scale, y: y / scale }))
+  return (v) => {
+    const x = v / 255
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i]
+      if (x >= a.x && x <= b.x) {
+        const t = (x - a.x) / (b.x - a.x)
+        return Math.max(0, Math.min(255, Math.round((a.y + t * (b.y - a.y)) * 255)))
+      }
+    }
+    return v
+  }
+}
+
+/** Motion-blur accumulator: snapshot current frame into spec._prevFrameCanvas for next frame's smear trail. */
+export function captureMotionBlurFrame(ctx, spec, W, H) {
+  if (!spec.motionBlur) return
+  if (!spec._motionBlurCanvas || spec._motionBlurCanvas.width !== W || spec._motionBlurCanvas.height !== H) {
+    const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : document.createElement('canvas')
+    canvas.width = W
+    canvas.height = H
+    spec._motionBlurCanvas = canvas
+    spec._motionBlurCtx = canvas.getContext('2d')
+  }
+  spec._motionBlurCtx.drawImage(ctx.canvas, 0, 0)
 }
 
 function getTransitionCtx(spec, W, H) {
@@ -677,10 +786,22 @@ function getTransitionCtx(spec, W, H) {
 /** Paint one frame of the whole video. */
 export function paintFrame(ctx, spec, { scene, t, alpha, prev }, mouth, group) {
   const { width: W, height: H, theme } = spec
-  ctx.save()
-  ctx.clearRect(0, 0, W, H)
-  ctx.fillStyle = theme.bg
-  ctx.fillRect(0, 0, W, H)
+
+  // ── Letterbox / pillarbox for cinema aspect ratios ──
+  if (spec.letterbox) {
+    const sourceAR = spec.letterboxRatio ?? W / H
+    const box = letterbox(ctx, W, H, sourceAR) // fills black bars, clears content area
+    ctx.save()
+    ctx.translate(box.x, box.y)
+    ctx.scale(box.w / W, box.h / H)
+    // content area is already cleared by letterbox — draw directly into it
+  } else {
+    ctx.save()
+    ctx.clearRect(0, 0, W, H)
+    ctx.fillStyle = theme.bg
+    ctx.fillRect(0, 0, W, H)
+  }
+
   ctx.textBaseline = 'alphabetic'
 
   // Camera shake applies to the scene composite only, so the post-FX and the
@@ -763,6 +884,9 @@ export function paintFrame(ctx, spec, { scene, t, alpha, prev }, mouth, group) {
   ctx.restore()  // end camera shake
 
   applyPostFx(ctx, spec, W, H, spec.totalFrames ? (scene.startFrame + t * (scene.frames - 1)) : 0)
+
+  // Capture frame for motion-blur smear on the next rendered frame.
+  captureMotionBlurFrame(ctx, spec, W, H)
 
   if (spec.progressBar) {
     const done = (scene.startFrame + t * (scene.frames - 1)) / Math.max(1, spec.totalFrames - 1)

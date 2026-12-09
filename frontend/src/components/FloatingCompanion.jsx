@@ -418,9 +418,18 @@ export function FloatingCompanion({
     }
   }, [messages.length, isCompact])
 
-  // Scroll to bottom on new messages or stream
+  // Scroll to bottom on new messages or stream (throttled via rAF)
+  const streamScrollTicking = useRef(false)
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const el = messagesEndRef.current
+    if (!el) return
+    if (!streamScrollTicking.current) {
+      streamScrollTicking.current = true
+      requestAnimationFrame(() => {
+        el.scrollIntoView({ behavior: 'smooth' })
+        streamScrollTicking.current = false
+      })
+    }
   }, [companionMessages, companionStream])
 
   // Window drag handlers

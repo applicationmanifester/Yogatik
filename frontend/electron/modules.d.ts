@@ -159,6 +159,7 @@ declare module './ollamaDaemon' {
 declare module './comfyDaemon' {
   export function loadConfig(path: string): void
   export function registerComfyIpc(getWindow: () => unknown): void
+  export function startConfiguredComfy(): Promise<{ ok: boolean; already?: boolean; skipped?: boolean; error?: string }>
   export function destroyComfyDaemon(): void
 }
 

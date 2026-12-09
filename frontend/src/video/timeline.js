@@ -143,6 +143,60 @@ export const ASPECT_FORMATS = {
 export const ANIMATION_STYLES = ['cinematic', 'flat', 'anime', 'neon', 'cartoon', 'blueprint', 'retro', 'sketch']
 export const TRANSITION_TYPES = ['fade', 'cut', 'slide-left', 'slide-up', 'wipe', 'zoom', 'circle-wipe', 'glitch']
 
+/**
+ * Cinematic color-grade presets (LUTs). Each grade defines RGB channel curves
+ * and a tint overlay to produce a filmic look.
+ */
+export const CINEMATIC_GRADES = {
+  none: { tint: null, alpha: 0, rCurve: null, gCurve: null, bCurve: null },
+  tealOrange: {
+    tint: '#0a192f',
+    alpha: 0.10,
+    rCurve: '0/0 0.2/0.1 0.4/0.35 0.6/0.55 0.8/0.75 1/1',
+    gCurve: '0/0 0.2/0.25 0.4/0.45 0.6/0.6 0.8/0.7 1/1',
+    bCurve: '0/0 0.2/0.35 0.4/0.55 0.6/0.7 0.8/0.85 1/1',
+  },
+  bleachBypass: {
+    tint: '#d8d8d8',
+    alpha: 0.15,
+    rCurve: '0/0 0.2/0.3 0.4/0.5 0.6/0.7 0.8/0.85 1/1',
+    gCurve: '0/0 0.2/0.28 0.4/0.48 0.6/0.68 0.8/0.83 1/1',
+    bCurve: '0/0 0.2/0.25 0.4/0.45 0.6/0.65 0.8/0.8 1/1',
+  },
+  goldenHour: {
+    tint: '#f4a460',
+    alpha: 0.12,
+    rCurve: '0/0 0.2/0.35 0.4/0.55 0.6/0.7 0.8/0.85 1/1',
+    gCurve: '0/0 0.2/0.28 0.4/0.48 0.6/0.63 0.8/0.75 1/1',
+    bCurve: '0/0 0.2/0.22 0.4/0.38 0.6/0.5 0.8/0.62 1/1',
+  },
+}
+
+/** Letterbox a frame for cinema aspect ratios (e.g. 21:9 content on 16:9). */
+export function letterbox(ctx, W, H, sourceAR) {
+  const targetAR = W / H
+  let x = 0, y = 0, w = W, h = H
+
+  if (sourceAR > targetAR) {
+    // Source is wider than canvas — letterbox (horizontal black bars)
+    h = W / sourceAR
+    y = (H - h) / 2
+    ctx.fillStyle = '#000'
+    ctx.fillRect(0, 0, W, H)
+    ctx.clearRect(0, y, W, h)
+  } else if (sourceAR < targetAR) {
+    // Source is taller than canvas — pillarbox (vertical black bars)
+    w = H * sourceAR
+    x = (W - w) / 2
+    ctx.fillStyle = '#000'
+    ctx.fillRect(0, 0, W, H)
+    ctx.clearRect(x, y, w, H)
+  } else {
+    ctx.clearRect(0, 0, W, H)
+  }
+  return { x, y, w, h }
+}
+
 const DEFAULT_SECONDS = {
   title: 3,
   text: 4.5,
@@ -230,6 +284,15 @@ const KNOWN_SCENE_FIELDS = new Set([
   'template', 'animationType', 'formula', 'primaryColor', 'secondaryColor',
   'reveal', 'shake', 'lipsync', 'transition', 'transition_duration', 'story_beat', 'emotional_turn', 'continuity_notes', 'plate_mode',
   'shot_recipe', 'shot_effect',
+  // Cinematic post-FX / camera moves
+  'vignette', 'vignetteStrength', 'vignetteInner', 'vignetteOuter',
+  'filmGrain', 'filmGrainDensity', 'filmGrainAlpha', 'filmGrainMono',
+  'grade',
+  'chromaAberration', 'chromaAberrationStrength',
+  'motionBlur', 'motionBlurStrength',
+  'letterbox',
+  // Camera moves (per-scene / per-actor)
+  'pan', 'tilt', 'truck', 'dolly', 'dutchAngle',
 ])
 const CONTENT_FIELDS = [
   'text', 'subtitle', 'heading', 'bullets', 'steps', 'image_url', 'motion_clip_url', 'motion_clip_media_id', 'url', 'caption', 'data',
@@ -346,9 +409,30 @@ export function normalizeSpec(spec = {}) {
     fade: transition === 'cut' ? 0 : clamp(Number(spec.fade ?? 0.35), 0, 1),
     progressBar: spec.progress !== false,
     // Cinematic post-FX (all optional, all cheap, all pure).
-    vignette: spec.vignette !== false,          // subtle edge darkening, on by default
-    grain: !!spec.grain,                          // film grain, off by default
-    grade: spec.grade || null,                    // {tint, alpha} colour wash
+    vignette: spec.vignette !== false,
+    vignetteStrength: spec.vignetteStrength ?? 0.45,
+    vignetteInner: spec.vignetteInner ?? 0.35,
+    vignetteOuter: spec.vignetteOuter ?? 0.85,
+    // Keep the original `grain` option working for saved video specs.
+    grain: !!(spec.filmGrain ?? spec.grain),
+    filmGrain: !!(spec.filmGrain ?? spec.grain),
+    filmGrainDensity: spec.filmGrainDensity ?? 900,
+    filmGrainAlpha: spec.filmGrainAlpha ?? 0.06,
+    filmGrainMono: !!spec.filmGrainMono,
+    grade: spec.grade || null,
+    chromaAberration: !!spec.chromaAberration,
+    chromaAberrationStrength: spec.chromaAberrationStrength ?? 8,
+    motionBlur: !!spec.motionBlur,
+    motionBlurStrength: spec.motionBlurStrength ?? 0.35,
+    letterbox: !!spec.letterbox,
+    // Camera moves (per-scene defaults — actors override individually).
+    pan: spec.pan ?? 0,
+    tilt: spec.tilt ?? 0,
+    truck: spec.truck ?? 0,
+    dolly: spec.dolly ?? 0,
+    dutchAngle: spec.dutchAngle ?? 0,
+    // Letterbox: if set, content aspect is letterboxed onto the canvas.
+    letterboxRatio: spec.letterboxRatio != null ? Number(spec.letterboxRatio) : width / height,
     scenes: out,
     totalFrames: cursor,
     durationSec: cursor / fps,

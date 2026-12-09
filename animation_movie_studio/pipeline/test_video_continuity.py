@@ -73,7 +73,8 @@ def _make_tone_wav(ffmpeg: str, path: Path, duration: float, freq: int, volume: 
     subprocess.run(cmd, check=True, capture_output=True)
 
 
-def test_workflow_graph_and_determinism(tmp_dir: Path) -> None:
+def test_workflow_graph_and_determinism(tmp_path: Path) -> None:
+    tmp_dir = tmp_path
     paths = Paths.for_movie("wf_test", base=tmp_dir)
     cfg = MovieConfig(name="wf_test", title="WF Test", paths=paths)
     gen = ShotGenerator(cfg)
@@ -113,7 +114,8 @@ def test_workflow_graph_and_determinism(tmp_dir: Path) -> None:
     print("PASS test_workflow_graph_and_determinism")
 
 
-def test_multi_shot_30fps_and_audio_continuity(tmp_dir: Path) -> dict:
+def test_multi_shot_30fps_and_audio_continuity(tmp_path: Path) -> dict:
+    tmp_dir = tmp_path
     paths = Paths.for_movie("continuity_test", base=tmp_dir)
     cfg = MovieConfig(
         name="continuity_test",
@@ -218,7 +220,8 @@ def test_multi_shot_30fps_and_audio_continuity(tmp_dir: Path) -> dict:
     return manifest
 
 
-def test_feature_pipeline_sequence_and_export(tmp_dir: Path) -> None:
+def test_feature_pipeline_sequence_and_export(tmp_path: Path) -> None:
+    tmp_dir = tmp_path
     paths = Paths.for_movie("fp_test", base=tmp_dir)
     cfg = MovieConfig(
         name="fp_test",
@@ -281,7 +284,8 @@ def test_feature_pipeline_sequence_and_export(tmp_dir: Path) -> None:
     print("PASS test_feature_pipeline_sequence_and_export")
 
 
-def test_e2e_xfade_and_continuity_metrics(tmp_dir: Path) -> dict:
+def test_e2e_xfade_and_continuity_metrics(tmp_path: Path) -> dict:
+    tmp_dir = tmp_path
     # Verify auto-discovery helpers return (bin/script, model) tuples cleanly
     rife_bin, rife_model = resolve_rife_paths()
     w2l_script, w2l_model = resolve_wav2lip_paths()
@@ -302,7 +306,8 @@ def test_e2e_xfade_and_continuity_metrics(tmp_dir: Path) -> dict:
     return sim
 
 
-def test_generalist_modes_script_ken_burns_subtitles(tmp_dir: Path) -> None:
+def test_generalist_modes_script_ken_burns_subtitles(tmp_path: Path) -> None:
+    tmp_dir = tmp_path
     # 1. Generalist prose/narrative parser (no INT./EXT. headers)
     prose = (
         "In a quiet coastal town, a young engineer builds a solar glider. "

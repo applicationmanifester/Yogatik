@@ -1865,9 +1865,12 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   // (and IndexedDB) but are not rendered until asked for. Keeps a 500-message
   // chat as cheap to paint as a fresh one.
   const allMessages = conv?.messages || []
-  const shownMessages = allMessages.length > visibleCount
-    ? allMessages.slice(-visibleCount)
-    : allMessages
+  const shownMessages = useMemo(() =>
+    allMessages.length > visibleCount
+      ? allMessages.slice(-visibleCount)
+      : allMessages,
+    [allMessages, visibleCount]
+  )
   const hiddenCount = allMessages.length - shownMessages.length
 
   useEffect(() => {
@@ -1919,15 +1922,26 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   const scrollerRef = useRef(null)
   const messagesEnd = useRef(null)
   const [atBottom, setAtBottom] = useState(true)
+  const scrollTicking = useRef(false)
 
   const onScroll = useCallback(() => {
     const el = scrollerRef.current
     if (!el) return
-    setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 120)
+    atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+    if (!scrollTicking.current) {
+      scrollTicking.current = true
+      requestAnimationFrame(() => {
+        setAtBottom(atBottomRef.current)
+        scrollTicking.current = false
+      })
+    }
   }, [])
 
   const scrollToBottom = useCallback((behavior = 'smooth') => {
-    messagesEnd.current?.scrollIntoView({ behavior })
+    const el = scrollerRef.current
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior })
+    }
     setAtBottom(true)
   }, [])
 
@@ -2159,7 +2173,10 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   const atBottomRef = useRef(atBottom)
   atBottomRef.current = atBottom
   const followStream = useCallback(() => {
-    if (atBottomRef.current) messagesEnd.current?.scrollIntoView({ behavior: 'auto' })
+    if (atBottomRef.current) {
+      const el = scrollerRef.current
+      if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'auto' })
+    }
   }, [])
 
   // A chat switch (or opening the companion) must show whatever that chat has

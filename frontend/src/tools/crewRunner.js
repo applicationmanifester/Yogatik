@@ -11,7 +11,6 @@
  */
 
 import { PRESET_AGENTS, getAgentById } from '../agents'
-import { getToolNames } from './index'
 import { streamMessage } from '../api'
 import { runAgentPool } from '../agentPool'
 import { getSessionBlackboard } from '../agentBlackboard'

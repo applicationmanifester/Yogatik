@@ -16,6 +16,7 @@ All public methods raise PipelineError subclasses on failure — never silent fa
 
 from __future__ import annotations
 
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -211,29 +212,26 @@ class FFmpegTools:
         hardware_preference: list[str] | None = None,
     ):
         import os as _os
+        from .config import resolve_ffmpeg_binary
 
         self.default_timeout = default_timeout
 
-        # Resolve binaries with env override → Yogatik local → PATH → hardcoded fallback.
-        self.ffmpeg = _safe_path(
+        # Resolve binaries with env override → explicit value → Yogatik local → PATH → fallback.
+        ffmpeg_value = (
             _os.environ.get("YOGATIK_FFMPEG_BIN")
-            or str(ffmpeg_bin)
-            or shutil.which("ffmpeg")
-            or _os.path.join(
-                _os.environ.get("LOCALAPPDATA", r"C:\Users\bharg_4mtuttl\AppData\Local"),
-                "Yogatik", "ffmpeg", "ffmpeg-9.1-essentials_build", "bin",
-                "ffmpeg.exe" if _os.name == "nt" else "ffmpeg",
-            )
+            or (str(ffmpeg_bin) if ffmpeg_bin is not None else None)
+            or resolve_ffmpeg_binary("ffmpeg")
+        )
+        ffprobe_value = (
+            _os.environ.get("YOGATIK_FFPROBE_BIN")
+            or (str(ffprobe_bin) if ffprobe_bin is not None else None)
+            or resolve_ffmpeg_binary("ffprobe")
+        )
+        self.ffmpeg = _safe_path(
+            ffmpeg_value
         )
         self.ffprobe = _safe_path(
-            _os.environ.get("YOGATIK_FFPROBE_BIN")
-            or str(ffprobe_bin)
-            or shutil.which("ffprobe")
-            or _os.path.join(
-                _os.environ.get("LOCALAPPDATA", r"C:\Users\bharg_4mtuttl\AppData\Local"),
-                "Yogatik", "ffmpeg", "ffmpeg-9.1-essentials_build", "bin",
-                "ffprobe.exe" if _os.name == "nt" else "ffprobe",
-            )
+            ffprobe_value
         )
 
         # Verify binaries exist lazily on first use (constructor may run before ffmpeg installed).
@@ -744,6 +742,186 @@ class FFmpegTools:
             str(out_p),
         ]
 
+        _run_cmd(cmd, timeout=self.default_timeout * 2, capture=True, check=True)
+        return out_p
+
+    # ── cinematic export pipeline ───────────────────────────────────────
+
+    CINEMATIC_QUALITY: dict[str, dict[str, Any]] = {
+        "cinematic": {
+            "crf": 16,
+            "preset": "slow",
+            "pix_fmt": "yuv420p10le",
+            "fps": 24,
+            "description": "24fps film, high bit-depth, slow encode for archival/master delivery",
+        },
+        "cinematic_proxies": {
+            "crf": 20,
+            "preset": "medium",
+            "pix_fmt": "yuv420p",
+            "fps": 24,
+            "description": "24fps proxy for review/dailies",
+        },
+    }
+
+    def cinematic_quality_spec(
+        self, preset_name: str = "cinematic"
+    ) -> dict[str, Any]:
+        """Return ffmpeg quality settings for a cinematic export preset."""
+        return dict(self.CINEMATIC_QUALITY.get(preset_name, self.CINEMATIC_QUALITY["cinematic"]))
+
+    def build_grade_filter(self, grade: dict[str, Any]) -> str:
+        """Build an ffmpeg color-grade filter string from a CINEMATIC_GRADES entry.
+
+        Supports per-channel curves via `curves` and an RGB tint blend via
+        `lutrgb`. All curve coordinates may be normalized (0-1) or 8-bit (0-255).
+        """
+        parts: list[str] = []
+
+        def curve_option(channel: str, curve_spec: str | None) -> str | None:
+            if not curve_spec:
+                return None
+            points = [
+                tuple(float(value) for value in point.split("/"))
+                for point in curve_spec.split()
+            ]
+            scale = 255.0 if any(abs(value) > 1 for point in points for value in point) else 1.0
+            formatted = " ".join(
+                f"{x / scale:g}/{y / scale:g}" for x, y in points
+            )
+            return f"{channel}='{formatted}'"
+
+        curve_options = [
+            option
+            for option in (
+                curve_option("r", grade.get("rCurve")),
+                curve_option("g", grade.get("gCurve")),
+                curve_option("b", grade.get("bCurve")),
+            )
+            if option
+        ]
+        if curve_options:
+            parts.append(f"curves={':'.join(curve_options)}")
+
+        if grade.get("tint"):
+            tint = grade["tint"].lstrip("#")
+            if len(tint) != 6:
+                raise ValueError("grade tint must be a six-digit RGB hex color")
+            channels = [int(tint[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
+            alpha = min(0.5, max(0.0, float(grade.get("alpha", 0.12))))
+            tint_options = []
+            for channel, value in zip(("r", "g", "b"), channels):
+                expr = f"val*(1-{alpha:g})+maxval*{alpha:g}*{value:g}"
+                tint_options.append(f"{channel}='{expr}'")
+            parts.append(f"lutrgb={':'.join(tint_options)}")
+
+        return ",".join(p for p in parts if p)
+
+    def apply_film_grain_filter(self, strength: float = 0.06) -> str:
+        """Return an ffmpeg video filter that adds animated film grain."""
+        return f"noise=alls={strength * 100}:allf=t"
+
+    def apply_vignette_filter(self, strength: float = 0.45) -> str:
+        """Return a valid FFmpeg natural-vignette filter for strength in [0, 1]."""
+        angle = math.pi / 2 * min(1.0, max(0.0, float(strength)))
+        return f"vignette=angle={angle:.6f}:eval=init"
+
+    def build_letterbox_filter(
+        self, width: int, height: int, source_ar: float | None = None
+    ) -> str:
+        """Build an ffmpeg filter string to letterbox/pillarbox to cinema ratio.
+
+          If source_ar is None or equals width/height → no letterbox.
+          Otherwise pad to black bars matching source_ar on a width×height canvas.
+        """
+        target_ar = width / height
+        if source_ar is None or abs(source_ar - target_ar) < 0.001:
+            return f"scale={width}:{height}"
+        if source_ar > target_ar:
+            # Source wider → pillarbox (vertical bars)
+            h = width / source_ar
+            y = (height - h) / 2
+            return (
+                f"scale={width}:{int(round(h))},"
+                f"pad={width}:{height}:0:{int(round(y))}:black"
+            )
+        # Source taller → letterbox (horizontal bars)
+        w = height * source_ar
+        x = (width - w) / 2
+        return f"scale={int(round(w))}:{height},pad={width}:{height}:{int(round(x))}:0:black"
+
+    def export_cinematic_master(
+        self,
+        input_path: Path | str,
+        output_path: Path | str,
+        width: int = 1920,
+        height: int = 1080,
+        fps: int = 24,
+        crf: int = 16,
+        preset: str = "slow",
+        pix_fmt: str = "yuv420p10le",
+        grade: dict[str, Any] | None = None,
+        film_grain: bool = True,
+        film_grain_strength: float = 0.06,
+        vignette: bool = True,
+        vignette_strength: float = 0.45,
+        letterbox_ratio: float | None = None,
+        codec: str = "libx264",
+    ) -> Path:
+        """Export a cinematic master with film grain, color grade, vignette, and letterbox.
+
+          Applies (in order): scale/letterbox → color grade curves → vignette → film grain → encode.
+          Uses yuv420p10le by default for 10-bit master quality; set pix_fmt=yuv420p for 8-bit delivery.
+        """
+        self.verify_binaries()
+        in_p = _safe_path(input_path)
+        out_p = _safe_path(output_path)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+
+        vf_parts: list[str] = []
+
+        # 1. Letterbox / pillarbox
+        vf_parts.append(self.build_letterbox_filter(width, height, letterbox_ratio))
+
+        # 2. Color grade (LUT curves)
+        if grade:
+            grade_f = self.build_grade_filter(grade)
+            if grade_f:
+                vf_parts.append(grade_f)
+
+        # 3. Vignette
+        if vignette:
+            vf_parts.append(self.apply_vignette_filter(vignette_strength))
+
+        # 4. Film grain (animated noise)
+        if film_grain:
+            vf_parts.append(self.apply_film_grain_filter(film_grain_strength))
+
+        # Ensure CFR output
+        vf_parts.append(f"fps={fps}")
+        vf = ",".join(vf_parts)
+
+        if codec in {"libx264", "libx265"}:
+            codec_args = ["-crf", str(crf), "-preset", preset]
+        elif codec == "libvpx-vp9":
+            codec_args = ["-crf", str(crf), "-b:v", "0", "-deadline", "good"]
+        elif codec == "prores_ks":
+            # ProRes uses profiles instead of CRF/preset controls.
+            codec_args = ["-profile:v", "3"]
+        else:
+            raise ValueError(f"Unsupported cinematic video codec: {codec}")
+
+        cmd = [
+            str(self.ffmpeg), "-y",
+            "-i", str(in_p),
+            "-vf", vf,
+            "-fps_mode", "cfr",
+            "-c:v", codec,
+            *codec_args,
+            "-pix_fmt", pix_fmt,
+            "-an",
+            str(out_p),
+        ]
         _run_cmd(cmd, timeout=self.default_timeout * 2, capture=True, check=True)
         return out_p
 

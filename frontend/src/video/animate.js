@@ -482,6 +482,7 @@ export function drawParticles(ctx, particles, t, { W, H, theme }) {
   if (!particles) return
   const kind = String(particles.type || particles || 'spark').toLowerCase()
   const count = Math.min(120, Math.max(5, Number(particles.count) || 40))
+  const S = Math.min(W, H)
   const color = particles.color || (kind === 'snow' ? '#ffffff' : kind === 'rain' ? '#60a5fa' : theme.accent)
 
   ctx.save()
@@ -529,6 +530,26 @@ export function drawParticles(ctx, particles, t, { W, H, theme }) {
       ctx.globalAlpha = 0.85
       ctx.fillRect(-sz, -sz * 0.5, sz * 2, sz)
       ctx.restore()
+    } else if (kind === 'dust') {
+      // Tiny dust motes drifting in sunbeams — slow, floating motion
+      const x = ((rx * W + Math.cos(t * 0.8 + i) * 40) + W) % W
+      const y = ((ry * H + Math.sin(t * 0.6 + i * 1.1) * 40) + H) % H
+      ctx.globalAlpha = 0.12 + 0.12 * (0.5 + 0.5 * Math.sin(t * 4 + i))
+      ctx.fillStyle = '#fde68a'
+      ctx.beginPath()
+      ctx.arc(x, y, sz * 0.4, 0, Math.PI * 2)
+      ctx.fill()
+    } else if (kind === 'fog') {
+      // Large soft fog banks drifting slowly across the frame
+      const fx = ((rx * W + Math.sin(t * 0.4 + i * 0.7) * 60) + W) % (W + S * 0.5) - S * 0.25
+      const fy = ((ry * H + Math.cos(t * 0.3 + i) * 40) + H) % H
+      const fogSz = S * (0.12 + hash01(i) * 0.18)
+      ctx.globalAlpha = 0.15 + 0.1 * (0.5 + 0.5 * Math.sin(t * 2 + i))
+      const fogGrad = ctx.createRadialGradient(fx, fy, 0, fx, fy, fogSz)
+      fogGrad.addColorStop(0, '#ffffff')
+      fogGrad.addColorStop(1, 'rgba(255,255,255,0)')
+      ctx.fillStyle = fogGrad
+      ctx.fillRect(fx - fogSz, fy - fogSz, fogSz * 2, fogSz * 2)
     } else {
       // 'spark' / 'stars'
       const x = ((rx * W + Math.cos(t * 3 + i) * 18) + W) % W
@@ -631,8 +652,21 @@ export function evalActorState(actor, t, sceneSec, { W, H, theme }) {
   // Action and emotion are discrete poses: switch at each keyframe instead
   // of blending enum strings or changing unpredictably.
   const kf = kfs?.reduce((active, frame) => ((frame.t ?? 0) <= t ? frame : active), kfs[0])
+
+  // ── Cinematic camera moves (affect all actors in the scene) ──
+  // pan: horizontal camera movement; tilt: vertical; truck/dolly: lateral/in-out;
+  // dutchAngle: camera roll in degrees.
+  let camX = 0, camY = 0, camRot = 0
+  if (actor.pan) camX += Number(actor.pan) * sceneSec
+  if (actor.tilt) camY += Number(actor.tilt) * sceneSec
+  if (actor.truck) camX += Number(actor.truck) * sceneSec
+  if (actor.dolly) {
+    scale *= 1 + Number(actor.dolly) * t
+  }
+  if (actor.dutchAngle) camRot += (Number(actor.dutchAngle) * Math.PI) / 180
+
   return {
-    x, y, scale, rotation, opacity, color,
+    x: x - camX, y: y - camY, scale, rotation: rotation + camRot, opacity, color,
     pose: kf?.pose ?? actor.pose,
     expression: kf?.expression ?? actor.expression,
     facing: kf?.facing ?? actor.facing,

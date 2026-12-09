@@ -26,7 +26,7 @@ from .script_parser import (
 )
 from .shot_generator import ShotGenerator
 from .audio_pipeline import AudioPipeline
-from .lip_sync import LipSyncPipeline, LipSyncJob, LipSyncBackend
+from .lip_sync import LipSyncPipeline, LipSyncJob, LipSyncBackend, LipSyncResult
 from .frame_interpolator import FrameInterpolator, InterpolationJob, InterpolationBackend
 from .upscaler import VideoUpscaler, UpscaleJob, UpscaleBackend
 from .ambience_mixer import AmbienceMixer, SceneMix, SoundCue as AmbienceSoundCue
@@ -57,16 +57,16 @@ class FeatureMoviePipeline:
                   self.audio_dir, self.renders_dir, self.output_dir]:
             d.mkdir(parents=True, exist_ok=True)
 
+        self.ffmpeg = FFmpegTools(ffmpeg_bin=config.ffmpeg_bin, ffprobe_bin=config.ffprobe_bin)
         self.comfy = ComfyClient(base_url=config.comfy_url)
-        self.shot_gen = ShotGenerator(config=config)
+        self.shot_gen = ShotGenerator(config=config, ffmpeg_tools=self.ffmpeg)
         self.audio = AudioPipeline(config=config)
-        self.lip_sync = LipSyncPipeline(ffmpeg_path=config.ffmpeg_bin)
+        self.lip_sync = LipSyncPipeline(config=config, ffmpeg_tools=self.ffmpeg)
         self.frame_interp = FrameInterpolator(ffmpeg_path=config.ffmpeg_bin)
         self.upscaler = VideoUpscaler(ffmpeg_path=config.ffmpeg_bin)
         self.ambience = AmbienceMixer(ffmpeg_path=config.ffmpeg_bin, sound_library=sound_library)
-        self.sequencer = Sequencer(config)
+        self.sequencer = Sequencer(config, ffmpeg_tools=self.ffmpeg)
         self.exporter = MovieExporter(config)
-        self.ffmpeg = FFmpegTools(ffmpeg_bin=config.ffmpeg_bin, ffprobe_bin=config.ffprobe_bin)
         self.render_queue = RenderQueue(str(self.renders_dir / "queue"))
         self.dist_queue = DistributedRenderQueue(
             state_dir=str(self.renders_dir / "distributed"),
@@ -176,7 +176,12 @@ class FeatureMoviePipeline:
         }
 
         try:
-            final_path = self.shot_gen.generate(shot_obj, shot_characters)
+            result = self.shot_gen.generate(shot_obj, shot_characters)
+            if not result.get("ok"):
+                raise RuntimeError(result.get("error") or "Shot generation failed")
+            final_path = result.get("output")
+            if not final_path:
+                raise RuntimeError("Shot generation returned no output path")
             return {"status": "ok", "output_path": str(final_path), "shot_id": shot["id"]}
         except Exception as e:
             return {"status": "error", "error": str(e), "shot_id": shot["id"]}
@@ -294,7 +299,16 @@ class FeatureMoviePipeline:
             backend=LipSyncBackend.WAV2LIP,
             fps=float(self.config.target.fps),
         )
-        return self.lip_sync.sync(job)
+        result = self.lip_sync.sync(job)
+        if isinstance(result, LipSyncResult):
+            return {
+                "status": result.status,
+                "output_path": result.output_video,
+                "backend_used": result.backend_used.value if result.backend_used else None,
+                "error": result.error,
+                "fallback_reason": result.fallback_reason,
+            }
+        return result
 
     def mix_scene_audio(self, scene_id: str,
                         scene_mix: SceneMix,
@@ -492,7 +506,7 @@ class FeatureMoviePipeline:
                         speaking_char,
                         render_output_dir,
                     )
-                    if lip_job.get("status") == "ok":
+                    if lip_job.get("status") in {"ok", "fallback"} and lip_job.get("output_path"):
                         lip_sync_video = lip_job["output_path"]
 
             completed_shots.append({

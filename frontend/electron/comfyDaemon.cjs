@@ -154,12 +154,12 @@ async function waitForServer(maxMs = 45000, intervalMs = 700) {
 /* ── locating an install to spawn ───────────────────────────────────────── */
 
 /**
- * Resolve how to launch a configured ComfyUI folder. Three layouts, tried in
- * order — a Windows PORTABLE build ships its own interpreter and must use it
- * (the system Python, if any, has none of ComfyUI's dependencies installed);
- * a git-clone layout has one at <root>/.venv or <root>/venv; anything else falls
- * back to whatever `python`/`python3` resolves to on PATH, which only works
- * if the user activated their environment before pointing Yogatik at it.
+ * Resolve how to launch a configured ComfyUI folder. A Windows portable build
+ * ships its own interpreter and must use it (the system Python, if any, has
+ * none of ComfyUI's dependencies installed). ComfyUI Desktop uses
+ * <root>/standalone-env/python.exe; a git clone may use <root>/.venv or
+ * <root>/venv. Anything else falls back to `python` or `python3` from PATH,
+ * which only works if it has ComfyUI's dependencies.
  */
 function resolveEntry(root) {
   if (!root) return null
@@ -173,7 +173,8 @@ function resolveEntry(root) {
   const directMain = path.join(root, 'main.py')
   if (fs.existsSync(directMain)) {
     const venvCandidates = process.platform === 'win32'
-      ? ['.venv', 'venv', 'env'].map(name => path.join(root, name, 'Scripts', 'python.exe'))
+      ? ['standalone-env', '.venv', 'venv', 'env'].map(name => path.join(root, name, 'Scripts', 'python.exe'))
+        .concat([path.join(root, 'standalone-env', 'python.exe')])
       : ['.venv', 'venv', 'env'].map(name => path.join(root, name, 'bin', 'python'))
     const python = venvCandidates.find(candidate => fs.existsSync(candidate)) || (process.platform === 'win32' ? 'python' : 'python3')
     return { python, script: directMain, cwd: root }
@@ -183,6 +184,20 @@ function resolveEntry(root) {
 
 async function isRootValid(root) {
   return !!resolveEntry(root)
+}
+
+/** Find the standard Windows ComfyUI Desktop install if the user hasn't set a root. */
+function discoverComfyDesktopRoot() {
+  if (process.platform !== 'win32') return null
+  const localAppData = process.env.LOCALAPPDATA || path.join(require('os').homedir(), 'AppData', 'Local')
+  const installsDir = path.join(localAppData, 'Comfy-Desktop', 'ComfyUI-Installs')
+  const candidates = [installsDir]
+  try {
+    for (const entry of fs.readdirSync(installsDir, { withFileTypes: true })) {
+      if (entry.isDirectory()) candidates.push(path.join(installsDir, entry.name))
+    }
+  } catch { /* ComfyUI Desktop is not installed in its standard location. */ }
+  return candidates.find(candidate => resolveEntry(candidate)) || null
 }
 
 async function spawnServer(entry) {
@@ -329,6 +344,36 @@ async function buildStatus() {
   }
 }
 
+/**
+ * Start the configured ComfyUI server during Yogatik startup. If ComfyUI is
+ * already responding, leave that process alone. A missing or stale install
+ * path is reported as a skipped/failed result so it never blocks app startup.
+ */
+async function startConfiguredComfy() {
+  if (await probeHttp()) return { ok: true, already: true }
+  if (!_config.root) {
+    _config.root = discoverComfyDesktopRoot()
+    if (_config.root) saveConfig()
+  }
+  if (_config.root && !resolveEntry(_config.root)) {
+    const discovered = discoverComfyDesktopRoot()
+    if (discovered) {
+      _config.root = discovered
+      saveConfig()
+    } else {
+      return { ok: false, skipped: true, error: 'The configured ComfyUI folder is no longer valid.' }
+    }
+  }
+  if (!_config.root) {
+    return { ok: false, skipped: true, error: 'No ComfyUI installation was configured or found in the standard ComfyUI Desktop location.' }
+  }
+  const entry = resolveEntry(_config.root)
+  if (!entry) {
+    return { ok: false, skipped: true, error: 'The configured ComfyUI folder is no longer valid.' }
+  }
+  return spawnServer(entry)
+}
+
 /* ── IPC ─────────────────────────────────────────────────────────────────── */
 
 function registerComfyIpc(getWindow) {
@@ -349,11 +394,11 @@ function registerComfyIpc(getWindow) {
   })
 
   ipcMain.handle('comfy:start', async () => {
-    if (await probeHttp()) return { ok: true, already: true }
-    if (!_config.root) return { ok: false, error: 'No ComfyUI folder is set. Pick the folder ComfyUI is installed in, or start it yourself — Yogatik will detect it.' }
-    const entry = resolveEntry(_config.root)
-    if (!entry) return { ok: false, error: 'The configured ComfyUI folder no longer looks valid.' }
-    return spawnServer(entry)
+    const result = await startConfiguredComfy()
+    if (result.skipped && !_config.root) {
+      return { ...result, error: 'No ComfyUI folder is set. Pick the folder ComfyUI is installed in, or start it yourself — Yogatik will detect it.' }
+    }
+    return result
   })
 
   ipcMain.handle('comfy:generate-image', async (_e, args = {}) => {
@@ -872,4 +917,4 @@ function destroyComfyDaemon() {
   }
 }
 
-module.exports = { loadConfig, registerComfyIpc, destroyComfyDaemon }
+module.exports = { loadConfig, registerComfyIpc, startConfiguredComfy, destroyComfyDaemon }

@@ -694,7 +694,17 @@ if (!gotLock) {
       safeReg('Tray', () => createTray(getWindow, { onToggleCompanion: toggleCompanion }))
       safeReg('AutoUpdate', () => initAutoUpdate(getWindow))
       safeReg('Ollama', () => getOllamaReg().registerOllamaIpc?.(getWindow))
-      safeReg('Comfy', () => { const m = getComfyReg(); m.loadConfig?.(app.getPath('userData')); m.registerComfyIpc?.(getWindow) })
+      safeReg('Comfy', () => {
+        const m = getComfyReg()
+        m.loadConfig?.(app.getPath('userData'))
+        m.registerComfyIpc?.(getWindow)
+        // Keep app startup responsive while the local ComfyUI server boots.
+        m.startConfiguredComfy?.().then(result => {
+          if (result?.ok) log(`ComfyUI ${result.already ? 'already running' : 'started'}`)
+          else if (result?.skipped) log(`ComfyUI auto-start skipped: ${result.error || 'not configured'}`)
+          else if (result?.error) log(`ComfyUI auto-start failed: ${result.error}`)
+        }).catch(error => log(`ComfyUI auto-start failed: ${error?.message || error}`))
+      })
       safeReg('LocalDiffusion', () => { const m = getLocalDiffusionReg(); m.loadConfig?.(app.getPath('userData')); m.registerLocalDiffusionIpc?.(getWindow) })
       safeReg('Music', () => { const m = getMusicReg(); m.loadConfig?.(app.getPath('userData')); m.registerMusicIpc?.(getWindow) })
       safeReg('Tts', () => { const m = getTtsReg(); m.loadConfig?.(app.getPath('userData')); m.registerTtsIpc?.(getWindow) })

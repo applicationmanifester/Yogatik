@@ -78,6 +78,14 @@ QUALITY_PRESETS: dict[str, dict[str, Any]] = {
         "preset": "veryslow",
         "tune": None,
     },
+    "cinematic": {
+        "crf": 16,
+        "preset": "slow",
+        "tune": None,
+        "fps": 24,
+        "pix_fmt": "yuv420p10le",
+        "description": "24fps film master, 10-bit, slow encode",
+    },
 }
 
 CONTAINER_CODECS: dict[str, dict[str, str]] = {
@@ -122,6 +130,15 @@ class MovieExporter:
         also_60fps: bool = False,
         quality: str = "balanced",
         container: str | None = None,
+        # Cinematic options
+        cinematic: bool = False,
+        grade: dict[str, Any] | None = None,
+        film_grain: bool = True,
+        film_grain_strength: float = 0.06,
+        vignette: bool = True,
+        vignette_strength: float = 0.45,
+        letterbox_ratio: float | None = None,
+        cinematic_fps: int = 24,
     ) -> dict[str, str]:
         """
         Export final deliverables from the preview master.
@@ -134,6 +151,14 @@ class MovieExporter:
           also_60fps:   produce a 60fps variant.
           quality:      one of QUALITY_PRESETS keys.
           container:    override container ('mp4', 'mov', 'mkv', 'webm').
+          cinematic:    apply cinematic post-FX (grade, film grain, vignette, letterbox).
+          grade:        cinematic grade dict from CINEMATIC_GRADES (e.g. tealOrange).
+          film_grain:   add animated film grain.
+          film_grain_strength: grain intensity (0-1).
+          vignette:     add radial vignette.
+          vignette_strength: vignette intensity (0-1).
+          letterbox_ratio: content aspect ratio for letterboxing (e.g. 2.39).
+          cinematic_fps: target frame rate for cinematic export (default 24).
 
         Returns:
           dict of label -> output file path.
@@ -192,6 +217,35 @@ class MovieExporter:
         )
         results["primary"] = str(primary_path)
         print(f"[Exporter] Primary: {primary_path}")
+
+        # ── Cinematic master (grade + film grain + vignette + letterbox) ──
+        if cinematic:
+            cin_path = out_dir / f"{name}_cinematic.{cont}"
+            cin_preset = QUALITY_PRESETS.get("cinematic", preset_cfg)
+            ff = FFmpegTools(logger=self.logger)
+            ff.export_cinematic_master(
+                input_path=v_src,
+                output_path=cin_path,
+                width=self.target.width,
+                height=self.target.height,
+                fps=cinematic_fps or cin_preset.get("fps", 24),
+                crf=cin_preset.get("crf", 16),
+                preset=cin_preset.get("preset", "slow"),
+                pix_fmt=(
+                    "yuv422p10le"
+                    if codec_info["video"] == "prores_ks"
+                    else cin_preset.get("pix_fmt", codec_info["pix_fmt"])
+                ),
+                grade=grade,
+                film_grain=film_grain,
+                film_grain_strength=film_grain_strength,
+                vignette=vignette,
+                vignette_strength=vignette_strength,
+                letterbox_ratio=letterbox_ratio,
+                codec=codec_info["video"],
+            )
+            results["cinematic"] = str(cin_path)
+            print(f"[Exporter] Cinematic master: {cin_path}")
 
         # ── Optional 60fps variant ──
         if also_60fps and int(self.target.fps) != 60:

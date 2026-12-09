@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '50.0.0'
+export const APP_VERSION = '51.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 50.0.0 — Animation Studio & Native Temporal Video'
+export const APP_CODENAME = 'Yogatik 51.0.0 — Animation Studio & Native Temporal Video'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,8 +23,8 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
-    "version": "50.0.0",
-    "title": "Yogatik 50.0.0: Animation Studio & Native Temporal Video",
+    "version": "51.0.0",
+    "title": "Yogatik 51.0.0: Animation Studio & Native Temporal Video",
     "date": "December 9, 2026",
     "codename": "Animation Studio & Native Temporal Video",
     "isLatest": true,

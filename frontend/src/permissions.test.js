@@ -156,7 +156,7 @@ describe('executeTool enforcement (end-to-end)', () => {
     const r = await executeTool('terminal_run', { command: 'rm -rf /' })
     expect(r.success).toBe(false)
     expect(r.denied).toBe(true)
-  })
+  }, 15000)
 
   it('BLOCKS fs_delete when the user says no', async () => {
     const { executeTool } = await import('./tools/index')

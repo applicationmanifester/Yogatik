@@ -1,22 +1,25 @@
-import React, { memo, useCallback, useMemo } from 'react'
+import React, { memo } from 'react'
 import { MessageBubble } from './MessageBubble'
-import { StreamingMessage } from './StreamingMessage'
-import { ToolResultCard } from './ToolResultCard'
 
-export const MessageList = memo(function MessageList(props) {
-  const shownMessages = props.shownMessages
-  const allMessages = props.allMessages
-
-  const lastUserIdx = useMemo(() => {
-    for (let idx = allMessages.length - 1; idx >= 0; idx--) {
-      if (allMessages[idx]?.role === 'user') return idx
-    }
-    return -1
-  }, [allMessages])
-
-  const bubbles = shownMessages.map((m, i) => {
-    return React.createElement(MessageBubble, { key: i, msg: m })
-  })
-
-  return React.createElement('div', { className: 'message-list' }, bubbles)
+/**
+ * MessageList — renders a stable list of MessageBubble children.
+ *
+ * Performance notes:
+ * - Each bubble uses a stable key (msg.id || msg.clientId) so React can
+ *   track identity when messages shift (append, insert, reorder). Using the
+ *   array index as a key forces React to remount/re-render every bubble on
+ *   every list change — that is the primary cause of "shifting chat slowed down".
+ * - JSX elements instead of React.createElement avoid allocating new element
+ *   objects on every render.
+ * - Memoised: re-renders only when the shownMessages array reference changes.
+ *   Individual bubbles are memoised inside MessageBubble (areMessageBubblePropsEqual).
+ */
+export const MessageList = memo(function MessageList({ shownMessages }) {
+  return (
+    <div className="flex flex-col gap-2 py-2 px-3">
+      {shownMessages.map((m) => (
+        <MessageBubble key={m.id || m.clientId} msg={m} />
+      ))}
+    </div>
+  )
 })

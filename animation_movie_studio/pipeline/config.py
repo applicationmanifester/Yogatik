@@ -180,7 +180,10 @@ def resolve_ffmpeg_binary(name: Literal["ffmpeg", "ffprobe"] = "ffmpeg") -> str:
     if os.environ.get(env_key):
         return os.environ[env_key]
     exe = f"{name}.exe" if os.name == "nt" else name
-    local_app_data = Path(os.environ.get("LOCALAPPDATA", r"C:\Users\bharg_4mtuttl\AppData\Local"))
+    if os.name == "nt":
+        local_app_data = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+    else:
+        local_app_data = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
     yogatik_ffmpeg_dir = local_app_data / "Yogatik" / "ffmpeg"
     if yogatik_ffmpeg_dir.exists():
         for match in sorted(yogatik_ffmpeg_dir.glob(f"**/bin/{exe}")):
@@ -382,6 +385,7 @@ class MovieConfig:
     # Where TTS / Music are reachable (IPC or HTTP)
     tts_url: str = "http://127.0.0.1:7762"
     music_url: str = "http://127.0.0.1:7760"
+    comfy_url: str = "http://127.0.0.1:8188"
 
     # Native generation model IDs (no external ComfyUI server required)
     image_model: str = "stabilityai/stable-diffusion-xl-base-1.0"
