@@ -1,3 +1,10 @@
+## [53.0.0] — 2026-12-09: Hybrid Video Generation & Cross-Platform Release
+
+- Route local scene-image and temporal-video generation through Yogatik's built-in Diffusers engine, including when ComfyUI is not installed.
+- Add automatic hybrid rendering for GPUs with 6 GB VRAM or less: generated scene keyframes with camera motion for standard shots and short temporal generation for hero shots.
+- Keep AnimateDiff's frame cadence intact, split low-VRAM output into real short windows, and reuse loaded video pipelines between clips.
+- Synchronize web, desktop, standalone browser, Android, and iOS version metadata at `53.0.0`.
+
 ## [52.0.0] — 2026-12-09: Video Rendering & Chat Performance
 
 - Cache static video scenes and pass scene context into bitrate selection to reduce repeated work and improve output quality.

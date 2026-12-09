@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Optional release tag to publish into, e.g. v52.0.0'
+        description: 'Optional release tag to publish into, e.g. v53.0.0'
         required: false
         default: ''
 

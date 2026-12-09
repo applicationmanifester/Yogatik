@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '52.0.0'
+export const APP_VERSION = '53.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 52.0.0 — Video Rendering & Chat Performance'
+export const APP_CODENAME = 'Yogatik 53.0.0 — Hybrid Video Generation & Cross-Platform Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,24 +23,24 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
-    "version": "52.0.0",
-    "title": "Yogatik 52.0.0: Video Rendering & Chat Performance",
+    "version": "53.0.0",
+    "title": "Yogatik 53.0.0: Hybrid Video Generation & Cross-Platform Release",
     "date": "December 9, 2026",
-    "codename": "Video Rendering & Chat Performance",
+    "codename": "Hybrid Video Generation & Cross-Platform Release",
     "isLatest": true,
     "highlights": [
-      ["Faster Scene Rendering", "Cache static video scenes and use scene-aware encoding settings to improve render efficiency and output quality."],
-      ["Narration Reuse", "Cache synthesized speech so repeated narration avoids unnecessary voice generation."],
-      ["Chat and Timeline Reliability", "Fix conversation row selection and keyframe dragging state across pointer and touch input."],
-      ["Platform Release Sync", "Align web, desktop, standalone browser, Android, and iOS metadata on version 52.0.0."]
+      ["Built-in Diffusion Routing", "Generate scene art and temporal clips through Yogatik Local Diffusion, including installations without ComfyUI."],
+      ["Hybrid Low-VRAM Video", "Use generated scene keyframes and camera motion for standard shots, reserving AnimateDiff for hero motion on smaller GPUs."],
+      ["AnimateDiff Cadence and Caching", "Keep 16-frame clips at their intended frame rate and reuse model pipelines across continuation shots."],
+      ["Cross-Platform Release", "Synchronize web, desktop, standalone browser, Android, and iOS metadata at version 53.0.0."]
     ],
     "sections": [
       {
-        "category": "Video Rendering",
+        "category": "Video Generation",
         "items": [
-          { "title": "Static Scene Reuse", "description": "Reuse cached scene bitmaps for static content during video encoding." },
-          { "title": "Scene-Aware Encoding", "description": "Pass scene context into the encoder bitrate selection path." },
-          { "title": "Narration Cache", "description": "Memoize local speech synthesis results and expose cache clearing for memory pressure." }
+          { "title": "Built-in Local Models", "description": "Use the bundled Diffusers runtime for generated scene images and local temporal clips." },
+          { "title": "Low-VRAM Hybrid Mode", "description": "Compose generated keyframes with camera motion and limit expensive temporal inference to selected hero shots." },
+          { "title": "Frame Cadence and Reuse", "description": "Keep AnimateDiff output at its requested frame rate and reuse loaded pipelines between clips." }
         ]
       },
       {

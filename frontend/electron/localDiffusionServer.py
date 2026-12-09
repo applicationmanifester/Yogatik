@@ -88,6 +88,7 @@ def _hw_info():
         "vram_total": 0,
         "vram_free": 0,
         "primary_vram_total": 0,
+        "primary_vram_free": 0,
         "models_dir": MODELS_DIR,
         "extra_dirs": EXTRA_DIRS,
         "ready": bool(torch and diffusers and transformers and pil),
@@ -123,6 +124,7 @@ def _hw_info():
                 info["vram_total"] = int(sum(g["vram_total"] for g in gpus))
                 info["vram_free"] = int(sum(g["vram_free"] for g in gpus))
                 info["primary_vram_total"] = int(best["vram_total"])
+                info["primary_vram_free"] = int(best["vram_free"])
             elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
                 info["mps"] = True
                 info["device"] = "mps"
@@ -273,19 +275,24 @@ def _load_with_multi_gpu(cls, model_ref, hw, **kwargs):
     return cls.from_pretrained(model_ref, **kwargs)
 
 
-def _optimize_pipe_memory(pipe, hw):
+def _optimize_pipe_memory(pipe, hw, prefer_speed=False):
     torch = __import__("torch")
     device = hw["device"]
     best_idx = int(hw.get("best_gpu_index", 0) or 0)
     best_dev = hw.get("best_device") or f"cuda:{best_idx}"
     primary_bytes = hw.get("primary_vram_total") or hw.get("vram_total") or 0
     vram_gb = primary_bytes / (1024 ** 3) if primary_bytes else 0
+    free_bytes = int(hw.get("primary_vram_free") or hw.get("vram_free") or 0)
+    has_sdpa = hasattr(torch.nn.functional, "scaled_dot_product_attention")
+    # SDPA already uses memory-efficient attention; slicing it adds overhead.
+    slice_attention = not has_sdpa
 
-    try:
-        if hasattr(pipe, "enable_attention_slicing"):
-            pipe.enable_attention_slicing()
-    except Exception:
-        pass
+    if slice_attention:
+        try:
+            if hasattr(pipe, "enable_attention_slicing"):
+                pipe.enable_attention_slicing()
+        except Exception:
+            pass
     try:
         if hasattr(pipe, "enable_vae_slicing"):
             pipe.enable_vae_slicing()
@@ -301,8 +308,21 @@ def _optimize_pipe_memory(pipe, hw):
         return
 
     if device == "cuda":
-        # Sequential offload trades speed for a much smaller peak GPU footprint.
-        # Prefer model-level offload first; use sequential offload on very small GPUs.
+        # Model-level offload moves whole components and is faster than moving
+        # individual layers. Use it for the smaller AnimateDiff profile when
+        # enough VRAM is free; otherwise retain sequential offload as the safe fallback.
+        if prefer_speed and free_bytes >= int(2.5 * (1024 ** 3)) and hasattr(pipe, "enable_model_cpu_offload"):
+            try:
+                pipe.enable_model_cpu_offload(gpu_id=best_idx)
+                return
+            except TypeError:
+                try:
+                    pipe.enable_model_cpu_offload()
+                    return
+                except Exception:
+                    pass
+            except Exception:
+                pass
         if vram_gb > 0 and vram_gb <= 4 and hasattr(pipe, "enable_sequential_cpu_offload"):
             try:
                 pipe.enable_sequential_cpu_offload(gpu_id=best_idx)
@@ -584,6 +604,57 @@ def _frames_to_mp4_b64(frames, fps=16):
     return base64.b64encode(buf.getvalue()).decode("ascii"), "image/webp", ".webp"
 
 
+def _resolve_animatediff_memory_plan(hw, width, height, num_frames, fps, steps, mode="auto"):
+    """Reduce AnimateDiff's working set without changing the requested playback cadence."""
+    mode = str(mode or "auto").lower()
+    if mode not in ("auto", "balanced", "low-vram", "quality"):
+        mode = "auto"
+
+    gib = 1024 ** 3
+    total_vram = int(hw.get("primary_vram_total") or hw.get("vram_total") or 0)
+    free_vram = int(hw.get("primary_vram_free") or hw.get("vram_free") or 0)
+    if mode == "auto":
+        if not total_vram or total_vram <= 6 * gib or (free_vram and free_vram < int(2.5 * gib)):
+            profile = "low-vram"
+        elif total_vram <= 10 * gib:
+            profile = "balanced"
+        else:
+            profile = "quality"
+    else:
+        profile = mode
+
+    requested = {
+        "width": int(width), "height": int(height), "frames": int(num_frames),
+        "fps": int(fps), "steps": int(steps),
+    }
+    if profile == "quality":
+        return {"profile": profile, **requested, "requested": requested, "note": "Requested settings kept."}
+
+    max_side, frame_limit, step_limit = (448, 16, 12) if profile == "low-vram" else (512, 24, 16)
+    scale = min(1.0, max_side / max(requested["width"], requested["height"]))
+    safe_width = max(256, int((requested["width"] * scale) // 16) * 16)
+    safe_height = max(256, int((requested["height"] * scale) // 16) * 16)
+    safe_frames = min(requested["frames"], frame_limit)
+    # Never spread a short AnimateDiff window over the caller's whole scene.
+    # That made 16 frames span 5–40 seconds at 1–3 fps and looked like a
+    # slideshow. Callers should stitch short clips to cover longer scenes.
+    safe_fps = requested["fps"]
+    safe_steps = min(requested["steps"], step_limit)
+    return {
+        "profile": profile,
+        "width": safe_width,
+        "height": safe_height,
+        "frames": safe_frames,
+        "fps": safe_fps,
+        "steps": safe_steps,
+        "requested": requested,
+        "note": (
+            f"{profile} profile: {safe_width}x{safe_height}, {safe_frames} frames, "
+            f"{safe_steps} steps at {safe_fps} fps; clip duration is {safe_frames / max(1, safe_fps):.2f}s."
+        ),
+    }
+
+
 def generate_video(payload):
     import torch
     from diffusers import (
@@ -599,6 +670,7 @@ def generate_video(payload):
         return {"success": False, "error": "PyTorch / Diffusers runtime is not installed yet."}
 
     mode = str(payload.get("mode") or ("img2vid" if payload.get("image_base64") else "text2vid"))
+    memory_plan = None
     prompt = str(payload.get("prompt") or "").strip()
     negative = str(payload.get("negative") or payload.get("negative_prompt") or "blurry, deformed, flickering, low quality, watermark")
     seed = int(payload["seed"]) if payload.get("seed") is not None else random.randint(0, 2 ** 31 - 1)
@@ -617,7 +689,6 @@ def generate_video(payload):
         t0 = time.time()
         _set_progress(busy=True, phase="loading_video", step=0, total_steps=steps, percent=0, message=f"Loading {mode} model…", error=None)
         try:
-            _clear_cache()
             if mode == "img2vid":
                 if not payload.get("image_base64"):
                     return {"success": False, "error": "image_base64 is required for img2vid"}
@@ -628,8 +699,13 @@ def generate_video(payload):
                 # caller so oversized requests cannot crash inference.
                 max_svd_frames = 25 if re.search(r"(?:^|[._-])xt(?:[._-]|$)|img2vid-xt", str(svd_ref), re.I) else 14
                 num_frames = min(num_frames, max_svd_frames)
-                pipe = _load_with_multi_gpu(StableVideoDiffusionPipeline, svd_ref, hw, torch_dtype=dtype, cache_dir=cache_dir)
-                _optimize_pipe_memory(pipe, hw)
+                cache_key = f"video:svd:{svd_ref}:{dtype}"
+                pipe = _PIPE_CACHE.get(cache_key)
+                if pipe is None:
+                    _clear_cache(keep_key=cache_key)
+                    pipe = _load_with_multi_gpu(StableVideoDiffusionPipeline, svd_ref, hw, torch_dtype=dtype, cache_dir=cache_dir)
+                    _optimize_pipe_memory(pipe, hw)
+                    _PIPE_CACHE[cache_key] = pipe
                 generator = torch.Generator(device="cpu").manual_seed(seed)
                 _set_progress(phase="sampling_video", message=f"Animating {num_frames} frames ({width}x{height})…")
                 out = pipe(
@@ -650,8 +726,13 @@ def generate_video(payload):
                 vid_ref = _resolve_model_ref(payload.get("model") or payload.get("video_model"), "text2vid")
                 if "wan" in str(vid_ref).lower():
                     from diffusers import WanPipeline
-                    pipe = _load_with_multi_gpu(WanPipeline, vid_ref, hw, torch_dtype=dtype, cache_dir=cache_dir)
-                    _optimize_pipe_memory(pipe, hw)
+                    cache_key = f"video:wan:{vid_ref}:{dtype}"
+                    pipe = _PIPE_CACHE.get(cache_key)
+                    if pipe is None:
+                        _clear_cache(keep_key=cache_key)
+                        pipe = _load_with_multi_gpu(WanPipeline, vid_ref, hw, torch_dtype=dtype, cache_dir=cache_dir)
+                        _optimize_pipe_memory(pipe, hw)
+                        _PIPE_CACHE[cache_key] = pipe
                     generator = torch.Generator(device="cpu").manual_seed(seed)
                     out = pipe(
                         prompt=prompt,
@@ -666,14 +747,41 @@ def generate_video(payload):
                     )
                     frames = out.frames[0]
                 else:
+                    memory_plan = _resolve_animatediff_memory_plan(
+                        hw, width, height, num_frames, fps, steps, payload.get("memory_mode", "auto")
+                    )
+                    width = memory_plan["width"]
+                    height = memory_plan["height"]
+                    num_frames = memory_plan["frames"]
+                    fps = memory_plan["fps"]
+                    steps = memory_plan["steps"]
                     base_ref = _resolve_model_ref(payload.get("base_model") or payload.get("checkpoint") or "Lykon/dreamshaper-8", "image")
-                    adapter = MotionAdapter.from_pretrained(vid_ref, torch_dtype=dtype, cache_dir=cache_dir)
-                    if os.path.isfile(base_ref):
-                        pipe = AnimateDiffPipeline.from_single_file(base_ref, motion_adapter=adapter, torch_dtype=dtype)
+                    cache_key = f"video:animatediff:{vid_ref}:{base_ref}:{dtype}:{memory_plan['profile']}"
+                    pipe = _PIPE_CACHE.get(cache_key)
+                    if pipe is None:
+                        _clear_cache(keep_key=cache_key)
+                        adapter = MotionAdapter.from_pretrained(vid_ref, torch_dtype=dtype, cache_dir=cache_dir)
+                        if os.path.isfile(base_ref):
+                            pipe = AnimateDiffPipeline.from_single_file(base_ref, motion_adapter=adapter, torch_dtype=dtype)
+                        else:
+                            pipe = AnimateDiffPipeline.from_pretrained(base_ref, motion_adapter=adapter, torch_dtype=dtype, cache_dir=cache_dir)
+                        try:
+                            from diffusers import DPMSolverMultistepScheduler
+                            pipe.scheduler = DPMSolverMultistepScheduler.from_config(
+                                pipe.scheduler.config,
+                                algorithm_type="dpmsolver++",
+                                solver_order=2,
+                                solver_type="midpoint",
+                            )
+                            memory_plan["scheduler"] = "DPM++ 2M"
+                            memory_plan["note"] += " Using the 2nd-order DPM++ sampler for quality at fewer steps."
+                        except Exception:
+                            pipe.scheduler = DDIMScheduler.from_config(pipe.scheduler.config, beta_schedule="linear")
+                            memory_plan["scheduler"] = "DDIM fallback"
+                        _optimize_pipe_memory(pipe, hw, prefer_speed=True)
+                        _PIPE_CACHE[cache_key] = pipe
                     else:
-                        pipe = AnimateDiffPipeline.from_pretrained(base_ref, motion_adapter=adapter, torch_dtype=dtype, cache_dir=cache_dir)
-                    pipe.scheduler = DDIMScheduler.from_config(pipe.scheduler.config, beta_schedule="linear")
-                    _optimize_pipe_memory(pipe, hw)
+                        memory_plan["scheduler"] = "DPM++ 2M" if pipe.scheduler.__class__.__name__.startswith("DPMSolver") else "DDIM fallback"
                     generator = torch.Generator(device="cpu").manual_seed(seed)
                     _set_progress(phase="sampling_video", message=f"Generating {num_frames} video frames…")
                     out = pipe(
@@ -705,6 +813,8 @@ def generate_video(payload):
                 "fps": fps,
                 "frames": len(frames),
                 "elapsed_ms": elapsed_ms,
+                "memory_mode": memory_plan["profile"] if memory_plan else None,
+                "memory_plan": memory_plan,
             }
         finally:
             _set_progress(busy=False, phase="idle", percent=100, message="")
