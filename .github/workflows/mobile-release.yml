@@ -93,6 +93,7 @@ jobs:
           token: ${{ secrets.RELEASE_TOKEN || secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
           tag_name: ${{ env.RELEASE_TAG }}
           files: Yogatik-*-android.apk
+          overwrite_files: true
           body: |
             ## Yogatik ${{ env.RELEASE_TAG }} — Android APK
 
@@ -188,6 +189,7 @@ jobs:
           token: ${{ secrets.RELEASE_TOKEN || secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
           tag_name: ${{ env.RELEASE_TAG }}
           files: Yogatik-*-ios.ipa
+          overwrite_files: true
           body: |
             ## Yogatik ${{ env.RELEASE_TAG }} — iOS
 
