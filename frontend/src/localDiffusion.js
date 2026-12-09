@@ -580,7 +580,15 @@ export async function generateBuiltInDiffusionImage(args) {
 export async function generateBuiltInDiffusionVideo(args) {
   const b = bridge()
   if (!b) return { success: false, error: 'Built-in local diffusion engine requires the Yogatik desktop app.' }
-  return b.generateVideo(args)
+  try {
+    return await b.generateVideo(args)
+  } catch (error) {
+    const detail = error?.message || String(error)
+    return {
+      success: false,
+      error: `Yogatik Local Diffusion video request failed: ${detail}. Check the local engine status and try again.`,
+    }
+  }
 }
 
 export function onLocalDiffusionProgress(cb) {

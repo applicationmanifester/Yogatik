@@ -25,11 +25,12 @@ describe('skills', () => {
   it('no allowlist disables nothing', () => {
     expect(skillDisabledTools({ tools: [] }, ['a', 'b'])).toEqual([])
   })
-  it('every built-in preset references only real, registered tools', () => {
+  it('every built-in preset references registered tools or a known optional MCP namespace', () => {
     const real = new Set(getToolNames())
+    const optionalMcpNamespaces = new Set(['mcp__rust_blender_mcp__*'])
     for (const p of PRESET_SKILLS) {
       expect(p.id).toMatch(/^preset_/)
-      for (const t of p.tools) expect(real.has(t), `${p.name} → ${t}`).toBe(true)
+      for (const t of p.tools) expect(real.has(t) || optionalMcpNamespaces.has(t), `${p.name} → ${t}`).toBe(true)
     }
   })
   it('every catalog skill in AWESOME_SKILLS_CATALOG references only real, registered tools', () => {

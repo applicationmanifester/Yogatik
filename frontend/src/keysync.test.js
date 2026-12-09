@@ -53,13 +53,14 @@ beforeEach(() => {
 })
 
 /** Sign in on a device that starts with nothing stored locally. */
-async function signIn() {
+async function signIn({ cloudSync = true } = {}) {
   currentUser = USER
   settings.user = USER
+  settings.chat_prefs = { cloud_sync: cloudSync }
 }
 
 describe('account key sync', () => {
-  it('uploads a saved key as soon as the user is signed in', async () => {
+  it('uploads a saved key after sign-in when cloud sync is enabled', async () => {
     await signIn()
     const res = await api.saveProviderApiKey('groq', 'gsk-secret')
 
@@ -81,7 +82,7 @@ describe('account key sync', () => {
     await api.saveProviderApiKey('groq', 'gsk-secret')
 
     // Device two: same account, empty local storage, nothing typed.
-    settings = { user: USER }
+    settings = { user: USER, chat_prefs: { cloud_sync: true } }
     const { pulled } = await api.pullCloudKeys()
 
     expect(pulled).toBe(1)
@@ -97,7 +98,7 @@ describe('account key sync', () => {
   it('round-trips both directions without duplicating work', async () => {
     await signIn()
     await api.saveProviderApiKey('groq', 'gsk-1')
-    settings = { user: USER, apikey_openai: 'sk-2' }
+    settings = { user: USER, chat_prefs: { cloud_sync: true }, apikey_openai: 'sk-2' }
 
     const { pulled, pushed } = await api.syncCloudKeys()
     expect(pulled).toBe(1)                    // groq came down

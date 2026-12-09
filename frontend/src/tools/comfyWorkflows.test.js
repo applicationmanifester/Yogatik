@@ -66,7 +66,7 @@ describe('ComfyUI media tool discovery', () => {
   })
 
   it('documents native temporal text-to-video and its dependency on installed weights', () => {
-    expect(localTextVideoGenTool.schema.description).toMatch(/temporal video latent/i)
+    expect(localTextVideoGenTool.schema.description).toMatch(/native temporal video clip.*installed temporal weights/i)
     expect(localTextVideoGenTool.schema.parameters.required).toEqual(['prompt'])
   })
 })

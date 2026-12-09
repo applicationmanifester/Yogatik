@@ -285,6 +285,11 @@ body[data-theme="contrast"] .animation-studio {
   width: 50px;
 }
 
+.animation-canvas-preset select {
+  width: 134px;
+  max-width: 30vw;
+}
+
 .animation-meta-field input {
   width: 54px;
 }
@@ -520,6 +525,14 @@ body[data-theme="contrast"] .animation-studio {
   padding: 12px;
 }
 
+.animation-studio__workspace.is-inspector-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.animation-studio__workspace.is-inspector-collapsed .animation-studio__sidebar {
+  display: none;
+}
+
 .animation-studio__main-column {
   display: grid;
   grid-template-rows: minmax(270px, 1fr) minmax(195px, 27vh);
@@ -568,6 +581,11 @@ body[data-theme="contrast"] .animation-studio {
   display: flex;
   align-items: center;
   gap: 9px;
+}
+
+.animation-stage-heading-right {
+  min-width: 0;
+  letter-spacing: 0;
 }
 
 .animation-studio__eyebrow {
@@ -2109,20 +2127,47 @@ body[data-theme="contrast"] .animation-studio {
 
 /* ── RESPONSIVE BREAKPOINTS ────────────────────────────────────────────── */
 
-@media (max-width: 1200px) {
+@media (max-width: 1440px) {
   .animation-studio__header {
-    flex-wrap: wrap;
-    padding: 8px 12px;
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 7px 10px;
   }
   .animation-studio__toolbar {
-    width: 100%;
+    width: auto;
     justify-content: flex-end;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .animation-toolbar-group[aria-label="History"] .animation-button span,
+  .animation-toolbar-group[aria-label="Project files"] .animation-button span,
+  .animation-engine-pill > span:last-child {
+    display: none;
+  }
+  .animation-project-picker {
+    min-width: 110px;
+    max-width: 145px;
+  }
+  .animation-toolbar-group {
+    gap: 1px;
+    padding: 2px;
+  }
+  .animation-button--export {
+    padding: 0 8px;
+  }
+  .animation-studio__project-name {
+    width: clamp(120px, 14vw, 180px);
+  }
+  .animation-canvas-preset select {
+    width: 116px;
   }
   .animation-studio__workspace {
     grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
     gap: 10px;
     padding: 10px;
+  }
+  .animation-studio__workspace.is-inspector-collapsed {
+    grid-template-columns: minmax(0, 1fr);
   }
   .animation-timeline__hint {
     display: none;
@@ -2136,9 +2181,12 @@ body[data-theme="contrast"] .animation-studio {
   .animation-studio__header {
     position: sticky;
     top: 0;
+    flex-wrap: wrap;
   }
   .animation-studio__toolbar {
     justify-content: flex-start;
+    width: 100%;
+    flex-wrap: wrap;
   }
   .animation-studio__workspace {
     display: flex;
@@ -2151,6 +2199,18 @@ body[data-theme="contrast"] .animation-studio {
   }
   .animation-studio__stage-panel {
     min-height: min(56vw, 400px);
+  }
+  .animation-stage-heading-right {
+    gap: 5px;
+  }
+  .animation-view-toggle span,
+  .animation-fullscreen-toggle span {
+    display: none;
+  }
+  .animation-view-toggle,
+  .animation-fullscreen-toggle {
+    width: 28px;
+    padding: 0;
   }
   .animation-timeline {
     min-height: 220px;
@@ -2244,28 +2304,54 @@ body[data-theme="contrast"] .animation-studio {
 }
 
 .animation-fullscreen-toggle {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 51000;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 10px;
+  height: 27px;
+  padding: 0 8px;
   border: 1px solid var(--as-border);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--as-panel-raised);
   color: var(--as-text);
   cursor: pointer;
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 600;
-  backdrop-filter: blur(4px);
+  white-space: nowrap;
 }
 
 .animation-fullscreen-toggle:hover {
   border-color: var(--as-border-strong);
   background: var(--as-panel);
+}
+
+.animation-view-toggle,
+.animation-heading-help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 8px;
+  color: var(--as-muted);
+  border: 1px solid var(--as-border);
+  border-radius: 7px;
+  background: var(--as-panel-raised);
+  cursor: pointer;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.animation-view-toggle:hover,
+.animation-heading-help:hover {
+  color: var(--as-text);
+  border-color: var(--as-border-strong);
+}
+
+.animation-heading-help {
+  width: 28px;
+  padding: 0;
 }
 
 /* ── LAYER DRAG GHOST ─────────────────────────────────────────────────── */
@@ -2444,4 +2530,85 @@ body[data-theme="contrast"] .animation-studio {
   border: 1px solid var(--as-border);
   border-radius: 8px;
   background: var(--as-panel-raised);
+}
+
+/* ── OVERVIEW RULER ─────────────────────────────────────────────────── */
+
+.animation-timeline__overview {
+  display: block;
+  width: 100%;
+  height: 48px;
+  margin: 6px 12px 0;
+  border: 1px solid var(--as-border);
+  border-radius: 8px;
+  background: var(--as-panel);
+  cursor: pointer;
+}
+
+.animation-timeline__overview:hover {
+  border-color: var(--as-border-strong);
+}
+
+/* ── INLINE LAYER RENAME ───────────────────────────────────────────── */
+
+.animation-layer__name.editing {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.animation-layer__name input {
+  width: 100%;
+  min-width: 0;
+  padding: 1px 4px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--as-text);
+  border: 1px solid var(--as-accent);
+  border-radius: 3px;
+  background: var(--as-input);
+  outline: none;
+  box-sizing: border-box;
+}
+
+/* ── PROVIDER INFO TOGGLE ─────────────────────────────────────────── */
+
+.animation-info-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--as-border);
+  border-radius: 4px;
+  background: var(--as-panel-raised);
+  color: var(--as-muted);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  margin-left: 6px;
+}
+
+.animation-info-toggle:hover {
+  border-color: var(--as-accent);
+  color: var(--as-accent-text);
+}
+
+.animation-provider-help {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--as-border);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--as-accent) 8%, transparent);
+  color: var(--as-muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+/* ── SNAP SHORTCUT FOOTER HINT (added to existing footer hint) ── */
+
+/* ── RENDER BUTTON CONTEXT ────────────────────────────────────────── */
+
+.animation-render-button.context {
+  position: relative;
 }

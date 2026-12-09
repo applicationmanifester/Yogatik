@@ -85,6 +85,7 @@ export async function pullCloudKeys() {
   } catch (err) {
     return { pulled, reason: err?.message || 'cloud-key-read-failed' }
   }
+  return { pulled }
 }
 
 /** Push every key stored on this device up to the account. */

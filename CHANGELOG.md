@@ -1,3 +1,12 @@
+## [50.0.0] — 2026-12-09: Animation Studio & Native Temporal Video
+
+- Open Animation Studio in a dedicated window with improved canvas, timeline, image-layer and render-provider controls.
+- Route local temporal generation to AnimateDiff/Wan text-to-video and SVD image-to-video, with SVD frame-window limits and reference chaining.
+- Keep local Python model and inference failures on the HTTP response, choose a free loopback port on conflicts, and allow long video jobs more time.
+- Build and package the native Rust accelerator for each desktop release platform.
+- Fix cloud-key sync results and block sub-agent delegation recursion.
+- Synchronize web, desktop, browser, Android, and iOS release metadata at `50.0.0`.
+
 ## [49.0.0] — 2026-12-08: Multi-GPU, Autonomous Local Setup & Malformed-JSON Repair
 
 - Add multi-GPU detection and utilization (`device_map="balanced"`, best-VRAM GPU selection, `OLLAMA_SCHED_SPREAD=1`) across `localDiffusionServer.py`, `localDiffusionDaemon.cjs`, `comfyDaemon.cjs`, and `ollamaDaemon.cjs`.

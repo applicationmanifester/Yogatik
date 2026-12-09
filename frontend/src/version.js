@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '49.0.0'
+export const APP_VERSION = '50.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 49.0.0 — Multi-GPU, Autonomous Local Setup & Malformed-JSON Repair'
+export const APP_CODENAME = 'Yogatik 50.0.0 — Animation Studio & Native Temporal Video'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,42 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "50.0.0",
+    "title": "Yogatik 50.0.0: Animation Studio & Native Temporal Video",
+    "date": "December 9, 2026",
+    "codename": "Animation Studio & Native Temporal Video",
+    "isLatest": true,
+    "highlights": [
+      ["Animation Studio Workspace", "Add a dedicated studio window with improved timeline editing, image layers, canvas presets, and clearer local render controls."],
+      ["Native Temporal Video", "Route local video generation to AnimateDiff/Wan text-to-video and SVD image-to-video, with reference chaining for longer scenes."],
+      ["Local Engine Reliability", "Return actionable Python inference errors, handle occupied ports, and allow long temporal renders to finish."],
+      ["Rust Desktop Acceleration", "Build and package the native Rust sidecar separately for Windows, macOS, and Linux."],
+      ["Agent & Key Sync Fixes", "Return cloud key pull results consistently and prevent sub-agents from recursively delegating work."]
+    ],
+    "sections": [
+      {
+        "category": "Animation Studio & Video",
+        "items": [
+          { "title": "Dedicated Studio Window", "description": "Edit animation projects in a separate window with improved canvas and timeline controls." },
+          { "title": "Temporal Model Routing", "description": "Choose Yogatik Local Diffusion or ComfyUI and route AnimateDiff, Wan, and SVD to compatible pipelines." },
+          { "title": "Stable Local Rendering", "description": "Keep worker failures on the HTTP response, explain model errors, and chain short SVD windows across longer scenes." }
+        ]
+      },
+      {
+        "category": "Runtime & Agent Reliability",
+        "items": [
+          { "title": "Native Rust Sidecar in Desktop Builds", "description": "Build the optimized native accelerator on the matching Windows, macOS, or Linux runner before packaging." },
+          { "title": "Cloud Key Sync and Agent Isolation", "description": "Return consistent pull results and disable recursive delegation tools for child agents." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "49.0.0",
     "title": "Yogatik 49.0.0: Multi-GPU, Autonomous Local Setup & Malformed-JSON Repair",
     "date": "December 8, 2026",
     "codename": "Multi-GPU, Autonomous Local Setup & Malformed-JSON Repair",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Multi-GPU Local Compute: ", "Enumerates and utilizes all available GPUs across built-in Local Diffusion, ComfyUI, and Ollama."],
       ["Autonomous Local Runtime Setup: ", "Added local_runtime_setup so any LLM can install the Python .venv, start the server, and download models."],

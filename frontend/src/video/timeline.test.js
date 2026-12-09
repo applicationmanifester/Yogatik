@@ -53,10 +53,12 @@ describe('normalizeSpec', () => {
     expect(s.height % 2).toBe(0)
   })
 
-  it('clamps fps and scene length instead of trusting the model', () => {
-    const s = spec({ fps: 999, scenes: [{ type: 'title', text: 'x', duration: 9999 }] })
+  it('clamps fps and rejects an overlong scene instead of trusting the model', () => {
+    const s = spec({ fps: 999, scenes: [{ type: 'title', text: 'x', duration: 179 }] })
     expect(s.fps).toBe(LIMITS.maxFps)
     expect(s.scenes[0].seconds).toBeLessThanOrEqual(LIMITS.maxSceneSec)
+    expect(() => spec({ fps: 999, scenes: [{ type: 'title', text: 'x', duration: 9999 }] }))
+      .toThrow(/maximum is 180s/i)
   })
 
   it('rejects specs it cannot render', () => {

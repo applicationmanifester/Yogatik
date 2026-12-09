@@ -1,9 +1,34 @@
 /**
  * Real-time Voice Prosody, VAD & Acoustic Emotion Analyzer.
  *
- * Mirrors the `yogatik-accel` Rust DSP kernel in pure TypedArray math for
- * zero-latency browser/Electron renderer execution (sub-millisecond per 1024-sample frame).
+ * Uses the shared Rust DSP kernel compiled to WASM when available, with a
+ * synchronous JavaScript fallback and no Electron IPC on the audio-frame path.
  */
+
+import { AUDIO_PROSODY_WASM_BASE64 } from './audioProsodyWasmBytes'
+
+let audioWasm = null
+const audioWasmReady = (() => {
+  if (typeof WebAssembly === 'undefined' || typeof globalThis.atob !== 'function') return Promise.resolve(null)
+  try {
+    const encoded = globalThis.atob(AUDIO_PROSODY_WASM_BASE64)
+    const bytes = new Uint8Array(encoded.length)
+    for (let i = 0; i < encoded.length; i++) bytes[i] = encoded.charCodeAt(i)
+    return WebAssembly.instantiate(bytes).then(({ instance }) => {
+      const exports = instance.exports
+      if (exports.memory && exports.audio_input_ptr && exports.audio_output_ptr && exports.analyze_audio_wasm) {
+        audioWasm = exports
+      }
+      return audioWasm
+    }).catch(() => null)
+  } catch {
+    return Promise.resolve(null)
+  }
+})()
+
+// Start compilation at module load, before live audio begins. Until it is
+// ready, the exact JS implementation below continues to serve every call.
+void audioWasmReady
 
 /**
  * Analyze an f32 PCM audio buffer for speech activity, pitch (F0), energy, and tone.
@@ -11,7 +36,7 @@
  * @param {number} [sampleRate=16000]
  * @returns {{ rms: number, zcr: number, pitchHz: number, speechActive: boolean, emotion: string, confidence: number }}
  */
-export function analyzeVoiceProsody(samples, sampleRate = 16000) {
+function analyzeVoiceProsodyJs(samples, sampleRate) {
   if (!samples || samples.length === 0 || !sampleRate) {
     return { rms: 0, zcr: 0, pitchHz: 0, speechActive: false, emotion: 'calm', confidence: 0 }
   }
@@ -89,6 +114,38 @@ export function analyzeVoiceProsody(samples, sampleRate = 16000) {
   }
 
   return { rms, zcr, pitchHz, speechActive, emotion, confidence }
+}
+
+function analyzeVoiceProsodyWasm(samples, sampleRate) {
+  if (!audioWasm || !(samples instanceof Float32Array) || samples.length > 8192) return null
+  const wasm = audioWasm
+  try {
+    const samplesPtr = wasm.audio_input_ptr()
+    const outputPtr = wasm.audio_output_ptr()
+    new Float32Array(wasm.memory.buffer, samplesPtr, samples.length).set(samples)
+    wasm.analyze_audio_wasm(samples.length, Math.trunc(sampleRate))
+    const output = new Float64Array(wasm.memory.buffer, outputPtr, 6)
+    const emotionNames = ['calm', 'neutral', 'excited', 'urgent', 'curious']
+    return {
+      rms: output[0],
+      zcr: output[1],
+      pitchHz: output[2],
+      speechActive: output[3] !== 0,
+      emotion: emotionNames[output[4]] || 'neutral',
+      confidence: output[5],
+    }
+  } catch {
+    audioWasm = null
+    return null
+  }
+}
+
+/** Analyze PCM synchronously; use the same Rust kernel in WASM when ready. */
+export function analyzeVoiceProsody(samples, sampleRate = 16000) {
+  if (!samples || samples.length === 0 || !sampleRate) {
+    return { rms: 0, zcr: 0, pitchHz: 0, speechActive: false, emotion: 'calm', confidence: 0 }
+  }
+  return analyzeVoiceProsodyWasm(samples, sampleRate) || analyzeVoiceProsodyJs(samples, sampleRate)
 }
 
 /**

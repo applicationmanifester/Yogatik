@@ -620,6 +620,11 @@ if (!gotLock) {
     entitlement.installGate(ipcMain)
     entitlement.registerEntitlementIpc(ipcMain, { shell })
     registerMediaStorageIpc({ ipcMain, dialog, BrowserWindow })
+    const { registerLongRenderIpc } = require('./ipc_long_render.cjs')
+    registerLongRenderIpc(ipcMain, {
+      tempDir: path.join(app.getPath('userData'), 'render_parts'),
+      ffmpegPath: process.env.FFMPEG_PATH,
+    })
 
     registerDeepLink({ getWindow })
 

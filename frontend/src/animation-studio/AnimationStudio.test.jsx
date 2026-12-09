@@ -85,7 +85,9 @@ describe('AnimationStudio UI', () => {
     expect(screen.getByText('Voice Recorder')).toBeDefined()
 
     fireEvent.click(screen.getByRole('tab', { name: /Render/i }))
-    expect(screen.getByText('Optional local diffusion engine')).toBeDefined()
+    expect(screen.getByText('Video provider for this render')).toBeDefined()
+    expect(screen.getByRole('option', { name: /Yogatik Local Diffusion only/i })).toBeDefined()
+    expect(screen.getByRole('option', { name: /ComfyUI only · optional local engine/i })).toBeDefined()
     expect(screen.getByRole('button', { name: /Generate Video \+ Audio/i })).toBeDefined()
 
     fireEvent.click(screen.getByRole('tab', { name: /Story/i }))

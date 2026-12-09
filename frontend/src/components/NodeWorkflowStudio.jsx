@@ -19,6 +19,10 @@ import {
   deleteCustomNodeWorkflow,
 } from '../localDiffusion'
 
+import { Button } from '../design-system/components/Button'
+import { Input } from '../design-system/components/Input'
+import { useToast } from '../hooks/useToast'
+
 function clonePreset(presetKey, savedMap = {}) {
   const base = WORKFLOW_PRESETS[presetKey] || savedMap[presetKey] || WORKFLOW_PRESETS.txt2img
   return {
@@ -30,6 +34,7 @@ function clonePreset(presetKey, savedMap = {}) {
 }
 
 export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenModelSetup }) {
+  const { show: pushToast } = useToast()
   const [savedWorkflows, setSavedWorkflows] = useState(() => getSavedNodeWorkflows())
   const [presetKey, setPresetKey] = useState('txt2img')
   const [graph, setGraph] = useState(() => clonePreset('txt2img'))
@@ -149,7 +154,9 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
     if (!pendingWire) return
     if (pendingWire.nodeId === toNode) { setPendingWire(null); return }
     if (pendingWire.type !== expectedType) {
-      setError(`Type mismatch: cannot connect ${pendingWire.type} to ${expectedType}.`)
+      const msg = `Type mismatch: cannot connect ${pendingWire.type} to ${expectedType}.`
+      setError(msg)
+      pushToast(msg, { variant: 'error', duration: 4000 })
       setPendingWire(null)
       return
     }
@@ -194,7 +201,9 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
           onProgress: (p) => setProgress(total > 1 ? { ...p, message: `[${runIdx + 1}/${total}] ${p?.message || p?.phase || 'Running…'}` } : p),
         })
         if (!res.success) {
-          setError(res.error || 'Workflow execution failed.')
+          const msg = res.error || 'Workflow execution failed.'
+          setError(msg)
+          pushToast(msg, { variant: 'error', duration: 5000 })
           break
         }
         setOutputs(prev => [
@@ -205,7 +214,9 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
         setGraph(currentGraph)
       }
     } catch (e) {
-      setError(e?.message || String(e))
+      const msg = e?.message || String(e)
+      setError(msg)
+      pushToast(msg, { variant: 'error', duration: 5000 })
     } finally {
       setRunning(false)
       setProgress(null)
@@ -260,7 +271,9 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
         setGraph(remix)
       }
     } catch (e) {
-      setError(`Could not load image into LoadImage node: ${e?.message || e}`)
+      const msg = `Could not load image into LoadImage node: ${e?.message || e}`
+      setError(msg)
+      pushToast(msg, { variant: 'error', duration: 5000 })
     }
   }
 
@@ -321,11 +334,11 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
   const savedList = Object.values(savedWorkflows)
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Yogatik Node Workflow Studio" style={{ zIndex: 1200 }}>
+    <div className="node-studio-overlay" role="dialog" aria-modal="true" aria-label="Yogatik Node Workflow Studio">
       <div className="node-studio-shell">
         <div className="node-studio-topbar">
           <div className="node-studio-title">
-            <Workflow size={18} style={{ color: 'var(--accent, #ff6b35)' }} />
+            <Workflow size={18} className="nsf-icon-accent" />
             <span>Node Workflow Studio</span>
             <span className="node-studio-badge">
               {localStatus?.runtimeReady ? (
@@ -359,7 +372,7 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
             </select>
 
             {savedWorkflows[presetKey] && (
-              <button type="button" className="icon-btn" onClick={handleDeleteSavedWorkflow} title="Delete saved workflow" style={{ padding: 5 }}>
+              <button type="button" className="icon-btn" onClick={handleDeleteSavedWorkflow} title="Delete saved workflow">
                 <Trash2 size={13} />
               </button>
             )}
@@ -381,7 +394,7 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
               <option value="comfy">External ComfyUI (Optional)</option>
             </select>
 
-            <div style={{ position: 'relative' }}>
+            <div className="node-add-wrap">
               <button type="button" className="small-btn" onClick={() => setShowAddMenu(v => !v)} disabled={running}>
                 <Plus size={13} /> Add Node
               </button>
@@ -397,15 +410,15 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
               )}
             </div>
 
-            <div className="node-zoom-group" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-              <button type="button" className="icon-btn" onClick={() => setZoom(z => Math.max(0.55, Number((z - 0.1).toFixed(2))))} title="Zoom out" style={{ padding: 4 }}>
+            <div className="node-zoom-group">
+              <button type="button" className="icon-btn" onClick={() => setZoom(z => Math.max(0.55, Number((z - 0.1).toFixed(2))))} title="Zoom out">
                 <ZoomOut size={13} />
               </button>
-              <span style={{ fontSize: 11, minWidth: 34, textAlign: 'center', color: 'var(--text-secondary)' }}>{Math.round(zoom * 100)}%</span>
-              <button type="button" className="icon-btn" onClick={() => setZoom(z => Math.min(1.4, Number((z + 0.1).toFixed(2))))} title="Zoom in" style={{ padding: 4 }}>
+              <span className="node-zoom-label">{Math.round(zoom * 100)}%</span>
+              <button type="button" className="icon-btn" onClick={() => setZoom(z => Math.min(1.4, Number((z + 0.1).toFixed(2))))} title="Zoom in">
                 <ZoomIn size={13} />
               </button>
-              <button type="button" className="icon-btn" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }} title="Reset canvas view" style={{ padding: 4 }}>
+              <button type="button" className="icon-btn" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }} title="Reset canvas view">
                 <RotateCcw size={12} />
               </button>
             </div>
@@ -434,13 +447,13 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
             </select>
 
             {running ? (
-              <button type="button" className="small-btn stop-btn" onClick={handleCancel} style={{ background: '#e5534b', color: '#fff', borderColor: '#e5534b' }}>
+              <Button variant="danger" size="sm" loading={running} disabled={running} onClick={handleCancel} title="Stop the running workflow">
                 <Square size={13} /> Stop
-              </button>
+              </Button>
             ) : (
-              <button type="button" className="small-btn primary" onClick={handleQueuePrompt}>
+              <Button variant="primary" size="sm" loading={running} disabled={running} onClick={handleQueuePrompt}>
                 <Play size={13} /> Queue Prompt
-              </button>
+              </Button>
             )}
 
             <button type="button" className="icon-btn" onClick={onClose} aria-label="Close Node Workflow Studio">
@@ -450,13 +463,11 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
         </div>
 
         {showSaveBar && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 14px', background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border)' }}>
-            <input
-              type="text"
+          <div className="node-studio-savebar">
+            <Input
               placeholder="Workflow name (e.g. Anime Character HiRes)"
               value={saveName}
               onChange={(e) => setSaveName(e.target.value)}
-              style={{ flex: 1, maxWidth: 320, padding: '4px 8px', fontSize: 12, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
             />
             <button type="button" className="small-btn primary" onClick={handleSaveWorkflow} disabled={!saveName.trim()}>Save Preset</button>
             <button type="button" className="small-btn" onClick={() => setShowSaveBar(false)}>Cancel</button>
@@ -547,7 +558,7 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
                             onClick={() => connectInput(node.id, idx, inp.type)}
                             title={pendingWire ? `Connect ${pendingWire.type} here` : `Input: ${inp.name} (${inp.type})`}
                           >
-                            <span className="wf-dot" style={{ background: PORT_COLORS[inp.type] || '#888' }} />
+                            <span className="wf-port-dot" style={{ background: PORT_COLORS[inp.type] || '#888' }} />
                             <span>{inp.name}</span>
                           </button>
                         ))}
@@ -562,7 +573,7 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
                             title={`Click to connect ${out.name} (${out.type}) to another node`}
                           >
                             <span>{out.name}</span>
-                            <span className="wf-dot" style={{ background: PORT_COLORS[out.type] || '#888' }} />
+                            <span className="wf-port-dot" style={{ background: PORT_COLORS[out.type] || '#888' }} />
                           </button>
                         ))}
                       </div>
@@ -612,8 +623,7 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
                                 <span>{field.label}</span>
                                 <button
                                   type="button"
-                                  className="small-btn"
-                                  style={{ justifyContent: 'center' }}
+                                  className="small-btn wf-field-btn"
                                   onClick={() => openMaskPainter(node.id)}
                                 >
                                   <Brush size={11} /> {val ? 'Edit Mask' : 'Paint Mask'}
@@ -625,8 +635,8 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
                             return (
                               <label key={field.key} className="wf-field">
                                 <span>{field.label}</span>
-                                <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                                  <label className="small-btn" style={{ cursor: 'pointer', flex: 1, justifyContent: 'center' }}>
+                                <div className="wf-field-flex">
+                                  <label className="small-btn wf-field-btn">
                                     <Upload size={11} /> {val ? 'Image Loaded' : 'Choose Image'}
                                     <input
                                       type="file"
@@ -649,7 +659,7 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
                             return (
                               <label key={field.key} className="wf-field inline">
                                 <span>{field.label}</span>
-                                <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                                <div className="wf-field-flex">
                                   <input
                                     type="number"
                                     min={field.min}
@@ -662,7 +672,6 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
                                     <button
                                       type="button"
                                       className="icon-btn"
-                                      style={{ padding: 3 }}
                                       title="Randomize seed"
                                       onClick={() => updateNodeVal(node.id, 'seed', Math.floor(Math.random() * 4294967295))}
                                     >
@@ -699,13 +708,13 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
             {pendingWire && (
               <div className="node-status-box">
                 Connecting <strong>{pendingWire.type}</strong> — click a matching input port on another node.
-                <button type="button" className="small-btn" style={{ marginTop: 4 }} onClick={() => setPendingWire(null)}>Cancel wire</button>
+                <button type="button" className="small-btn" onClick={() => setPendingWire(null)}>Cancel wire</button>
               </div>
             )}
 
             {progress && (
               <div className="node-status-box">
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
+                <div className="node-progress-header">
                   <span>{progress.message || progress.phase || 'Running…'}</span>
                   {progress.total_steps > 0 && <span>{progress.step}/{progress.total_steps}</span>}
                 </div>
@@ -741,7 +750,7 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
                       {' '}{item.engine || 'yogatik'}
                       {item.seed ? ` · seed ${item.seed}` : ''}
                     </span>
-                    <div style={{ display: 'flex', gap: 4 }}>
+                    <div className="node-output-actions">
                       {item.type !== 'video' && (
                         <button type="button" className="small-btn" onClick={() => handleUseOutputAsInput(item.url)} title="Send generated image to LoadImage / Img2Img">
                           <ArrowRightCircle size={11} /> Use
@@ -764,19 +773,19 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
         </div>
 
         {showJsonModal && (
-          <div className="modal-overlay" style={{ zIndex: 1300 }}>
-            <div className="modal" style={{ maxWidth: 640, padding: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+          <div className="modal-overlay nsf-modal">
+            <div className="modal nsf-modal" style={{ maxWidth: 720 }}>
+              <div className="nsf-modal-head">
                 <strong>Comfy/Yogatik API Workflow JSON</strong>
                 <button type="button" className="icon-btn" onClick={() => setShowJsonModal(false)}><X size={16} /></button>
               </div>
               <textarea
+                className="nsf-json-text"
                 rows={16}
-                style={{ width: '100%', fontFamily: 'monospace', fontSize: 11.5, padding: 8, borderRadius: 8, background: 'var(--bg-input)', color: 'var(--text-primary)', border: '1px solid var(--border)' }}
                 value={jsonText}
                 onChange={(e) => setJsonText(e.target.value)}
               />
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 10 }}>
+              <div className="nsf-modal-foot">
                 <button type="button" className="small-btn" onClick={() => { navigator.clipboard?.writeText(jsonText) }}>Copy JSON</button>
                 <button type="button" className="small-btn primary" onClick={handleImportApiJson}>Import into Studio</button>
               </div>
@@ -785,25 +794,25 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
         )}
 
         {maskEditor && (
-          <div className="modal-overlay" style={{ zIndex: 1350 }}>
-            <div className="modal" style={{ maxWidth: 560, padding: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+          <div className="modal-overlay nsf-modal">
+            <div className="modal nsf-modal" style={{ maxWidth: 600 }}>
+              <div className="nsf-modal-head">
                 <strong>Inpaint Mask Brush (Paint White Where AI Should Edit)</strong>
                 <button type="button" className="icon-btn" onClick={() => setMaskEditor(null)}><X size={16} /></button>
               </div>
-              <div style={{ position: 'relative', width: 480, height: 480, maxWidth: '100%', margin: '0 auto', borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border)', background: '#000' }}>
+              <div className="nsf-mask-stage">
                 {maskEditor.bgUrl && (
                   <img
+                    className="nsf-mask-bg"
                     src={maskEditor.bgUrl}
                     alt="Inpaint guide"
-                    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', opacity: 0.45, pointerEvents: 'none' }}
                   />
                 )}
                 <canvas
+                  className="nsf-mask-canvas"
                   ref={maskCanvasRef}
                   width={512}
                   height={512}
-                  style={{ position: 'relative', width: '100%', height: '100%', mixBlendMode: 'screen', cursor: 'crosshair', touchAction: 'none' }}
                   onPointerDown={(e) => {
                     maskDrawingRef.current = true
                     const cvs = maskCanvasRef.current
@@ -830,12 +839,12 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
                   onPointerLeave={() => { maskDrawingRef.current = false }}
                 />
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 10 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+              <div className="nsf-mask-foot">
+                <label className="nsf-brush-label">
                   Brush: {brushSize}px
                   <input type="range" min={8} max={72} value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} />
                 </label>
-                <div style={{ display: 'flex', gap: 8 }}>
+                <div className="nsf-mask-actions">
                   <button
                     type="button"
                     className="small-btn"

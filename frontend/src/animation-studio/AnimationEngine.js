@@ -291,7 +291,7 @@ export class AnimationEngine {
   }
 
   drawShape(ctx, layer, state) {
-    const size = ((state.size || 100) * (state.scale || 1));
+    const size = state.size || 100;
     ctx.fillStyle = state.color || layer.color || '#ff6b35';
     ctx.beginPath();
     const shape = layer.shapeType || 'rect';
@@ -315,7 +315,7 @@ export class AnimationEngine {
     if (!layer.imageSrc) return;
     const img = this.getImage(layer.imageSrc);
     if (!img.complete || !img.naturalWidth) return;
-    const size = (state.size || Math.min(img.naturalWidth, img.naturalHeight)) * (state.scale || 1);
+    const size = state.size || Math.min(img.naturalWidth, img.naturalHeight);
     const fit = size / Math.max(img.naturalWidth, img.naturalHeight);
     const width = img.naturalWidth * fit;
     const height = img.naturalHeight * fit;

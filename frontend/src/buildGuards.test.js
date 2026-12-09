@@ -289,6 +289,7 @@ describe('reachability', () => {
       'src/components/ChatComposer.jsx',      // standalone chat composer — no consumer yet
       'src/components/ConversationHistory.jsx', // standalone conversation history — no consumer yet
       'src/components/DarkModeToggle.jsx',    // standalone theme toggle — no consumer yet
+      'src/themeStore.js',                     // used only by the standalone theme toggle above
       'src/liveOrchestrator.js',            // standalone live orchestration — no importer
       'src/videoMuxer.js',                  // standalone video muxer — no importer
     ])

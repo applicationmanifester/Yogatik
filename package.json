@@ -1,6 +1,6 @@
 {
   "name": "yogatik-monorepo",
-  "version": "49.0.0",
+  "version": "50.0.0",
   "private": true,
   "description": "Yogatik Studio — Standalone Unrestricted AI Agentic Assistant & Desktop Environment. The application lives in frontend/ — see CLAUDE.md.",
   "homepage": "https://yogatik.web.app",
@@ -14,6 +14,7 @@
     "lint": "npm --prefix frontend run lint",
     "e2e": "npm --prefix frontend run e2e",
     "build:electron": "npm --prefix frontend run build:electron",
+    "build:audio-wasm": "npm --prefix frontend run build:audio-wasm",
     "electron:dev": "npm --prefix frontend run electron:dev",
     "electron:build": "npm --prefix frontend run electron:build",
     "install:all": "npm --prefix frontend install",

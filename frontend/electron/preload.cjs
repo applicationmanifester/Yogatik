@@ -811,6 +811,10 @@ contextBridge.exposeInMainWorld('__YOGATIK_MEDIA__', {
   saveGeneratedMedia: (payload) => ipcRenderer.invoke('media:save-generated', payload),
   joinGeneratedVideos: (payload) => ipcRenderer.invoke('media:join-generated-videos', payload),
   exportMkv: (payload) => ipcRenderer.invoke('media:export-mkv', payload),
+  // Long-form multi-hour video assembly (concat parts into one MP4)
+  longRenderWritePart: (payload) => ipcRenderer.invoke('long-render:write-part', payload),
+  longRenderFfmpeg: (args) => ipcRenderer.invoke('long-render:ffmpeg', { args }),
+  longRenderCleanup: (paths) => ipcRenderer.invoke('long-render:cleanup', { paths }),
   // ── ComfyUI video ──────────────────────────────────────────────────────
   comfyStatus: () => ipcRenderer.invoke('comfy:status'),
   comfySetRoot: (root) => ipcRenderer.invoke('comfy:set-root', { root }),

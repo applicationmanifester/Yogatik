@@ -1,0 +1,22 @@
+[package]
+name = "yogatik-canvas-draw"
+version = "0.1.0"
+edition = "2021"
+description = "Canvas 2D drawing operations: sprites, actors, paths, text, particles - WASM optimized"
+
+[dependencies]
+image = "0.25"
+rgb = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "1.0"
+kurbo = "0.9"  # Path operations, bezier curves
+tiny-skia = "0.8"  # Fast software rasterization
+piet = "0.4"
+piet-common = "0.4"  # For text layout
+
+[target.'cfg(all(target_arch = "wasm32", not(target_os = "wasi")))'.dependencies]
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = ["CanvasRenderingContext2d", "Path2d", "ImageData", "HtmlCanvasElement"] }
+js-sys = "0.3"
+console_error_panic_hook = "0.1"

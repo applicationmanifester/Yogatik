@@ -254,6 +254,11 @@ const CHANNELS = {
   'media:save-generated': F,
   'media:join-generated-videos': F,
   'media:export-mkv': F,
+  // Long-form multi-hour video assembly (concat parts into one MP4).
+  // The user already rendered the parts — this is just joining them.
+  'long-render:write-part': F,
+  'long-render:ffmpeg': F,
+  'long-render:cleanup': F,
   // Local model discovery & management & inference (free)
   'ollama:status': F, 'ollama:start': F, 'ollama:list': F, 'ollama:pull': F, 'ollama:cancel': F,
   'ollama:chat-stream': F, 'ollama:chat-abort': F,

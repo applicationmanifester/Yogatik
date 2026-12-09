@@ -66,6 +66,14 @@ jobs:
         with:
           node-version: 22
 
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -95,6 +103,10 @@ jobs:
       - name: Install dependencies
         working-directory: frontend
         run: npm ci
+
+      - name: Build native Rust accelerator
+        working-directory: frontend
+        run: npm run rust:build:sidecar
 
       - name: Build desktop app
         working-directory: frontend

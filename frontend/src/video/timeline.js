@@ -9,7 +9,7 @@
 export const LIMITS = {
   minEdge: 256, maxEdge: 1920,
   minFps: 12, maxFps: 60,
-  minSceneSec: 0.5, maxSceneSec: 30,
+  minSceneSec: 0.5, maxSceneSec: 180,
   maxTotalSec: 180,
   maxScenes: 40,
 }
@@ -158,12 +158,13 @@ const DEFAULT_SECONDS = {
 export const SCENE_TYPES = Object.keys(DEFAULT_SECONDS)
 
 /** Split a long scene list into encoder-safe, ordered render batches. */
-export function splitLongVideoScenes(scenes, { maxScenes = 40, maxSeconds = 120 } = {}) {
+export function splitLongVideoScenes(scenes, { maxScenes = 40, maxSeconds = 120, durationOf } = {}) {
   const batches = []
   let batch = []
   let batchSeconds = 0
   for (const scene of Array.isArray(scenes) ? scenes : []) {
-    const seconds = clamp(Number(scene?.duration) || 6, LIMITS.minSceneSec, LIMITS.maxSceneSec)
+    const measuredSeconds = typeof durationOf === 'function' ? durationOf(scene) : scene?.duration
+    const seconds = clamp(Number(measuredSeconds) || 6, LIMITS.minSceneSec, LIMITS.maxSceneSec)
     if (batch.length && (batch.length >= maxScenes || batchSeconds + seconds > maxSeconds)) {
       batches.push(batch)
       batch = []
@@ -290,8 +291,12 @@ export function normalizeSpec(spec = {}) {
       throw new Error(`Scene ${i + 1}: unknown transition "${raw.transition}". Use one of ${TRANSITION_TYPES.join(', ')}.`)
     }
 
+    const requestedSeconds = Number(raw.duration)
+    if (Number.isFinite(requestedSeconds) && requestedSeconds > LIMITS.maxSceneSec) {
+      throw new Error(`Scene ${i + 1} is ${Number(requestedSeconds.toFixed(2))}s; the maximum is ${LIMITS.maxSceneSec}s. Split its action and narration across multiple scenes.`)
+    }
     const seconds = clamp(
-      Number(raw.duration) || DEFAULT_SECONDS[type],
+      requestedSeconds || DEFAULT_SECONDS[type],
       LIMITS.minSceneSec, LIMITS.maxSceneSec,
     )
     const frames = Math.max(1, Math.round(seconds * fps))

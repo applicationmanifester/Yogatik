@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   getRetainedAnimationPart: vi.fn(),
   comfyStatus: vi.fn(),
   cancelComfy: vi.fn(),
+  localDiffusionStatus: vi.fn(),
   localImageGenerate: vi.fn(),
   imageGenerate: vi.fn(),
   localTextVideoGenerate: vi.fn(),
@@ -29,6 +30,10 @@ vi.mock('../video/physics', () => ({ World: class {}, Body: class {} }))
 vi.mock('../video/sprites', () => ({ Sprite: class {}, WorldSpriteGroup: class {} }))
 vi.mock('../video/lipSync', () => ({ buildLipSyncFromCues: vi.fn() }))
 vi.mock('../comfy', () => ({ comfyStatus: mocks.comfyStatus, cancelComfy: mocks.cancelComfy }))
+vi.mock('../localDiffusion', () => ({
+  localDiffusionStatus: mocks.localDiffusionStatus,
+  cancelLocalDiffusion: vi.fn(),
+}))
 vi.mock('./http', () => ({ proxyFetch: vi.fn() }))
 vi.mock('./imageGen', () => ({
   fetchImage: vi.fn(),
@@ -74,6 +79,7 @@ describe('long-form character reference continuity', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     observedMotionTrackIndexes.length = 0
+    mocks.localDiffusionStatus.mockResolvedValue({ runtimeReady: false, running: false, videoModels: [] })
     mocks.paintFrame.mockImplementation((_ctx, _spec, frameTime) => {
       if (Number.isInteger(frameTime?.scene?._motionActiveTrack)) {
         observedMotionTrackIndexes.push(frameTime.scene._motionActiveTrack)
@@ -299,7 +305,9 @@ describe('long-form character reference continuity', () => {
       set src(_value) { queueMicrotask(() => this.onload?.()) }
     }
     vi.stubGlobal('Image', FakeImage)
-    mocks.imageGenerate.mockResolvedValue({ success: true, display_url: 'https://images.example/scene.png' })
+    mocks.localDiffusionStatus.mockResolvedValue({ runtimeReady: true, running: true, videoModels: [] })
+    mocks.localImageGenerate.mockResolvedValue({ success: true, display_url: 'https://images.example/scene.png' })
+    mocks.localTextVideoGenerate.mockResolvedValue({ success: false, error: 'No compatible video model.' })
 
     const result = await videoRenderTool.execute({
       motion_provider: 'builtin',
@@ -312,15 +320,15 @@ describe('long-form character reference continuity', () => {
     })
 
     expect(result.success).toBe(true)
-    expect(mocks.imageGenerate).toHaveBeenCalledWith(expect.objectContaining({
-      style: 'cinematic',
+    expect(mocks.localImageGenerate).toHaveBeenCalledWith(expect.objectContaining({
+      provider: 'builtin',
       prompt: expect.stringContaining('complete, polished cinematic scene still'),
     }))
-    expect(mocks.localImageGenerate).not.toHaveBeenCalled()
-    expect(mocks.localTextVideoGenerate).not.toHaveBeenCalled()
+    expect(mocks.imageGenerate).not.toHaveBeenCalled()
+    expect(mocks.localTextVideoGenerate).toHaveBeenCalledWith(expect.objectContaining({ provider: 'builtin' }))
     expect(mocks.comfyStatus).not.toHaveBeenCalled()
     expect(result.warnings[0]).toMatch(/using a full-scene cinematic image with smooth camera movement/i)
-    expect(result.visual_quality_note).toMatch(/full-scene generated keyframes/i)
+    expect(result.visual_quality_note).toMatch(/generated still keyframes with camera movement/i)
   })
 
   it('keeps rendered parts playable in the current session if durable storage is full', async () => {

@@ -68,6 +68,12 @@ function makeStarterProject() {
 }
 
 const LAYER_PALETTE = ['#ff6b35', '#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4']
+const CANVAS_PRESETS = [
+  { width: 1280, height: 720, label: '1280 × 720 · HD' },
+  { width: 1920, height: 1080, label: '1920 × 1080 · Full HD' },
+  { width: 1080, height: 1920, label: '1080 × 1920 · Vertical' },
+  { width: 1080, height: 1080, label: '1080 × 1080 · Square' },
+]
 
 function blobToDataUrl(blob) {
   return new Promise((resolve, reject) => {
@@ -75,6 +81,15 @@ function blobToDataUrl(blob) {
     reader.onload = () => resolve(reader.result)
     reader.onerror = () => reject(new Error('Could not read generated audio.'))
     reader.readAsDataURL(blob)
+  })
+}
+
+function getImageDimensions(src) {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight })
+    image.onerror = () => reject(new Error('That image could not be decoded. Choose a valid JPEG, PNG, or WebP file.'))
+    image.src = src
   })
 }
 
@@ -133,9 +148,12 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const [saveState, setSaveState] = useState('Saved locally')
   const [toasts, setToasts] = useState([])
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isInspectorOpen, setIsInspectorOpen] = useState(true)
   const [showShortcuts, setShowShortcuts] = useState(false)
   const [draggedLayerId, setDraggedLayerId] = useState(null)
   const [dragOverIndex, setDragOverIndex] = useState(null)
+  const [editingLayerId, setEditingLayerId] = useState(null)
+  const [editingLayerName, setEditingLayerName] = useState('')
   const [selectedLayerIds, setSelectedLayerIds] = useState(initialProject.layers[0]?.id ? [initialProject.layers[0].id] : [])
   const [productionBusy, setProductionBusy] = useState(false)
   const [productionProgress, setProductionProgress] = useState('')
@@ -157,6 +175,9 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const [comfyReady, setComfyReady] = useState(null)
   const [comfyChecking, setComfyChecking] = useState(false)
   const [comfyActionBusy, setComfyActionBusy] = useState(false)
+  const builtinDiffusion = comfyReady?.builtin_diffusion || null
+  const comfyuiStatus = comfyReady?.comfyui || null
+  const selectedMotionProvider = localMotionModel.match(/^(builtin|comfy)::/i)?.[1]?.toLowerCase() || motionProvider
   const [shotBusyId, setShotBusyId] = useState(null)
   const [takePreviews, setTakePreviews] = useState({})
   const takePreviewUrlsRef = useRef(new Set())
@@ -168,6 +189,8 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   )
   const canvasRef = useRef(null)
   const audioImportRef = useRef(null)
+  const imageLayerImportRef = useRef(null)
+  const imageLayerReplaceIdRef = useRef(null)
   const audioElementsRef = useRef(new Map())
   const audioStartTimersRef = useRef(new Set())
   const engineRef = useRef(null)
@@ -178,6 +201,11 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const historySeededRef = useRef(false)
   const historySkipNextRef = useRef(false)
   const historyEditAtRef = useRef(0)
+
+  const requestImageLayerImport = (replaceLayerId = null) => {
+    imageLayerReplaceIdRef.current = replaceLayerId
+    imageLayerImportRef.current?.click()
+  }
 
   const stopAudioTracks = useCallback(() => {
     for (const timer of audioStartTimersRef.current) window.clearTimeout(timer)
@@ -336,7 +364,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         setError('ComfyUI video rendering is available in the Yogatik desktop app. This browser can still edit and preview the project.')
         return
       }
-      if (!comfyReady?.installed) {
+      if (!comfyReady?.comfyui_installed) {
         const dialog = window.__YOGATIK_DIALOG__
         if (!dialog?.pickFolder) {
           setError('Choose the ComfyUI installation folder from Settings → Providers & Keys → ComfyUI video connection.')
@@ -350,12 +378,56 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       const started = await startComfy()
       if (!started.ok) throw new Error(started.error || 'ComfyUI could not be started. Check the installation and try again.')
       await refreshComfyReadiness()
+      return true
     } catch (comfyError) {
       setError(comfyError?.message || 'Could not connect to ComfyUI.')
+      return false
     } finally {
       setComfyActionBusy(false)
     }
-  }, [comfyReady?.installed, refreshComfyReadiness])
+  }, [comfyReady?.comfyui_installed, refreshComfyReadiness])
+
+  const startBuiltinDiffusion = useCallback(async () => {
+    setComfyActionBusy(true)
+    setError('')
+    try {
+      const { startLocalDiffusion } = await import('../localDiffusion')
+      const started = await startLocalDiffusion()
+      if (!started?.ok) throw new Error(started?.error || 'Yogatik Local Diffusion could not start.')
+      await refreshComfyReadiness()
+      return true
+    } catch (diffusionError) {
+      setError(diffusionError?.message || 'Could not start Yogatik Local Diffusion.')
+      return false
+    } finally {
+      setComfyActionBusy(false)
+    }
+  }, [refreshComfyReadiness])
+
+  const ensureMotionEngineReady = useCallback(async () => {
+    if (selectedMotionProvider === 'builtin') {
+      if (builtinDiffusion?.running) return true
+      if (builtinDiffusion?.runtimeReady) return startBuiltinDiffusion()
+      setError('Yogatik Local Diffusion is not installed. Open Settings → Providers & Keys to install its runtime and a video model.')
+      return false
+    }
+    if (selectedMotionProvider === 'comfy') {
+      if (comfyuiStatus?.running) return true
+      if (comfyuiStatus?.installed) return connectOrStartComfy()
+      setError('ComfyUI is not connected. Start or configure it from the Render tab first.')
+      return false
+    }
+
+    if (builtinDiffusion?.running) return true
+    if (builtinDiffusion?.runtimeReady) {
+      if (await startBuiltinDiffusion()) return true
+      if (comfyuiStatus?.running) { setError(''); return true }
+    }
+    if (comfyuiStatus?.running) return true
+    if (comfyuiStatus?.installed) return connectOrStartComfy()
+    setError('No local video engine is ready. Install Yogatik Local Diffusion or configure ComfyUI in the Render tab.')
+    return false
+  }, [selectedMotionProvider, builtinDiffusion?.running, builtinDiffusion?.runtimeReady, comfyuiStatus?.running, comfyuiStatus?.installed, startBuiltinDiffusion, connectOrStartComfy])
 
   useEffect(() => { refreshComfyReadiness() }, [refreshComfyReadiness])
 
@@ -500,16 +572,26 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onClose, isPlaying, undoProject, redoProject, pauseProject, playProject])
 
-  const addLayer = useCallback((type = 'shape') => {
+  const addLayer = useCallback((type = 'shape', options = {}) => {
     const color = LAYER_PALETTE[project.layers.length % LAYER_PALETTE.length]
+    const fallbackName = type === 'text'
+      ? `Title ${project.layers.length + 1}`
+      : type === 'image'
+        ? `Image ${project.layers.length + 1}`
+        : `Shape ${project.layers.length + 1}`
     const layer = createLayer({
-      name: type === 'text' ? `Title ${project.layers.length + 1}` : `Shape ${project.layers.length + 1}`,
+      name: options.name || fallbackName,
       type,
       duration: project.duration,
     })
     layer.color = color
+    const initialTransform = { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0 }
+    if (type === 'image') {
+      layer.imageSrc = options.imageSrc || ''
+      initialTransform.size = options.size || Math.round(Math.min(project.width, project.height) * 0.84)
+    }
     if (type === 'text') layer.textContent = 'Yogatik Studio'
-    layer.keyframes = [{ time: 0, value: { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0 }, easing: 'easeInOut' }]
+    layer.keyframes = [{ time: 0, value: initialTransform, easing: 'easeInOut' }]
     setProject((previous) => ({
       ...previous,
       layers: [...previous.layers, { ...layer, zIndex: previous.layers.length }],
@@ -548,6 +630,29 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     setSelectedLayerIds([newId])
     if (source) showToast(setToasts, 'success', 'Layer duplicated', `${source.name} copy`, 3000)
   }, [project.layers, setToasts])
+
+  const beginLayerRename = (id) => {
+    const layer = project.layers.find(l => l.id === id)
+    if (!layer) return
+    setEditingLayerId(id)
+    setEditingLayerName(layer.name || '')
+  }
+
+  const commitLayerRename = () => {
+    if (!editingLayerId) return
+    const trimmed = editingLayerName.trim()
+    if (trimmed && trimmed !== project.layers.find(l => l.id === editingLayerId)?.name) {
+      updateLayer(editingLayerId, { name: trimmed })
+      showToast(setToasts, 'success', 'Layer renamed', trimmed, 2500)
+    }
+    setEditingLayerId(null)
+    setEditingLayerName('')
+  }
+
+  const cancelLayerRename = () => {
+    setEditingLayerId(null)
+    setEditingLayerName('')
+  }
 
   const updateLayer = useCallback((id, updates) => {
     setProject((previous) => ({
@@ -772,6 +877,50 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     } catch (imageError) { setError(imageError?.message || 'Could not import that image.') }
   }
 
+  const importImageLayer = async (event) => {
+    const replaceLayerId = imageLayerReplaceIdRef.current
+    imageLayerReplaceIdRef.current = null
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setError('Animation images must be JPEG, PNG, or WebP.')
+      return
+    }
+    if (file.size > 1.5 * 1024 * 1024) {
+      setError('Keep embedded animation images under 1.5 MB so project files stay portable.')
+      return
+    }
+    try {
+      const imageSrc = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.onerror = () => reject(new Error('Could not read the selected image.'))
+        reader.readAsDataURL(file)
+      })
+      const name = file.name.replace(/\.[^.]+$/, '').trim().slice(0, 80)
+      const dimensions = await getImageDimensions(imageSrc)
+      const fittedSize = Math.round(Math.max(dimensions.width, dimensions.height) * Math.min(
+        (project.width * 0.84) / dimensions.width,
+        (project.height * 0.84) / dimensions.height,
+      ))
+      if (replaceLayerId) {
+        const target = project.layers.find(layer => layer.id === replaceLayerId)
+        if (!target) throw new Error('The image layer no longer exists.')
+        const keyframes = target.keyframes.length
+          ? target.keyframes.map(keyframe => ({ ...keyframe, value: { ...keyframe.value, size: fittedSize } }))
+          : [{ time: 0, value: { x: project.width / 2, y: project.height / 2, size: fittedSize, scale: 1, rotation: 0 }, easing: 'easeInOut' }]
+        updateLayer(replaceLayerId, { imageSrc, keyframes })
+        showToast(setToasts, 'success', 'Image replaced', name || 'Animation image', 3000)
+      } else {
+        addLayer('image', { imageSrc, name: name || undefined, size: fittedSize })
+      }
+      setError('')
+    } catch (imageError) {
+      setError(imageError?.message || 'Could not import that image.')
+    }
+  }
+
   const addDialogueLine = (shotId) => {
     if (!project.story.characters.length) { setError('Add a character to the design bible before assigning dialogue.'); return }
     const firstCharacterId = project.story.characters[0].id
@@ -792,6 +941,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
 
   const renderShotTake = async (shotId) => {
     if (activeRenderRef.current) return
+    if (!(await ensureMotionEngineReady())) return
     const shot = project.story.shots.find(item => item.id === shotId)
     if (!shot || shot.status !== 'approved') return
     const controller = new AbortController()
@@ -799,7 +949,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     setShotBusyId(shotId)
     setProductionError('')
     try {
-      const args = buildProductionRenderArgs({ ...project, story: { ...project.story, shots: [shot] } }, { motionProvider, cloudMotionModel, localMotionModel })
+      const args = buildProductionRenderArgs({ ...project, story: { ...project.story, shots: [shot] } }, { motionProvider, localMotionModel })
       if (musicPrompt.trim()) args.music_prompt = musicPrompt.trim().slice(0, 2000)
       const { videoRenderTool } = await import('../tools/videoRender')
       const result = await videoRenderTool.execute(args, { signal: controller.signal, onProgress: message => setProductionProgress(String(message || `Rendering ${shot.title}…`)) })
@@ -887,6 +1037,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
 
   const renderApprovedShots = async () => {
     if (productionBusy || activeRenderRef.current) return
+    if (!(await ensureMotionEngineReady())) return
     const controller = new AbortController()
     activeRenderRef.current = controller
     setProductionBusy(true)
@@ -895,7 +1046,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     setProductionResults([])
     setProductionProgress('Preparing approved shots…')
     try {
-      const args = buildProductionRenderArgs(project, { motionProvider, cloudMotionModel, localMotionModel })
+      const args = buildProductionRenderArgs(project, { motionProvider, localMotionModel })
       if (musicPrompt.trim()) args.music_prompt = musicPrompt.trim().slice(0, 2000)
       const { videoRenderTool } = await import('../tools/videoRender')
       const result = await videoRenderTool.execute(args, { signal: controller.signal, onProgress: message => setProductionProgress(String(message || 'Rendering…')) })
@@ -1033,12 +1184,52 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     }))
   }
 
+  const resizeCanvasTo = (width, height) => {
+    setProject(previous => {
+      const scaleX = width / previous.width
+      const scaleY = height / previous.height
+      const objectScale = Math.min(scaleX, scaleY)
+      return {
+        ...previous,
+        width,
+        height,
+        layers: previous.layers.map(layer => ({
+          ...layer,
+          keyframes: layer.keyframes.map(keyframe => {
+            const value = { ...(keyframe.value || {}) }
+            if (Number.isFinite(Number(value.x))) value.x = Number(value.x) * scaleX
+            if (Number.isFinite(Number(value.y))) value.y = Number(value.y) * scaleY
+            if (Number.isFinite(Number(value.scale))) value.scale = Number(value.scale) * objectScale
+            return { ...keyframe, value }
+          }),
+        })),
+        updatedAt: Date.now(),
+      }
+    })
+  }
+
   const videoModelCaps = comfyReady?.text_video_models && typeof comfyReady.text_video_models === 'object' ? comfyReady.text_video_models : null
   const falVideoModels = STUDIO_MODELS.filter(model => model.kind === 'video')
   const isModelFilename = (name) => typeof name === 'string' && !!name.trim() && !/^put[_ -]/i.test(name.trim())
-  const videoDiffusionWeights = (videoModelCaps?.diffusionModels || []).filter(name => isModelFilename(name) && /wan|hunyuan/i.test(name))
-  const svdWeights = (comfyReady?.svd_checkpoints || []).filter(isModelFilename)
+  const builtinVideoInventory = builtinDiffusion?.videoModelDetails?.length
+    ? builtinDiffusion.videoModelDetails.filter(model => model.source === 'local_hf').map(model => model.name)
+    : (builtinDiffusion?.videoModels || [])
+  const builtinVideoModels = builtinVideoInventory.filter(name => isModelFilename(name) && /wan|animatediff|svd|stable.video/i.test(name))
+  const comfyVideoModels = (comfyReady?.comfyui?.videoModels?.diffusionModels || videoModelCaps?.diffusionModels || []).filter(name => isModelFilename(name) && /wan|hunyuan/i.test(name))
+  const videoDiffusionWeights = [...new Set([...builtinVideoModels, ...comfyVideoModels])]
+  const svdWeights = [...new Set([
+    ...(comfyReady?.svd_checkpoints || []).filter(isModelFilename),
+    ...builtinVideoModels.filter(name => /svd|stable.video/i.test(name)),
+  ])]
   const imageCheckpoints = (comfyReady?.checkpoints || []).filter(isModelFilename)
+  const localMotionModelOptions = motionProvider === 'builtin'
+    ? builtinVideoModels.map(name => ({ value: `builtin::${name}`, label: name }))
+    : motionProvider === 'comfy'
+      ? [...comfyVideoModels, ...(comfyReady?.svd_checkpoints || []).filter(isModelFilename)].map(name => ({ value: `comfy::${name}`, label: name }))
+      : [
+        ...builtinVideoModels.map(name => ({ value: `builtin::${name}`, label: `Yogatik · ${name}` })),
+        ...[...comfyVideoModels, ...(comfyReady?.svd_checkpoints || []).filter(isModelFilename)].map(name => ({ value: `comfy::${name}`, label: `ComfyUI · ${name}` })),
+      ]
   const videoModelNames = videoModelCaps
     ? [...(videoModelCaps.diffusionModels || []), ...(videoModelCaps.textEncoders1 || []), ...(videoModelCaps.textEncoders2 || [])].filter(isModelFilename)
     : []
@@ -1092,6 +1283,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   }
 
   const handleGenerateAnimation = async () => {
+    if (!(await ensureMotionEngineReady())) return
     setAnimationBusy(true)
     setError('')
     setProductionProgress('Preparing in-app video render…')
@@ -1108,7 +1300,6 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       }))
       const args = {
         motion_provider: motionProvider,
-        motion_model: motionProvider === 'fal' ? cloudMotionModel : undefined,
         local_motion_model: localMotionModel || undefined,
         width: project.width,
         height: project.height,
@@ -1143,7 +1334,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       const result = await videoRenderTool.execute(args, {
         onProgress: message => setProductionProgress(String(message || 'Rendering video…')),
       })
-      if (!result?.success) throw new Error(result?.error || 'The built-in video renderer could not complete the animation.')
+      if (!result?.success) throw new Error(result?.error || 'The selected local video engine could not complete the animation.')
       const output = result.long_form ? result.parts?.[0] : result
       let videoUrl = output?.video_url || result.video_url
       if (!videoUrl && (output?.media_id || result.media_id)) {
@@ -1169,6 +1360,8 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     : comfyReady?.running
       ? 'Local GPU Ready'
       : 'Built-in Ready'
+  const canvasValue = `${project.width}x${project.height}`
+  const hasCanvasPreset = CANVAS_PRESETS.some(preset => `${preset.width}x${preset.height}` === canvasValue)
 
   return (
     <section className={`animation-studio${isFullscreen ? ' is-fullscreen' : ''}`} role="dialog" aria-modal="true" aria-labelledby="animation-studio-title">
@@ -1191,7 +1384,20 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
               aria-labelledby="animation-studio-title"
             />
             <span id="animation-studio-title" className="animation-studio__project-meta">
-              <span className="animation-meta-chip">{project.width} × {project.height}</span>
+              <label className="animation-meta-field animation-canvas-preset">
+                Canvas
+                <select
+                  aria-label="Canvas size"
+                  value={canvasValue}
+                  onChange={event => {
+                    const preset = CANVAS_PRESETS.find(item => `${item.width}x${item.height}` === event.target.value)
+                    if (preset) resizeCanvasTo(preset.width, preset.height)
+                  }}
+                >
+                  {!hasCanvasPreset && <option value={canvasValue}>Custom · {project.width} × {project.height}</option>}
+                  {CANVAS_PRESETS.map(preset => <option key={preset.label} value={`${preset.width}x${preset.height}`}>{preset.label}</option>)}
+                </select>
+              </label>
               <label className="animation-meta-field">
                 FPS
                 <select
@@ -1248,27 +1454,18 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
               <FileUp size={14} /><span>Import</span>
             </button>
             <input ref={importRef} type="file" accept=".json,.yogatik-animation.json,application/json" onChange={importProjectFile} hidden aria-label="Import animation project file" />
+            <input ref={imageLayerImportRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={importImageLayer} hidden aria-label="Import image as animation layer" />
           </div>
 
           <button
             type="button"
             className={`animation-engine-pill is-${comfyBadgeState}`}
             onClick={() => setInspectorTab('render')}
-            title="Yogatik's built-in renderer is ready; local ComfyUI is optional"
+            title="ComfyUI is required for all image/video generation"
+            aria-label={`Renderer status: ${comfyBadgeLabel}`}
           >
             <span className="animation-engine-pill__dot" />
             <span>{comfyBadgeLabel}</span>
-          </button>
-
-          <button
-            type="button"
-            className="animation-fullscreen-toggle"
-            onClick={() => setIsFullscreen(!isFullscreen)}
-            title={isFullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen canvas (F)'}
-            aria-pressed={isFullscreen}
-          >
-            {isFullscreen ? <Minimize size={13} /> : <Maximize size={13} />}
-            <span>{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
           </button>
 
           <button type="button" className="animation-button animation-button--export" onClick={handleExport} disabled={isExporting}>
@@ -1286,7 +1483,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         </div>
       </header>
 
-      <main className="animation-studio__workspace">
+      <main className={`animation-studio__workspace${isInspectorOpen ? '' : ' is-inspector-collapsed'}`}>
         <div className="animation-studio__main-column">
           <section className="animation-studio__stage-panel" aria-label="Animation preview">
             <div className="animation-studio__panel-heading">
@@ -1306,6 +1503,39 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                 <span className="animation-studio__timecode">
                   {formatTime(currentTime, true)} <span>/</span> {formatTime(project.duration, true)}
                 </span>
+                <button
+                  type="button"
+                  className="animation-view-toggle"
+                  onClick={() => setIsInspectorOpen(open => !open)}
+                  title={isInspectorOpen ? 'Hide the Story, Scene, Audio and Render inspector' : 'Show the Story, Scene, Audio and Render inspector'}
+                  aria-label={isInspectorOpen ? 'Hide inspector' : 'Show inspector'}
+                  aria-expanded={isInspectorOpen}
+                  aria-controls="animation-studio-inspector"
+                >
+                  <Layers3 size={13} />
+                  <span>{isInspectorOpen ? 'Hide inspector' : 'Show inspector'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="animation-fullscreen-toggle"
+                  onClick={() => setIsFullscreen(!isFullscreen)}
+                  title={isFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen canvas (F)'}
+                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                  aria-pressed={isFullscreen}
+                >
+                  {isFullscreen ? <Minimize size={13} /> : <Maximize size={13} />}
+                  <span>{isFullscreen ? 'Exit' : 'Fullscreen'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="animation-heading-help"
+                  onClick={() => setShowShortcuts(open => !open)}
+                  title="Keyboard shortcuts (?)"
+                  aria-label="Show keyboard shortcuts"
+                  aria-expanded={showShortcuts}
+                >
+                  <Keyboard size={14} />
+                </button>
               </div>
             </div>
 
@@ -1366,6 +1596,9 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                 <button type="button" className="animation-button animation-button--subtle" onClick={() => addLayer('text')} title="Add text layer">
                   <Type size={14} /><span>+ Text</span>
                 </button>
+                <button type="button" className="animation-button animation-button--subtle" onClick={() => requestImageLayerImport()} title="Import an image as an animated layer">
+                  <ImagePlus size={14} /><span>+ Image</span>
+                </button>
                 <button
                   type="button"
                   className="animation-button animation-button--subtle"
@@ -1397,7 +1630,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
           />
         </div>
 
-        <aside className="animation-studio__sidebar" aria-label="Studio inspector">
+        <aside id="animation-studio-inspector" className="animation-studio__sidebar" aria-label="Studio inspector" aria-hidden={!isInspectorOpen}>
           <nav className="animation-inspector__tabs" role="tablist" aria-label="Inspector sections">
             <button
               type="button"
@@ -1688,6 +1921,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                     <div className="animation-inline-actions">
                       <button type="button" className="animation-shot__status" onClick={() => addLayer('shape')} title="Add shape layer">+ Shape</button>
                       <button type="button" className="animation-shot__status" onClick={() => addLayer('text')} title="Add text layer">+ Text</button>
+                      <button type="button" className="animation-shot__status" onClick={() => requestImageLayerImport()} title="Import an image as an animated layer">+ Image</button>
                     </div>
                   </div>
                   <div className="animation-layer-bulk">
@@ -1748,7 +1982,27 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                           }}
                         >
                           <span className="animation-layer__swatch" style={{ background: layer.color }} />
-                          <span className="animation-layer__name">{layer.name}</span>
+                          {editingLayerId === layer.id ? (
+                            <input
+                              className="animation-layer__name input"
+                              autoFocus
+                              value={editingLayerName}
+                              onChange={event => setEditingLayerName(event.target.value)}
+                              onBlur={commitLayerRename}
+                              onKeyDown={event => {
+                                if (event.key === 'Enter') commitLayerRename()
+                                if (event.key === 'Escape') cancelLayerRename()
+                              }}
+                            />
+                          ) : (
+                            <span
+                              className="animation-layer__name"
+                              onDoubleClick={() => beginLayerRename(layer.id)}
+                              title="Double-click to rename"
+                            >
+                              {layer.name}
+                            </span>
+                          )}
                           <span className="animation-layer__type">{layer.type}</span>
                         </button>
                         <div className="animation-layer__toggles">
@@ -1785,7 +2039,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                     {draggedLayerId && dragOverIndex !== null && (
                       <div className="animation-layer-drop-indicator" />
                     )}
-                    {project.layers.length === 0 && <p className="animation-empty">Add a shape or text layer to start building this scene.</p>}
+                    {project.layers.length === 0 && <p className="animation-empty">Add a shape, text, or image layer to start building this scene.</p>}
                   </div>
                 </section>
 
@@ -1808,6 +2062,15 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                             <span>Name</span>
                             <input value={selectedLayer.name} onChange={(event) => updateLayer(selectedLayer.id, { name: event.target.value })} />
                           </label>
+
+                          {selectedLayer.type === 'image' && (
+                            <div className="animation-field">
+                              <span>Image source</span>
+                              <button type="button" className="animation-button animation-button--ghost" onClick={() => requestImageLayerImport(selectedLayer.id)}>
+                                <ImagePlus size={13} /><span>Replace image</span>
+                              </button>
+                            </div>
+                          )}
 
                           {selectedLayer.type === 'shape' && (
                             <div className="animation-field">
@@ -2078,37 +2341,56 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
 
             {inspectorTab === 'render' && (
               <div className="animation-inspector__pane">
-                <section className={`animation-comfy-status${comfyReady?.running ? ' is-ready' : ''}`} aria-live="polite">
+                <section className={`animation-comfy-status${builtinDiffusion?.running ? ' is-ready' : ''}`} aria-live="polite">
                   <div className="animation-comfy-status__top">
-                    <strong><Cpu size={14} /> Optional local diffusion engine</strong>
+                    <strong><Cpu size={14} /> Yogatik Local Engine</strong>
                     <button type="button" className="animation-shot__status" onClick={refreshComfyReadiness} disabled={comfyChecking}>
                       <RefreshCw size={11} className={comfyChecking ? 'is-spinning' : ''} />
                       <span>{comfyChecking ? 'Checking…' : 'Refresh'}</span>
                     </button>
                   </div>
                   {comfyReady?.desktop
-                    ? <p>{comfyReady.running ? 'Connected and running on this desktop.' : comfyReady.installed ? 'Installed, but not currently running.' : 'Desktop ComfyUI is not installed or reachable.'}</p>
-                    : <p>Yogatik’s built-in renderer works without ComfyUI. Local ComfyUI is an optional engine for on-device diffusion models.</p>}
-                  <p>Built-in mode sends scene prompts to Pollinations, Yogatik’s online image service, for still artwork; Yogatik composes and animates the video locally. Full AI-generated moving footage needs an optional local temporal model or a configured cloud video provider.</p>
-                  {comfyReady?.desktop && !comfyReady.running && (
+                    ? <p>{builtinDiffusion?.running
+                      ? `Worker responding at 127.0.0.1:${builtinDiffusion.port || 7865}.`
+                      : builtinDiffusion?.runtimeReady
+                        ? 'Runtime installed; the local worker is stopped.'
+                        : 'Built-in runtime is not installed on this desktop.'}</p>
+                    : <p>Local rendering runs in Yogatik Desktop. This browser can edit and preview projects; use the desktop app for local video generation.</p>}
+                  {comfyReady?.desktop && builtinDiffusion?.runtimeReady && !builtinDiffusion?.running && (
+                    <button type="button" className="animation-comfy-status__connect" onClick={startBuiltinDiffusion} disabled={comfyActionBusy || comfyChecking}>
+                      {comfyActionBusy ? 'Starting…' : 'Start Yogatik Local Engine'}
+                    </button>
+                  )}
+                  {comfyReady?.desktop && !builtinDiffusion?.runtimeReady && (
+                    <p>Install the built-in runtime and a temporal model from Settings → Providers &amp; Keys. ComfyUI remains an optional local backend.</p>
+                  )}
+                    {comfyReady?.desktop && comfyReady.running && !videoDiffusionWeights.length && !svdWeights.length && (
+                      <p className="animation-comfy-status__warning">No temporal video model weights are installed. Install a compatible model (Wan, Hunyuan, SVD) in ComfyUI and refresh.</p>
+                    )}
+                  {comfyuiStatus?.running
+                    ? <p>ComfyUI server is connected on port {comfyuiStatus.port || 8188}.</p>
+                    : comfyuiStatus?.installed
+                      ? <p>ComfyUI is installed but not running. Start it below.</p>
+                    : <p>ComfyUI is not installed or reachable. Install ComfyUI, point Yogatik at it from Settings → Providers & Keys, then start it below.</p>}
+                  {comfyReady?.desktop && !comfyuiStatus?.running && (
                     <button type="button" className="animation-comfy-status__connect" onClick={connectOrStartComfy} disabled={comfyActionBusy || comfyChecking}>
-                      {comfyActionBusy ? 'Connecting…' : comfyReady.installed ? 'Start ComfyUI' : 'Choose ComfyUI folder'}
+                      {comfyActionBusy ? 'Connecting…' : comfyuiStatus?.installed ? 'Start ComfyUI' : 'Choose ComfyUI folder'}
                     </button>
                   )}
                   {videoModelNames.length > 0 && (
                     <p>Installed video components: {videoModelNames.slice(0, 5).join(', ')}{videoModelNames.length > 5 ? ` +${videoModelNames.length - 5} more` : ''}</p>
                   )}
-                  {comfyReady?.desktop && comfyReady.running && (
+                  {comfyuiStatus?.running && (
                     <p>Image checkpoints: {imageCheckpoints.length ? imageCheckpoints.join(', ') : 'none detected'}.</p>
                   )}
-                  {comfyReady?.desktop && comfyReady.running && (
+                  {comfyuiStatus?.running && (
                     <p>Temporal video weights: {[...videoDiffusionWeights, ...svdWeights].length ? [...videoDiffusionWeights, ...svdWeights].join(', ') : 'none installed'}.</p>
                   )}
                   {comfyRuntime?.gpu && (
                     <p>Hardware: {comfyRuntime.gpu}{vramTotalGB ? ` · ${vramTotalGB} GB VRAM` : ''}{ramTotalGB ? ` · ${ramFreeGB || 'unknown'} / ${ramTotalGB} GB system RAM free/total` : ''}.</p>
                   )}
-                  {comfyReady?.desktop && comfyReady.running && !videoDiffusionWeights.length && !svdWeights.length && (
-                    <p className="animation-comfy-status__warning">No temporal video model weights are installed. Auto mode will use generated scene stills with camera movement; characters will not move independently. Install a compatible model or select a Fal cloud video model for generated footage.</p>
+                  {comfyReady?.desktop && !builtinVideoModels.length && !comfyVideoModels.length && !svdWeights.length && (
+                    <p className="animation-comfy-status__warning">No temporal model is detected. Install an AnimateDiff or SVD model for generated motion; without one, Yogatik can only animate a still with canvas movement.</p>
                   )}
                   {comfyReady?.desktop && comfyReady.running && vramTotalGB && Number(vramTotalGB) < 8 && (
                     <p className="animation-comfy-status__warning">This GPU is below Wan 2.1 1.3B’s published 8.19 GB VRAM requirement. CPU text-encoder offload and smaller clips can help, but will be slower.</p>
@@ -2132,33 +2414,31 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                   </div>
                   <label className="animation-field">
                     <span>Video provider for this render</span>
-                    <select value={motionProvider} onChange={event => setMotionProvider(event.target.value)} disabled={animationBusy || productionBusy}>
-                      <option value="auto">Auto · local model first</option>
-                      <option value="builtin">Yogatik still compositor</option>
-                      <option value="comfy">Local temporal model · ComfyUI</option>
-                      <option value="fal">Fal cloud video · paid</option>
+                    <select value={motionProvider} onChange={event => { setMotionProvider(event.target.value); setLocalMotionModel('') }} disabled={animationBusy || productionBusy}>
+                      <option value="auto">Auto · Yogatik Local → ComfyUI</option>
+                      <option value="builtin">Yogatik Local Diffusion only</option>
+                      <option value="comfy">ComfyUI only · optional local engine</option>
                     </select>
-                    <small>Choose a provider for this render, or leave Auto to use an available local motion model. The LLM can also set provider/model on each video_render call. Fal cloud generation is opt-in and billed by the provider.</small>
+                    <small>{motionProvider === 'builtin'
+                      ? 'Use Yogatik’s built-in PyTorch engine for local AnimateDiff, Wan, and SVD models. Install the runtime and model in Settings → Providers & Keys.'
+                      : motionProvider === 'comfy'
+                        ? 'Use ComfyUI only. The selected workflow and model stay on your machine; start ComfyUI from this tab before rendering.'
+                        : 'Auto prefers available Yogatik Local Diffusion temporal models, then ComfyUI. If no temporal model is ready, the result clearly reports any still-image fallback.'}</small>
+                    <button type="button" className="animation-info-toggle" onClick={event => event.stopPropagation()} title="More about providers">
+                      <span>ℹ</span>
+                    </button>
+                    <div className="animation-provider-help">
+                      Yogatik Local Diffusion supports built-in AnimateDiff, Wan, and SVD pipelines. ComfyUI adds workflow, LoRA, and ControlNet support. Auto uses whichever compatible local engine is ready.
+                    </div>
                   </label>
-                  {(motionProvider === 'auto' || motionProvider === 'comfy') && (
-                    <label className="animation-field">
-                      <span>Local video model</span>
-                      <select value={localMotionModel} onChange={event => setLocalMotionModel(event.target.value)} disabled={animationBusy || productionBusy}>
-                        <option value="">Auto-detect installed model</option>
-                        {videoDiffusionWeights.map(model => <option key={model} value={model}>{model}</option>)}
-                      </select>
-                      <small>Model choice applies to this render. Leave Auto-detect to let Yogatik choose a compatible installed model.</small>
-                    </label>
-                  )}
-                  {motionProvider === 'fal' && (
-                    <label className="animation-field">
-                      <span>Cloud video model</span>
-                      <select value={cloudMotionModel} onChange={event => setCloudMotionModel(event.target.value)} disabled={animationBusy || productionBusy}>
-                        {falVideoModels.map(model => <option key={model.id} value={model.id}>{model.name} · {model.provider}</option>)}
-                      </select>
-                      <small>{getStoredStudioApiKey()?.includes(':') ? 'Fal key is saved in Creative Media Studio.' : 'Requires a valid Fal API key saved in Creative Media Studio.'} Cloud usage is billed; this model is used for this render only.</small>
-                    </label>
-                  )}
+                  <label className="animation-field">
+                    <span>Local video model</span>
+                    <select value={localMotionModel} onChange={event => setLocalMotionModel(event.target.value)} disabled={animationBusy || productionBusy}>
+                      <option value="">Auto-detect installed model</option>
+                      {localMotionModelOptions.map(model => <option key={model.value} value={model.value}>{model.label}</option>)}
+                    </select>
+                    <small>Model choice applies to this render. Leave Auto-detect to let Yogatik choose a compatible installed model.</small>
+                  </label>
                   <p className="animation-helper-copy">
                     Uses your story logline or visual direction ({project.width}×{project.height}, {project.fps} fps, {project.duration}s) together with the {audioMode === 'tts' ? 'TTS narration' : 'music'} prompt.
                   </p>
@@ -2222,7 +2502,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         </span>
         {error
           ? <span className="animation-studio__error" role="alert">{error}</span>
-          : <span className="animation-footer-hints">Space Play/Pause · ← → Frame step · Click timeline row for keyframes · Ctrl+Z Undo · Esc Close</span>}
+          : <span className="animation-footer-hints">Space Play/Pause · ← → Frame step · Shift+S Snap · Click timeline row for keyframes · Ctrl+Z Undo · Esc Close</span>}
       </footer>
 
       <section className="animation-toasts" aria-label="Notifications">

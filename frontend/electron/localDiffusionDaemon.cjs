@@ -11,6 +11,7 @@
 const { ipcMain } = require('electron')
 const { spawn, execFile } = require('child_process')
 const http = require('http')
+const net = require('net')
 const fs = require('fs')
 const path = require('path')
 const { safeSend } = require('./safeWindow.cjs')
@@ -28,7 +29,10 @@ const {
 
 const DEFAULT_PORT = 7865
 const IMAGE_TIMEOUT_MS = 5 * 60 * 1000
-const VIDEO_TIMEOUT_MS = 15 * 60 * 1000
+// First-time Hugging Face downloads and CPU-offloaded temporal video runs can
+// legitimately take longer than image inference; avoid killing their socket
+// while the Python worker is still producing frames.
+const VIDEO_TIMEOUT_MS = 60 * 60 * 1000
 const DOWNLOAD_TIMEOUT_MS = 30 * 60 * 1000
 
 function log(msg) {
@@ -57,8 +61,9 @@ function loadConfig(userDataDir) {
   configPath = path.join(userDataDir, 'local-diffusion-config.json')
   try {
     const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'))
+    const configuredPort = Number(raw.port)
     _config = {
-      port: Number(raw.port) || DEFAULT_PORT,
+      port: Number.isInteger(configuredPort) && configuredPort >= 1024 && configuredPort <= 65535 ? configuredPort : DEFAULT_PORT,
       modelsDir: raw.modelsDir || null,
       extraDirs: Array.isArray(raw.extraDirs) ? raw.extraDirs.filter(Boolean) : [],
     }
@@ -74,7 +79,40 @@ function saveConfig() {
 }
 
 function port() {
-  return _config.port || DEFAULT_PORT
+  const configuredPort = Number(_config.port)
+  return Number.isInteger(configuredPort) && configuredPort >= 1024 && configuredPort <= 65535 ? configuredPort : DEFAULT_PORT
+}
+
+function canBindPort(candidate) {
+  return new Promise((resolve) => {
+    const server = net.createServer()
+    server.once('error', () => resolve(false))
+    server.listen(candidate, '127.0.0.1', () => {
+      server.close(error => resolve(!error))
+    })
+  })
+}
+
+function pickEphemeralPort() {
+  return new Promise((resolve) => {
+    const server = net.createServer()
+    server.once('error', () => resolve(null))
+    server.listen(0, '127.0.0.1', () => {
+      const selected = server.address()?.port || null
+      server.close(error => resolve(error ? null : selected))
+    })
+  })
+}
+
+async function ensureAvailablePort() {
+  const preferred = port()
+  if (await canBindPort(preferred)) return preferred
+  const selected = await pickEphemeralPort()
+  if (!selected) return null
+  _config.port = selected
+  saveConfig()
+  log(`port ${preferred} is occupied; using available loopback port ${selected}`)
+  return selected
 }
 
 function venvPythonPath() {
@@ -202,7 +240,10 @@ function httpJson(method, urlPath, body, timeoutMs = 15000) {
 
 async function probeServer() {
   try {
-    return await httpJson('GET', '/health', null, 2000)
+    const health = await httpJson('GET', '/health', null, 2000)
+    const isYogatikWorker = health?.service === 'yogatik-local-diffusion'
+      || (health?.ok && typeof health?.python === 'string' && typeof health?.ready === 'boolean' && typeof health?.device === 'string')
+    return isYogatikWorker ? health : null
   } catch {
     return null
   }
@@ -225,9 +266,10 @@ async function ensureServerScriptFile() {
   return fs.existsSync(serverCopy) ? serverCopy : null
 }
 
-async function waitForServer(maxMs = 30000) {
+async function waitForServer(maxMs = 30000, child = null) {
   const deadline = Date.now() + maxMs
   while (Date.now() < deadline) {
+    if (child && (child.exitCode !== null || child.signalCode !== null || child._yogatikSpawnError)) return null
     const h = await probeServer()
     if (h?.ok) return h
     await new Promise(r => setTimeout(r, 450))
@@ -265,11 +307,14 @@ async function spawnServer() {
       return { ok: false, error: 'Missing localDiffusionServer.py script.' }
     }
 
+    const selectedPort = await ensureAvailablePort()
+    if (!selectedPort) return { ok: false, error: 'Could not reserve a loopback port for the local diffusion worker.' }
+
     const { modelsDir } = ensureDirs()
     const env = {
       ...process.env,
       PYTHONUNBUFFERED: '1',
-      YOGATIK_DIFFUSION_PORT: String(port()),
+      YOGATIK_DIFFUSION_PORT: String(selectedPort),
       YOGATIK_MODELS_DIR: modelsDir,
       YOGATIK_EXTRA_MODELS_DIRS: (_config.extraDirs || []).join(path.delimiter),
     }
@@ -282,18 +327,36 @@ async function spawnServer() {
       env,
     })
     _daemonProcess = child
-    child.stdout?.on('data', d => log(String(d).trim()))
-    child.stderr?.on('data', d => log(String(d).trim()))
+    let startupOutput = ''
+    let spawnError = ''
+    const captureStartup = (stream, data) => {
+      const chunk = String(data || '')
+      startupOutput = `${startupOutput}${chunk}`.slice(-2400)
+      log(`${stream}: ${chunk.trim()}`)
+    }
+    child.stdout?.on('data', d => captureStartup('stdout', d))
+    child.stderr?.on('data', d => captureStartup('stderr', d))
+    child.on('error', error => {
+      spawnError = error?.message || String(error)
+      child._yogatikSpawnError = true
+      log(`spawn error: ${spawnError}`)
+    })
     child.on('exit', (code, sig) => {
       log(`worker exited code=${code} sig=${sig}`)
       if (_daemonProcess === child) _daemonProcess = null
     })
 
-    const ready = await waitForServer()
+    const ready = await waitForServer(30000, child)
     if (!ready) {
       try { child.kill() } catch {}
       if (_daemonProcess === child) _daemonProcess = null
-      return { ok: false, error: 'Yogatik Diffusion server did not respond within 30 seconds.' }
+      const detail = spawnError || startupOutput.trim().split(/\r?\n/).filter(Boolean).slice(-4).join(' · ')
+      return {
+        ok: false,
+        error: detail
+          ? `Yogatik Diffusion could not start on 127.0.0.1:${selectedPort}: ${detail}`
+          : `Yogatik Diffusion did not answer its health check on 127.0.0.1:${selectedPort} within 30 seconds. Check the local Python runtime and worker log.`,
+      }
     }
     return { ok: true, already: false, health: ready }
   })()
@@ -440,6 +503,7 @@ async function buildStatus() {
     diffusersModels: (models.diffusers || []).map(m => m.name),
     loras: (models.loras || []).map(m => m.name),
     videoModels: (models.video_models || []).map(m => m.name),
+    videoModelDetails: (models.video_models || []).map(m => ({ name: m.name, source: m.source || null })),
     presets: LOCAL_DIFFUSION_PRESETS,
     samplers: SAMPLERS,
     schedulers: SCHEDULERS,

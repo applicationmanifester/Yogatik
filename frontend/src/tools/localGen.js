@@ -1,14 +1,14 @@
 /**
- * local_image_generate / local_video_generate — on-device diffusion via a
- * user-installed ComfyUI (see electron/comfyDaemon.cjs). Desktop app only.
+ * Local image and temporal video generation through Yogatik's built-in
+ * PyTorch/Diffusers runtime or an optional user-installed ComfyUI.
  *
  * These are DELIBERATELY separate tools from image_generate/video_render, not
  * a mode flag on them: image_generate is Pollinations (free, no install,
  * works everywhere) and video_render is the WebCodecs slideshow/narration
  * renderer (also free, works everywhere) — both keyless and universal. Local
  * generation trades that away for locally-controlled diffusion models the
- * user has installed themselves (SDXL/SD3/SVD checkpoints, no cloud call at
- * all), which only exists on desktop with ComfyUI running. Folding it into
+ * user has installed themselves (SDXL, AnimateDiff, Wan, SVD, or ComfyUI video
+ * models; no cloud call), which only exists in the desktop app. Folding it into
  * the existing tools would make their schemas lie about what always works.
  */
 
@@ -29,7 +29,7 @@ import { saveMedia } from '../db'
 
 const DESKTOP_ONLY = {
   success: false,
-  error: 'Local diffusion runs in the Yogatik desktop app. Open Settings → Providers & Keys → Yogatik Local Diffusion Engine (no external ComfyUI required).',
+  error: 'Local diffusion runs in the Yogatik desktop app. Install or start Yogatik Local Diffusion in Settings → Providers & Keys, or configure ComfyUI as an alternate local engine.',
 }
 
 function base64ToBlob(base64, mime) {
@@ -100,8 +100,11 @@ export const comfyStatusTool = {
       success: true,
       desktop: true,
       builtin_diffusion: diffStatus,
+      comfyui: status,
       installed: !!(diffStatus?.runtimeReady || status.installed),
-      running: !!(diffStatus?.running || diffStatus?.runtimeReady || status.running),
+      running: !!(diffStatus?.running || status.running),
+      comfyui_installed: !!status.installed,
+      comfyui_running: !!status.running,
       checkpoints: [...new Set([...(diffStatus?.checkpoints || []), ...(diffStatus?.diffusersModels || []), ...(status.checkpoints || [])])],
       svd_checkpoints: status.svdCheckpoints || [],
       text_video_models: status.videoModels || (diffStatus?.videoModels?.length ? { diffusionModels: diffStatus.videoModels } : null),
@@ -156,6 +159,7 @@ export const localImageGenTool = {
       type: 'object',
       properties: {
         prompt: { type: 'string', description: 'Detailed image description. Preserve the requested art direction; otherwise favor crisp focus, clear subject separation, and vivid but natural color.' },
+        provider: { type: 'string', enum: ['auto', 'builtin', 'comfy'], description: 'Image engine: auto tries Yogatik Local Diffusion first, builtin requires its installed runtime, and comfy uses the external ComfyUI server.' },
         negative: { type: 'string', description: 'What to avoid in the image.' },
         width: { type: 'number', description: 'Default 1024.' },
         height: { type: 'number', description: 'Default 1024.' },
@@ -170,10 +174,12 @@ export const localImageGenTool = {
       required: ['prompt'],
     },
   },
-  async execute({ prompt, negative, width, height, steps, cfg, seed, checkpoint, sampler, scheduler, anime_preset } = {}) {
+  async execute({ prompt, provider = 'auto', negative, width, height, steps, cfg, seed, checkpoint, sampler, scheduler, anime_preset } = {}) {
     const hasDiff = isDesktopWithLocalDiffusion()
     const hasComfy = isDesktopWithComfy()
-    if (!hasDiff && !hasComfy) return DESKTOP_ONLY
+    const useBuiltin = provider !== 'comfy' && hasDiff
+    const useComfy = provider !== 'builtin' && hasComfy
+    if (!useBuiltin && !useComfy) return DESKTOP_ONLY
     if (typeof prompt !== 'string' || !prompt.trim()) return { success: false, error: 'prompt is required' }
 
     const animeDirectives = {
@@ -194,7 +200,7 @@ export const localImageGenTool = {
       : anime_preset || honorsSoftLook ? undefined : qualityNegative
 
     // Prefer Yogatik's built-in PyTorch/Diffusers runtime (no external ComfyUI app needed)
-    if (hasDiff) {
+    if (useBuiltin) {
       const diffStatus = await localDiffusionStatus()
       if (diffStatus.runtimeReady || diffStatus.running) {
         const res = await generateBuiltInDiffusionImage({
@@ -227,11 +233,14 @@ export const localImageGenTool = {
             note: `Generated locally inside Yogatik PyTorch/Diffusers (${res.model || 'diffusers'} · ${res.device || 'gpu'}). No ComfyUI needed.`,
           }
         }
-        if (!hasComfy) return { success: false, error: res.error || 'Built-in local image generation failed.' }
+        if (!useComfy) return { success: false, error: res.error || 'Built-in local image generation failed.' }
+      }
+      if (!useComfy && !diffStatus.runtimeReady && !diffStatus.running) {
+        return { success: false, error: 'Yogatik Local Diffusion is not installed. Install the runtime in Settings → Providers & Keys.' }
       }
     }
 
-    if (!hasComfy) return DESKTOP_ONLY
+    if (!useComfy) return DESKTOP_ONLY
     const status = await comfyStatus()
     if (!status.running) {
       return {
@@ -278,19 +287,20 @@ export const localImageGenTool = {
 export const localVideoGenTool = {
   schema: {
     description:
-      'Animate a still image into a short video clip with a locally-installed Stable Video Diffusion checkpoint via ' +
+      'Animate a still image into a short video clip with Stable Video Diffusion using Yogatik Local Diffusion or optional ' +
       'ComfyUI — runs entirely on the user\'s own GPU. This ANIMATES AN EXISTING IMAGE, it does not generate one from ' +
       'text — call image_generate or local_image_generate first and pass its image_url or display_url here. Produces ' +
-      'an animated WEBP, not MP4 (MP4 export needs an extra ComfyUI node the base install does not include). Its video_url and fps can be passed as motion_clip_url and motion_clip_fps to an animation scene in video_render. Desktop ' +
-      'app only, and needs an SVD checkpoint (e.g. svd_xt.safetensors) installed.',
+      'a temporal MP4 with the built-in engine or WEBP with ComfyUI. Its video_url and fps can be passed as motion_clip_url ' +
+      'and motion_clip_fps to an animation scene in video_render. Desktop app only; install an SVD model for the chosen engine.',
     parameters: {
       type: 'object',
       properties: {
         image_url: { type: 'string', description: 'URL of the source image (from a prior image_generate/local_image_generate result, or any reachable image URL).' },
-        checkpoint: { type: 'string', description: 'SVD checkpoint filename (default: the first one ComfyUI reports installed).' },
-        width: { type: 'number', description: 'Default 1024.' },
-        height: { type: 'number', description: 'Default 576.' },
-        frames: { type: 'number', description: 'Frame count, 2-120 (default 25).' },
+        provider: { type: 'string', enum: ['auto', 'builtin', 'comfy'], description: 'Video engine: auto tries Yogatik Local Diffusion first, builtin requires the installed Yogatik runtime, and comfy uses the external ComfyUI server.' },
+        checkpoint: { type: 'string', description: 'Optional SVD checkpoint or Hugging Face model repo installed for the selected local engine. Leave blank to auto-detect or use the Stable Video Diffusion XT default.' },
+        width: { type: 'number', description: 'Default 576.' },
+        height: { type: 'number', description: 'Default 320.' },
+        frames: { type: 'number', description: 'SVD temporal window: up to 25 frames for XT or 14 for standard SVD (default 14); longer scenes are chained by video_render.' },
         fps: { type: 'number', description: 'Playback fps, 1-30 (default 6).' },
         motion: { type: 'number', description: 'Motion bucket id, 1-255 (default 127) — higher moves more.' },
         seed: { type: 'number', description: 'Reproducible seed (optional).' },
@@ -298,10 +308,12 @@ export const localVideoGenTool = {
       required: ['image_url'],
     },
   },
-  async execute({ image_url, checkpoint, width, height, frames, fps, motion, seed } = {}) {
+  async execute({ image_url, checkpoint, width, height, frames, fps, motion, seed, provider = 'auto' } = {}) {
     const hasDiff = isDesktopWithLocalDiffusion()
     const hasComfy = isDesktopWithComfy()
-    if (!hasDiff && !hasComfy) return DESKTOP_ONLY
+    const useBuiltin = provider !== 'comfy' && hasDiff
+    const useComfy = provider !== 'builtin' && hasComfy
+    if (!useBuiltin && !useComfy) return DESKTOP_ONLY
     if (typeof image_url !== 'string' || !image_url.trim()) return { success: false, error: 'image_url is required — animate an existing image, generate one first.' }
 
     let sourceBlob
@@ -317,7 +329,7 @@ export const localVideoGenTool = {
     const imageBytes = await blobToBase64(sourceBlob)
 
     // Try built-in Yogatik PyTorch/Diffusers SVD engine first
-    if (hasDiff) {
+    if (useBuiltin) {
       const diffStatus = await localDiffusionStatus()
       if (diffStatus.runtimeReady || diffStatus.running) {
         const res = await generateBuiltInDiffusionVideo({
@@ -326,7 +338,10 @@ export const localVideoGenTool = {
           checkpoint,
           width: width || 576,
           height: height || 320,
-          frames: frames || 14,
+          // SVD is trained for short temporal windows: 14 frames for the
+          // standard checkpoint and 25 for XT. Longer scenes are chained by
+          // video_render using the previous clip's final frame.
+          frames: Math.min(/(?:^|[._-])xt(?:[._-]|$)|img2vid-xt/i.test(String(checkpoint || 'xt')) ? 25 : 14, Math.max(2, Number(frames) || 14)),
           fps: fps || 7,
           motion_bucket_id: motion || 127,
           seed,
@@ -348,19 +363,25 @@ export const localVideoGenTool = {
             bytes: blob.size,
             mime,
             engine: 'yogatik-local-diffusers',
+            provider: 'yogatik-local-diffusers',
+            model: checkpoint || 'stabilityai/stable-video-diffusion-img2vid-xt',
+            reference_conditioned: true,
             note: `Generated locally inside Yogatik PyTorch/Diffusers (${res.fps}fps MP4/WebP). No ComfyUI needed.`,
           }
         }
-        if (!hasComfy) return { success: false, error: res.error || 'Built-in image-to-video failed.' }
+        if (!useComfy) return { success: false, error: res.error || 'Built-in image-to-video failed.' }
+      }
+      if (!useComfy && !diffStatus.runtimeReady && !diffStatus.running) {
+        return { success: false, error: 'Yogatik Local Diffusion is not installed. Install the runtime in Settings → Providers & Keys before using local SVD.' }
       }
     }
 
-    if (!hasComfy) return DESKTOP_ONLY
+    if (!useComfy) return DESKTOP_ONLY
     const status = await comfyStatus()
     if (!status.running) {
       return {
         success: false,
-        error: 'Local PyTorch/Diffusers runtime is not installed yet (and ComfyUI is not running). Open Settings → Providers & Keys → Yogatik Local Diffusion Engine.',
+        error: 'ComfyUI is not running. Start it from Animation Studio → Render or Settings → Providers & Keys → ComfyUI video connection.',
       }
     }
 
@@ -373,7 +394,7 @@ export const localVideoGenTool = {
 
     const res = await generateComfyVideo({
       imageBytes, imageMime: sourceBlob.type || 'image/png',
-      checkpoint: resolvedCheckpoint, width, height, videoFrames: frames, fps, motionBucketId: motion, seed,
+      checkpoint: resolvedCheckpoint, width, height, videoFrames: Math.min(/(?:^|[._-])xt(?:[._-]|$)|img2vid-xt/i.test(String(resolvedCheckpoint)) ? 25 : 14, Math.max(2, Number(frames) || 14)), fps, motionBucketId: motion, seed,
     })
     if (!res.success) return { success: false, error: res.error || 'Local video generation failed.' }
 
@@ -393,6 +414,9 @@ export const localVideoGenTool = {
       video_url: URL.createObjectURL(blob),
       bytes: blob.size,
       mime: res.mime || 'image/webp',
+      provider: 'comfy',
+      model: resolvedCheckpoint,
+      reference_conditioned: true,
       note: `Generated locally with ComfyUI (${resolvedCheckpoint}), animated WEBP at ${res.fps}fps. No data left this machine.`,
     }
   },
@@ -473,22 +497,23 @@ function resolveVideoMemoryPlan({ runtime, mode = 'auto', width, height, frames,
 export const localTextVideoGenTool = {
   schema: {
     description:
-      'Generate a native temporal video clip locally inside Yogatik (PyTorch/Diffusers AnimateDiff, Wan 2.1, Hunyuan, or optional ComfyUI temporal video latents), not a batch of still images. Check comfy_status first. Save its media_id and compose it with video_render.',
+      'Generate a native temporal video clip locally inside Yogatik from installed temporal weights (built-in PyTorch/Diffusers AnimateDiff, Wan, or SVD, or optional ComfyUI Wan/Hunyuan workflows), not a batch of still images. Check comfy_status first. Save its media_id and compose it with video_render.',
     parameters: {
       type: 'object',
       properties: {
         prompt: { type: 'string', description: 'Shot prompt describing character, action, setting, camera and lighting.' },
-        diffusion_model: { type: 'string', description: 'Optional installed Hunyuan text-to-video diffusion model filename.' },
+        provider: { type: 'string', enum: ['auto', 'builtin', 'comfy'], description: 'Video engine: auto tries Yogatik Local Diffusion first, builtin requires the installed Yogatik runtime, and comfy uses the external ComfyUI server.' },
+        diffusion_model: { type: 'string', description: 'Optional exact installed temporal model name or Hugging Face repo. The built-in engine supports AnimateDiff and Wan for text-to-video; SVD is image-to-video. ComfyUI supports its installed Wan/Hunyuan workflows.' },
         clip_l: { type: 'string', description: 'Optional first Hunyuan text encoder filename.' },
         text_encoder: { type: 'string', description: 'Optional second Hunyuan text encoder filename.' },
         vae: { type: 'string', description: 'Optional Hunyuan video VAE filename.' },
         wan_text_encoder: { type: 'string', description: 'Optional Wan UMT5 text encoder filename.' },
         negative_prompt: { type: 'string', description: 'Optional negative prompt for video generation.' },
-        reference_image_url: { type: 'string', description: 'Optional starting image. When Hunyuan Video 1.5 image-to-video is installed, conditions the opening frame and improves shot composition/character continuity.' },
+        reference_image_url: { type: 'string', description: 'Optional starting image. The built-in engine uses it with SVD image-to-video; compatible ComfyUI installs can use Hunyuan Video 1.5 image-to-video.' },
         width: { type: 'number', description: 'Frame width (default 848).' },
         height: { type: 'number', description: 'Frame height (default 480).' },
         frames: { type: 'number', description: 'Generated frames (default 81 for Wan 2.1, 121 for Hunyuan 1.5, or 73 for earlier Hunyuan; Wan lengths are normalized to 4n+1).' },
-        fps: { type: 'number', description: 'Output frame rate (default 16 fps for Wan 2.1 and 24 fps for Hunyuan).' },
+        fps: { type: 'number', description: 'Output frame rate (built-in AnimateDiff defaults to 8 fps; ComfyUI Wan defaults to 16 fps and Hunyuan to 24 fps).' },
         steps: { type: 'number', description: 'Sampling steps (default 20).' },
         memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], description: 'auto adapts to detected GPU VRAM; balanced and low-vram use CPU text-encoder loading with smaller latent clips; quality keeps requested/default settings.' },
         weight_dtype: { type: 'string', enum: ['default', 'fp8_e4m3fn', 'fp8_e4m3fn_fast', 'fp8_e5m2'], description: 'Optional ComfyUI diffusion-model load dtype. Use only when compatible with the selected model and GPU.' },
@@ -497,13 +522,15 @@ export const localTextVideoGenTool = {
       required: ['prompt'],
     },
   },
-  async execute({ prompt, diffusion_model, clip_l, text_encoder, wan_text_encoder, vae, negative_prompt, reference_image_url, width, height, frames, fps, steps, memory_mode = 'auto', weight_dtype, seed, retain = true } = {}) {
+  async execute({ prompt, provider = 'auto', diffusion_model, clip_l, text_encoder, wan_text_encoder, vae, negative_prompt, reference_image_url, width, height, frames, fps, steps, memory_mode = 'auto', weight_dtype, seed, retain = true } = {}) {
     const hasDiff = isDesktopWithLocalDiffusion()
     const hasComfy = isDesktopWithComfy()
-    if (!hasDiff && !hasComfy) return DESKTOP_ONLY
+    const useBuiltin = provider !== 'comfy' && hasDiff
+    const useComfy = provider !== 'builtin' && hasComfy
+    if (!useBuiltin && !useComfy) return DESKTOP_ONLY
     if (typeof prompt !== 'string' || !prompt.trim()) return { success: false, error: 'prompt is required' }
 
-    if (hasDiff) {
+    if (useBuiltin) {
       const diffStatus = await localDiffusionStatus()
       if (diffStatus.runtimeReady || diffStatus.running) {
         let imgB64
@@ -558,13 +585,16 @@ export const localTextVideoGenTool = {
             note: `Generated a ${duration}s video clip locally inside Yogatik PyTorch/Diffusers. No ComfyUI needed.`,
           }
         }
-        if (!hasComfy) return { success: false, error: res.error || 'Built-in text-to-video failed.' }
+        if (!useComfy) return { success: false, error: res.error || 'Built-in text-to-video failed.' }
+      }
+      if (!useComfy && !diffStatus.runtimeReady && !diffStatus.running) {
+        return { success: false, error: 'Yogatik Local Diffusion is not installed. Install the runtime in Settings → Providers & Keys before using AnimateDiff.' }
       }
     }
 
-    if (!hasComfy) return DESKTOP_ONLY
+    if (!useComfy) return DESKTOP_ONLY
     const status = await comfyStatus()
-    if (!status.running) return { success: false, error: 'Local PyTorch/Diffusers runtime is not installed yet (and ComfyUI is not running). Open Settings → Providers & Keys → Yogatik Local Diffusion Engine.' }
+    if (!status.running) return { success: false, error: 'ComfyUI is not running. Start it from Animation Studio → Render or Settings → Providers & Keys → ComfyUI video connection.' }
     const models = status.videoModels
     if ((!models?.hasHunyuanLatent && !models?.hasHunyuan15Latent) || !models?.hasVideoSave || !models?.hasCreateVideo) {
       return { success: false, error: 'This ComfyUI install lacks the core temporal video latent or MP4 save nodes needed by the built-in Wan/Hunyuan workflows. Update ComfyUI core, then check comfy_status again.' }

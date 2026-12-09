@@ -80,3 +80,15 @@ validate*.js
 recent.ps1
 *.ps1
 rust/yogatik-accel/target/
+
+# Local model stores, large render outputs, and native build caches.
+/models/
+/rust_sd/target/
+**/target/
+/frontend/dist_stale_*/
+/animation_movie_studio/long-video-smoke/
+/animation_movie_studio/outputs/
+/animation_movie_studio/projects/
+/feature_*/renders/
+/ffmpeg_bin/
+/frontend/bin/yogatik-accel/

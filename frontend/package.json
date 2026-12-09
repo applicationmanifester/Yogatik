@@ -1,7 +1,7 @@
 {
   "name": "yogatik",
   "private": true,
-  "version": "49.0.0",
+  "version": "50.0.0",
   "description": "Yogatik — AI Desktop & Web Application",
   "homepage": "https://yogatik.web.app",
   "desktopName": "yogatik",
@@ -16,7 +16,9 @@
     "test:watch": "node ./scripts/run-vitest.mjs --watch",
     "lint": "eslint src",
     "rust:build": "cd ../rust/yogatik-accel && cargo build --release",
+    "rust:build:sidecar": "node ./scripts/build-rust-sidecar.mjs",
     "rust:test": "cd ../rust/yogatik-accel && cargo test",
+    "build:audio-wasm": "node ./scripts/build-audio-wasm.mjs",
     "build:electron": "vite --configLoader runner build --base=./ --outDir dist-electron",
     "build:desktop": "node ./scripts/build-desktop-app.mjs",
     "build:studio": "node ./scripts/build-studio.mjs",

@@ -16,6 +16,7 @@ import io
 import json
 import os
 import random
+import re
 import sys
 import tempfile
 import threading
@@ -69,6 +70,7 @@ def _hw_info():
     pil = _safe_import("PIL")
     info = {
         "ok": True,
+        "service": "yogatik-local-diffusion",
         "python": sys.version.split()[0],
         "torch": getattr(torch, "__version__", None),
         "diffusers": getattr(diffusers, "__version__", None),
@@ -198,10 +200,15 @@ def _resolve_model_ref(model_ref, kind="image"):
     """Resolve a checkpoint filename, path, or HF repo ID into a local path or repo ID."""
     if not model_ref:
         inv = _scan_models()
-        if kind in ("video", "img2vid", "text2vid"):
-            if inv["video_models"]:
-                return inv["video_models"][0]["path"]
-            return "stabilityai/stable-video-diffusion-img2vid-xt" if kind == "img2vid" else "guoyww/animatediff-motion-adapter-v1-5-3"
+        if kind == "img2vid":
+            svd_models = [item for item in inv["video_models"] if re.search(r"svd|stable.video", item["name"], re.I) and item.get("source") == "local_hf"]
+            preferred = next((item for item in svd_models if re.search(r"xt|stable.video.diffusion.img2vid.xt", item["name"], re.I)), None)
+            return (preferred or (svd_models[0] if svd_models else None) or {}).get("path") or "stabilityai/stable-video-diffusion-img2vid-xt"
+        if kind in ("video", "text2vid"):
+            video_repos = [item for item in inv["video_models"] if item.get("source") == "local_hf" and not re.search(r"svd|stable.video", item["name"], re.I)]
+            preferred = next((item for item in video_repos if re.search(r"wan.*t2v|t2v.*wan", item["name"], re.I)), None)
+            preferred = preferred or next((item for item in video_repos if re.search(r"animatediff|motion.adapter", item["name"], re.I)), None)
+            return (preferred or (video_repos[0] if video_repos else None) or {}).get("path") or "guoyww/animatediff-motion-adapter-v1-5-3"
         if inv["checkpoints"]:
             return inv["checkpoints"][0]["path"]
         if inv["diffusers"]:
@@ -209,12 +216,23 @@ def _resolve_model_ref(model_ref, kind="image"):
         return "Lykon/dreamshaper-8"
 
     if os.path.exists(model_ref):
+        if kind in ("video", "img2vid", "text2vid") and os.path.isfile(model_ref):
+            raise ValueError(
+                "Yogatik Local Diffusion needs a Hugging Face Diffusers video model folder or repo. "
+                "This single-file video checkpoint is available to ComfyUI; select ComfyUI or install the Diffusers repo."
+            )
         return model_ref
 
     inv = _scan_models()
-    for bucket in (inv["checkpoints"], inv["diffusers"], inv["video_models"], inv["loras"]):
+    for bucket_name in ("checkpoints", "diffusers", "video_models", "loras"):
+        bucket = inv[bucket_name]
         for item in bucket:
             if item["name"] == model_ref or os.path.basename(item["path"]) == model_ref:
+                if kind in ("video", "img2vid", "text2vid") and bucket_name == "video_models" and item.get("source") != "local_hf":
+                    raise ValueError(
+                        "Yogatik Local Diffusion needs a Hugging Face Diffusers video model folder or repo. "
+                        "This single-file video checkpoint is available to ComfyUI; select ComfyUI or install the Diffusers repo."
+                    )
                 return item["path"]
     return model_ref
 
@@ -597,7 +615,7 @@ def generate_video(payload):
 
     with _INFER_LOCK:
         t0 = time.time()
-        _set_progress(busy=True, phase="loading_video", step=0, total_steps=steps, percent=0, message=f"Loading {mode} model…")
+        _set_progress(busy=True, phase="loading_video", step=0, total_steps=steps, percent=0, message=f"Loading {mode} model…", error=None)
         try:
             _clear_cache()
             if mode == "img2vid":
@@ -605,6 +623,11 @@ def generate_video(payload):
                     return {"success": False, "error": "image_base64 is required for img2vid"}
                 init_img = _decode_b64_image(payload["image_base64"]).resize((width, height))
                 svd_ref = _resolve_model_ref(payload.get("checkpoint") or payload.get("model"), "img2vid")
+                # The published SVD checkpoints support short, fixed temporal
+                # windows. Enforce that boundary here as well as in the UI/API
+                # caller so oversized requests cannot crash inference.
+                max_svd_frames = 25 if re.search(r"(?:^|[._-])xt(?:[._-]|$)|img2vid-xt", str(svd_ref), re.I) else 14
+                num_frames = min(num_frames, max_svd_frames)
                 pipe = _load_with_multi_gpu(StableVideoDiffusionPipeline, svd_ref, hw, torch_dtype=dtype, cache_dir=cache_dir)
                 _optimize_pipe_memory(pipe, hw)
                 generator = torch.Generator(device="cpu").manual_seed(seed)
@@ -964,19 +987,35 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(400, {"success": False, "error": f"Invalid JSON: {exc}"})
             return
 
-        if path == "/generate/image":
-            self._send_json(200, generate_image(body))
-        elif path == "/generate/video":
-            self._send_json(200, generate_video(body))
-        elif path == "/workflow/execute":
-            self._send_json(200, execute_workflow(body.get("workflow") if "workflow" in body else body))
-        elif path == "/download-model":
-            self._send_json(200, download_model(body))
-        elif path == "/interrupt":
-            _INTERRUPT_EVENT.set()
-            self._send_json(200, {"ok": True})
-        else:
-            self._send_json(404, {"error": "Not found"})
+        try:
+            if path == "/generate/image":
+                result = generate_image(body)
+            elif path == "/generate/video":
+                result = generate_video(body)
+            elif path == "/workflow/execute":
+                result = execute_workflow(body.get("workflow") if "workflow" in body else body)
+            elif path == "/download-model":
+                result = download_model(body)
+            elif path == "/interrupt":
+                _INTERRUPT_EVENT.set()
+                result = {"ok": True}
+            else:
+                self._send_json(404, {"error": "Not found"})
+                return
+        except Exception as exc:
+            # Never let a model import/download/inference exception tear down
+            # the HTTP response. The desktop client otherwise sees an opaque
+            # ECONNRESET/socket hang-up instead of the actionable Python error.
+            detail = f"{type(exc).__name__}: {exc}"
+            traceback.print_exc()
+            _set_progress(busy=False, phase="error", percent=0, message=detail, error=detail)
+            result = {"success": False, "error": detail}
+
+        try:
+            self._send_json(200, result)
+        except (BrokenPipeError, ConnectionResetError):
+            # The caller may have closed its socket after a timeout/cancel.
+            pass
 
 
 def main():

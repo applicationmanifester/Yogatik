@@ -713,11 +713,25 @@
     (function () {
       var RELEASES = [
   {
+    "version": "50.0.0",
+    "title": "Yogatik 50.0.0: Animation Studio & Native Temporal Video",
+    "date": "December 9, 2026",
+    "codename": "Animation Studio & Native Temporal Video",
+    "isLatest": true,
+    "highlights": [
+      ["Animation Studio Workspace", "Add a dedicated studio window with improved timeline editing, image layers, canvas presets, and clearer local render controls."],
+      ["Native Temporal Video", "Route local video generation to AnimateDiff/Wan text-to-video and SVD image-to-video, with reference chaining for longer scenes."],
+      ["Local Engine Reliability", "Return actionable Python inference errors, handle occupied ports, and allow long temporal renders to finish."],
+      ["Rust Desktop Acceleration", "Build and package the native Rust sidecar separately for Windows, macOS, and Linux."],
+      ["Agent & Key Sync Fixes", "Return cloud key pull results consistently and prevent sub-agents from recursively delegating work."]
+    ]
+  },
+  {
     "version": "49.0.0",
     "title": "Yogatik 49.0.0: Desktop Launch, 2-Row Header & Parallel FS",
     "date": "December 8, 2026",
     "codename": "Desktop Launch, 2-Row Header & Parallel FS",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Desktop Auto-Launch & Folders", "Fixed Electron dialog import for reliable post-install startup and folder selection."],
       ["2-Row Header & Parallel FS", "Organized top-right header controls into 2 horizontal rows and upgraded parallel filesystem tools."]
