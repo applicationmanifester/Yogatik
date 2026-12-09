@@ -637,7 +637,9 @@
             var cand = releases[i];
             var assets = Array.isArray(cand.assets) ? cand.assets : [];
             if (id === 'mac-dl') {
-              var macAs = assets.find(function (as) { return /^Yogatik(?:-[0-9.]+)?-(?:arm64|x64)\.dmg$/.test(as.name); }) ||
+              var version = String(cand.tag_name || '').replace(/^v/, '');
+              var macAs = assets.find(function (as) { return as.name === 'Yogatik-' + version + '.dmg'; }) ||
+                          assets.find(function (as) { return /^Yogatik(?:-[0-9.]+)?-(?:arm64|x64)\.dmg$/.test(as.name); }) ||
                           assets.find(function (as) { return as.name === 'Yogatik.dmg'; });
               if (macAs) { matchedRel = cand; matchedAsset = macAs.name; break; }
             } else if (id === 'linux-dl') {
