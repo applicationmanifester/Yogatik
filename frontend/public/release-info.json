@@ -36,82 +36,82 @@
     {
       "name": "Yogatik-51.0.0-arm64-mac.zip",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/Yogatik-51.0.0-arm64-mac.zip",
-      "size": 275984509
+      "size": 275983993
     },
     {
       "name": "Yogatik-51.0.0-arm64-mac.zip.blockmap",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/Yogatik-51.0.0-arm64-mac.zip.blockmap",
-      "size": 287733
+      "size": 287672
     },
     {
       "name": "Yogatik-51.0.0-arm64.dmg",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/Yogatik-51.0.0-arm64.dmg",
-      "size": 286420872
+      "size": 286420935
     },
     {
       "name": "Yogatik-51.0.0-arm64.dmg.blockmap",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/Yogatik-51.0.0-arm64.dmg.blockmap",
-      "size": 301451
+      "size": 301592
     },
     {
       "name": "Yogatik-51.0.0-mac.zip",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/Yogatik-51.0.0-mac.zip",
-      "size": 279979771
+      "size": 279979255
     },
     {
       "name": "Yogatik-51.0.0-mac.zip.blockmap",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/Yogatik-51.0.0-mac.zip.blockmap",
-      "size": 293130
+      "size": 293046
     },
     {
       "name": "Yogatik-51.0.0.dmg",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/Yogatik-51.0.0.dmg",
-      "size": 290445288
+      "size": 290445326
     },
     {
       "name": "Yogatik-51.0.0.dmg.blockmap",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/Yogatik-51.0.0.dmg.blockmap",
-      "size": 304326
+      "size": 304551
     },
     {
       "name": "Yogatik-Setup.exe",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/Yogatik-Setup.exe",
-      "size": 231967744
+      "size": 231968259
     },
     {
       "name": "Yogatik-Setup.exe.blockmap",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/Yogatik-Setup.exe.blockmap",
-      "size": 239614
+      "size": 239544
     },
     {
       "name": "Yogatik-v51.0.0-android.apk",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/Yogatik-v51.0.0-android.apk",
-      "size": 10759071
+      "size": 10759091
     },
     {
       "name": "Yogatik-v51.0.0-ios.ipa",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/Yogatik-v51.0.0-ios.ipa",
-      "size": 6265748
+      "size": 6265850
     },
     {
       "name": "Yogatik.AppImage",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/Yogatik.AppImage",
-      "size": 297410782
+      "size": 297410354
     },
     {
       "name": "Yogatik.deb",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/Yogatik.deb",
-      "size": 212659924
+      "size": 212659876
     },
     {
       "name": "YogatikBrowser-arm64.dmg",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/YogatikBrowser-arm64.dmg",
-      "size": 123829569
+      "size": 123829628
     },
     {
       "name": "YogatikBrowser-arm64.dmg.blockmap",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/YogatikBrowser-arm64.dmg.blockmap",
-      "size": 129581
+      "size": 129582
     },
     {
       "name": "YogatikBrowser-arm64.zip",
@@ -121,27 +121,27 @@
     {
       "name": "YogatikBrowser-arm64.zip.blockmap",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/YogatikBrowser-arm64.zip.blockmap",
-      "size": 129237
+      "size": 129234
     },
     {
       "name": "YogatikBrowser-Setup.exe",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/YogatikBrowser-Setup.exe",
-      "size": 105991829
+      "size": 105991830
     },
     {
       "name": "YogatikBrowser-Setup.exe.blockmap",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/YogatikBrowser-Setup.exe.blockmap",
-      "size": 111190
+      "size": 111191
     },
     {
       "name": "YogatikBrowser-x64.dmg",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/YogatikBrowser-x64.dmg",
-      "size": 127711132
+      "size": 127711175
     },
     {
       "name": "YogatikBrowser-x64.dmg.blockmap",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/YogatikBrowser-x64.dmg.blockmap",
-      "size": 135068
+      "size": 135092
     },
     {
       "name": "YogatikBrowser-x64.zip",
@@ -151,17 +151,17 @@
     {
       "name": "YogatikBrowser-x64.zip.blockmap",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/YogatikBrowser-x64.zip.blockmap",
-      "size": 134807
+      "size": 134789
     },
     {
       "name": "YogatikBrowser.AppImage",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/YogatikBrowser.AppImage",
-      "size": 131184735
+      "size": 131184736
     },
     {
       "name": "YogatikBrowser.deb",
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v51.0.0/YogatikBrowser.deb",
-      "size": 102686672
+      "size": 102686920
     }
   ]
 }
