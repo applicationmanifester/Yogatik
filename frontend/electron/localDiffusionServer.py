@@ -1113,7 +1113,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path
-        if path == "/health":
+        if path == "/ready":
+            # Startup probes must stay lightweight: importing torch and
+            # diffusers for /health can take several seconds on first launch.
+            self._send_json(200, {
+                "ok": True,
+                "service": "yogatik-local-diffusion",
+                "listening": True,
+            })
+        elif path == "/health":
             self._send_json(200, _hw_info())
         elif path == "/models":
             self._send_json(200, _scan_models())

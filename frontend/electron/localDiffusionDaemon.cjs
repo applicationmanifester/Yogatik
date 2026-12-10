@@ -238,11 +238,15 @@ function httpJson(method, urlPath, body, timeoutMs = 15000) {
   })
 }
 
-async function probeServer() {
+async function probeServer({ readyOnly = false } = {}) {
   try {
-    const health = await httpJson('GET', '/health', null, 2000)
+    // Startup must not wait for torch/diffusers imports. The worker exposes a
+    // lightweight /ready route that only confirms the HTTP server is accepting
+    // loopback requests; /health can be slower while it probes GPU/runtime data.
+    const health = await httpJson('GET', readyOnly ? '/ready' : '/health', null, readyOnly ? 2000 : 8000)
     const isYogatikWorker = health?.service === 'yogatik-local-diffusion'
       || (health?.ok && typeof health?.python === 'string' && typeof health?.ready === 'boolean' && typeof health?.device === 'string')
+    if (readyOnly && health?.listening !== true) return null
     return isYogatikWorker ? health : null
   } catch {
     return null
@@ -270,7 +274,7 @@ async function waitForServer(maxMs = 30000, child = null) {
   const deadline = Date.now() + maxMs
   while (Date.now() < deadline) {
     if (child && (child.exitCode !== null || child.signalCode !== null || child._yogatikSpawnError)) return null
-    const h = await probeServer()
+    const h = await probeServer({ readyOnly: true })
     if (h?.ok) return h
     await new Promise(r => setTimeout(r, 450))
   }
@@ -278,7 +282,7 @@ async function waitForServer(maxMs = 30000, child = null) {
 }
 
 async function spawnServer() {
-  const already = await probeServer()
+  const already = await probeServer({ readyOnly: true }) || await probeServer()
   if (already?.ok) return { ok: true, already: true, health: already }
   if (_startPromise) return _startPromise
 
@@ -449,15 +453,19 @@ async function installRuntime(getWindow) {
 
 async function buildStatus() {
   const { modelsDir } = ensureDirs()
+  const readiness = await probeServer({ readyOnly: true })
+  // Keep the daemon marked as running even if the optional hardware probe is
+  // slow on first torch import. This avoids reporting a listening worker as
+  // "not installed" while still filling in GPU details when /health responds.
   const health = await probeServer()
-  const running = !!health?.ok
+  const running = !!readiness?.ok || !!health?.ok
 
   let models = { checkpoints: [], diffusers: [], loras: [], video_models: [] }
   if (running) {
     try { models = await httpJson('GET', '/models', null, 4000) } catch {}
   }
 
-  let runtimeReady = !!health?.ready
+  let runtimeReady = typeof health?.ready === 'boolean' ? health.ready : running
   let venvReady = hasVenvInstalled()
   let sysPython = null
   let gpu = health?.gpu
@@ -470,8 +478,9 @@ async function buildStatus() {
       }
     : null
 
+  if (!gpu) gpu = await detectNvidiaGpu()
+
   if (!running) {
-    gpu = await detectNvidiaGpu()
     sysPython = await detectSystemPython()
     if (venvReady) {
       const pkg = await checkPackages(venvPythonPath())
