@@ -631,7 +631,6 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     const dx = e.clientX - startXRef.current
     let newWidth = Math.max(224, Math.min(400, startWidthRef.current + dx))
     setSidebarWidth(newWidth)
-    setSidebarSlim(false) // dragging exits slim mode
   }
 
   const onResizeMouseUp = () => {
@@ -646,7 +645,6 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     const dx = e.touches[0].clientX - startXRef.current
     let newWidth = Math.max(224, Math.min(400, startWidthRef.current + dx))
     setSidebarWidth(newWidth)
-    setSidebarSlim(false)
   }
 
   const onResizeTouchEnd = () => {
