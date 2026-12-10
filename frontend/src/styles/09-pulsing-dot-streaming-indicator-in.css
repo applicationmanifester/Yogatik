@@ -253,30 +253,6 @@
 .ac-status-step.active { color: #a5b4fc; font-weight: 600; }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   Phase 3: Progressive Disclosure — "More tools" expander
-   ═══════════════════════════════════════════════════════════════════════════ */
-
-.sidebar-more-tools-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 8px 12px;
-  background: none;
-  border: none;
-  border-radius: 6px;
-  color: var(--text-secondary, #94a3b8);
-  font-size: 11px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-.sidebar-more-tools-btn:hover {
-  background: var(--bg-input, rgba(255, 255, 255, 0.05));
-  color: var(--text-primary, #f1f5f9);
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════
    Phase 4: Latency SLO Badge (Live call HUD)
    ═══════════════════════════════════════════════════════════════════════════ */
 

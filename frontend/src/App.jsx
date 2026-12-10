@@ -6102,11 +6102,24 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               </span>
             )}
           </h2>
+          <button
+            type="button"
+            className="icon-btn sidebar-header-search"
+            onClick={() => setShowPalette(true)}
+            title="Search chats and commands (Ctrl+K)"
+            aria-label="Search chats and commands"
+          >
+            <Search size={16} />
+          </button>
           <button className="icon-btn" onClick={() => setSidebarOpen(false)} aria-label="Close sidebar"><X size={16} /></button>
         </div>
 
         {/* Identity lives in the FOOTER now, not above the chat list: it is not
             navigation, and it was occupying the most valuable row in the panel. */}
+
+        <button type="button" className="new-chat-btn" onClick={(e) => { e.preventDefault(); newChat(); }} aria-label="New chat">
+          <Pencil size={16} /> <span>New chat</span>
+        </button>
 
         <div className="sidebar-section-label sidebar-project-label">Projects</div>
         <div className="project-bar">
@@ -6120,21 +6133,6 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             <button className="icon-btn" onClick={() => removeProject(activeProject)} aria-label="Delete project" title="Delete project"><Trash2 size={12} /></button>
           )}
         </div>
-
-        <button type="button" className="new-chat-btn" onClick={(e) => { e.preventDefault(); newChat(); }} aria-label="New chat"><Plus size={14} /> New Chat</button>
-
-        {/* Search */}
-        <button
-          type="button"
-          className="sidebar-search-btn"
-          onClick={() => setShowPalette(true)}
-          title="Search chats, models & commands (Ctrl+K)"
-          aria-label="Universal Search"
-        >
-          <Search size={13} />
-          <span>Search & Commands</span>
-          <kbd>Ctrl+K</kbd>
-        </button>
 
         <div className="sidebar-scroll">
         <div className="conversation-list">
@@ -6276,118 +6274,12 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
         {!isDesktop() && <AdSenseBanner className="sidebar-ad" />}
         </div>
 
-        {/* Clean Sidebar Footer: Settings, Providers & Keys, Persona & Tools Icon Bar */}
         <div className="sidebar-footer">
-          <div className="sidebar-section-label sidebar-footer-section-label">Workspace</div>
-          <div className="sidebar-action-icons-row" role="toolbar" aria-label="Quick access">
-            <button
-              type="button"
-              className="sidebar-action-icon-btn"
-              onClick={() => navigateDashboard('settings')}
-              title="Settings & Dashboard (/app/settings)"
-              aria-label="Settings & Dashboard"
-            >
-              <Sliders size={16} />
-              <span className="sidebar-action-icon-label">Settings</span>
-            </button>
-            <button
-              type="button"
-              className="sidebar-action-icon-btn"
-              onClick={() => navigateDashboard('providers')}
-              title={`Providers & Keys — ${Object.values(models).filter(m => m.available).length} ready (/app/providers)`}
-              aria-label="Providers & Keys"
-            >
-              <Key size={16} />
-              <span className="sidebar-action-icon-label">Keys</span>
-              {Object.values(models).filter(m => m.available).length > 0 && (
-                <span className="sidebar-action-icon-badge">
-                  {Object.values(models).filter(m => m.available).length}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              className="sidebar-action-icon-btn"
-              onClick={() => setShowPersonaModal(true)}
-              title="Create Custom Persona"
-              aria-label="Create Custom Persona"
-            >
-              <Sparkles size={16} />
-              <span className="sidebar-action-icon-label">Personas</span>
-            </button>
-            <button
-              type="button"
-              className="sidebar-action-icon-btn"
-              onClick={() => navigateDashboard('agents')}
-              title="Specialized AI Agents & Swarms (/app/agents)"
-              aria-label="AI Agents"
-            >
-              <Bot size={16} />
-              <span className="sidebar-action-icon-label">Agents</span>
-            </button>
-            <button
-              type="button"
-              className="sidebar-action-icon-btn"
-              onClick={() => navigateDashboard('capabilities')}
-              title="AI Tools & Capabilities (/app/capabilities)"
-              aria-label="Capabilities"
-            >
-              <Wrench size={16} />
-              <span className="sidebar-action-icon-label">Tools</span>
-            </button>
-          </div>
-
-          {/* Phase 3: Progressive Disclosure — More Tools expander */}
-          {hiddenForLevel(expertiseLevel).size > 0 && (
-            <button
-              type="button"
-              className="sidebar-more-tools-btn"
-              onClick={() => setShowAllTools(p => !p)}
-              aria-expanded={showAllTools}
-              title={showAllTools ? 'Hide advanced tools' : 'Show advanced tools'}
-            >
-              <Wrench size={12} />
-              <span>{showAllTools ? 'Hide advanced tools' : `More tools (${hiddenForLevel(expertiseLevel).size})`}</span>
-            </button>
-          )}
-          {showAllTools && (
-            <div style={{ display: 'flex', gap: '6px', padding: '4px 6px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="small-btn"
-                onClick={() => navigateDashboard('agents')}
-                title="Agents Orchestration"
-                style={{ fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px' }}
-              >
-                <Bot size={11} /> Agents
-              </button>
-              <button
-                type="button"
-                className="small-btn"
-                onClick={() => setShowScheduler(true)}
-                title="Scheduled Tasks"
-                style={{ fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px' }}
-              >
-                <Clock size={11} /> Scheduler
-              </button>
-              <button
-                type="button"
-                className="small-btn"
-                onClick={() => navigateDashboard('mcp')}
-                title="Model Context Protocol"
-                style={{ fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px' }}
-              >
-                <Plug size={11} /> MCP
-              </button>
-            </div>
-          )}
-
-          <div className="sidebar-section-label sidebar-footer-section-label">Account</div>
           {user ? (
             <div className="user-info">
               <button type="button" className="user-info-identity" onClick={() => navigateDashboard('account')} title="Account">
                 {user.photoURL ? (
-                  <img src={user.photoURL} alt="" style={{ width: 22, height: 22, borderRadius: '50%' }} />
+                  <img src={user.photoURL} alt="" style={{ width: 32, height: 32, borderRadius: '50%' }} />
                 ) : (
                   <User size={15} />
                 )}
@@ -6577,6 +6469,23 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                   Go Pro
                 </button>
               ))}
+            <div className="header-btn-group header-cluster" role="toolbar" aria-label="Workspace actions">
+              <button className="icon-btn" onClick={() => navigateDashboard('settings')} title="Settings & Dashboard" aria-label="Settings">
+                <Sliders size={17} />
+              </button>
+              <button className="icon-btn" onClick={() => navigateDashboard('providers')} title={`Providers & Keys — ${Object.values(models).filter(m => m.available).length} ready`} aria-label="Providers and keys">
+                <Key size={17} />
+              </button>
+              <button className="icon-btn" onClick={() => setShowPersonaModal(true)} title="Create or choose a persona" aria-label="Personas">
+                <Sparkles size={17} />
+              </button>
+              <button className="icon-btn" onClick={() => setShowScheduler(true)} title="Scheduled tasks" aria-label="Scheduled tasks">
+                <Clock size={17} />
+              </button>
+              <button className="icon-btn" onClick={() => navigateDashboard('capabilities')} title="AI tools and capabilities" aria-label="Tools">
+                <Wrench size={17} />
+              </button>
+            </div>
             <div className="header-btn-group header-cluster">
               <button
                 className="icon-btn"

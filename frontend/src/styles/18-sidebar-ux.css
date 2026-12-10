@@ -376,12 +376,6 @@
   right: 2px;
 }
 
-.sidebar-more-tools-btn {
-  min-height: 32px;
-  justify-content: flex-start;
-  padding: 0 8px;
-}
-
 .user-info,
 .sidebar-footer > .auth-btn {
   margin: 0 4px;
@@ -434,6 +428,17 @@
 .sidebar-footer-links {
   padding: 5px 6px 0;
   line-height: 1.7;
+}
+
+.header-actions .header-btn-group {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+}
+
+.header-actions .header-btn-group > .icon-btn {
+  flex: 0 0 auto;
 }
 
 @media (max-width: 600px) {
@@ -495,4 +500,77 @@
   flex-wrap: wrap;
   gap: 6px;
   padding: 0 4px;
+}
+
+/* Compact navigation like a project-first workbench sidebar. */
+.sidebar-header {
+  grid-template-columns: minmax(0, 1fr) 30px 30px;
+}
+
+.sidebar .new-chat-btn {
+  min-height: 40px;
+  margin: 2px 0 10px;
+  padding: 0 9px;
+  justify-content: flex-start;
+  gap: 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.sidebar .new-chat-btn:hover {
+  filter: none;
+  background: var(--bg-tertiary);
+  box-shadow: none;
+}
+
+.sidebar-footer > .sidebar-section-label { order: 1; }
+.sidebar-footer > .sidebar-footer-icons { order: 2; }
+.sidebar-footer > .sidebar-footer-links { order: 3; }
+.sidebar-footer > .user-info,
+.sidebar-footer > .auth-btn { order: 4; }
+
+.sidebar-footer .user-info {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 7px 4px 0;
+  padding: 8px 2px 0;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.sidebar-footer .user-info-identity {
+  min-width: 0;
+  flex: 1 1 auto;
+  gap: 8px;
+  padding: 4px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: left;
+}
+
+.sidebar-footer .user-info-identity:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.sidebar-footer .user-info-identity img {
+  flex: 0 0 32px;
+  width: 32px !important;
+  height: 32px !important;
+  object-fit: cover;
+}
+
+.sidebar-footer .user-info .icon-btn {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
 }
