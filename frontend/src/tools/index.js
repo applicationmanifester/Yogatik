@@ -58,6 +58,7 @@ import { webAutomationTool } from './webAutomation'
 import { seeTool } from './see'
 import { localImageGenTool, localVideoGenTool, localTextVideoGenTool, localTextVideoBatchTool, localSLKIVideoTool, comfyWorkflowTool, comfyStatusTool, localRuntimeSetupTool } from './localGen'
 import { castToTvTool } from './tvCast'
+import { videoRenderTool } from './videoRender'
 import {
   diagramRenderTool, codeFormatTool, textAnalyticsTool, dataStatsTool,
   keywordExtractTool, entityExtractTool, queryRefineTool,
@@ -365,6 +366,7 @@ const ALL_TOOLS = {
   see: seeTool,
   visual_verify: visualVerifyTool,
   video_edit: videoEditTool,
+  video_render: videoRenderTool,
   video_studio_open: videoStudioOpenTool,
   // Local on-device generation via unified engine (Wan 2.1, AnimateDiff, ComfyUI/SVD). Desktop only.
   local_image_generate: localImageGenTool,

@@ -648,6 +648,7 @@ class NativeGenerator:
         self,
         prompt: str,
         loras: list[tuple[str, str, float]],
+        model: ImageModel | None = None,
         **kwargs: Any,
     ) -> GenerationResult:
         """Generate an image with multiple LoRA adapters applied.
@@ -659,7 +660,7 @@ class NativeGenerator:
             torch, diffusers = self._lazy_imports()
             from diffusers import LoraLoaderMixin  # type: ignore
 
-            pipe = self._image_pipe or self._load_image_pipeline(self.cfg.image_model)
+            pipe = self._image_pipe or self._load_image_pipeline(model or self.cfg.image_model)
 
             adapter_names: list[str] = []
             weights: list[float] = []

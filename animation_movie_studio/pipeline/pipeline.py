@@ -34,7 +34,8 @@ from .models import Storyboard, Shot, Scene, Act, AudioCue
 from .character_registry import ensure_starter_cast
 from .script_parser import ScriptParser
 from .shot_generator import ShotGenerator
-from .audio_pipeline import AudioPipeline
+from .audio_pipeline import AudioPipeline, DaemonError
+from .ffmpeg_tools import FFmpegTools
 from .sequencer import Sequencer
 from .movie_exporter import MovieExporter
 from .player_integration import PlayerIntegration
@@ -342,11 +343,19 @@ class MoviePipeline:
         print("[Pipeline] Generating audio assets...")
 
         total_dur = storyboard.total_duration()
-        music_bed = audio.generate_music_bed(
-            duration_seconds=total_dur,
-            mood=self.config.genre or "adventure",
-            style="cinematic orchestral",
-        )
+        try:
+            music_bed = audio.generate_music_bed(
+                duration_seconds=total_dur,
+                mood=self.config.genre or "adventure",
+                style="cinematic orchestral",
+            )
+        except DaemonError as exc:
+            if not self.config.shots.allow_procedural_fallback:
+                raise
+            silent_bed = paths.audio_dir / "music_bed_silent.wav"
+            audio.ffmpeg.generate_silent_audio(silent_bed, total_dur)
+            music_bed = str(silent_bed)
+            print(f"[Pipeline] Music service unavailable; using silence for preview: {exc}")
 
         if parallel_audio:
             # Dialogue + ambience generation can happen in parallel threads
@@ -354,7 +363,13 @@ class MoviePipeline:
             audio_results: dict[str, list[str]] = {}
 
             def _gen_audio(shot: Shot) -> tuple[str, list[str]]:
-                cues = audio.generate_dialogue(shot, characters)
+                try:
+                    cues = audio.generate_dialogue(shot, characters)
+                except DaemonError as exc:
+                    if not self.config.shots.allow_procedural_fallback:
+                        raise
+                    print(f"[Pipeline] Dialogue service unavailable for {shot.id}; continuing without speech: {exc}")
+                    cues = []
                 return shot.id, cues
 
             max_audio_workers = min(len(shots), 4)
@@ -366,7 +381,13 @@ class MoviePipeline:
                     audio_results[sid] = cues
         else:
             for shot in shots:
-                cues = audio.generate_dialogue(shot, characters)
+                try:
+                    cues = audio.generate_dialogue(shot, characters)
+                except DaemonError as exc:
+                    if not self.config.shots.allow_procedural_fallback:
+                        raise
+                    print(f"[Pipeline] Dialogue service unavailable for {shot.id}; continuing without speech: {exc}")
+                    cues = []
                 shot_audio_paths[shot.id] = cues
 
         # Ambience per scene (one bed per unique location/time)
@@ -395,6 +416,14 @@ class MoviePipeline:
             shot_audio_paths,
             music_bed_path=music_bed,
         )
+        if self.config.burn_subtitles:
+            sequence_dir = paths.renders_dir / "sequence"
+            subtitle_path = sequence_dir / "subtitles.srt"
+            self._write_subtitles(storyboard, subtitle_path)
+            subtitled_preview = sequence_dir / "master_preview_subtitled.mp4"
+            ffmpeg = FFmpegTools(ffmpeg_bin=self.config.ffmpeg_bin, ffprobe_bin=self.config.ffprobe_bin)
+            ffmpeg.burn_subtitles(masters["master_preview"], subtitle_path, subtitled_preview)
+            masters["master_preview"] = str(subtitled_preview)
         print(f"[Pipeline] Master preview: {masters['master_preview']}")
 
         # ── 7. Export ──
@@ -451,6 +480,38 @@ class MoviePipeline:
             print(f"[Pipeline] Failed shots: {', '.join(self.shots_failed)}")
 
         return deliverables
+
+    @staticmethod
+    def _write_subtitles(storyboard: Storyboard, output_path: Path) -> Path:
+        """Write storyboard dialogue cues as an SRT timeline."""
+        def stamp(seconds: float) -> str:
+            millis = max(0, round(seconds * 1000))
+            hours, millis = divmod(millis, 3_600_000)
+            minutes, millis = divmod(millis, 60_000)
+            secs, millis = divmod(millis, 1_000)
+            return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+
+        entries: list[str] = []
+        cursor = 0.0
+        for shot in storyboard.all_shots():
+            shot_duration = max(0.0, float(shot.duration_seconds or 0.0))
+            for cue in shot.dialogue_cues:
+                text = AudioPipeline._cue_text(cue).replace("\r", " ").replace("\n", " ").strip()
+                if not text:
+                    continue
+                start = cursor + max(0.0, float(cue.start_seconds or 0.0))
+                duration = float(cue.duration_seconds or 0.0)
+                if duration <= 0:
+                    duration = min(4.0, max(1.0, len(text) / 14.0))
+                end = min(cursor + shot_duration, start + duration)
+                if end <= start:
+                    continue
+                entries.append(f"{len(entries) + 1}\n{stamp(start)} --> {stamp(end)}\n{text}\n")
+            cursor += shot_duration
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text("\n".join(entries), encoding="utf-8-sig")
+        return output_path
 
     def _storyboard_from_script(self, script_path: str | Path, characters: dict) -> Storyboard:
         """Convert any text script, Fountain screenplay, or prose recap into a Storyboard."""

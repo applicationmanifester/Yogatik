@@ -1,7 +1,5 @@
-name: CI (web — lint, test, build)
+name: Yogatik CI
 
-# Gate every push and PR: lint, the full vitest suite, and a production build.
-# Without this a broken build or a failing test could ship unnoticed.
 on:
   push:
     branches: ['**']
@@ -10,74 +8,62 @@ on:
 
 jobs:
   verify:
+    name: Frontend lint, tests, and build
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
+      - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
-
       - name: Lint
         working-directory: frontend
         run: npm run lint
-
       - name: Unit tests
         working-directory: frontend
         run: npm test
-
       - name: Production build
         working-directory: frontend
         run: npm run build
 
   e2e:
+    name: Browser smoke test
     runs-on: ubuntu-latest
-    # Playwright smoke test — runs the app against a mocked provider in a real
-    # browser. This is the ONLY job that exercises the built app the way a user
-    # loads it: vitest never builds, so a broken bundle passes every unit test.
-    # It blocks: a job that cannot fail cannot tell you anything, and this one
-    # sat green while it was running a script that did not exist.
+    timeout-minutes: 25
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install dependencies
+      - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
-      - name: Install Playwright browsers
+      - name: Install Playwright Chromium
         working-directory: frontend
         run: npx playwright install --with-deps chromium
-      - name: Run e2e
+      - name: Run browser smoke test
         working-directory: frontend
         run: npm run e2e
 
   functions:
+    name: Cloud Functions tests and build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
-          cache-dependency-path: functions/package-lock.json
-      - name: Install dependencies
+      - name: Install functions dependencies
         working-directory: functions
-        run: npm ci || npm install
+        run: npm install --no-audit --no-fund
       - name: Test functions
         working-directory: functions
         run: npm test
@@ -86,16 +72,15 @@ jobs:
         run: npm run build
 
   rust-accel:
+    name: Rust accelerator tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust/yogatik-accel
       - name: Test Rust accelerator
         working-directory: rust/yogatik-accel
-        run: cargo test
+        run: cargo test --locked

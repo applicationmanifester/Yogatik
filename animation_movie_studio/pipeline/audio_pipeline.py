@@ -556,8 +556,13 @@ class AudioPipeline:
         cue: AudioCue,
     ) -> str | None:
         """Determine which character voice to use for a cue."""
-        if cue.character and cue.character in characters:
-            return cue.character
+        cue_character = getattr(cue, "character", None)
+        if not cue_character and isinstance(getattr(cue, "file_path", None), str):
+            label = cue.file_path.partition(":")[0].strip().lower().replace(" ", "_")
+            if label in characters:
+                cue_character = label
+        if cue_character and cue_character in characters:
+            return cue_character
         # Fall back to first non-narrator character present in shot
         for ck in shot.characters_present:
             if ck != "narrator":
@@ -575,16 +580,29 @@ class AudioPipeline:
         if speaker_key is None or speaker_key not in characters:
             return None
         ch = characters[speaker_key]
-        return getattr(ch, "voice", None) or getattr(ch, "voice_profile", None)
+        voice = getattr(ch, "voice", None) or getattr(ch, "voice_profile", None)
+        if isinstance(voice, str):
+            return voice
+        if isinstance(voice, dict):
+            voice_id = voice.get("voice_id") or voice.get("id")
+            return str(voice_id) if voice_id else None
+        voice_id = getattr(voice, "voice_id", None)
+        return str(voice_id) if voice_id else None
 
     @staticmethod
     def _cue_text(cue: AudioCue) -> str:
         """Extract speakable text from an AudioCue."""
-        if isinstance(cue.text, str):
-            return cue.text.strip()
-        if isinstance(cue.text, dict):
-            return cue.text.get("dialogue", "") or cue.text.get("text", "")
-        return ""
+        # AudioCue stores dialogue in file_path for historical compatibility
+        # ("Speaker: words..."); actual audio cues store a filesystem path.
+        value = getattr(cue, "text", None)
+        if isinstance(value, dict):
+            value = value.get("dialogue", "") or value.get("text", "")
+        if not isinstance(value, str) or not value.strip():
+            value = cue.file_path
+        text = str(value or "").strip()
+        if cue.kind == "dialogue" and ": " in text:
+            text = text.split(": ", 1)[1]
+        return text
 
     def _concat_wavs(self, inputs: list[str], output_path: Path | str) -> None:
         """Concatenate multiple WAV files into one using ffmpeg demuxer."""

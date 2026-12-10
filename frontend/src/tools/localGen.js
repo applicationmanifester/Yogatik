@@ -1075,20 +1075,15 @@ export const localTextVideoBatchTool = {
 }
 
 /**
- * local_slkivideo — Sparse Image Keyframe Interpolation via ComfyUI.
+ * local_slkivideo — backward-compatible alias for temporal local video generation.
  *
- * Generates a temporal video clip via Sparse Latent Keyframe Interpolation (SLKI)
- * through ComfyUI. Runs full diffusion only at sparse keyframe intervals, then
- * interpolates between them using FFmpeg minterpolate on CPU.
- * Designed for low-VRAM GPUs (e.g., GTX 1650 4 GB) that cannot run per-frame diffusion.
+ * The former renderer imported Node-only APIs into the browser bundle. Keep old
+ * callers working by routing them through the supported temporal video engine.
  */
 export const localSLKIVideoTool = {
   schema: {
     description:
-      'Experimental clip assembly from sparse still-image keyframes generated through ComfyUI, ' +
-      'then interpolated or blended with FFmpeg. This is not temporal video diffusion and can ' +
-      'cause subject drift, flicker, or morphing. For coherent motion, use video_render with an ' +
-      'available temporal video model. Desktop only; requires ComfyUI and FFmpeg.',
+      'Backward-compatible alias for local_text_to_video. Generates a temporal clip with Yogatik Local Diffusion or ComfyUI, then pass its media_id to video_render.',
     parameters: {
       type: 'object',
       properties: {
@@ -1145,7 +1140,6 @@ export const localSLKIVideoTool = {
     prompt,
     totalFrames = 81,
     fps = 16,
-    keyframeInterval = 8,
     width = 576,
     height = 320,
     steps = 20,
@@ -1154,35 +1148,22 @@ export const localSLKIVideoTool = {
     seed,
     wan_text_encoder,
     vae,
-    motionBucketId = 127,
     retain = true,
-    interpolationMethod = 'auto',
-    batchSize,
-    sampler = 'dpmpp_2m',
-    scheduler = 'karras',
-    useKeyframeCache = true,
-  } = {}) {
-    const { generateSLKIVideo } = await import('../comfySLKI')
-    return generateSLKIVideo({
+  } = {}, runtime = {}) {
+    return localTextVideoGenTool.execute({
       prompt,
-      totalFrames,
+      diffusion_model,
+      frames: totalFrames,
       fps,
-      keyframeInterval,
       width,
       height,
       steps,
-      diffusion_model,
       negative_prompt,
-      seed,
       wan_text_encoder,
       vae,
-      motionBucketId,
+      seed,
+      memory_mode: 'low-vram',
       retain,
-      interpolationMethod,
-      batchSize,
-      sampler,
-      scheduler,
-      useKeyframeCache,
-    })
+    }, runtime)
   },
 }

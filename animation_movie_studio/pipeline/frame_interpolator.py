@@ -22,9 +22,13 @@ from __future__ import annotations
 import math
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from typing import Iterable
+
+from PIL import Image
 
 from .config import resolve_ffmpeg_binary, resolve_rife_paths
 
@@ -240,8 +244,77 @@ class FrameInterpolator:
         return res
 
 
+def interpolate_frames(
+    frames: Iterable[Image.Image],
+    *,
+    source_fps: float = 8.0,
+    target_fps: float = 16.0,
+    backend: InterpolationBackend = InterpolationBackend.FFMPEG_MINTERPOLATE,
+    ffmpeg_path: str | None = None,
+) -> list[Image.Image]:
+    """
+    Interpolate a list of PIL Image frames to a higher frame rate.
+
+    Frames are written to a temporary folder, interpolated with ffmpeg
+    (minterpolate by default), and read back as PIL Images.
+
+    Parameters
+    ----------
+    frames : iterable of PIL Image frames.
+    source_fps : original frame rate of the input frames.
+    target_fps : desired output frame rate.
+    backend : interpolation backend (default ffmpeg minterpolate CPU fallback).
+    ffmpeg_path : optional path to ffmpeg binary.
+
+    Returns
+    -------
+    list of PIL Image frames interpolated to target_fps.
+    """
+    frames = list(frames)
+    if len(frames) < 2:
+        return frames
+
+    ffmpeg_bin = ffmpeg_path or resolve_ffmpeg_binary("ffmpeg")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        raw_dir = tmp_path / "raw"
+        out_dir = tmp_path / "out"
+        raw_dir.mkdir()
+        out_dir.mkdir()
+
+        # Write input frames as PNG sequence.
+        for i, img in enumerate(frames):
+            img.save(raw_dir / f"{i:06d}.png")
+
+        # Run ffmpeg minterpolate to generate intermediate frames.
+        # minterpolate generates new frames between existing ones.
+        fps_filter = f"minterpolate='fps={target_fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1'"
+        cmd = [
+            ffmpeg_bin, "-y",
+            "-framerate", str(source_fps),
+            "-i", str(raw_dir / "%06d.png"),
+            "-vf", fps_filter,
+            "-frames:v", str(max(len(frames) * 2, 30)),
+            str(out_dir / "%06d.png"),
+        ]
+        try:
+            subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=3600)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            # Fall back to original frames if interpolation fails.
+            return frames
+
+        # Read interpolated frames back.
+        interpolated: list[Image.Image] = []
+        for png in sorted(out_dir.glob("*.png")):
+            interpolated.append(Image.open(png).convert("RGB"))
+
+        return interpolated if interpolated else frames
+
+
 __all__ = [
     "InterpolationBackend",
     "InterpolationJob",
     "FrameInterpolator",
+    "interpolate_frames",
 ]

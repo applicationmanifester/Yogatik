@@ -16,6 +16,7 @@ import {
   GitBranch,
   Zap,
   Database,
+  Search,
 } from 'lucide-react';
 
 const CATEGORIES = [

@@ -226,9 +226,13 @@ export function Toast({ toast, onDismiss, onAction }) {
     warning: AlertCircle,
     error: AlertCircle,
   }[variant] || Info
+  const boundedProgress = progress === null || progress === undefined
+    ? null
+    : Math.max(0, Math.min(1, Number(progress) || 0))
 
   return (
     <div
+      className="toast"
       style={style}
       data-toast-id={id}
       role={variant === 'error' ? 'alert' : 'status'}
@@ -279,21 +283,29 @@ export function Toast({ toast, onDismiss, onAction }) {
         <div
           style={{
             ...progressStyles,
-            width:
-              progress === null || hovered ? '100%' : `${Math.max(0, Math.min(100, progress * 100))}%`,
-            background:
-              progress === null ? `color-mix(in srgb, ${variantProgressColors[variant]} 60%, transparent)` : variantProgressColors[variant],
-            animation:
-              progress === null && !hovered ? 'indeterminate 1.5s ease-in-out infinite' : undefined,
+            width: '100%',
+            overflow: 'hidden',
+            background: `color-mix(in srgb, ${variantProgressColors[variant]} 15%, transparent)`,
           }}
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={
-            progress === null || hovered ? undefined : Math.round(progress * 100)
-          }
-          aria-label="Toast dismiss timer"
-        />
+          aria-valuenow={boundedProgress === null ? undefined : Math.round(boundedProgress * 100)}
+          aria-label="Toast work progress"
+        >
+          <div
+            style={{
+              height: '100%',
+              width: boundedProgress === null
+                ? (hovered ? '100%' : '30%')
+                : `${boundedProgress * 100}%`,
+              background: variantProgressColors[variant],
+              animation: boundedProgress === null && !hovered
+                ? 'indeterminate 1.5s ease-in-out infinite'
+                : undefined,
+            }}
+          />
+        </div>
       )}
 
       <style jsx>{`

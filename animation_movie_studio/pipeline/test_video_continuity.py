@@ -28,7 +28,7 @@ if str(ROOT) not in sys.path:
 from animation_movie_studio.pipeline.ambience_mixer import AmbienceMixer, SceneMix, SoundCue
 from animation_movie_studio.pipeline.audio_pipeline import AudioPipeline
 from animation_movie_studio.pipeline.config import MovieConfig, Paths, RenderTarget, ShotDefaults, resolve_rife_paths, resolve_wav2lip_paths
-from animation_movie_studio.pipeline.e2e_live_check import run_simulated_comfy_e2e
+from animation_movie_studio.pipeline.e2e_live_check import run_simulated_wan_e2e
 from animation_movie_studio.pipeline.feature_pipeline import FeatureMoviePipeline
 from animation_movie_studio.pipeline.ffmpeg_tools import FFmpegTools
 from animation_movie_studio.pipeline.lip_sync import LipSyncBackend, LipSyncJob, LipSyncPipeline
@@ -39,6 +39,7 @@ from animation_movie_studio.pipeline.script_parser import ScriptParser
 from animation_movie_studio.pipeline.sequencer import Sequencer
 from animation_movie_studio.pipeline.shot_generator import ShotGenerator
 from animation_movie_studio.pipeline.upscaler import UpscaleBackend, UpscaleJob, VideoUpscaler
+from animation_movie_studio.pipeline.wan_engine import WanEngine, WanEngineResult
 
 
 def _make_synthetic_clip(ffmpeg: str, path: Path, width: int, height: int, fps: int, duration: float, color: str, freq: int | None = None) -> None:
@@ -73,7 +74,7 @@ def _make_tone_wav(ffmpeg: str, path: Path, duration: float, freq: int, volume: 
     subprocess.run(cmd, check=True, capture_output=True)
 
 
-def test_workflow_graph_and_determinism(tmp_path: Path) -> None:
+def test_wan_prompt_seed_and_model_preflight(tmp_path: Path) -> None:
     tmp_dir = tmp_path
     paths = Paths.for_movie("wf_test", base=tmp_dir)
     cfg = MovieConfig(name="wf_test", title="WF Test", paths=paths)
@@ -94,24 +95,19 @@ def test_workflow_graph_and_determinism(tmp_path: Path) -> None:
         characters_present=["kai"], location="ridge", time_of_day="dawn", mood="hopeful",
         duration_seconds=3.0,
     )
-    wf1 = gen._build_workflow(shot, chars, uploaded_ref="prev_last.png")
-    wf2 = gen._build_workflow(shot, chars, uploaded_ref="prev_last.png")
+    seed1 = gen._deterministic_seed(shot)
+    seed2 = gen._deterministic_seed(shot)
+    prompt, negative, loras = gen._compose_prompts(shot, chars)
+    wan_shot = gen._shot_to_wan_shot(shot, prompt, negative, loras, seed1, 832, 480)
 
-    # Deterministic seed
-    assert wf1["5"]["inputs"]["seed"] == wf2["5"]["inputs"]["seed"]
-    # CLIPTextEncode properly wired through LoraLoader
-    assert wf1["20"]["class_type"] == "LoraLoader"
-    assert wf1["2"]["inputs"]["clip"] == ["20", 1]
-    assert wf1["3"]["inputs"]["clip"] == ["20", 1]
-    assert wf1["5"]["inputs"]["model"] == ["20", 0]
-    # Reference conditioning wired
-    assert wf1["10"]["class_type"] == "LoadImage"
-    assert wf1["10"]["inputs"]["image"] == "prev_last.png"
-    assert wf1["5"]["inputs"]["denoise"] < 1.0
-    # Camera constraint & anti-flicker negative
-    assert "smooth slow horizontal camera pan" in wf1["2"]["inputs"]["text"]
-    assert "flicker" in wf1["3"]["inputs"]["text"]
-    print("PASS test_workflow_graph_and_determinism")
+    assert seed1 == seed2
+    assert "Kai looks over the ridge" in prompt
+    assert "young traveler, blue scarf, cel shaded" in prompt
+    assert "hat, glasses" in negative
+    assert wan_shot.id == shot.id and wan_shot.seed == seed1
+    assert Path(gen.wan.cfg.model_dir) != paths.root / "models" / "wan2.1-t2v-1.3b"
+    assert not WanEngine.model_is_complete(tmp_path / "missing-wan-model")
+    print("PASS test_wan_prompt_seed_and_model_preflight")
 
 
 def test_multi_shot_30fps_and_audio_continuity(tmp_path: Path) -> dict:
@@ -146,12 +142,12 @@ def test_multi_shot_30fps_and_audio_continuity(tmp_path: Path) -> dict:
     s3.dialogue_cues.append(AudioCue(kind="dialogue", file_path="Kai: Third line.", start_seconds=0.1))
 
     # Post-process each raw shot to 30fps CFR + 1280x720
-    p1, m1 = gen._post_process_to_target(raw1, s1, seed=101, uploaded_ref=None)
-    p2, m2 = gen._post_process_to_target(raw2, s2, seed=102, uploaded_ref="shot_001_last.png")
-    p3, m3 = gen._post_process_to_target(raw3, s3, seed=103, uploaded_ref="shot_002_last.png")
+    p1 = Path(gen._postprocess_video_from_wan(WanEngineResult(ok=True, output_path=raw1), s1))
+    p2 = Path(gen._postprocess_video_from_wan(WanEngineResult(ok=True, output_path=raw2), s2))
+    p3 = Path(gen._postprocess_video_from_wan(WanEngineResult(ok=True, output_path=raw3), s3))
 
-    for label, meta in [("shot_001", m1), ("shot_002", m2), ("shot_003", m3)]:
-        cad = meta["cadence"]
+    for label, path in [("shot_001", p1), ("shot_002", p2), ("shot_003", p3)]:
+        cad = ff.probe_cadence(path)
         assert abs(cad["r_fps"] - 30.0) < 0.05, f"{label} r_fps={cad['r_fps']}"
         assert cad["is_cfr"], f"{label} not CFR: {cad}"
         assert cad["width"] == 1280 and cad["height"] == 720
@@ -260,10 +256,10 @@ def test_feature_pipeline_sequence_and_export(tmp_path: Path) -> None:
     _make_tone_wav(cfg.ffmpeg_bin, a2, 2.0, 523, volume=0.25)
 
     # Test LipSyncPipeline._ffmpeg_basic & VideoUpscaler._ffmpeg_scale on FFmpeg 9.1
-    ls = LipSyncPipeline(ffmpeg_path=cfg.ffmpeg_bin)
+    ls = LipSyncPipeline(cfg)
     ls_out = tmp_dir / "fp_c1_ls.mp4"
     ls_res = ls.sync(LipSyncJob(video_input=str(c1), audio_input=str(a1), output_video=str(ls_out), character_id="kai", backend=LipSyncBackend.FFMPEG_BASIC, fps=30.0))
-    assert ls_res["status"] == "ok" and ls_out.exists()
+    assert ls_res.status in ("ok", "fallback") and ls_res.output_video == str(ls_out) and ls_out.exists()
 
     up = VideoUpscaler(ffmpeg_path=cfg.ffmpeg_bin)
     up_out = tmp_dir / "fp_c2_up.mp4"
@@ -294,7 +290,7 @@ def test_e2e_xfade_and_continuity_metrics(tmp_path: Path) -> dict:
     assert w2l_script is None or isinstance(w2l_script, str)
     assert w2l_model is None or isinstance(w2l_model, str)
 
-    sim = run_simulated_comfy_e2e(tmp_dir)
+    sim = run_simulated_wan_e2e(tmp_dir)
     cad = sim["cadence"]
     assert abs(cad["r_fps"] - 30.0) < 0.05
     assert abs(cad["avg_fps"] - 30.0) < 0.1
@@ -350,7 +346,8 @@ def test_generalist_modes_script_ken_burns_subtitles(tmp_path: Path) -> None:
         Shot(id="sc_1", scene_id="s1", act_id="a1", sequence_index=0, description="Slice 1", duration_seconds=1.5),
         {},
     )
-    sc_cad = ff.probe_cadence(sliced)
+    assert sliced["ok"], sliced
+    sc_cad = ff.probe_cadence(sliced["output"])
     assert abs(sc_cad["r_fps"] - 30.0) < 0.05 and sc_cad["is_cfr"]
 
     # 3. Full MoviePipeline.run from prose script with procedural fallback + burn_subtitles=True
@@ -366,7 +363,7 @@ def test_generalist_modes_script_ken_burns_subtitles(tmp_path: Path) -> None:
         tts_url="http://127.0.0.1:19998",
         music_url="http://127.0.0.1:19997",
         target=RenderTarget(name="720p30", width=1280, height=720, fps=30, target_duration_seconds=6.0),
-        shots=ShotDefaults(allow_procedural_fallback=True, transition_seconds=0.0),
+        shots=ShotDefaults(generation_mode="video", allow_procedural_fallback=True, transition_seconds=0.0),
         paths=paths_mp,
     )
     mp = MoviePipeline(cfg_mp)

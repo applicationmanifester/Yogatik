@@ -125,7 +125,7 @@ class Sequencer:
         _check_disk_space(work_dir, required_gb=max(2.0, est_minutes * 2.0))
 
         normalized_videos: list[str] = []
-        all_audio_inputs: list[tuple[Path | str, float]] = []  # (path, volume_db)
+        all_audio_inputs: list[tuple[Path | str, float, float]] = []  # (path, volume_db, timeline offset)
         cursor_seconds = 0.0
 
         transition_sec = max(
@@ -182,7 +182,18 @@ class Sequencer:
                         start_seconds=0.0,
                         end_seconds=target_dur,
                     )
-                    norm_path = trimmed
+                    exact = work_dir / f"shot_{idx:05d}_trimmed_cfr.mp4"
+                    self.ffmpeg.pad_video_to_duration(
+                        input_path=trimmed,
+                        output_path=exact,
+                        target_seconds=target_dur,
+                        target_fps=target_fps,
+                        width=target_w,
+                        height=target_h,
+                        crf=self.config.container.crf,
+                        preset=self.config.container.preset,
+                    )
+                    norm_path = exact
                 else:
                     norm_path = self._pad_to_duration(
                         norm_path, target_dur, work_dir, idx, target_fps
@@ -192,18 +203,25 @@ class Sequencer:
 
             # ── 3. Collect dialogue cues with timeline offset ──
             shot_cues = shot_audio_paths.get(shot.id, [])
+            shot_audio_end = 0.0
             for cue_idx, cue in enumerate(shot.dialogue_cues):
                 audio_file = self._find_cue_audio(shot_cues, cue, cue_idx)
                 if audio_file:
-                    all_audio_inputs.append((audio_file, 0.0))  # dialogue at 0 dB gain
+                    cue_start = max(0.0, float(cue.start_seconds or 0.0))
+                    all_audio_inputs.append((audio_file, 0.0, cursor_seconds + cue_start))
+                    try:
+                        shot_audio_end = max(
+                            shot_audio_end,
+                            cue_start + self.ffmpeg.duration(audio_file),
+                        )
+                    except FFmpegError:
+                        pass
 
             # ── 4. AV sync validation ──
-            shot_audio_dur = self._sum_audio_dur(shot_cues)
-            diff = abs(actual_dur - shot_audio_dur)
-            if diff > self.av_sync_tolerance:
+            if shot_audio_end > target_dur + self.av_sync_tolerance:
                 raise AVSyncError(
-                    f"Shot {shot.id}: video={actual_dur:.3f}s vs audio={shot_audio_dur:.3f}s "
-                    f"(diff={diff:.3f}s > tolerance={self.av_sync_tolerance}s)"
+                    f"Shot {shot.id}: dialogue ends at {shot_audio_end:.3f}s, beyond "
+                    f"the {target_dur:.3f}s shot by more than {self.av_sync_tolerance}s"
                 )
 
             cursor_seconds += target_dur
@@ -222,11 +240,9 @@ class Sequencer:
         music_db = float(getattr(self.config.audio, "music_db", -18.0) or -18.0)
         ambience_db = float(getattr(self.config.audio, "ambience_db", -24.0) or -24.0)
 
-        mix_inputs: list[tuple[Path | str, float]] = [
-            (Path(p), 0.0) for p in [str(x) for x in all_audio_inputs if isinstance(x, str)]
+        mix_inputs: list[tuple[Path | str, float] | tuple[Path | str, float, float]] = [
+            (Path(p), volume, start) for p, volume, start in all_audio_inputs
         ]
-        # Fix: all_audio_inputs already contains (path, vol) tuples; rebuild cleanly
-        mix_inputs = [(Path(p), v) for p, v in all_audio_inputs]
 
         if music_bed_path and Path(music_bed_path).exists():
             mix_inputs.append((Path(music_bed_path), music_db))
@@ -235,13 +251,20 @@ class Sequencer:
 
         master_audio = work_dir / "master_audio.wav"
         total_dur = cursor_seconds
-        self.ffmpeg.mix_audio(
-            inputs=mix_inputs,
-            output_path=str(master_audio),
-            duration_seconds=round(total_dur, 3),
-            sample_rate=self.config.audio.sample_rate,
-            normalize_loudness=True,
-        )
+        if mix_inputs:
+            self.ffmpeg.mix_audio(
+                inputs=mix_inputs,
+                output_path=str(master_audio),
+                duration_seconds=round(total_dur, 3),
+                sample_rate=self.config.audio.sample_rate,
+                normalize_loudness=True,
+            )
+        else:
+            self.ffmpeg.generate_silent_audio(
+                master_audio,
+                duration_seconds=total_dur,
+                sample_rate=self.config.audio.sample_rate,
+            )
 
         # ── 7. Mux final preview ──
         self._notify("master", 0.95, "muxing final preview")
@@ -278,20 +301,17 @@ class Sequencer:
         if actual <= 0 or actual >= target_seconds:
             return Path(input_path)
 
-        pad_dur = max(0.0, target_seconds - actual)
         final = work_dir / f"shot_{idx:05d}_padded.mp4"
-        self.ffmpeg.normalize_video(
+        self.ffmpeg.pad_video_to_duration(
             input_path=input_path,
             output_path=final,
             width=self.config.target.width,
             height=self.config.target.height,
             target_fps=target_fps,
+            target_seconds=target_seconds,
+            crf=self.config.container.crf,
+            preset=self.config.container.preset,
         )
-        # tpad clone via ffmpeg filter (simpler approach: use concat with silence-free freeze)
-        # We rely on normalize_video output which is already CFR; padding is handled by
-        # the caller using trim/pad logic. Here we just return the normalized path.
-        # For true padding, use FFmpegTools.trim with end > duration (not supported),
-        # so we accept the shorter duration and let AV-sync validation flag it.
         return final
 
     def _find_cue_audio(

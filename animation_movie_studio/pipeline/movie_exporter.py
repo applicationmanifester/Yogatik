@@ -24,6 +24,7 @@ Never silent-fails — raises ExporterError subclasses.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -393,10 +394,28 @@ class MovieExporter:
         if not audio_streams:
             return {"error": "no audio stream"}
         a = audio_streams[0]
-        return {
+        stats: dict[str, Any] = {
             "codec": a.get("codec_name"),
             "sample_rate": int(a.get("sample_rate", 0) or 0),
             "channels": int(a.get("channels", 0) or 0),
             "bit_rate": int(a.get("bit_rate", 0) or 0),
             "duration": float(a.get("duration", 0) or 0),
         }
+        try:
+            result = self.ffmpeg._run_cmd([
+                self.ffmpeg.ffmpeg, "-hide_banner", "-i", path,
+                "-vn", "-af", "volumedetect", "-f", "null", "-",
+            ], timeout=self.ffmpeg.default_timeout * 2, capture=True, check=False)
+            stderr = result.stderr or ""
+            mean_match = re.search(r"mean_volume:\s*(-?\d+(?:\.\d+)?)\s*dB", stderr)
+            peak_match = re.search(r"max_volume:\s*(-?\d+(?:\.\d+)?)\s*dB", stderr)
+            mean_volume = float(mean_match.group(1)) if mean_match else None
+            max_volume = float(peak_match.group(1)) if peak_match else None
+            stats.update({
+                "mean_volume_db": mean_volume,
+                "max_volume_db": max_volume,
+                "clipped": max_volume is not None and max_volume >= 0.0,
+            })
+        except Exception:
+            stats.update({"mean_volume_db": None, "max_volume_db": None, "clipped": None})
+        return stats

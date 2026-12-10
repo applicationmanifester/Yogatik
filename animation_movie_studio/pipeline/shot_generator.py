@@ -1,9 +1,13 @@
 """
 animation-movie-studio / pipeline / shot_generator.py
 
-Robust native shot generator with:
+Robust shot generator using Wan 2.1 for video + NativeGenerator (DreamShaper) for still images.
+
+Features:
+  - Wan 2.1 for video generation (T2V + I2V) - the best local video engine
+  - NativeGenerator (DreamShaper/SDXL) for still image generation - best for images
   - Device auto-detection + fallback chain: CUDA → DirectML → CPU
-  - CUDA OOM handling with automatic retry on a lighter device
+  - CUDA OOM handling with automatic retry on lighter device
   - Retry logic with exponential backoff for generation failures
   - Progress tracking per shot (callable callback)
   - Still-image fallback when video generation is unavailable or fails
@@ -14,8 +18,8 @@ Robust native shot generator with:
 from __future__ import annotations
 
 import hashlib
-import json
 import math
+import os
 import random
 import time
 from pathlib import Path
@@ -24,6 +28,7 @@ from typing import Any, Callable
 from .config import MovieConfig
 from .ffmpeg_tools import FFmpegTools, FFmpegError
 from .models import CharacterDesign, Shot
+from .wan_engine import WanEngine, WanEngineConfig, WanEngineResult
 from .native_generator import NativeGenerator, GenerationConfig, GenerationResult
 
 __all__ = [
@@ -92,13 +97,14 @@ def detect_best_device() -> str:
 
 class ShotGenerator:
     """
-    Generates shot images/video without any ComfyUI dependency.
+    Generates shots using Wan 2.1 for video + NativeGenerator (DreamShaper) for still images.
 
     Responsibilities:
-      * Mode selection (still vs video vs procedural vs source clip)
+      * Mode selection (still vs video)
       * Prompt composition from shot + character designs
-      * LoRA / ControlNet binding via NativeGenerator
-      * Native image / video generation via diffusers pipelines
+      * LoRA binding via NativeGenerator
+      * Video generation via WanEngine (Wan 2.1 T2V/I2V)
+      * Still image generation via NativeGenerator (DreamShaper/SDXL)
       * FFmpeg post-processing (scale, crop, FPS normalisation) to target specs
 
     Enhancements:
@@ -130,25 +136,38 @@ class ShotGenerator:
         # Resolve device: override → env → auto-detect
         self.device = (
             device_override
-            or os_env("YOGATIK_GEN_DEVICE")
+            or os.environ.get("YOGATIK_GEN_DEVICE")
             or detect_best_device()
         )
 
         target = config.target
         shots_cfg = config.shots
 
+        # ── WanEngine for video generation ──────────────────────────────
+        self.wan = WanEngine(
+            WanEngineConfig(
+                device=self.device,
+                width=target.width if target else 832,
+                height=target.height if target else 480,
+                num_frames=getattr(shots_cfg, "ai_frames_per_pass", 81) if shots_cfg else 81,
+                fps=getattr(shots_cfg, "ai_fps_per_pass", 8) if shots_cfg else 8,
+                num_inference_steps=getattr(shots_cfg, "inference_steps", 20) if shots_cfg else 20,
+                guidance_scale=getattr(shots_cfg, "guidance_scale", 6.0) if shots_cfg else 6.0,
+                seed=getattr(shots_cfg, "base_seed", -1) if shots_cfg else -1,
+                output_dir=str(config.paths.shots_dir) if config.paths else "outputs/shots",
+            )
+        )
+
+        # ── NativeGenerator for still images (DreamShaper/SDXL) ──────────
         self.native = NativeGenerator(
             GenerationConfig(
                 device=self.device,
                 image_model=getattr(shots_cfg, "image_model", "sdxl") if shots_cfg else "sdxl",
-                video_model=getattr(shots_cfg, "video_model", "svd") if shots_cfg else "svd",
                 width=target.width if target else 512,
                 height=target.height if target else 512,
                 num_inference_steps=getattr(shots_cfg, "inference_steps", 20) if shots_cfg else 20,
                 guidance_scale=getattr(shots_cfg, "guidance_scale", 7.5) if shots_cfg else 7.5,
                 seed=getattr(shots_cfg, "base_seed", -1) if shots_cfg else -1,
-                num_frames=getattr(shots_cfg, "ai_frames_per_pass", 25) if shots_cfg else 25,
-                fps=getattr(shots_cfg, "ai_fps_per_pass", 6) if shots_cfg else 6,
                 output_dir=str(config.paths.shots_dir) if config.paths else "outputs/shots",
             )
         )
@@ -216,18 +235,8 @@ class ShotGenerator:
                         caps["image_models"].append(f.name)
                         seen.add(f.name)
 
-        if not caps["image_models"]:
-            caps["image_models"] = [
-                "stable-diffusion-v1-5",
-                "stabilityai/sd-xl-base-1.0",
-                "black-forest-labs/FLUX.1-dev",
-            ]
-
-        if not caps["video_models"]:
-            caps["video_models"] = [
-                "stabilityai/stable-video-diffusion-img-vid-xt",
-                "stabilityai/stable-video-diffusion-img-vid",
-            ]
+        if WanEngine.model_is_complete(self.wan.cfg.model_dir):
+            caps["video_models"] = ["wan2.1-t2v-1.3b"]
 
         # Scan LoRA dirs
         lora_dirs = [Path("models/loras"), Path("loras"), Path("models/Lora")]
@@ -288,38 +297,79 @@ class ShotGenerator:
 
                 self._notify(shot.id, 0.25, f"generating ({mode}, device={current_device})")
 
-                # Recreate NativeGenerator if device changed (OOM fallback)
-                if current_device != self.native.cfg.device:
-                    self.native = NativeGenerator(
-                        GenerationConfig(
+                # Recreate WanEngine if device changed (OOM fallback)
+                if current_device != self.wan._device:
+                    self.wan = WanEngine(
+                        WanEngineConfig(
+                            model_dir=self.wan.cfg.model_dir,
                             device=current_device,
-                            image_model=self.native.cfg.image_model,
-                            video_model=self.native.cfg.video_model,
                             width=width,
                             height=height,
-                            num_inference_steps=self.native.cfg.num_inference_steps,
-                            guidance_scale=self.native.cfg.guidance_scale,
+                            num_frames=self.wan.cfg.num_frames,
+                            fps=self.wan.cfg.fps,
+                            num_inference_steps=self.wan.cfg.num_inference_steps,
+                            guidance_scale=self.wan.cfg.guidance_scale,
                             seed=seed,
-                            num_frames=self.native.cfg.num_frames,
-                            fps=self.native.cfg.fps,
-                            output_dir=self.native.cfg.output_dir,
+                            output_dir=str(self.config.paths.shots_dir) if self.config.paths else "outputs/shots",
                         )
                     )
 
+                wan_result: WanEngineResult | None = None
                 native_result: GenerationResult | None = None
 
-                if mode == "still":
+                if mode == "procedural":
+                    output = self._render_procedural_fallback(shot, base_prompt)
+                elif mode in ("still", "ken_burns"):
                     native_result = self._generate_still(
                         base_prompt, negative, loras, seed, width, height
                     )
                     output = self._postprocess_still(native_result, shot)
-                elif mode == "video_diffusion":
-                    try:
-                        native_result = self._generate_video(
-                            base_prompt, negative, loras, seed, width, height,
-                            duration=shot.duration_seconds or 3.0,
+                elif mode == "source_clip":
+                    output = self._generate_source_clip(shot)
+                elif mode == "video":
+                    if not WanEngine.model_is_complete(self.wan.cfg.model_dir):
+                        if self.config.shots.allow_procedural_fallback:
+                            output = self._render_procedural_fallback(shot, base_prompt)
+                            self._notify(shot.id, 1.0, "done (preview fallback; Wan weights unavailable)")
+                            return {
+                                "ok": True,
+                                "output": output,
+                                "mode": "procedural",
+                                "device_used": current_device,
+                                "error": None,
+                                "wan_result": None,
+                                "native_result": None,
+                                "retries": retries,
+                            }
+                        if self.fallback_to_still:
+                            mode = "still"
+                            native_result = self._generate_still(
+                                base_prompt, negative, loras, seed, width, height
+                            )
+                            output = self._postprocess_still(native_result, shot)
+                            self._notify(shot.id, 1.0, "done (still fallback; Wan weights unavailable)")
+                            return {
+                                "ok": True,
+                                "output": output,
+                                "mode": mode,
+                                "device_used": current_device,
+                                "error": None,
+                                "wan_result": None,
+                                "native_result": native_result.__dict__ if native_result else None,
+                                "retries": retries,
+                            }
+                        raise GenerationModeError(
+                            f"Wan 2.1 model is incomplete: {self.wan.cfg.model_dir}"
                         )
-                        output = self._postprocess_video(native_result, shot)
+                    try:
+                        # Ensure Wan is loaded
+                        self.wan.load()
+
+                        shot_obj = self._shot_to_wan_shot(shot, base_prompt, negative, loras, seed, width, height)
+                        wan_result = self.wan.generate_shot(shot_obj, {})
+                        if not wan_result.ok:
+                            raise RuntimeError(wan_result.error)
+                        output = self._postprocess_video_from_wan(wan_result, shot)
                     except (OOMError, RuntimeError) as exc:
                         last_error = str(exc)
                         if self.fallback_to_still and retries < self.max_retries:
@@ -338,6 +388,7 @@ class ShotGenerator:
                     "mode": mode,
                     "device_used": current_device,
                     "error": None,
+                    "wan_result": wan_result.__dict__ if wan_result else None,
                     "native_result": native_result.__dict__ if native_result else None,
                     "retries": retries,
                 }
@@ -375,6 +426,7 @@ class ShotGenerator:
             "mode": None,
             "device_used": current_device,
             "error": last_error or "unknown generation failure",
+            "wan_result": None,
             "native_result": None,
             "retries": retries,
         }
@@ -390,41 +442,86 @@ class ShotGenerator:
         width: int,
         height: int,
     ) -> GenerationResult:
-        """Generate a single still image via NativeGenerator."""
-        return self.native.generate_image(
-            prompt=prompt,
-            negative_prompt=negative,
-            loras=loras,
-            seed=seed,
+        """Generate a single still image via NativeGenerator (DreamShaper)."""
+        kwargs = {
+            "negative_prompt": negative,
+            "seed": seed,
+            "width": width,
+            "height": height,
+            "model": "sdxl",
+        }
+        valid_loras = [entry for entry in loras if Path(entry[1]).is_file()]
+        if valid_loras and hasattr(self.native, "generate_image_with_loras"):
+            return self.native.generate_image_with_loras(prompt, valid_loras, **kwargs)
+        return self.native.generate_image(prompt=prompt, **kwargs)
+
+    def _render_procedural_fallback(self, shot: Shot, prompt: str) -> str:
+        """Create an explicit preview slate when configured AI weights are absent."""
+        from PIL import Image, ImageDraw, ImageFont
+        import hashlib
+
+        target = self.config.target
+        width, height = (target.width, target.height) if target else (1280, 720)
+        digest = hashlib.sha256(f"{shot.id}:{prompt}".encode("utf-8")).digest()
+        base = tuple(20 + byte % 50 for byte in digest[:3])
+        image = Image.new("RGB", (width, height))
+        pixels = image.load()
+        for y in range(height):
+            mix = y / max(height - 1, 1)
+            color = tuple(int(c * (1 - mix) + 8 * mix) for c in base)
+            for x in range(width):
+                pixels[x, y] = color
+
+        draw = ImageDraw.Draw(image)
+        margin = max(32, width // 24)
+        draw.rounded_rectangle((margin, margin, width - margin, height - margin), radius=24, outline=(120, 170, 210), width=2)
+        font_paths = [
+            Path("C:/Windows/Fonts/seguisb.ttf"),
+            Path("C:/Windows/Fonts/arial.ttf"),
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        ]
+        font_path = next((path for path in font_paths if path.is_file()), None)
+        heading = ImageFont.truetype(str(font_path), max(20, width // 32)) if font_path else ImageFont.load_default()
+        body = ImageFont.truetype(str(font_path), max(15, width // 54)) if font_path else ImageFont.load_default()
+        title = "YOGATIK PREVIEW  |  AI MODEL UNAVAILABLE"
+        draw.text((margin * 2, margin * 2), title, font=heading, fill=(225, 238, 248))
+        label = " ".join((shot.description or "Preview").split())
+        max_chars = max(24, width // 14)
+        if len(label) > max_chars:
+            label = label[:max_chars - 1].rsplit(" ", 1)[0] + "…"
+        draw.text((margin * 2, margin * 2 + max(45, width // 22)), label, font=body, fill=(190, 210, 225))
+
+        still_path = self.config.paths.shots_dir / f"{shot.id}_preview.png"
+        image.save(still_path)
+        return str(self.ffmpeg.render_ken_burns_clip(
+            image_path=still_path,
+            output_path=self.config.paths.shots_dir / f"{shot.id}.mp4",
+            duration_seconds=float(shot.duration_seconds or 3.0),
             width=width,
             height=height,
-        )
+            target_fps=target.fps if target else 30,
+            motion="in",
+        ))
 
-    def _generate_video(
-        self,
-        prompt: str,
-        negative: str,
-        loras: list[tuple[str, str, float]],
-        seed: int,
-        width: int,
-        height: int,
-        duration: float,
-    ) -> GenerationResult:
-        """Generate a video clip via NativeGenerator."""
-        fps = self.native.cfg.fps
-        num_frames = max(8, int(math.ceil(duration * fps)))
-        return self.native.generate_video(
-            prompt=prompt,
-            negative_prompt=negative,
-            loras=loras,
-            seed=seed,
-            width=width,
-            height=height,
-            num_frames=num_frames,
-            fps=fps,
-        )
+    # ── internal: Wan shot conversion ────────────────────────────────
 
-    # ── internal: post-processing ─────────────────────────────────────
+    def _shot_to_wan_shot(self, shot: Shot, prompt: str, negative: str, loras: list, seed: int, width: int, height: int):
+        """Convert Shot to WanEngine-compatible object."""
+        class WanShot:
+            def __init__(self):
+                self.id = shot.id
+                self.prompt = prompt
+                self.negative_prompt = negative
+                self.duration_seconds = shot.duration_seconds or 3.0
+                self.width = width
+                self.height = height
+                self.mode = "t2v"
+                self.image_path = None
+                self.seed = seed
+
+        return WanShot()
+
+    # ── internal: post-processing ────────────────────────────────────
 
     def _postprocess_still(
         self,
@@ -437,7 +534,9 @@ class ShotGenerator:
         height = target.height if target else 512
         target_fps = target.fps if target else 30
 
-        out_path = Path(result.output_path)
+        out_path = Path(result.outputs[0]) if result.outputs else None
+        if not out_path or not out_path.exists():
+            raise RuntimeError("Still generation produced no output")
         dur = float(shot.duration_seconds or 3.0)
 
         # Use FFmpeg ken-burns to animate the still into a video clip.
@@ -454,36 +553,76 @@ class ShotGenerator:
         except FFmpegError:
             # Fallback: just copy the image; sequencer will handle still-to-video.
             final = self.config.paths.shots_dir / f"{shot.id}.png"
-            out_path.replace(final) if out_path.exists() else None
+            if out_path and out_path.exists():
+                import shutil
+                shutil.copy2(out_path, final)
             return str(final)
 
-    def _postprocess_video(
+    def _generate_source_clip(self, shot: Shot) -> str:
+        """Cut a deterministic segment from the configured source video."""
+        source_value = self.config.source_video_path or shot.video_path
+        if not source_value:
+            raise GenerationModeError(
+                "source_clip mode requires MovieConfig.source_video_path or Shot.video_path"
+            )
+        source = Path(source_value)
+        if not source.is_file():
+            raise FileNotFoundError(f"Source video does not exist: {source}")
+
+        source_duration = self.ffmpeg.duration(source)
+        if source_duration <= 0:
+            raise FFmpegError(f"Could not read source video duration: {source}")
+
+        duration = min(float(shot.duration_seconds or 3.0), source_duration)
+        available_start = max(0.0, source_duration - duration)
+        start = (
+            min(float(shot.sequence_index) * duration, available_start)
+            if available_start
+            else 0.0
+        )
+        end = min(source_duration, start + duration)
+        raw_path = self.config.paths.shots_dir / f"{shot.id}_source.mp4"
+        final_path = self.config.paths.shots_dir / f"{shot.id}.mp4"
+
+        self.ffmpeg.trim(source, raw_path, start_seconds=start, end_seconds=end)
+        target = self.config.target
+        try:
+            normalized = self.ffmpeg.normalize_video(
+                raw_path,
+                final_path,
+                width=target.width if target else 512,
+                height=target.height if target else 512,
+                target_fps=shot.fps_override or (target.fps if target else 30),
+            )
+        finally:
+            raw_path.unlink(missing_ok=True)
+        return str(normalized)
+
+    def _postprocess_video_from_wan(
         self,
-        result: GenerationResult,
+        result: WanEngineResult,
         shot: Shot,
     ) -> str:
-        """Normalize a generated video to target CFR + resolution."""
+        """Normalize a Wan-generated video to target CFR + resolution."""
         target = self.config.target
         width = target.width if target else 512
         height = target.height if target else 512
         target_fps = target.fps if target else 30
 
-        out_path = Path(result.output_path)
+        out_path = result.output_path
+        if not out_path or not out_path.exists():
+            raise RuntimeError("Wan generation produced no output")
         final_path = self.config.paths.shots_dir / f"{shot.id}.mp4"
 
-        try:
-            return str(self.ffmpeg.normalize_video(
-                input_path=out_path,
-                output_path=final_path,
-                width=width,
-                height=height,
-                target_fps=target_fps,
-            ))
-        except FFmpegError as exc:
-            # Fall back to raw output path if normalization fails.
-            return str(out_path)
+        return str(self.ffmpeg.normalize_video(
+            input_path=out_path,
+            output_path=final_path,
+            width=width,
+            height=height,
+            target_fps=target_fps,
+        ))
 
-    # ── internal: helpers ─────────────────────────────────────────────
+    # ── internal: helpers ────────────────────────────────────────────
 
     def _choose_mode(self, shot: Shot) -> str:
         """Decide which generation path to use for a shot."""
@@ -493,15 +632,23 @@ class ShotGenerator:
             return explicit_mode
 
         caps = self.detect_capabilities()
-        has_video = bool(caps["video_models"]) and caps["diffusers_available"]
+        has_video = (
+            bool(caps["video_models"])
+            and caps["diffusers_available"]
+            and self.device != "cpu"
+        )
 
         dur = float(shot.duration_seconds or 3.0)
         if dur <= 2.0 and not has_video:
+            if self.config.shots.allow_procedural_fallback and not caps["image_models"]:
+                return "procedural"
             return "still"
 
         if has_video:
-            return "video_diffusion"
+            return "video"
 
+        if self.config.shots.allow_procedural_fallback and not caps["image_models"]:
+            return "procedural"
         return "still"
 
     def _compose_prompts(
@@ -515,6 +662,25 @@ class ShotGenerator:
             parts.append(shot.description.strip())
         if shot.prompt_addition:
             parts.append(shot.prompt_addition.strip())
+        if shot.location:
+            parts.append(f"at {shot.location.strip()}")
+        if shot.time_of_day:
+            parts.append(f"{shot.time_of_day} lighting")
+        if shot.mood:
+            parts.append(f"{shot.mood.strip()} mood")
+
+        camera_prompts = {
+            "static": "locked static camera",
+            "pan": "smooth slow horizontal camera pan",
+            "tilt": "smooth slow vertical camera tilt",
+            "dolly": "smooth cinematic dolly movement",
+            "zoom": "slow controlled camera zoom",
+            "handheld": "subtle steady handheld camera movement",
+            "crane": "smooth cinematic crane movement",
+        }
+        camera_prompt = camera_prompts.get(shot.camera)
+        if camera_prompt:
+            parts.append(camera_prompt)
 
         loras: list[tuple[str, str, float]] = []
 
@@ -534,9 +700,19 @@ class ShotGenerator:
                     loras.append((getattr(char, "name", char_key), str(lora_path), 0.8))
 
         base_prompt = ", ".join(p for p in parts if p)
-        negative = getattr(shot, "negative_addition", None) or (
-            "blurry, low quality, distorted, deformed, extra limbs, worst quality"
-        )
+        negative_parts: list[str] = []
+        if shot.negative_addition:
+            negative_parts.append(shot.negative_addition.strip())
+        for key in shot.characters_present or []:
+            character = characters.get(key)
+            character_negative = getattr(character, "negative_prompt", "") if character else ""
+            if character_negative:
+                negative_parts.append(character_negative.strip())
+        if not negative_parts:
+            negative_parts.append(
+                "blurry, low quality, distorted, deformed, extra limbs, worst quality"
+            )
+        negative = ", ".join(dict.fromkeys(part for part in negative_parts if part))
         return base_prompt, negative, loras
 
     def _resolve_lora(self, lora_name: str) -> Path | None:

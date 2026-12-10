@@ -17,8 +17,10 @@ All public methods raise PipelineError subclasses on failure — never silent fa
 from __future__ import annotations
 
 import math
+import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -254,6 +256,16 @@ class FFmpegTools:
                 )
         self._verified = True
 
+    def _run_cmd(
+        self,
+        cmd: list[str | Path],
+        timeout: int | None = None,
+        capture: bool = True,
+        check: bool = True,
+    ) -> subprocess.CompletedProcess:
+        """Expose the shared command runner for pipeline helpers using this instance."""
+        return _run_cmd(cmd, timeout=timeout or self.default_timeout, capture=capture, check=check)
+
     # ── probe ────────────────────────────────────────────────────────────
 
     def probe(self, input_path: Path | str) -> dict[str, Any]:
@@ -294,6 +306,8 @@ class FFmpegTools:
         width = 0
         height = 0
         r_fps = 0.0
+        avg_fps = 0.0
+        frame_count = 0
         is_cfr = False
         pix_fmt = ""
         duration = 0.0
@@ -303,6 +317,15 @@ class FFmpegTools:
                 width = int(stream.get("width", 0))
                 height = int(stream.get("height", 0))
                 pix_fmt = stream.get("pix_fmt", "")
+                try:
+                    avg_num, avg_den = (stream.get("avg_frame_rate") or "0/1").split("/")
+                    avg_fps = float(avg_num) / float(avg_den) if float(avg_den) else 0.0
+                except (TypeError, ValueError, ZeroDivisionError):
+                    avg_fps = 0.0
+                try:
+                    frame_count = int(stream.get("nb_frames") or 0)
+                except (TypeError, ValueError):
+                    frame_count = 0
                 # Parse avg_frame_rate like "30/1" or r_frame_rate like "30000/1001"
                 rate_str = stream.get("r_frame_rate") or stream.get("avg_frame_rate") or "0/1"
                 try:
@@ -323,10 +346,16 @@ class FFmpegTools:
         except (ValueError, TypeError):
             duration = 0.0
 
+        expected_frames = round(duration * avg_fps) if avg_fps > 0 and duration > 0 else frame_count
+        frame_delta = abs(frame_count - expected_frames) if frame_count and expected_frames else 0
+
         return {
             "width": width,
             "height": height,
             "r_fps": r_fps,
+            "avg_fps": avg_fps,
+            "frame_count": frame_count,
+            "frame_delta": frame_delta,
             "is_cfr": is_cfr,
             "pix_fmt": pix_fmt,
             "duration": duration,
@@ -471,6 +500,74 @@ class FFmpegTools:
                 ) from exc
 
         return out_p
+
+    def pad_video_to_duration(
+        self,
+        input_path: Path | str,
+        output_path: Path | str,
+        target_seconds: float,
+        target_fps: int,
+        width: int,
+        height: int,
+        crf: int = 18,
+        preset: str = "medium",
+    ) -> Path:
+        """Normalize a clip and clone its last frame until the target frame count."""
+        self.verify_binaries()
+        in_p = _safe_path(input_path)
+        out_p = _safe_path(output_path)
+        if not in_p.is_file():
+            raise FFmpegError(f"Input file does not exist: {in_p}")
+        if target_seconds <= 0 or target_fps <= 0:
+            raise ValueError("target_seconds and target_fps must be positive")
+
+        actual = self.duration(in_p)
+        pad_duration = max(0.0, target_seconds - actual)
+        frame_count = max(1, round(target_seconds * target_fps))
+        video_filter = (
+            f"fps={target_fps},scale={width}:{height}:flags=lanczos,"
+            f"tpad=stop_mode=clone:stop_duration={pad_duration:.6f},setsar=1"
+        )
+        command = [
+            self.ffmpeg, "-y", "-i", in_p,
+            "-vf", video_filter,
+            "-frames:v", str(frame_count),
+            "-fps_mode", "cfr",
+            "-video_track_timescale", str(target_fps * 1000),
+            "-c:v", "libx264", "-crf", str(crf), "-preset", preset,
+            "-pix_fmt", "yuv420p", "-an", out_p,
+        ]
+        self._run_cmd(command, timeout=self.default_timeout * 2, capture=True, check=True)
+        return out_p
+
+    def burn_subtitles(
+        self,
+        video_path: Path | str,
+        subtitle_path: Path | str,
+        output_path: Path | str,
+        crf: int = 18,
+        preset: str = "medium",
+    ) -> Path:
+        """Render an SRT subtitle track into the video frames, preserving audio."""
+        self.verify_binaries()
+        video = _safe_path(video_path)
+        subtitles = _safe_path(subtitle_path)
+        output = _safe_path(output_path)
+        if not video.is_file() or not subtitles.is_file():
+            raise FFmpegError("Video and subtitle inputs must both exist")
+
+        subtitle_filter_path = str(subtitles.resolve()).replace("\\", "/")
+        for char in ("\\", ":", "'", ",", "[", "]"):
+            subtitle_filter_path = subtitle_filter_path.replace(char, f"\\{char}")
+        command = [
+            self.ffmpeg, "-y", "-i", video,
+            "-vf", f"subtitles=filename='{subtitle_filter_path}'",
+            "-c:v", "libx264", "-crf", str(crf), "-preset", preset,
+            "-pix_fmt", "yuv420p", "-c:a", "copy",
+            "-movflags", "+faststart", output,
+        ]
+        self._run_cmd(command, timeout=self.default_timeout * 3, capture=True, check=True)
+        return output
 
     def upscale(
         self,
@@ -1158,3 +1255,61 @@ class FFmpegTools:
                 )
             ),
         }
+
+    def measure_boundary_ssim(
+        self,
+        first_video: Path | str,
+        second_video: Path | str,
+    ) -> float:
+        """Compare the last frame of one clip with the first frame of the next."""
+        from PIL import Image
+        import numpy as np
+
+        with tempfile.TemporaryDirectory(prefix="yogatik-boundary-") as temp_dir:
+            last_frame = Path(temp_dir) / "last.png"
+            first_frame = Path(temp_dir) / "first.png"
+            _run_cmd([
+                self.ffmpeg, "-y", "-sseof", "-0.04", "-i", first_video,
+                "-frames:v", "1", str(last_frame),
+            ], timeout=self.default_timeout, capture=True, check=True)
+            _run_cmd([
+                self.ffmpeg, "-y", "-i", second_video,
+                "-frames:v", "1", str(first_frame),
+            ], timeout=self.default_timeout, capture=True, check=True)
+
+            image_a = Image.open(last_frame).convert("L")
+            image_b = Image.open(first_frame).convert("L").resize(image_a.size)
+            a = np.asarray(image_a, dtype=np.float64)
+            b = np.asarray(image_b, dtype=np.float64)
+            mean_a, mean_b = a.mean(), b.mean()
+            var_a, var_b = a.var(), b.var()
+            cov = ((a - mean_a) * (b - mean_b)).mean()
+            c1, c2 = (0.01 * 255) ** 2, (0.03 * 255) ** 2
+            denom = (mean_a**2 + mean_b**2 + c1) * (var_a + var_b + c2)
+            if denom == 0:
+                return 1.0 if np.array_equal(a, b) else 0.0
+            return float(((2 * mean_a * mean_b + c1) * (2 * cov + c2)) / denom)
+
+    def detect_frozen_frames(
+        self,
+        video_path: Path | str,
+        min_duration: float = 0.5,
+        noise: str = "-60dB",
+    ) -> list[dict[str, float]]:
+        """Return freeze intervals detected by FFmpeg's freezedetect filter."""
+        result = _run_cmd([
+            self.ffmpeg, "-hide_banner", "-i", video_path,
+            "-vf", f"freezedetect=n={noise}:d={float(min_duration):.3f}",
+            "-an", "-f", "null", "-",
+        ], timeout=self.default_timeout, capture=True, check=False)
+        output = result.stderr or ""
+        starts = [float(v) for v in re.findall(r"freeze_start: ([0-9.]+)", output)]
+        ends = [float(v) for v in re.findall(r"freeze_end: ([0-9.]+)", output)]
+        durations = [float(v) for v in re.findall(r"freeze_duration: ([0-9.]+)", output)]
+        spans: list[dict[str, float]] = []
+        for index, start in enumerate(starts):
+            duration = durations[index] if index < len(durations) else 0.0
+            end = ends[index] if index < len(ends) else start + duration
+            if duration >= min_duration:
+                spans.append({"start": start, "end": end, "duration": duration})
+        return spans

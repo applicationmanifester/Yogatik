@@ -87,6 +87,7 @@ describe('reachability', () => {
       path.join('components', 'MediaStudio.jsx'),      // standalone media studio
       path.join('components', 'MessageList.jsx'),      // standalone message list
       path.join('components', 'OAuthMarketplaceModal.jsx'), // standalone OAuth modal
+      path.join('components', 'PluginMarketplace.jsx'), // legacy catalog; PluginsManager is the connected UI
       path.join('components', 'PermissionBrokerCard.jsx'), // standalone permission card
       path.join('components', 'ExportImportPanel.jsx'), // standalone export/import panel
       path.join('components', 'ChatComposer.jsx'),      // standalone chat composer
@@ -173,6 +174,8 @@ describe('reachability', () => {
       // Delete the file, its test, and this line together.
       'src/components/TerminalPanel.jsx',   // → terminal/ + TerminalDrawer
       'src/components/ToolStatusPanel.jsx', // floating tool panel above composer was retired
+      'src/components/PluginMarketplace.jsx', // legacy catalog; PluginsManager is the connected UI
+      'src/components/VirtualizedMessageList.jsx', // unused alternative; App still renders its existing list
 
       // Deliberately not rendered: the AdSense interstitial is switched off.
       'src/components/AdModal.jsx',

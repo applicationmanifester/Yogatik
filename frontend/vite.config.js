@@ -210,8 +210,12 @@ export default defineConfig({
           if (id.includes('node_modules')) {
             // Charts and diagrams load on demand from visualization cards;
             // keep their renderer code out of the eager shared vendor bundle.
+            // NOTE: mermaid is imported dynamically via import('mermaid') in
+            // DiagramRenderer.jsx, so it must NOT be assigned to a sync vendor
+            // chunk here — otherwise Vite bundles it eagerly on first paint.
+            // Leaving it undefined lets Vite create a proper async chunk that
+            // only loads when a diagram is actually rendered.
             if (id.includes('/node_modules/recharts/')) return 'vendor-charts'
-            if (id.includes('/node_modules/mermaid/') || id.includes('/node_modules/@mermaid-js/')) return 'vendor-diagrams'
             if (id.includes('/node_modules/idb/')) return 'vendor-indexeddb'
             if (id.includes('firebase')) return 'vendor-firebase'
             if (id.includes('pdfjs') || id.includes('jspdf')) return 'vendor-pdf'

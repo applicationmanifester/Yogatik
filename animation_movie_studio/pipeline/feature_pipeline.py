@@ -39,7 +39,7 @@ from .distributed_render import (
     RenderJob as DistRenderJob,
     JobStatus,
 )
-from .comfy_client import ComfyClient
+
 
 
 class FeatureMoviePipeline:
@@ -58,7 +58,6 @@ class FeatureMoviePipeline:
             d.mkdir(parents=True, exist_ok=True)
 
         self.ffmpeg = FFmpegTools(ffmpeg_bin=config.ffmpeg_bin, ffprobe_bin=config.ffprobe_bin)
-        self.comfy = ComfyClient(base_url=config.comfy_url)
         self.shot_gen = ShotGenerator(config=config, ffmpeg_tools=self.ffmpeg)
         self.audio = AudioPipeline(config=config)
         self.lip_sync = LipSyncPipeline(config=config, ffmpeg_tools=self.ffmpeg)
@@ -364,7 +363,7 @@ class FeatureMoviePipeline:
         master_audio = output_dir / "master_audio.wav"
         valid_mixes = [p for p in scene_audio_mixes if p and Path(p).exists()]
         if valid_mixes:
-            self.audio._concat_wavs(valid_mixes, master_audio, crossfade=False)
+            self.audio._concat_wavs(valid_mixes, master_audio)
 
         print(f"[FeaturePipeline] Timeline saved: {timeline_path}")
         print(f"[FeaturePipeline] Master video: {master_video}")

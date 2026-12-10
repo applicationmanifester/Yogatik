@@ -16,21 +16,24 @@ import { FileText, ListCollapse, ListPlus, ShieldCheck, ShieldAlert } from 'luci
 export const CitationsStrip = React.memo(function CitationsStrip({ strip }) {
   const [open, setOpen] = useState(false)
 
-  /** Group items by extracted domain so repeated sources collapse into one block. */
+  const items = useMemo(
+    () => (Array.isArray(strip?.items) ? [...strip.items].sort((a, b) => a.n - b.n) : []),
+    [strip],
+  )
   const grouped = useMemo(() => {
-    if (!strip || !Array.isArray(strip.items) || !strip.items.length) return []
     const byDomain = new Map()
-    for (const item of strip.items) {
+    for (const item of items) {
       const domain = extractDomain(item.docName || '')
       if (!byDomain.has(domain)) byDomain.set(domain, [])
       byDomain.get(domain).push(item)
     }
     return Array.from(byDomain.entries())
-  }, [strip])
+  }, [items])
+  const sourceCount = new Set(items.map(item => extractDomain(item.docName || ''))).size
 
-  if (!grouped.length) return null
+  if (!items.length) return null
 
-  const count = strip.count ?? strip.items.length
+  const count = strip.count ?? items.length
   const toggle = () => setOpen(v => !v)
 
   /** Extract a domain label from a docName that may be a URL, path or plain name. */
@@ -60,8 +63,7 @@ export const CitationsStrip = React.memo(function CitationsStrip({ strip }) {
         className="sources-title"
         style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted, #71717a)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}
       >
-        <FileText size={12} /> Cited passages ({count})
-        Cited passages ({count}) · {grouped.length} source{grouped.length !== 1 ? 's' : ''}
+        <FileText size={12} /> Cited passages ({count}) · {sourceCount} source{sourceCount !== 1 ? 's' : ''}
         <button
           type="button"
           className="icon-btn citation-expand-btn"
@@ -74,27 +76,21 @@ export const CitationsStrip = React.memo(function CitationsStrip({ strip }) {
         </button>
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        {grouped.map(([domain, items]) => {
+        {items.map((item) => {
+          const domain = extractDomain(item.docName || '')
           const rel = reliability(domain)
           return (
-            <div key={domain} style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px', color: rel.color }}>
-                {rel.icon} {domain}
-              </span>
-              {items.map((item) => (
-                <button
-                  key={item.n}
-                  type="button"
-                  className="source-item source-chip citation-chip"
-                  data-testid="citation-chip"
-                  title={item.preview || ''}
-                  onClick={toggle}
-                  style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 4, background: 'var(--bg-secondary)', border: `1px solid ${rel.color}33`, display: 'inline-flex', alignItems: 'center', gap: 4, color: rel.color, cursor: 'pointer' }}
-                >
-                  <span style={{ fontWeight: 700 }}>[+{item.n}]</span> [{rel.tier[0]}]
-                </button>
-              ))}
-            </div>
+            <button
+              key={item.n}
+              type="button"
+              className="source-item source-chip citation-chip"
+              data-testid="citation-chip"
+              title={item.preview || ''}
+              onClick={toggle}
+              style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 4, background: 'var(--bg-secondary)', border: `1px solid ${rel.color}33`, display: 'inline-flex', alignItems: 'center', gap: 4, color: rel.color, cursor: 'pointer' }}
+            >
+              <span style={{ fontWeight: 700 }}>[{item.n}] {item.docName}</span>
+            </button>
           )
         })}
       </div>

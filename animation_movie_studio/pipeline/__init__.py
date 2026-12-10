@@ -44,6 +44,17 @@ from .distributed_render import (
     DistributedRenderQueue,
 )
 from .pipeline import MoviePipeline, build_default_storyboard
+from .wan_engine import (
+    WanEngine,
+    WanEngineConfig,
+    WanEngineResult,
+)
+from .video_model_manager import (
+    VideoModelManager,
+    VideoModelManagerConfig,
+    VideoGenerateResult,
+    VideoMode,
+)
 
 __all__ = [
     "MovieConfig",
@@ -93,4 +104,11 @@ __all__ = [
     "DistributedRenderQueue",
     "MoviePipeline",
     "build_default_storyboard",
+    "WanEngine",
+    "WanEngineConfig",
+    "WanEngineResult",
+    "VideoModelManager",
+    "VideoModelManagerConfig",
+    "VideoGenerateResult",
+    "VideoMode",
 ]

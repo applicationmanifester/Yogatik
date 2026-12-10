@@ -201,5 +201,6 @@ export function buildSourcesStrip(answerText, passages) {
     })
   }
   if (!items.length) return null
+  items.sort((a, b) => a.n - b.n)
   return { count: items.length, items }
 }

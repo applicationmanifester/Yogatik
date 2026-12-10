@@ -39,7 +39,7 @@ from .distributed_render import (
     RenderJob as DistRenderJob,
     JobStatus,
 )
-from .comfy_client import ComfyClient
+
 
 
 class FeatureMoviePipeline:
@@ -57,7 +57,6 @@ class FeatureMoviePipeline:
                   self.audio_dir, self.renders_dir, self.output_dir]:
             d.mkdir(parents=True, exist_ok=True)
 
-        self.comfy = ComfyClient(base_url=config.comfy_url)
         self.shot_gen = ShotGenerator(config=config)
         self.audio = AudioPipeline(config=config)
         self.lip_sync = LipSyncPipeline()
