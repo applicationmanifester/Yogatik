@@ -1,3 +1,9 @@
+## [56.0.0] — 2026-12-10: Cross-Platform Release & Platform Sync
+
+- Synchronize web, desktop, standalone browser, Android, and iOS metadata at `56.0.0`.
+- Update version references across all platform entry points (web, desktop, browser, mobile, platforms page).
+- Align release tag, service worker cache, and platform manifest to v56.0.0.
+
 ## [55.0.0] — 2026-12-10: Workspace Tools & Video Pipeline Updates
 
 - Improve workspace search and local filesystem read, write, and edit workflows.

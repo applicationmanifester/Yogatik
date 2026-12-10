@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '55.0.0'
+export const APP_VERSION = '56.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 55.0.0 — Workspace Tools & Video Pipeline Updates'
+export const APP_CODENAME = 'Yogatik 56.0.0 — Cross-Platform Release & Platform Sync'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,32 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "56.0.0",
+    "title": "Yogatik 56.0.0: Cross-Platform Release & Platform Sync",
+    "date": "December 10, 2026",
+    "codename": "Cross-Platform Release & Platform Sync",
+    "isLatest": true,
+    "highlights": [
+      ["Cross-Platform Release", "Align the web app, desktop app, standalone browser, Android, and iOS at version 56.0.0."],
+      ["Platform Sync", "Update version references across all platform entry points (web, desktop, browser, mobile, platforms page)."],
+      ["Release Alignment", "Align release tag, service worker cache, and platform manifest to v56.0.0."]
+    ],
+    "sections": [
+      {
+        "category": "Platform Release",
+        "items": [
+          { "title": "Version Synchronization", "description": "Synchronize web, desktop, standalone browser, Android, and iOS metadata at 56.0.0." },
+          { "title": "Platform Manifest", "description": "Update version references across all platform entry points." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "55.0.0",
     "title": "Yogatik 55.0.0: Workspace Tools & Video Pipeline Updates",
     "date": "December 10, 2026",
     "codename": "Workspace Tools & Video Pipeline Updates",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Workspace Search and File Tools", "Improve local search and filesystem read, write, and edit workflows."],
       ["Local Video Routing", "Improve built-in video-model discovery and reuse engine status across scene generation."],

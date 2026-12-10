@@ -1,7 +1,7 @@
 {
   "name": "yogatik",
   "private": true,
-  "version": "55.0.0",
+  "version": "56.0.0",
   "description": "Yogatik — AI Desktop & Web Application",
   "homepage": "https://yogatik.web.app",
   "desktopName": "yogatik",
@@ -92,7 +92,9 @@
     "react-markdown": "^9.0.1",
     "react-syntax-highlighter": "^16.1.1",
     "recharts": "^3.11.3",
+    "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
     "unzipper": "^0.12.5",
     "webtorrent": "^3.0.21",
     "xlsx": "^0.18.5",
