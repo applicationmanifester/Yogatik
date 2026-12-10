@@ -74,7 +74,11 @@ import { registerServiceWorker } from './pwa'
 import { enqueueOutbox, flushOutbox } from './offlineQueue'
 import { requestPersistence, storageReport, formatBytes } from './storage'
 import { DEFAULT_LOCAL_MODEL, webGpuDetails, loadLocalModel, LOCAL_MODELS, clearLocalModelCache, isLocalReady, isLocalModelCached } from './localLLM'
-import { VideoSetup } from './video/videoSetup'
+// Keep desktop-only diffusion setup and its local runtime dependencies out of
+// the browser's initial module graph. The wizard is loaded only on desktop.
+const VideoSetup = React.lazy(() => import('./video/videoSetup').then(module => ({ default: module.VideoSetup })))
+const canInstallLocalVideoStack = () =>
+  typeof window !== 'undefined' && isDesktop() && !!window.__YOGATIK_DIFFUSION__
 import { isDirectTimeQuery } from './timeQuery'
 import { isInstalledApp, shareYogatik, nativeShareAvailable } from './share'
 import { groupConversations } from './convGroups'
@@ -273,7 +277,9 @@ export default function App() {
   }])
   const [activeArtifact, setActiveArtifact] = useState(null)
   const [showMovieStudio, setShowMovieStudio] = useState(false)
-  const [videoSetupComplete, setVideoSetupComplete] = useState(() => localStorage.getItem('yogatik.videoSetupComplete') === 'true')
+  const [videoSetupComplete, setVideoSetupComplete] = useState(() =>
+    !canInstallLocalVideoStack() || localStorage.getItem('yogatik.videoSetupComplete') === 'true'
+  )
   const resetVideoSetup = useCallback(() => {
     localStorage.removeItem('yogatik.videoSetupComplete')
     localStorage.removeItem('yogatik.videoSetupSteps')
@@ -336,7 +342,7 @@ export default function App() {
 
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth > 768)
   const [sidebarSlim, setSidebarSlim] = useState(false)
-  const [sidebarWidth, setSidebarWidth] = useState(180)
+  const [sidebarWidth, setSidebarWidth] = useState(256)
   const [provider, setProviderState] = useState('local')
   const [model, setModel] = useState('')
   const [webSearch, setWebSearchState] = useState(true)
@@ -597,11 +603,11 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   }, [input])
 
   // Sidebar resize — drag the handle to widen/narrow the sidebar and give
-  // the chat area more (or less) space. Minimum 140px so the slim rail
+  // the chat area more (or less) space. Minimum 224px keeps navigation labels readable.
   // toggle and key icons stay usable.
   const isResizingRef = useRef(false)
   const startXRef = useRef(0)
-  const startWidthRef = useRef(180)
+  const startWidthRef = useRef(256)
 
   const onResizeMouseDown = (e) => {
     e.preventDefault()
@@ -624,7 +630,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   const onResizeMouseMove = (e) => {
     if (!isResizingRef.current) return
     const dx = e.clientX - startXRef.current
-    let newWidth = Math.max(140, Math.min(400, startWidthRef.current + dx))
+    let newWidth = Math.max(224, Math.min(400, startWidthRef.current + dx))
     setSidebarWidth(newWidth)
     setSidebarSlim(false) // dragging exits slim mode
   }
@@ -639,7 +645,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     if (!isResizingRef.current) return
     e.preventDefault()
     const dx = e.touches[0].clientX - startXRef.current
-    let newWidth = Math.max(140, Math.min(400, startWidthRef.current + dx))
+    let newWidth = Math.max(224, Math.min(400, startWidthRef.current + dx))
     setSidebarWidth(newWidth)
     setSidebarSlim(false)
   }
@@ -6023,10 +6029,13 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   // ── First-run video stack setup ──
   // If the local video stack (runtime + AnimateDiff + Kokoro) hasn't been
   // installed yet, show the setup wizard instead of the main shell. On web
-  // builds this is skipped entirely (VideoSetup returns null for non-desktop).
-  if (!videoSetupComplete) {
+  // Web never enters or downloads the desktop video-stack setup. This avoids
+  // both the first-run blank screen and its local diffusion/TTS module graph.
+  if (canInstallLocalVideoStack() && !videoSetupComplete) {
     return (
-      <VideoSetup onComplete={() => setVideoSetupComplete(true)} onReset={resetVideoSetup} />
+      <React.Suspense fallback={null}>
+        <VideoSetup onComplete={() => setVideoSetupComplete(true)} onReset={resetVideoSetup} />
+      </React.Suspense>
     )
   }
 
@@ -6075,15 +6084,16 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       {sidebarOpen && <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} />}
       <aside
         className={`sidebar ${sidebarOpen ? 'open' : ''} ${sidebarOpen ? '' : 'collapsed'} ${sidebarSlim ? 'slim' : ''}`}
-        style={{ width: `${sidebarWidth}px` }}
+        style={{ width: `${sidebarSlim ? 56 : sidebarWidth}px` }}
       >
         <div className="sidebar-header">
           <button
             type="button"
-            className="sidebar-slim-toggle"
+            className="sidebar-slim-toggle sidebar-toggle"
             onClick={(e) => { e.stopPropagation(); setSidebarSlim(!sidebarSlim); }}
             title={sidebarSlim ? 'Expand sidebar' : 'Collapse to slim rail'}
             aria-label={sidebarSlim ? 'Expand sidebar' : 'Collapse to slim rail'}
+            aria-pressed={sidebarSlim}
           >
             {sidebarSlim ? '»' : '«'}
           </button>
@@ -6109,6 +6119,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
         {/* Identity lives in the FOOTER now, not above the chat list: it is not
             navigation, and it was occupying the most valuable row in the panel. */}
 
+        <div className="sidebar-section-label sidebar-project-label">Chats</div>
         <div className="project-bar">
           <select value={activeProject ?? ''} aria-label="Project"
             onChange={e => chooseProject(e.target.value ? Number(e.target.value) : null)}>
@@ -6275,6 +6286,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
 
         {/* Clean Sidebar Footer: Settings, Providers & Keys, Persona & Tools Icon Bar */}
         <div className="sidebar-footer">
+          <div className="sidebar-section-label sidebar-footer-section-label">Workspace</div>
           <div className="sidebar-action-icons-row" role="toolbar" aria-label="Quick access">
             <button
               type="button"
@@ -6378,6 +6390,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             </div>
           )}
 
+          <div className="sidebar-section-label sidebar-footer-section-label">Account</div>
           {user ? (
             <div className="user-info">
               <button type="button" className="user-info-identity" onClick={() => navigateDashboard('account')} title="Account">
@@ -6398,6 +6411,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             </button>
           )}
 
+          <div className="sidebar-section-label sidebar-footer-section-label">Get Yogatik</div>
           <div className="sidebar-footer-icons" role="group" aria-label="Download Yogatik apps">
             <a
               className="sidebar-footer-icon-btn"
@@ -6408,6 +6422,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               aria-label="Download Desktop App"
             >
               <Monitor size={15} />
+              <span className="sidebar-footer-icon-label">Desktop</span>
             </a>
             <a
               className="sidebar-footer-icon-btn"
@@ -6418,6 +6433,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               aria-label="Download Yogatik Browser"
             >
               <Compass size={15} style={{ color: '#ff7a18' }} />
+              <span className="sidebar-footer-icon-label">Browser</span>
             </a>
             <a
               className="sidebar-footer-icon-btn"
@@ -6428,6 +6444,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               aria-label="Download Mobile App"
             >
               <Smartphone size={15} style={{ color: '#3ddc84' }} />
+              <span className="sidebar-footer-icon-label">Mobile</span>
             </a>
             <a
               className="sidebar-footer-icon-btn"
@@ -6438,6 +6455,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               aria-label="All Downloads and Releases"
             >
               <Download size={15} style={{ color: '#6e6ef7' }} />
+              <span className="sidebar-footer-icon-label">Releases</span>
             </a>
           </div>
 
