@@ -56,9 +56,20 @@
 }
 
 .conv-group-label {
-  padding: 12px 10px 7px;
-  font-size: 10px;
-  letter-spacing: 0.08em;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 9px 5px;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.conv-group-label > svg {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
 }
 
 .conversation-item {

@@ -81,7 +81,7 @@ const canInstallLocalVideoStack = () =>
   typeof window !== 'undefined' && isDesktop() && !!window.__YOGATIK_DIFFUSION__
 import { isDirectTimeQuery } from './timeQuery'
 import { isInstalledApp, shareYogatik, nativeShareAvailable } from './share'
-import { groupConversations } from './convGroups'
+import { groupConversationsByProject } from './convGroups'
 import { shouldNotifyTurn, notificationBody, notificationTitle, cleanReply } from './desktopNotify'
 // ── [proactive-scheduler] ── runtime for user-approved scheduled workflows.
 // Creation is UI-only (ScheduledPanel); this module wires the drain ticker +
@@ -5636,9 +5636,11 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       })
   }, [conversations, deferredConvQuery, activeFolder, activeTag])
 
-  // Bucketed for the sidebar. Grouping is pure and lives in convGroups.js so the
-  // date boundaries are testable rather than a clock-dependent render detail.
-  const convGroups = useMemo(() => groupConversations(visibleConvs), [visibleConvs])
+  // Group chat history by project/folder so related work stays together.
+  const convGroups = useMemo(
+    () => groupConversationsByProject(visibleConvs, projects),
+    [visibleConvs, projects],
+  )
 
   // Hero tool badges. The curated names are the ones that read as capabilities
   // at a glance; anything not actually registered in TOOL_ICONS is filtered out
@@ -6119,7 +6121,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
         {/* Identity lives in the FOOTER now, not above the chat list: it is not
             navigation, and it was occupying the most valuable row in the panel. */}
 
-        <div className="sidebar-section-label sidebar-project-label">Chats</div>
+        <div className="sidebar-section-label sidebar-project-label">Projects</div>
         <div className="project-bar">
           <select value={activeProject ?? ''} aria-label="Project"
             onChange={e => chooseProject(e.target.value ? Number(e.target.value) : null)}>
@@ -6185,8 +6187,11 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
           )}
 
           {convGroups.map(group => (
-          <div key={group.label} className="conv-group">
-            <div className="conv-group-label">{group.label}</div>
+          <div key={group.key} className={`conv-group ${group.isUnfiled ? 'is-unfiled' : ''}`}>
+            <div className="conv-group-label">
+              <Folder size={13} aria-hidden="true" />
+              <span>{group.label}</span>
+            </div>
             {group.items.map(({ c, i }) => (
             <div key={c.id || c.clientId || `conv-${i}`} className={`conversation-item ${i === activeIdx ? 'active' : ''}`}
               role="group"

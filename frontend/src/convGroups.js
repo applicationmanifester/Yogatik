@@ -46,6 +46,35 @@ export function groupConversations(entries, now = Date.now()) {
 }
 
 /**
+ * Group sidebar conversations under their project/folder names. Projects are
+ * the primary folders; a legacy conversation folder is used when no project
+ * is assigned, and otherwise the chat stays reachable under Unfiled.
+ */
+export function groupConversationsByProject(entries, projects = []) {
+  const projectNames = new Map((projects || []).map(project => [String(project.id), project.name]))
+  const groups = new Map()
+
+  for (const entry of entries || []) {
+    const conversation = entry?.c || {}
+    const projectName = conversation.projectId != null
+      ? projectNames.get(String(conversation.projectId))
+      : null
+    const folderName = String(conversation.folder || '').trim()
+    const label = projectName || folderName || 'Unfiled'
+    const key = projectName
+      ? `project:${conversation.projectId}`
+      : folderName
+        ? `folder:${folderName.toLocaleLowerCase()}`
+        : 'unfiled'
+
+    if (!groups.has(key)) groups.set(key, { key, label, isUnfiled: key === 'unfiled', items: [] })
+    groups.get(key).items.push(entry)
+  }
+
+  return Array.from(groups.values())
+}
+
+/**
  * Keep only the entries belonging to one project (null = no project).
  * Pure companion to db.getConversations(projectId) for already-loaded lists
  * such as the grouped sidebar entries.
