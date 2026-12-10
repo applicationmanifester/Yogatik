@@ -42,21 +42,31 @@ const PROVIDER_ORIGINS = [
 ]
 PROVIDER_ORIGINS.forEach(preconnectProvider)
 
-// Pre-warm neural voice (Kokoro-82M) if cached — first clause won't be robotic.
-prewarmNeuralVoice().catch(() => {})
+// Keep optional model and tool bundles out of browser memory until the user
+// opens the feature. Native desktop builds can warm them on capable machines.
+const nativeDesktopRuntime = Boolean(
+  window.__TAURI__ || window.__TAURI_INTERNALS__ || window.__YOGATIK_ELECTRON__ || window.__YOGATIK_DESKTOP__
+)
+const memoryHintGb = Number(navigator.deviceMemory || 0)
+const avoidBackgroundWarmup = Boolean(navigator.connection?.saveData) || (memoryHintGb > 0 && memoryHintGb <= 4)
+if (nativeDesktopRuntime && !avoidBackgroundWarmup) {
+  // Pre-warm Kokoro only in a capable native desktop app. Web starts it when
+  // the user opens live voice or video narration instead of holding ~90 MB.
+  prewarmNeuralVoice().catch(() => {})
+}
 
-// The tool registry (~195 tools) now loads as its own async chunk instead of
-// blocking the initial bundle (see agent.js: toolRegistry()/warmToolRegistry).
-// Kick it off once the page has painted, idle, so it's already resolved by
-// the time a real chat turn needs it instead of adding latency to that turn.
+// The tool registry (~195 tools) stays out of the browser's startup memory;
+// native desktop builds can fetch it during idle time to reduce first-use latency.
 const warmTools = () => import('./agent').then(m => m.warmToolRegistry?.()).catch(() => {})
 const warmApex = () => import('./apexAgent').then(m => m.registerApexAgent?.()).catch(() => {})
-if ('requestIdleCallback' in window) {
-  requestIdleCallback(warmTools, { timeout: 4000 })
-  requestIdleCallback(warmApex, { timeout: 5000 })
-} else {
-  setTimeout(warmTools, 2000)
-  setTimeout(warmApex, 2500)
+if (nativeDesktopRuntime && !avoidBackgroundWarmup) {
+  if ('requestIdleCallback' in window) {
+    requestIdleCallback(warmTools, { timeout: 4000 })
+    requestIdleCallback(warmApex, { timeout: 5000 })
+  } else {
+    setTimeout(warmTools, 2000)
+    setTimeout(warmApex, 2500)
+  }
 }
 
 // Filter out third-party browser extension message channel warnings
