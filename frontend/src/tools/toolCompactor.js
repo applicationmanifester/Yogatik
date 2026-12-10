@@ -228,6 +228,11 @@ export function stripHeavyFields(obj, depth = 0) {
  */
 export function compactToolResult(result, maxChars = 12000) {
   if (result === undefined || result === null) return ''
+  // fs_search is explicitly uncapped: its complete match set must reach the
+  // model instead of being shortened by the generic context-efficiency rules.
+  if (result?.tool === 'fs_search' || result?.tool === 'fs_find_files') {
+    try { return JSON.stringify(result) } catch { return String(result) }
+  }
   if (typeof result === 'string') {
     const filtered = autoCompactText(result)
     if (filtered.length <= maxChars) return filtered

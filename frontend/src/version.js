@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '53.0.0'
+export const APP_VERSION = '55.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 53.0.0 — Hybrid Video Generation & Cross-Platform Release'
+export const APP_CODENAME = 'Yogatik 55.0.0 — Workspace Tools & Video Pipeline Updates'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,38 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "55.0.0",
+    "title": "Yogatik 55.0.0: Workspace Tools & Video Pipeline Updates",
+    "date": "December 10, 2026",
+    "codename": "Workspace Tools & Video Pipeline Updates",
+    "isLatest": true,
+    "highlights": [
+      ["Workspace Search and File Tools", "Improve local search and filesystem read, write, and edit workflows."],
+      ["Local Video Routing", "Improve built-in video-model discovery and reuse engine status across scene generation."],
+      ["Cross-Platform Release", "Align the web app, desktop app, standalone browser, Android, and iOS at version 55.0.0."]
+    ],
+    "sections": [
+      {
+        "category": "Workspace Tools",
+        "items": [
+          { "title": "Search and Filesystem", "description": "Improve workspace search and local file read, write, and edit tool behavior." }
+        ]
+      },
+      {
+        "category": "Video Generation",
+        "items": [
+          { "title": "Local Model Discovery", "description": "Recognize downloaded AnimateDiff motion adapters and reuse local-engine status across scene renders." },
+          { "title": "Clearer Frame Interpolation", "description": "Label sparse still-frame interpolation accurately and use ComfyUI's image endpoint for its still-image fallback." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "53.0.0",
     "title": "Yogatik 53.0.0: Hybrid Video Generation & Cross-Platform Release",
     "date": "December 9, 2026",
     "codename": "Hybrid Video Generation & Cross-Platform Release",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Built-in Diffusion Routing", "Generate scene art and temporal clips through Yogatik Local Diffusion, including installations without ComfyUI."],
       ["Hybrid Low-VRAM Video", "Use generated scene keyframes and camera motion for standard shots, reserving AnimateDiff for hero motion on smaller GPUs."],

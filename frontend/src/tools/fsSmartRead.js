@@ -121,7 +121,7 @@ export const fsOutlineTool = {
   async execute({ path } = {}, opts = {}) {
     if (!path) return fail('path is required')
     return guard(async () => {
-      const res = await invoke('fs_read', { path, maxBytes: 2000000 }, opts?.ctx)
+      const res = await invoke('fs_read', { path }, opts?.ctx)
       const content = typeof res === 'string' ? res : (res?.content || '')
       const ext = path.split('.').pop() || ''
       const symbols = extractFileSymbols(content, ext)
@@ -148,11 +148,11 @@ export const fsOutlineTool = {
 }
 
 /**
- * fs_smart_read tool — Reads files by symbol name or line ranges with up to 1,500 lines per call.
+ * fs_smart_read tool — Reads files by symbol name or line ranges without an app-imposed byte or line ceiling.
  */
 export const fsSmartReadTool = {
   schema: {
-    description: 'Smart code reader. Reads a file by symbol name (e.g. symbol: "handleClick") or high-capacity line ranges (up to 1500 lines per read) with line numbering. Desktop app only.',
+    description: 'Smart code reader. Reads a file by symbol name or line range with line numbering. Omit max_lines to return the complete selected section or file. Desktop app only.',
     parameters: {
       type: 'object',
       properties: {
@@ -160,7 +160,7 @@ export const fsSmartReadTool = {
         symbol: { type: 'string', description: 'Optional function or class name to read directly.' },
         start_line: { type: 'number', description: 'Optional 1-indexed start line number.' },
         end_line: { type: 'number', description: 'Optional 1-indexed end line number.' },
-        max_lines: { type: 'number', description: 'Max lines to return (default 1000, max 1500).' },
+        max_lines: { type: 'number', description: 'Optional line-count cap. Omit to return the complete selected section or file.' },
       },
       required: ['path'],
     },
@@ -170,11 +170,11 @@ export const fsSmartReadTool = {
     const symbol = args.symbol || args.function || args.class || args.component || args.name
     const rawStart = args.start_line ?? args.offset ?? args.line_start ?? args.startLine ?? args.offset_lines ?? args.from_line
     const rawEnd = args.end_line ?? args.endLine ?? args.line_end ?? args.to_line
-    const rawLimit = args.max_lines ?? args.limit ?? args.length ?? args.lines ?? args.count ?? 1000
+    const rawLimit = args.max_lines ?? args.limit ?? args.length ?? args.lines ?? args.count
 
     if (!path) return fail('path is required')
     return guard(async () => {
-      const res = await invoke('fs_read', { path, maxBytes: 5000000 }, opts?.ctx)
+      const res = await invoke('fs_read', { path }, opts?.ctx)
       const content = typeof res === 'string' ? res : (res?.content || '')
       if (!content) {
         if (res?.binary) return ok({ tool: 'fs_smart_read', path, binary: true, note: res?.note })
@@ -195,9 +195,12 @@ export const fsSmartReadTool = {
         const target = symbols.find(s => s.name.toLowerCase() === cleanSym.toLowerCase())
         if (target) {
           // Read until the NEXT definition so a whole function comes back,
-          // capped by max_lines — a blind +150 cut long functions mid-body
-          // with no note.
-          const cap = Math.min(Math.max(50, Number(rawLimit) || 1000), 1500)
+          // By default return the whole symbol body. A caller-supplied max_lines
+          // remains available when a focused excerpt is preferable.
+          const requestedLimit = Number(rawLimit)
+          const cap = Number.isFinite(requestedLimit) && requestedLimit > 0
+            ? requestedLimit
+            : Number.MAX_SAFE_INTEGER
           const nextSym = symbols.filter(s => s.line > target.line).sort((a, b) => a.line - b.line)[0]
           const naturalEnd = nextSym ? nextSym.line - 1 : target.line + cap
           const sLine = Math.max(1, target.line - 1)
@@ -229,9 +232,12 @@ export const fsSmartReadTool = {
         }
       }
 
-      // 2. Range or full read (up to 1500 lines)
+      // 2. Range or full read, with no implicit line-count cap.
       const s = Number(rawStart) > 0 ? Number(rawStart) : 1
-      const cap = Math.min(Math.max(50, Number(rawLimit) || 1000), 1500)
+      const requestedLimit = Number(rawLimit)
+      const cap = Number.isFinite(requestedLimit) && requestedLimit > 0
+        ? requestedLimit
+        : Number.MAX_SAFE_INTEGER
       // A start past what is readable must fail LOUDLY — silently returning
       // empty content made the model believe the file ended.
       if (s > readableEnd) {

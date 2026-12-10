@@ -13,6 +13,7 @@
  */
 
 import { comfyStatus, generateComfyImage, generateComfyAnimeImage, generateComfyVideo, generateComfyTextVideo, isDesktopWithComfy } from '../comfy'
+import { generateSLKIVideo } from '../comfySLKI'
 import {
   isDesktopWithLocalDiffusion,
   localDiffusionStatus,
@@ -536,11 +537,13 @@ export const localTextVideoGenTool = {
       required: ['prompt'],
     },
   },
-  async execute({ prompt, diffusion_model, clip_l, text_encoder, wan_text_encoder, vae, negative_prompt, reference_image_url, width, height, frames, fps, steps, memory_mode = 'auto', provider = 'auto', weight_dtype, seed, retain = true } = {}) {
+  async execute({ prompt, diffusion_model, clip_l, text_encoder, wan_text_encoder, vae, negative_prompt, reference_image_url, width, height, frames, fps, steps, memory_mode = 'auto', provider = 'auto', weight_dtype, seed, retain = true } = {}, runtime = {}) {
     if (typeof prompt !== 'string' || !prompt.trim()) return { success: false, error: 'prompt is required' }
 
     const canProbeBuiltin = provider !== 'comfy' && isDesktopWithLocalDiffusion()
-    const builtinStatus = canProbeBuiltin ? await getBuiltinStatus(provider) : null
+    const builtinStatus = canProbeBuiltin
+      ? (runtime?.builtinStatus?.running ? runtime.builtinStatus : await getBuiltinStatus(provider))
+      : null
     const builtinReady = !!(builtinStatus && (builtinStatus.runtimeReady || builtinStatus.running))
     const hasComfy = provider !== 'builtin' && isDesktopWithComfy()
     const builtinDetails = builtinStatus?.videoModelDetails || []
@@ -652,7 +655,7 @@ export const localTextVideoGenTool = {
       return DESKTOP_ONLY
     }
 
-    const status = await comfyStatus()
+    const status = runtime?.comfyStatus || await comfyStatus()
     if (!status.running) return { success: false, error: 'ComfyUI is not running. Start it from the Render tab before generating.' }
     const models = status.videoModels
     if ((!models?.hasHunyuanLatent && !models?.hasHunyuan15Latent) || !models?.hasVideoSave || !models?.hasCreateVideo) {
@@ -933,5 +936,253 @@ export const comfyWorkflowTool = {
     } catch (e) {
       return { success: false, error: `ComfyUI workflow error: ${e?.message || e}` }
     }
+  },
+}
+
+/**
+ * Batch text-to-video generation via ComfyUI with concurrency control.
+ * Generates multiple clips in parallel using a semaphore to respect ComfyUI's queue.
+ */
+export const localTextVideoBatchTool = {
+  schema: {
+    description:
+      'Generate multiple text-to-video clips in parallel via ComfyUI. ' +
+      'Use for storyboards, shot lists, or any multi-clip generation. ' +
+      'All clips share base options (model, resolution, fps) but can override per-item. ' +
+      'Returns array of results with media_ids ready for video_render.',
+    parameters: {
+      type: 'object',
+      properties: {
+        prompts: {
+          type: 'array',
+          description: 'Array of shot prompts (one per clip).',
+          items: { type: 'string', minLength: 1 },
+          minItems: 1,
+          maxItems: 50,
+        },
+        concurrency: {
+          type: 'number',
+          description: 'Max parallel ComfyUI requests (default 2, max 4).',
+          minimum: 1,
+          maximum: 4,
+          default: 2,
+        },
+        shared_options: {
+          type: 'object',
+          description: 'Base settings applied to all clips.',
+          properties: {
+            diffusion_model: { type: 'string' },
+            wan_text_encoder: { type: 'string' },
+            vae: { type: 'string' },
+            negative_prompt: { type: 'string' },
+            width: { type: 'number', default: 848 },
+            height: { type: 'number', default: 480 },
+            frames: { type: 'number', default: 81 },
+            fps: { type: 'number', default: 16 },
+            steps: { type: 'number', default: 20 },
+            memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], default: 'auto' },
+            weight_dtype: { type: 'string', enum: ['default', 'fp8_e4m3fn', 'fp8_e4m3fn_fast', 'fp8_e5m2'] },
+            seed: { type: 'number' },
+          },
+        },
+        per_item_overrides: {
+          type: 'array',
+          description: 'Optional per-prompt overrides (matched by index).',
+          items: {
+            type: 'object',
+            properties: {
+              diffusion_model: { type: 'string' },
+              negative_prompt: { type: 'string' },
+              width: { type: 'number' },
+              height: { type: 'number' },
+              frames: { type: 'number' },
+              fps: { type: 'number' },
+              steps: { type: 'number' },
+              seed: { type: 'number' },
+              reference_image_url: { type: 'string' },
+            },
+          },
+        },
+        retain: { type: 'boolean', default: true },
+      },
+      required: ['prompts'],
+    },
+  },
+  async execute({ prompts, concurrency = 2, shared_options = {}, per_item_overrides = [], retain = true } = {}) {
+    const { ComfyUIBatchClient } = await import('../comfyBatchClient')
+    const { getMedia } = await import('../db')
+    const { comfyStatus } = await import('../comfy')
+
+    const status = await comfyStatus()
+    if (!status.running) {
+      return { success: false, error: 'ComfyUI is not running. Start it from the Render tab.' }
+    }
+    const models = status.videoModels
+    if (!models?.hasVideoSave || !models?.hasCreateVideo) {
+      return { success: false, error: 'ComfyUI missing video save nodes. Update ComfyUI core.' }
+    }
+
+    const client = new ComfyUIBatchClient({ baseUrl: `http://127.0.0.1:${status.port || 8188}`, concurrency })
+
+    const items = prompts.map((prompt, i) => {
+      const override = per_item_overrides[i] || {}
+      const mergedOptions = { ...shared_options, ...override }
+      return { prompt, options: mergedOptions, meta: { index: i, originalPrompt: prompt } }
+    })
+
+    const mediaIds = []
+    const errors = []
+
+    const { results } = await client.executeBatch(items, {
+      onItemProgress: (index, update) => {},
+      onOverallProgress: (done, total) => {},
+    })
+
+    for (const result of results) {
+      if (result.success && result.outputs?.length) {
+        for (const output of result.outputs) {
+          try {
+            const mediaId = await saveMedia({
+              filename: output.filename || `yogatik_batch_${Date.now()}_${result.meta.index}`,
+              mime: output.type === 'video' ? 'video/mp4' : 'image/webp',
+              meta: {
+                kind: 'generated-animation-shot',
+                seed: result.seed,
+                prompt: result.meta.originalPrompt,
+                model: result.diffusionModel,
+              },
+            })
+            mediaIds.push(mediaId)
+          } catch (e) {
+            console.warn('Failed to persist batch result:', e)
+          }
+        }
+      } else {
+        errors.push({ index: result.meta.index, error: result.error })
+      }
+    }
+
+    return {
+      success: errors.length < results.length,
+      tool: 'local_text_to_video_batch',
+      total: results.length,
+      succeeded: results.filter(r => r.success).length,
+      failed: errors.length,
+      media_ids: mediaIds,
+      errors: errors.length ? errors : undefined,
+      note: `Generated ${results.filter(r => r.success).length}/${results.length} clips via ComfyUI (concurrency: ${concurrency}).`,
+    }
+  },
+}
+
+/**
+ * local_slkivideo — Sparse Image Keyframe Interpolation via ComfyUI.
+ *
+ * Generates a temporal video clip via Sparse Latent Keyframe Interpolation (SLKI)
+ * through ComfyUI. Runs full diffusion only at sparse keyframe intervals, then
+ * interpolates between them using FFmpeg minterpolate on CPU.
+ * Designed for low-VRAM GPUs (e.g., GTX 1650 4 GB) that cannot run per-frame diffusion.
+ */
+export const localSLKIVideoTool = {
+  schema: {
+    description:
+      'Experimental clip assembly from sparse still-image keyframes generated through ComfyUI, ' +
+      'then interpolated or blended with FFmpeg. This is not temporal video diffusion and can ' +
+      'cause subject drift, flicker, or morphing. For coherent motion, use video_render with an ' +
+      'available temporal video model. Desktop only; requires ComfyUI and FFmpeg.',
+    parameters: {
+      type: 'object',
+      properties: {
+        prompt: {
+          type: 'string',
+          description: 'Shot prompt describing character, action, setting, camera and lighting.',
+        },
+        totalFrames: {
+          type: 'number',
+          description: 'Total frames to generate (default 81, ~5 seconds at 16 fps).',
+          default: 81,
+          minimum: 8,
+          maximum: 243,
+        },
+        fps: {
+          type: 'number',
+          description: 'Output frame rate (default 16).',
+          default: 16,
+          minimum: 8,
+          maximum: 30,
+        },
+        keyframeInterval: {
+          type: 'number',
+          description: 'Frames between full diffusion keyframes (default 8). Lower = better motion, higher = faster.',
+          default: 8,
+          minimum: 2,
+          maximum: 32,
+        },
+        width: { type: 'number', description: 'Frame width (default 576 for low VRAM).', default: 576 },
+        height: { type: 'number', description: 'Frame height (default 320 for low VRAM).', default: 320 },
+        steps: { type: 'number', description: 'Diffusion steps per keyframe (default 20).', default: 20 },
+        diffusion_model: { type: 'string', description: 'ComfyUI checkpoint filename.' },
+        negative_prompt: { type: 'string', description: 'Optional negative prompt.' },
+        seed: { type: 'number', description: 'Optional reproducible seed.' },
+        wan_text_encoder: { type: 'string', description: 'Optional Wan UMT5 text encoder filename.' },
+        vae: { type: 'string', description: 'Optional VAE filename.' },
+        motionBucketId: { type: 'number', description: 'SVD motion bucket 1-255 (default 127).', default: 127 },
+        batchSize: { type: 'number', description: 'Keyframes per batched ComfyUI workflow (default: preset — 8 for balanced). Lower if OOM; 1 = sequential.', default: 8, minimum: 1, maximum: 32 },
+        sampler: { type: 'string', description: 'KSampler name for batched keyframes (default dpmpp_2m).', default: 'dpmpp_2m' },
+        scheduler: { type: 'string', description: 'Scheduler for batched keyframes (default karras).', default: 'karras' },
+        useKeyframeCache: { type: 'boolean', description: 'Reuse previously generated keyframes with identical params (fast re-renders).', default: true },
+        retain: { type: 'boolean', default: true, description: 'Save to media store.' },
+        interpolationMethod: {
+          type: 'string',
+          enum: ['auto', 'minterpolate', 'rife', 'crossfade'],
+          description: 'Interpolation method: minterpolate (FFmpeg), rife (RIFE-ncnn-vulkan), crossfade (simple blend).',
+          default: 'minterpolate',
+        },
+      },
+      required: ['prompt'],
+    },
+  },
+  async execute({
+    prompt,
+    totalFrames = 81,
+    fps = 16,
+    keyframeInterval = 8,
+    width = 576,
+    height = 320,
+    steps = 20,
+    diffusion_model,
+    negative_prompt,
+    seed,
+    wan_text_encoder,
+    vae,
+    motionBucketId = 127,
+    retain = true,
+    interpolationMethod = 'auto',
+    batchSize,
+    sampler = 'dpmpp_2m',
+    scheduler = 'karras',
+    useKeyframeCache = true,
+  } = {}) {
+    return generateSLKIVideo({
+      prompt,
+      totalFrames,
+      fps,
+      keyframeInterval,
+      width,
+      height,
+      steps,
+      diffusion_model,
+      negative_prompt,
+      seed,
+      wan_text_encoder,
+      vae,
+      motionBucketId,
+      retain,
+      interpolationMethod,
+      batchSize,
+      sampler,
+      scheduler,
+      useKeyframeCache,
+    })
   },
 }

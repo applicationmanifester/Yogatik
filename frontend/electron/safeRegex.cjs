@@ -30,19 +30,12 @@
 const NESTED_QUANTIFIER = /\([^)]*[+*}][^)]*\)\s*[+*]|\([^)]*\)\s*\{\d+,\}\s*[+*]/
 const OVERLAPPING_ALTERNATION = /\((?:[^)|]*\|)+[^)]*\)\s*[+*]/
 
-/** Longest pattern we will even consider compiling. */
-const MAX_PATTERN_LENGTH = 500
-
 /**
  * @returns {{safe: boolean, reason?: string}}
  */
 function assessPattern(source) {
   const pattern = String(source ?? '')
   if (!pattern) return { safe: false, reason: 'The pattern is empty.' }
-  if (pattern.length > MAX_PATTERN_LENGTH) {
-    return { safe: false, reason: `The pattern is longer than ${MAX_PATTERN_LENGTH} characters.` }
-  }
-
   // It must at least be a valid regex before its shape is worth judging.
   try { new RegExp(pattern) } catch (e) {
     return { safe: false, reason: `Not a valid regular expression: ${e.message}` }
@@ -116,4 +109,4 @@ function globToRegExp(glob, { caseInsensitive = true } = {}) {
   return new RegExp(`^${out}$`, caseInsensitive ? 'i' : '')
 }
 
-module.exports = { assessPattern, safeRegExp, globToRegExp, MAX_PATTERN_LENGTH }
+module.exports = { assessPattern, safeRegExp, globToRegExp }

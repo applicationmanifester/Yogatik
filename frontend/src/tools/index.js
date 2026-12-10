@@ -57,7 +57,7 @@ import { webAutomationTool } from './webAutomation'
 import { seeTool } from './see'
 import { videoRenderTool } from './videoRender'
 import { studioMediaGenTool } from './mediaStudio'
-import { localImageGenTool, localVideoGenTool, localTextVideoGenTool, comfyWorkflowTool, comfyStatusTool, localRuntimeSetupTool } from './localGen'
+import { localImageGenTool, localVideoGenTool, localTextVideoGenTool, localTextVideoBatchTool, localSLKIVideoTool, comfyWorkflowTool, comfyStatusTool, localRuntimeSetupTool } from './localGen'
 import { castToTvTool } from './tvCast'
 import {
   diagramRenderTool, codeFormatTool, textAnalyticsTool, dataStatsTool,
@@ -373,9 +373,8 @@ const ALL_TOOLS = {
   local_image_generate: localImageGenTool,
   local_video_generate: localVideoGenTool,
   local_text_to_video: localTextVideoGenTool,
-  comfy_status: comfyStatusTool,
-  local_runtime_setup: localRuntimeSetupTool,
-  comfy_workflow: comfyWorkflowTool,
+  local_text_to_video_batch: localTextVideoBatchTool,
+  local_slkivideo: localSLKIVideoTool,
   // Cast this app's own generated media to a TV over UPnP/DLNA. Desktop only.
   cast_to_tv: castToTvTool,
   diagram_render: diagramRenderTool,
@@ -1000,6 +999,12 @@ export const TOOL_ALIASES = {
   img2vid: 'local_video_generate',
   local_diffusion_video: 'local_text_to_video',
   offline_video_generate: 'local_text_to_video',
+  batch_video_generate: 'local_text_to_video_batch',
+  batch_text_to_video: 'local_text_to_video_batch',
+  multi_video_generate: 'local_text_to_video_batch',
+  slki_video: 'local_slkivideo',
+  sparse_keyframe_video: 'local_slkivideo',
+  keyframe_video: 'local_slkivideo',
   cast: 'cast_to_tv',
   cast_media: 'cast_to_tv',
   throw_to_tv: 'cast_to_tv',
@@ -1609,9 +1614,17 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
     scores['local_image_generate'] = 210
     scores['local_video_generate'] = 190
     scores['local_text_to_video'] = 195
+    scores['local_text_to_video_batch'] = 190
+    scores['local_slkivideo'] = 190
   }
   if (/\b(animate (this|that|the) (image|photo|picture)|turn (this|that) image into a video|image to video|img2vid)\b/i.test(text)) {
     scores['local_video_generate'] = 220
+  }
+  if (/\b(batch (video|generate|render)|multiple (videos|clips|shots)|storyboard|shot list|shot plan|multi-clip|multi clip)\b/i.test(text)) {
+    scores['local_text_to_video_batch'] = 225
+  }
+  if (/\b(slk|sparse|keyframe|low.vram|4gb|4 gb|key.frame.interpolation|key frame)\b/i.test(text)) {
+    scores['local_slkivideo'] = 220
   }
   if (/\b(sticker|icon|emoji|badge)\b/i.test(text)) {
     scores['sticker_generate'] = 200

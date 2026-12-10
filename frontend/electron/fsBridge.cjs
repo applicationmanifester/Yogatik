@@ -158,11 +158,11 @@ function changedLineCounts(before, after) {
   return { added_lines: null, removed_lines: null }
 }
 
-/** Cap a single file's size for text search — 2 MB of one line is not source. */
-const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024
-
-/** A search that has not finished by now is not going to be useful. */
+/** A stalled worker is stopped; active workers report progress to renew this. */
 const SEARCH_TIMEOUT_MS = 15_000
+// Replacement is destructive and retains a separate conservative scope. This
+// does not apply to read-only fs_search.
+const MAX_SEARCH_REPLACE_FILE_BYTES = 2 * 1024 * 1024
 
 /**
  * Run the content scan on a worker thread and hold it to a deadline.
@@ -174,6 +174,14 @@ const SEARCH_TIMEOUT_MS = 15_000
 function runSearchWorker(workerData) {
   return new Promise((resolve) => {
     let worker
+    let settled = false
+    let timer
+    const finish = (result) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(result)
+    }
     try {
       worker = new Worker(path.join(__dirname, 'searchWorker.cjs'), { workerData })
     } catch (e) {
@@ -183,21 +191,32 @@ function runSearchWorker(workerData) {
       return
     }
 
-    const timer = setTimeout(() => {
-      worker.terminate()
-      resolve({ ok: false, timedOut: true, results: [] })
-    }, SEARCH_TIMEOUT_MS)
-
-    worker.once('message', (msg) => {
+    const armWatchdog = () => {
       clearTimeout(timer)
+      timer = setTimeout(() => {
+        worker.terminate()
+        finish({ ok: false, timedOut: true, results: [] })
+      }, SEARCH_TIMEOUT_MS)
+    }
+    // Literal scans are linear and may take as long as the workspace requires.
+    // Only regex execution needs a kill switch for catastrophic backtracking.
+    const watchRegex = !!workerData?.useRegex
+    if (watchRegex) armWatchdog()
+
+    worker.on('message', (msg) => {
+      if (msg?.type === 'progress') {
+        if (watchRegex) armWatchdog()
+        return
+      }
       worker.terminate()
-      resolve(msg || { ok: false, results: [] })
+      finish(msg || { ok: false, results: [] })
     })
     worker.once('error', (e) => {
-      clearTimeout(timer)
-      resolve({ ok: false, reason: e?.message, results: [] })
+      finish({ ok: false, reason: e?.message, results: [] })
     })
-    worker.once('exit', () => clearTimeout(timer))
+    worker.once('exit', (code) => {
+      if (!settled) finish({ ok: false, reason: `Search worker exited with code ${code}.`, results: [] })
+    })
   })
 }
 
@@ -240,8 +259,9 @@ function registerFsBridge() {
   // had seen. `offset`/`limit` are the supported way to page through a big one.
   const READ_LIMIT = Math.min(64, Math.max(24, require('os').cpus().length * 4))
 
-  ipcMain.handle('fs_read', async (_e, { ctx, path: rel, maxBytes = 100_000_000, offset = 0, limit = 0, tail = 0, find = '', surround = 10, lineNumbers = false, signaturesOnly = false, encoding = null }) => {
+  ipcMain.handle('fs_read', async (_e, { ctx, path: rel, maxBytes = Number.POSITIVE_INFINITY, offset = 0, limit = 0, tail = 0, find = '', surround = 10, lineNumbers = false, signaturesOnly = false, encoding = null }) => {
     const file = resolvePath(ctx, rel)
+    if (!Number.isFinite(Number(maxBytes)) || Number(maxBytes) <= 0) maxBytes = Number.POSITIVE_INFINITY
     if (encoding === 'base64') {
       const stat = await fs.promises.stat(file)
       if (stat.size > maxBytes) {
@@ -512,37 +532,29 @@ function registerFsBridge() {
   })
 
   // Searches EVERY folder bound to this chat, not just the primary.
-  ipcMain.handle('fs_search', async (_e, { ctx, query, glob = '', regex = false, maxResults = 100, caseSensitive = false, contextLines = 0 }) => {
+  ipcMain.handle('fs_search', async (_e, { ctx, query, glob = '', regex = false, caseSensitive = false, contextLines = 0, includeIgnored = false }) => {
     const roots = rootPathsFor(ctx)
     if (!roots.length) throw new Error('no folder granted')
     const nameRe = glob.trim() ? globToRegExp(glob.trim()) : null
 
-    // The candidate list comes from the cached index — .git/node_modules/dist
-    // and everything any nested .gitignore excludes are already gone, so search
-    // never reads a dependency tree, and a second search pays nothing to walk.
-    const { entries } = await getIndex(roots, { includeIgnored: false })
-    const candidates = entries.filter(e => !e.isDir && (!nameRe || nameRe.test(e.name)))
-    const checked = await runBounded(candidates, READ_LIMIT, async (e) => {
-      try {
-        return (await fs.promises.stat(e.path)).size <= MAX_SEARCH_FILE_BYTES ? e.path : null
-      } catch {
-        return null
-      }
+    // Read-only search scans every file in the granted roots, including files
+    // beyond the general listing index budget and files larger than 2 MB.
+    // The unlimited index is cached for follow-up searches. Binary detection
+    // and ignored-directory pruning avoids wasting time by default. Callers
+    // can opt into those folders for a genuinely whole-root search.
+    const { entries } = await getIndex(roots, {
+      includeIgnored: !!includeIgnored,
+      maxDepth: Number.POSITIVE_INFINITY,
+      maxEntries: Number.POSITIVE_INFINITY,
     })
-    const files = checked.filter(Boolean)
+    const files = entries
+      .filter(e => !e.isDir && (!nameRe || nameRe.test(e.name)))
+      .map(e => e.path)
 
-    // The scan runs on a WORKER, and the reason is not speed.
-    //
-    // `new RegExp(query)` compiles a pattern the MODEL wrote. Measured
-    // 2026-08-24: `(a+)+$` against 40 characters does not return, and a
-    // setTimeout scheduled beforehand never fires — the regex engine holds the
-    // thread through backtracking. On the main process that is the whole
-    // desktop app frozen with no dialog, no cancel and nothing to click, until
-    // it is killed from Task Manager. A runaway pattern cannot be interrupted
-    // from inside; it can only be TERMINATED from outside, which is what a
-    // worker makes possible.
+    // A worker keeps regex execution off the UI process. Literal searches have
+    // no total runtime deadline; regex uses a progress-renewed safety watchdog.
     const result = await runSearchWorker({
-      files, query, useRegex: !!regex, maxResults,
+      files, query, useRegex: !!regex,
       caseSensitive: !!caseSensitive,
       contextLines: Math.max(0, Math.min(20, Number(contextLines) || 0)),
     })
@@ -552,10 +564,11 @@ function registerFsBridge() {
       // is almost always what the user meant, and returning "no results" for a
       // pattern that was never executed would be a lie.
       const literal = await runSearchWorker({
-        files, query, useRegex: false, maxResults,
+        files, query, useRegex: false,
         caseSensitive: !!caseSensitive,
         contextLines: Math.max(0, Math.min(20, Number(contextLines) || 0)),
       })
+      if (!literal.ok) throw new Error(literal.reason || 'The literal fallback search could not complete.')
       return {
         results: literal.results || [],
         pattern_rejected: true,
@@ -564,10 +577,11 @@ function registerFsBridge() {
     }
     if (result.timedOut) {
       throw new Error(
-        `The search was stopped after ${SEARCH_TIMEOUT_MS / 1000}s. The pattern is too expensive `
-        + 'for this codebase — narrow it with a glob, or search for a literal string.',
+        `The search worker stopped responding for ${SEARCH_TIMEOUT_MS / 1000}s. `
+        + 'Try a literal search or narrow the filename glob.',
       )
     }
+    if (!result.ok) throw new Error(result.reason || 'The search worker could not complete the search.')
     return result.results || []
   })
 
@@ -576,7 +590,7 @@ function registerFsBridge() {
   // when it did not exist, which listed directories as files and walked
   // node_modules. It is the highest-scored tool for "find files"/"glob"/
   // "where is", so it needs a real implementation.
-  ipcMain.handle('fs_find_files', async (_e, { ctx, pattern = '*', extension, maxDepth = 10, limit = 100, includeIgnored = false }) => {
+  ipcMain.handle('fs_find_files', async (_e, { ctx, pattern = '*', extension, maxDepth = Number.POSITIVE_INFINITY, includeIgnored = false }) => {
     const roots = rootPathsFor(ctx)
     if (!roots.length) throw new Error('no folder granted')
     const pat = String(pattern || '*').trim()
@@ -588,14 +602,17 @@ function registerFsBridge() {
     // `Number(x) || 10` swallows a deliberate 0 — depth 0 means "this folder
     // only" and must survive.
     const requested = Number(maxDepth)
-    const depth = Math.max(0, Math.min(40, Number.isFinite(requested) ? requested : 10))
-    const cap = Math.max(1, Math.min(2000, Number(limit) || 100))
+    const depth = Number.isFinite(requested) ? Math.max(0, requested) : Number.POSITIVE_INFINITY
     const out = []
 
     // Served from the cached async index: the second question about a
     // repository costs a filter over an array rather than another full walk,
     // and the walk itself no longer blocks the window.
-    const { entries } = await getIndex(roots, { maxDepth: depth, includeIgnored })
+    const { entries } = await getIndex(roots, {
+      maxDepth: depth,
+      maxEntries: Number.POSITIVE_INFINITY,
+      includeIgnored,
+    })
     for (const e of entries) {
       if (e.isDir) continue
       if (ext && !e.name.toLowerCase().endsWith(`.${ext}`)) continue
@@ -606,7 +623,6 @@ function registerFsBridge() {
         if (!re.test(subject) && !subject.toLowerCase().includes(pat.toLowerCase())) continue
       }
       out.push(e.path)
-      if (out.length >= cap) return out
     }
     return out
   })
@@ -662,7 +678,7 @@ function registerFsBridge() {
   // Both resolve every path through resolvePath(ctx, …), so they are confined to
   // the calling chat's folders exactly like the rest of the bridge.
 
-  ipcMain.handle('fs_batch_read', async (_e, { ctx, paths = [], maxBytesPerFile = 500000 }) => {
+  ipcMain.handle('fs_batch_read', async (_e, { ctx, paths = [], maxBytesPerFile = Number.POSITIVE_INFINITY }) => {
     if (!Array.isArray(paths)) throw new Error('paths must be an array')
     return runBounded(paths, READ_LIMIT, async (entry) => {
       const isObj = entry && typeof entry === 'object'
@@ -675,8 +691,12 @@ function registerFsBridge() {
         const tail = isObj ? Number(entry.tail ?? 0) : 0
         const lineNumbers = isObj ? Boolean(entry.line_numbers ?? entry.lineNumbers ?? false) : false
         const signaturesOnly = isObj ? Boolean(entry.signatures_only ?? entry.signaturesOnly ?? false) : false
+        const requestedMaxBytes = isObj ? Number(entry.maxBytes) : Number.NaN
+        const perFileMaxBytes = Number.isFinite(requestedMaxBytes) && requestedMaxBytes > 0
+          ? requestedMaxBytes
+          : maxBytesPerFile
         const res = await readFileSmart(file, {
-          maxBytes: isObj && entry.maxBytes ? Number(entry.maxBytes) : maxBytesPerFile,
+          maxBytes: perFileMaxBytes,
           offset,
           limit,
           tail,
@@ -811,13 +831,19 @@ function registerFsBridge() {
     const candidates = entries.filter(e => !e.isDir && (!nameRe || nameRe.test(e.name)))
     const checked = await runBounded(candidates, READ_LIMIT, async (e) => {
       try {
-        return (await fs.promises.stat(e.path)).size <= MAX_SEARCH_FILE_BYTES ? e.path : null
+        return (await fs.promises.stat(e.path)).size <= MAX_SEARCH_REPLACE_FILE_BYTES ? e.path : null
       } catch {
         return null
       }
     })
     const files = checked.filter(Boolean)
-    const searchRes = await runSearchWorker({ files, query, useRegex: !!regex, maxResults: Math.max(maxFiles * 10, 500) })
+    const searchRes = await runSearchWorker({
+      files,
+      query,
+      useRegex: !!regex,
+      maxResults: Math.max(maxFiles * 10, 500),
+      maxPerFile: 1,
+    })
     const uniqueMatchedFiles = [...new Set((searchRes.results || []).map(m => m.path))].slice(0, Math.max(1, Math.min(500, Number(maxFiles) || 200)))
     const pattern = regex ? new RegExp(query, 'g') : new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')
 

@@ -312,7 +312,12 @@ export function parseToolCalls(reply = '') {
 /** Feed results back in a form a non-tool model can read. */
 export function formatToolResults(results = []) {
   const body = results
-    .map(({ name, result }) => `### ${name}\n${JSON.stringify(result, null, 1).slice(0, 6000)}`)
+    .map(({ name, result }) => {
+      const formatted = JSON.stringify(result, null, 1)
+      const fullSearch = result?.tool === 'fs_search' || result?.tool === 'fs_find_files'
+        || ['fs_search', 'grep_search', 'search_files', 'search_code'].includes(name)
+      return `### ${name}\n${fullSearch ? formatted : formatted.slice(0, 6000)}`
+    })
     .join('\n\n')
   return `TOOL_RESULTS — here is what the tools returned. Answer the original question using this, in plain prose. Do not emit another tool block unless you genuinely need more information.\n\n${body}`
 }

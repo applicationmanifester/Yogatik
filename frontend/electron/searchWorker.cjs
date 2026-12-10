@@ -10,46 +10,117 @@
 // makes the guarantee real rather than best-effort.
 
 const fs = require('fs')
+const readline = require('readline')
 const { parentPort, workerData } = require('worker_threads')
 const { safeRegExp } = require('./safeRegex.cjs')
 const { looksBinary } = require('./searchFilter.cjs')
 
-/** One file's worth of matches. Reads are streamed line-wise to bound memory. */
-function scanFile(file, { query, useRegex, regex, maxPerFile, maxLineLength, caseSensitive, contextLines }) {
-  const out = []
-  let buf
-  try { buf = fs.readFileSync(file) } catch { return out }
-  if (looksBinary(buf)) return out
+const MAX_SNIPPET_CHARS = 4000
 
-  const lines = buf.toString('utf8').split(/\r?\n/)
-  for (let i = 0; i < lines.length; i++) {
-    // A minified bundle is one 3MB line; running any pattern against it is
-    // pointless and slow, and it is never what a person is searching for.
-    const line = lines[i]
-    if (line.length > maxLineLength) continue
-    const hit = useRegex
-      ? regex.test(line)
-      : (caseSensitive ? line.includes(query) : line.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-    if (useRegex) regex.lastIndex = 0
-    if (hit) {
-      const contextLimit = Math.max(0, Math.min(20, Number(contextLines) || 0))
-      const clip = value => value.length > maxLineLength ? `${value.slice(0, maxLineLength)}…` : value
-      const match = { path: file, line: i + 1, text: clip(line) }
-      if (contextLimit) {
-        match.context_before = lines.slice(Math.max(0, i - contextLimit), i).map(clip)
-        match.context_after = lines.slice(i + 1, i + 1 + contextLimit).map(clip)
-      }
-      out.push(match)
-      if (out.length >= maxPerFile) break
-    }
+function lineSnippet(value, matchOffset = 0) {
+  if (value.length <= MAX_SNIPPET_CHARS) return { text: value }
+  const start = Math.max(0, Math.min(matchOffset - Math.floor(MAX_SNIPPET_CHARS / 4), value.length - MAX_SNIPPET_CHARS))
+  const end = Math.min(value.length, start + MAX_SNIPPET_CHARS)
+  return {
+    text: `${start > 0 ? '…' : ''}${value.slice(start, end)}${end < value.length ? '…' : ''}`,
+    text_truncated: true,
+    line_length: value.length,
+    match_offset: matchOffset,
   }
+}
+
+/** Scan every text line without loading the whole file or skipping long lines. */
+async function scanFile(file, { query, useRegex, regex, caseSensitive, contextLines, maxPerFile = Number.POSITIVE_INFINITY }) {
+  const out = []
+  let handle
+  let input
+  let lines
+  try {
+    parentPort.postMessage({ type: 'progress' })
+    // Check only the binary-detection header, then stream the file. The former
+    // readFileSync path duplicated every complete file in worker memory.
+    handle = await fs.promises.open(file, 'r')
+    const header = Buffer.alloc(8192)
+    const { bytesRead } = await handle.read(header, 0, header.length, 0)
+    await handle.close()
+    handle = null
+    if (looksBinary(header.subarray(0, bytesRead))) return out
+
+    input = fs.createReadStream(file)
+    lines = readline.createInterface({ input, crlfDelay: Infinity })
+  } catch {
+    try { await handle?.close() } catch {}
+    input?.destroy()
+    return out
+  }
+
+  const contextLimit = Math.max(0, Math.min(20, Number(contextLines) || 0))
+  const before = []
+  const pending = []
+  const lowerQuery = caseSensitive ? query : query.toLowerCase()
+  let lineNumber = 0
+  let matchesFound = 0
+
+  try {
+    for await (const line of lines) {
+      lineNumber++
+      if (lineNumber % 1000 === 0) parentPort.postMessage({ type: 'progress' })
+      if (contextLimit) {
+        for (const match of pending) match.context_after.push(lineSnippet(line).text)
+        while (pending.length && pending[0].context_after.length >= contextLimit) out.push(pending.shift())
+      }
+
+      let offset = -1
+      if (useRegex) {
+        const found = regex.exec(line)
+        if (found) offset = found.index
+        regex.lastIndex = 0
+      } else {
+        offset = (caseSensitive ? line : line.toLowerCase()).indexOf(lowerQuery)
+      }
+
+      if (offset >= 0) {
+        matchesFound++
+        const snippet = lineSnippet(line, offset)
+        const match = {
+          path: file,
+          line: lineNumber,
+          text: snippet.text,
+          ...(snippet.text_truncated ? {
+            text_truncated: true,
+            line_length: snippet.line_length,
+            match_offset: snippet.match_offset,
+          } : {}),
+        }
+        if (contextLimit) {
+          match.context_before = before.slice(-contextLimit).map(value => lineSnippet(value).text)
+          match.context_after = []
+          pending.push(match)
+        } else out.push(match)
+        if (matchesFound >= maxPerFile) break
+      }
+
+      if (contextLimit) {
+        before.push(line)
+        if (before.length > contextLimit) before.shift()
+      }
+    }
+  } catch {
+    // A file may be removed or replaced during search; keep matches already
+    // collected and continue with the remaining workspace files.
+  } finally {
+    lines?.close()
+    input?.destroy()
+  }
+  out.push(...pending)
   return out
 }
 
-function run() {
+async function run() {
   const {
     files = [], query = '', useRegex = false,
-    maxResults = 100, maxPerFile = 20, maxLineLength = 4000,
+    maxResults = Number.POSITIVE_INFINITY,
+    maxPerFile = Number.POSITIVE_INFINITY,
     caseSensitive = false, contextLines = 0,
   } = workerData || {}
 
@@ -68,18 +139,17 @@ function run() {
 
   const results = []
   for (const file of files) {
-    const hits = scanFile(file, { query, useRegex, regex, maxPerFile, maxLineLength, caseSensitive, contextLines })
-    for (const h of hits) {
-      results.push(h)
-      if (results.length >= maxResults) {
-        parentPort.postMessage({ ok: true, results, truncated: true })
-        return
-      }
+    const hits = await scanFile(file, { query, useRegex, regex, caseSensitive, contextLines, maxPerFile })
+    results.push(...hits)
+    if (results.length >= maxResults) {
+      parentPort.postMessage({ ok: true, results, truncated: true })
+      return
     }
+    parentPort.postMessage({ type: 'progress' })
   }
   parentPort.postMessage({ ok: true, results, truncated: false })
 }
 
-try { run() } catch (e) {
+run().catch((e) => {
   parentPort.postMessage({ ok: false, reason: e?.message || String(e) })
-}
+})

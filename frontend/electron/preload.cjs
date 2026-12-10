@@ -82,6 +82,20 @@ contextBridge.exposeInMainWorld('__YOGATIK_DESKTOP__', {
   resumeLongVideo: () => ipcRenderer.invoke('movie:long:resume'),
   revealLongVideo: () => ipcRenderer.invoke('movie:long:open'),
   chooseLongVideoSource: () => ipcRenderer.invoke('movie:long:source'),
+  // Movie Studio IPC — pipeline bridge (movieBridge.cjs)
+  parseMovieScript: (scriptPath) => ipcRenderer.invoke('movie:script:parse', { scriptPath }),
+  startMovieFeature: (options) => ipcRenderer.invoke('movie:feature:start', options),
+  getMovieFeatureStatus: () => ipcRenderer.invoke('movie:feature:status'),
+  onMovieProgress: (cb) => {
+    const handler = (_e, data) => { try { cb(data) } catch {} }
+    ipcRenderer.on('movie:progress', handler)
+    return () => ipcRenderer.removeListener('movie:progress', handler)
+  },
+  onMovieLog: (cb) => {
+    const handler = (_e, data) => { try { cb(data) } catch {} }
+    ipcRenderer.on('movie:log', handler)
+    return () => ipcRenderer.removeListener('movie:log', handler)
+  },
   setVideoStudioAlwaysOnTop: (flag) => ipcRenderer.invoke('video-studio:set-always-on-top', flag),
   onVideoStudioLoadMedia: (cb) => {
     const handler = (_e, data) => { try { cb(data) } catch {} }
@@ -856,5 +870,19 @@ contextBridge.exposeInMainWorld('__YOGATIK_MEDIA__', {
     const handler = (_e, data) => { try { cb(data) } catch {} }
     ipcRenderer.on('tts:progress', handler)
     return () => ipcRenderer.removeListener('tts:progress', handler)
+  },
+  // ── Movie Studio pipeline IPC ─────────────────────────────────────────
+  parseMovieScript: (scriptPath) => ipcRenderer.invoke('movie:script:parse', { scriptPath }),
+  startMovieFeature: (options) => ipcRenderer.invoke('movie:feature:start', options),
+  getMovieFeatureStatus: () => ipcRenderer.invoke('movie:feature:status'),
+  onMovieProgress: (cb) => {
+    const handler = (_e, data) => { try { cb(data) } catch {} }
+    ipcRenderer.on('movie:progress', handler)
+    return () => ipcRenderer.removeListener('movie:progress', handler)
+  },
+  onMovieLog: (cb) => {
+    const handler = (_e, data) => { try { cb(data) } catch {} }
+    ipcRenderer.on('movie:log', handler)
+    return () => ipcRenderer.removeListener('movie:log', handler)
   },
 })

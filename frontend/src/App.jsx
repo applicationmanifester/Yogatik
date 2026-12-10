@@ -157,6 +157,7 @@ const AppOverviewModal = safeLazy(() => import('./components/AppOverviewModal').
 const DownloadModal = safeLazy(() => import('./components/DownloadModal').then(m => ({ default: m.DownloadModal })))
 const DiagnosticsModal = safeLazy(() => import('./components/DiagnosticsModal').then(m => ({ default: m.DiagnosticsModal })))
 const BillingPanel = safeLazy(() => import('./components/BillingPanel'))
+const MovieStudio = safeLazy(() => import('./components/MovieStudio').then(m => ({ default: m.MovieStudio })))
 // The seven settings-family panels above (Personalise, Skills, Agents,
 // Diagnostics, Billing) now share one full-page DashboardShell instead of
 // each floating as its own modal. McpServers/PluginsManager were already
@@ -270,6 +271,7 @@ export default function App() {
     tools: true,
   }])
   const [activeArtifact, setActiveArtifact] = useState(null)
+  const [showMovieStudio, setShowMovieStudio] = useState(false)
   const [activeIdx, setActiveIdx] = useState(0)
   const [input, setInput] = useState('')
   const intent = useMemo(() => classifyQueryIntent(input), [input])

@@ -8,7 +8,7 @@ import { normPath } from '../workspace/treeStore'
  * search.
  *
  * It runs the SAME indexed, worker-isolated search the agent's fs_search tool
- * uses: .gitignore-pruned candidates, a 15s kill, and a regex the user typed
+ * uses: .gitignore-pruned candidates, a stalled-worker watchdog, and a regex the user typed
  * assessed before it is compiled. A search box that hands `(a+)+$` straight to
  * `new RegExp` freezes the whole desktop app with no way out but Task Manager —
  * which is exactly why that guard exists in main rather than here.
@@ -58,7 +58,7 @@ export function WorkspaceSearch({ onOpenFile }) {
     }
   }, [query, glob, useRegex, mode])
 
-  // Group by file. A flat list of 200 hits across 8 files is unreadable, and
+  // Group every match by file. A flat list of hits across many files is unreadable, and
   // grouping is the difference between "search results" and "a wall of text".
   const groups = useMemo(() => {
     const map = new Map()

@@ -28,6 +28,10 @@ from urllib.parse import urlparse
 MODELS_DIR = os.environ.get("YOGATIK_MODELS_DIR") or os.path.join(os.path.expanduser("~"), ".yogatik", "models")
 EXTRA_DIRS = [p for p in (os.environ.get("YOGATIK_EXTRA_MODELS_DIRS") or "").split(os.pathsep) if p and os.path.isdir(p)]
 PORT = int(os.environ.get("YOGATIK_DIFFUSION_PORT") or "7865")
+VIDEO_MODEL_PATH_MARKERS = (
+    "svd", "stable-video", "wan", "animatediff", "motion-adapter", "motion_adapter",
+    "hunyuan", "cogvideo", "ltx", "i2v", "t2v",
+)
 
 os.makedirs(MODELS_DIR, exist_ok=True)
 for sub in ("checkpoints", "diffusers", "loras", "video"):
@@ -171,6 +175,30 @@ def _scan_models():
                 dirnames[:] = []
                 continue
 
+            # MotionAdapter repositories do not always contain model_index.json.
+            # Yogatik's downloader writes this marker beside config.json and the
+            # adapter weights; recognize it so cached AnimateDiff adapters enter
+            # video_models instead of being misreported as generic checkpoints.
+            elif ".yogatik_repo" in filenames:
+                marker = os.path.join(dirpath, ".yogatik_repo")
+                repo_id = os.path.basename(dirpath).replace("--", "/")
+                try:
+                    with open(marker, "r", encoding="utf-8") as fh:
+                        repo_id = fh.read().strip() or repo_id
+                except Exception:
+                    pass
+                if any(k in repo_id.lower() for k in VIDEO_MODEL_PATH_MARKERS):
+                    if dirpath not in seen_vid:
+                        seen_vid.add(dirpath)
+                        video_models.append({"name": repo_id, "path": dirpath, "source": "local_hf"})
+                elif dirpath not in seen_diff:
+                    seen_diff.add(dirpath)
+                    diffusers_repos.append({"name": repo_id, "path": dirpath, "source": "local_hf"})
+                # The marker identifies a complete local repo root; do not also
+                # return its weight files as individual model candidates.
+                dirnames[:] = []
+                continue
+
             for fn in filenames:
                 lower = fn.lower()
                 if not lower.endswith((".safetensors", ".ckpt", ".pt", ".gguf")):
@@ -180,7 +208,13 @@ def _scan_models():
                     if full not in seen_lora:
                         seen_lora.add(full)
                         loras.append({"name": fn, "path": full})
-                elif any(k in lower for k in ("svd", "wan", "animatediff", "hunyuan", "cogvideo", "ltx", "i2v", "t2v")) or "video" in rel_dir or "diffusion_models" in rel_dir or "unet" in rel_dir:
+                elif (
+                    any(k in lower for k in VIDEO_MODEL_PATH_MARKERS)
+                    or any(k in rel_dir for k in VIDEO_MODEL_PATH_MARKERS)
+                    or "video" in rel_dir
+                    or "diffusion_models" in rel_dir
+                    or "unet" in rel_dir
+                ):
                     if full not in seen_vid:
                         seen_vid.add(full)
                         video_models.append({"name": fn, "path": full, "source": "local_file"})

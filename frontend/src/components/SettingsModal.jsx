@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react'
 import {
   Sliders, Server, Cpu, Wrench, Palette, Volume2, Cloud, Activity,
-  Compass, Sparkles
+  Compass, Sparkles, Plug2
 } from 'lucide-react'
 import { Modal } from './Modal'
 import { SearchEnginePanel } from './SearchEnginePanel'
 import { ProvidersTab } from './settings/ProvidersTab'
 import { ModelsTab } from './settings/ModelsTab'
 import { ToolsTab } from './settings/ToolsTab'
+import { MCPTab } from './settings/MCPTab'
 import { AppearanceTab } from './settings/AppearanceTab'
 import { VoiceTab } from './settings/VoiceTab'
 import { SyncTab } from './settings/SyncTab'
@@ -93,6 +94,14 @@ export function SettingsModal({
             <Wrench size={15} />
             <span>Tools &amp; Agents</span>
             {toolsEnabled && <span className="settings-badge blue">Enabled</span>}
+          </button>
+
+          <button
+            className={`settings-nav-item ${activeTab === 'mcp' ? 'active' : ''}`}
+            onClick={() => setActiveTab('mcp')}
+          >
+            <Plug2 size={15} />
+            <span>MCP Connectors</span>
           </button>
 
           <button
@@ -192,6 +201,8 @@ export function SettingsModal({
               onToolPrefChange={onToolPrefChange}
             />
           )}
+
+          {activeTab === 'mcp' && <MCPTab />}
 
           {activeTab === 'appearance' && (
             <AppearanceTab

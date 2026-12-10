@@ -243,7 +243,7 @@ export const docReadTool = {
     const filePath = args.path
     if (!filePath) return fail('path is required')
     try {
-      const res = await invoke('fs_read', { path: filePath, encoding: 'base64', maxBytes: 50_000_000 }, opts?.ctx)
+      const res = await invoke('fs_read', { path: filePath, encoding: 'base64' }, opts?.ctx)
       const bytes = base64ToUint8Array(res.base64)
       const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
       const lower = String(filePath).toLowerCase()
@@ -358,7 +358,7 @@ export const docEditTool = {
     const { path: filePath, expected_hash } = args
     if (!filePath || !args.operation) return fail('path and operation are required')
     try {
-      const readRes = await invoke('fs_read', { path: filePath, encoding: 'base64', maxBytes: 50_000_000 }, opts?.ctx)
+      const readRes = await invoke('fs_read', { path: filePath, encoding: 'base64' }, opts?.ctx)
       const bytes = base64ToUint8Array(readRes.base64)
       const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
       const lower = String(filePath).toLowerCase()

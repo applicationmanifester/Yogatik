@@ -1,3 +1,10 @@
+## [55.0.0] — 2026-12-10: Workspace Tools & Video Pipeline Updates
+
+- Improve workspace search and local filesystem read, write, and edit workflows.
+- Recognize locally downloaded AnimateDiff motion adapters and reuse diffusion status across video scenes.
+- Clarify the ComfyUI still-frame interpolation path and correct its image-generation fallback.
+- Synchronize web, desktop, standalone browser, Android, and iOS metadata at `55.0.0`.
+
 ## [53.0.0] — 2026-12-09: Hybrid Video Generation & Cross-Platform Release
 
 - Route local scene-image and temporal-video generation through Yogatik's built-in Diffusers engine, including when ComfyUI is not installed.

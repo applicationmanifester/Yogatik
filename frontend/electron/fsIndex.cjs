@@ -21,8 +21,8 @@ const fs = require('fs')
 const path = require('path')
 const { shouldSkipDir, parseGitignore, makeIgnoreMatcher } = require('./searchFilter.cjs')
 
-/** Hard ceiling on entries held for one root. Beyond this the index is partial
- *  and says so, rather than growing until the process runs out of memory. */
+/** Default ceiling for general-purpose listings. Content search opts out of
+ *  this listing budget so a large workspace is never only partially searched. */
 const MAX_ENTRIES = 50_000
 /** Entries scanned between yields back to the event loop. */
 const YIELD_EVERY = 500
@@ -95,10 +95,17 @@ function ignoreLoader() {
  * Walk one root.
  * @returns {Promise<{entries: Array<{path,rel,name,isDir,size,mtimeMs}>, partial: boolean}>}
  */
-async function scanRoot(root, { maxDepth = 40, includeIgnored = false, withStats = false } = {}) {
+async function scanRoot(root, { maxDepth = 40, maxEntries = MAX_ENTRIES, includeIgnored = false, withStats = false } = {}) {
   const entries = []
   const matcherFor = ignoreLoader()
-  const depthCap = Math.max(0, Math.min(40, maxDepth))
+  const requestedDepth = Number(maxDepth)
+  const depthCap = Number.isFinite(requestedDepth)
+    ? Math.max(0, Math.floor(requestedDepth))
+    : Number.POSITIVE_INFINITY
+  const requestedEntryLimit = Number(maxEntries)
+  const entryLimit = Number.isFinite(requestedEntryLimit)
+    ? Math.max(0, Math.floor(requestedEntryLimit))
+    : Number.POSITIVE_INFINITY
   let scanned = 0
   let partial = false
 
@@ -106,8 +113,11 @@ async function scanRoot(root, { maxDepth = 40, includeIgnored = false, withStats
   // stack, and the failure mode was a RangeError in the middle of a search.
   const queue = [{ dir: root, depth: 0, ignores: [] }]
 
-  while (queue.length) {
-    const { dir, depth, ignores } = queue.shift()
+  let queueIndex = 0
+  while (queueIndex < queue.length) {
+    const current = queue[queueIndex]
+    queue[queueIndex++] = null
+    const { dir, depth, ignores } = current
     let dirents
     try { dirents = await fs.promises.readdir(dir, { withFileTypes: true }) } catch { continue }
 
@@ -133,7 +143,7 @@ async function scanRoot(root, { maxDepth = 40, includeIgnored = false, withStats
       // a bounded-parallel pass below instead.
       entries.push({ path: full, rel, name: d.name, isDir: d.isDirectory() })
 
-      if (entries.length >= MAX_ENTRIES) { partial = true; break }
+      if (entries.length >= entryLimit) { partial = true; break }
       if (d.isDirectory() && depth < depthCap) queue.push({ dir: full, depth: depth + 1, ignores: chain })
 
       // The yield is the whole point: without it this is a synchronous freeze
@@ -162,7 +172,7 @@ async function listDir(dir, { includeIgnored = true, withStats = true } = {}) {
 }
 
 function keyFor(roots, opts) {
-  return `${roots.join('|')}::${opts.maxDepth ?? 40}::${opts.includeIgnored ? 1 : 0}::${opts.withStats ? 1 : 0}`
+  return `${roots.join('|')}::${opts.maxDepth ?? 40}::${opts.maxEntries ?? MAX_ENTRIES}::${opts.includeIgnored ? 1 : 0}::${opts.withStats ? 1 : 0}`
 }
 
 /**
@@ -171,6 +181,11 @@ function keyFor(roots, opts) {
  */
 async function getIndex(roots, opts = {}) {
   const key = keyFor(roots, opts)
+  // Expired entries can otherwise stay in this module-level cache forever if
+  // a user searches a workspace and then moves on without another lookup.
+  for (const [cachedKey, value] of cache) {
+    if (Date.now() - value.at >= TTL_MS) cache.delete(cachedKey)
+  }
   const hit = cache.get(key)
   if (hit && Date.now() - hit.at < TTL_MS) return hit
 

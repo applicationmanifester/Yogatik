@@ -1411,7 +1411,10 @@ export const videoRenderTool = {
       if (wasWarmed) onProgress?.(`Local diffusion backend ${backend.kind || 'none'} warmed${backend.model ? ` (${backend.model})` : ''}`)
       const hasBuiltInDiffusion = backend.kind === 'builtin' && backend.ready
       const diffStatus = backend.kind === 'builtin' ? backend.status : null
-      const status = backend.kind === 'comfy' ? backend.status : null
+      let status = backend.kind === 'comfy' ? backend.status : null
+      if (motionProvider === 'comfy' && !status?.running && comfy?.comfyStatus) {
+        status = await comfy.comfyStatus()
+      }
       const hasLocalImageModel = !!(useLocalArt && (hasBuiltInDiffusion || (status?.running && status.checkpoints?.length)))
       const videoModels = status?.videoModels
       const builtinVideoInventory = diffStatus?.videoModelDetails?.length
@@ -1630,7 +1633,7 @@ export const videoRenderTool = {
                       memory_mode: args.video_memory_mode || 'auto',
                       diffusion_model: localTextVideoModel,
                       retain: false,
-                    })
+                    }, { builtinStatus: diffStatus, comfyStatus: status })
                   }
                 } finally {
                   if (still?.display_url?.startsWith('blob:')) URL.revokeObjectURL(still.display_url)
@@ -1638,7 +1641,7 @@ export const videoRenderTool = {
                 }
               }
               if (!generated?.success && allowTemporalForScene && !signal?.aborted && useLocalModels && !requestedSvdModel && !onlySvdTemporalModels) {
-                generated = await localTextVideoGenTool.execute({ prompt: segmentPrompt, provider: motionProvider, frames: clipFrames, fps: clipFps, memory_mode: args.video_memory_mode || 'auto', diffusion_model: localTextVideoModel, retain: false })
+                generated = await localTextVideoGenTool.execute({ prompt: segmentPrompt, provider: motionProvider, frames: clipFrames, fps: clipFps, memory_mode: args.video_memory_mode || 'auto', diffusion_model: localTextVideoModel, retain: false }, { builtinStatus: diffStatus, comfyStatus: status })
               }
 
               // Stable Video Diffusion is image-to-video, so feed it a real

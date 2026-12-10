@@ -417,6 +417,12 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       setError('ComfyUI is not connected. Start or configure it from the Render tab first.')
       return false
     }
+    if (selectedMotionProvider === 'slki') {
+      if (comfyuiStatus?.running) return true
+      if (comfyuiStatus?.installed) return connectOrStartComfy()
+      setError('SLKI requires ComfyUI to be running. Start ComfyUI from the Render tab first.')
+      return false
+    }
 
     if (builtinDiffusion?.running) return true
     if (builtinDiffusion?.runtimeReady) {
@@ -1078,6 +1084,83 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     }
   }
 
+  const batchGenerateShots = async () => {
+    if (productionBusy || activeRenderRef.current) return
+    if (!(await ensureMotionEngineReady())) return
+
+    const approvedShots = project.story.shots
+      .filter(s => s.status === 'approved')
+      .sort((a, b) => Number(a.startTime || 0) - Number(b.startTime || 0))
+
+    if (!approvedShots.length) {
+      setError('No approved shots to batch generate. Approve shots in the Story tab first.')
+      return
+    }
+
+    const controller = new AbortController()
+    activeRenderRef.current = controller
+    setProductionBusy(true)
+    setProductionError('')
+    setProductionNote('')
+    setProductionResults([])
+    setProductionProgress('Preparing batch generation…')
+
+    try {
+      const { localTextVideoBatchTool } = await import('../tools/localGen')
+
+      const prompts = approvedShots.map(s => s.motionPrompt || s.action || s.description || s.title || `Shot ${s.id}`)
+
+      if (!result?.success) throw new Error(result?.error || 'Batch generation failed.')
+
+      // Link generated media_ids back to shots
+      const mediaIds = result.media_ids || []
+      const updatedShots = [...project.story.shots]
+      let mediaIndex = 0
+      for (const shot of updatedShots) {
+        if (shot.status === 'approved' && mediaIndex < mediaIds.length) {
+          shot.takes = shot.takes || []
+          shot.takes.push({
+            id: crypto.randomUUID(),
+            mediaId: mediaIds[mediaIndex],
+            createdAt: Date.now(),
+            provider: 'comfyui-batch',
+            model: 'batch',
+            seed: null,
+            prompt: shot.motionPrompt || shot.action || shot.description || '',
+            warning: '',
+          })
+          mediaIndex++
+        }
+      }
+      setProject(prev => ({ ...prev, story: { ...prev.story, shots: updatedShots }, updatedAt: Date.now() }))
+
+      // Build playable results
+      const { getMedia } = await import('../db')
+      const playable = []
+      for (const mediaId of mediaIds) {
+        const saved = await getMedia(mediaId)
+        if (saved?.blob) {
+          playable.push({ title: `Batch clip ${playable.length + 1}`, src: URL.createObjectURL(saved.blob) })
+        }
+      }
+      setProductionResults(playable)
+
+      setProductionProgress(`Batch generated ${playable.length} clips. Linked to approved shots.`)
+      setProductionNote(`${result.succeeded}/${result.total} clips succeeded. ${result.failed ? `${result.failed} failed.` : ''}`)
+
+    } catch (err) {
+      if (err.name === 'AbortError' || err.message === 'Stopped') {
+        setProductionProgress('Batch generation cancelled.')
+      } else {
+        setProductionError(err?.message || 'Batch generation failed.')
+        setProductionProgress('')
+      }
+    } finally {
+      if (activeRenderRef.current === controller) activeRenderRef.current = null
+      setProductionBusy(false)
+    }
+  }
+
   const exportProjectFile = () => {
     const payload = JSON.stringify(serializeProject(project), null, 2)
     if (payload.length > 10 * 1024 * 1024) { setError('Project export exceeds the 10 MB portable file limit. Remove or shorten embedded audio recordings first.'); return }
@@ -1298,6 +1381,30 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         voice_speed: Number(character.voiceSpeed) || undefined,
         reference_image_url: character.referenceImageUrl || undefined,
       }))
+
+      // SLKI mode: sparse keyframe interpolation via ComfyUI — VRAM-friendly for GTX 1650 4 GB
+      if (motionProvider === 'slki') {
+        const { localSLKIVideoTool } = await import('../tools/localGen')
+        const slkiResult = await localSLKIVideoTool.execute({
+          prompt,
+          totalFrames: Math.round(project.duration * (project.fps || 16)),
+          fps: project.fps || 16,
+          keyframeInterval: 8,
+          width: project.width,
+          height: project.height,
+          steps: 20,
+          diffusion_model: localMotionModel,
+          negative_prompt: 'blurry, low quality, distorted, deformed, worst quality',
+          seed: undefined,
+          retain: true,
+        })
+        if (!slkiResult?.success) throw new Error(slkiResult?.error || 'SLKI video generation failed.')
+        setAnimationResult({ ...slkiResult, video_url: slkiResult.video_url })
+        setProductionProgress(`SLKI rendered ${slkiResult.keyframe_count} keyframes, interpolated to ${slkiResult.frames} frames.`)
+        setProductionNote(slkiResult.note)
+        return
+      }
+
       const args = {
         motion_provider: motionProvider,
         local_motion_model: localMotionModel || undefined,
@@ -2418,12 +2525,15 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                       <option value="auto">Auto · Yogatik Local → ComfyUI</option>
                       <option value="builtin">Yogatik Local Diffusion only</option>
                       <option value="comfy">ComfyUI only · optional local engine</option>
+                      <option value="slki">ComfyUI still-frame interpolation (low VRAM)</option>
                     </select>
                     <small>{motionProvider === 'builtin'
                       ? 'Use Yogatik’s built-in PyTorch engine for local AnimateDiff, Wan, and SVD models. Install the runtime and model in Settings → Providers & Keys.'
                       : motionProvider === 'comfy'
                         ? 'Use ComfyUI only. The selected workflow and model stay on your machine; start ComfyUI from this tab before rendering.'
-                        : 'Auto prefers available Yogatik Local Diffusion temporal models, then ComfyUI. If no temporal model is ready, the result clearly reports any still-image fallback.'}</small>
+                        : motionProvider === 'slki'
+                          ? 'Uses ComfyUI image diffusion for sparse still frames, then interpolates with FFmpeg. Low VRAM use, but this is not temporal video generation and may cause morphing or flicker.'
+                          : 'Auto prefers available Yogatik Local Diffusion temporal models, then ComfyUI. If no temporal model is ready, the result clearly reports any still-image fallback.'}</small>
                     <button type="button" className="animation-info-toggle" onClick={event => event.stopPropagation()} title="More about providers">
                       <span>ℹ</span>
                     </button>
@@ -2459,6 +2569,34 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                   )}
                   {animationResult && productionProgress && <p className="animation-production-status" role="status">{productionProgress}</p>}
                   {animationResult && productionNote && <p className="animation-production-note">{productionNote}</p>}
+                </section>
+
+                <section className="animation-card">
+                  <div className="animation-card__head">
+                    <span className="animation-card__title"><Sparkles size={14} /> Batch Generate (ComfyUI)</span>
+                    <span className="animation-count">{approvedShotsCount}/{project.story.shots.length}</span>
+                  </div>
+                  <p className="animation-helper-copy">
+                    Generate motion clips for all approved shots in parallel via ComfyUI. Each clip uses the shot's motion prompt.
+                  </p>
+                  <button
+                    type="button"
+                    className="animation-button animation-button--primary-tonal animation-render-button"
+                    onClick={productionBusy ? cancelAnimationRender : batchGenerateShots}
+                    disabled={!productionBusy && (!!shotBusyId || approvedShotsCount === 0 || !comfyReady?.running)}
+                  >
+                    <Sparkles size={14} />
+                    <span>{productionBusy ? 'Cancel batch' : `Batch generate ${approvedShotsCount} shots`}</span>
+                  </button>
+                  {productionProgress && <p className="animation-production-status" role="status">{productionProgress}</p>}
+                  {productionNote && <p className="animation-production-note">{productionNote}</p>}
+                  {productionError && <p className="animation-studio__error" role="alert">{productionError}</p>}
+                  {productionResults.map(result => (
+                    <div className="animation-production-result" key={result.src}>
+                      <span>{result.title}</span>
+                      <video controls preload="metadata" src={result.src} />
+                    </div>
+                  ))}
                 </section>
 
                 <section className="animation-card">

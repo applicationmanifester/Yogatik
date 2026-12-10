@@ -2537,3 +2537,91 @@ export async function fetchGenerationOutput(filename) {
   const blob = await res.blob()
   return URL.createObjectURL(blob)
 }
+
+/* ──────────────────────────────────────────────────────────────────────
+   YOGATIK MCP API — Model Context Protocol connectors & tool calls
+   ────────────────────────────────────────────────────────────────────── */
+const MCP_BASE = '/v1/mcp'
+
+export async function listMcpConnectors () {
+  const res = await fetch(`${MCP_BASE}/connectors`, { headers: { 'Accept': 'application/json' } })
+  if (!res.ok) throw new Error(`Failed to list MCP connectors: ${res.status}`)
+  return res.json()
+}
+
+export async function addMcpConnector (connector) {
+  const res = await fetch(`${MCP_BASE}/connectors`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify(connector)
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || `Failed to add MCP connector: ${res.status}`)
+  }
+  return res.json()
+}
+
+export async function getMcpConnector (id) {
+  const res = await fetch(`${MCP_BASE}/connectors/${id}`, { headers: { 'Accept': 'application/json' } })
+  if (!res.ok) throw new Error(`Failed to get MCP connector: ${res.status}`)
+  return res.json()
+}
+
+export async function removeMcpConnector (id) {
+  const res = await fetch(`${MCP_BASE}/connectors/${id}`, { method: 'DELETE' })
+  if (!res.ok) throw new Error(`Failed to remove MCP connector: ${res.status}`)
+  return res.json()
+}
+
+export async function testMcpConnector (id) {
+  const res = await fetch(`${MCP_BASE}/connectors/${id}/test`, { method: 'POST' })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    return { connected: false, error: err.error || `Test failed: ${res.status}` }
+  }
+  return res.json()
+}
+
+export async function listMcpTools (id, useCache = true) {
+  const res = await fetch(`${MCP_BASE}/connectors/${id}/tools?useCache=${useCache}`, {
+    headers: { 'Accept': 'application/json' }
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || `Failed to list MCP tools: ${res.status}`)
+  }
+  return res.json()
+}
+
+export async function callMcpTool ({ connectorId, name, arguments: args = {} }) {
+  const res = await fetch(`${MCP_BASE}/call`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify({ connectorId, name, arguments: args })
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || `MCP tool call failed: ${res.status}`)
+  }
+  return res.json()
+}
+
+export async function callMcpBatch (calls) {
+  const res = await fetch(`${MCP_BASE}/batch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify({ calls })
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || `MCP batch call failed: ${res.status}`)
+  }
+  return res.json()
+}
+
+export async function invalidateMcpToolCache (id) {
+  const res = await fetch(`${MCP_BASE}/connectors/${id}/invalidate-cache`, { method: 'POST' })
+  if (!res.ok) throw new Error(`Failed to invalidate MCP tool cache: ${res.status}`)
+  return res.json()
+}

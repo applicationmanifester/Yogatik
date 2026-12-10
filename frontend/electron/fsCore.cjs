@@ -471,7 +471,7 @@ function extractOutline(allLines) {
 }
 
 async function readFileSmart(file, {
-  maxBytes = 100_000_000,
+  maxBytes = Number.POSITIVE_INFINITY,
   offset = 0,
   limit = 0,
   tail = 0,

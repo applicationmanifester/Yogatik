@@ -8,6 +8,10 @@ const mocks = vi.hoisted(() => ({
   comfyStatus: vi.fn(),
   cancelComfy: vi.fn(),
   localDiffusionStatus: vi.fn(),
+  acquireDiffusionBackend: vi.fn(async () => ({
+    backend: { kind: null, ready: false, model: null, status: null },
+    wasWarmed: true,
+  })),
   localImageGenerate: vi.fn(),
   imageGenerate: vi.fn(),
   localTextVideoGenerate: vi.fn(),
@@ -29,10 +33,11 @@ vi.mock('../db', () => ({ saveMedia: mocks.saveMedia, getMedia: vi.fn(), getReta
 vi.mock('../video/physics', () => ({ World: class {}, Body: class {} }))
 vi.mock('../video/sprites', () => ({ Sprite: class {}, WorldSpriteGroup: class {} }))
 vi.mock('../video/lipSync', () => ({ buildLipSyncFromCues: vi.fn() }))
-vi.mock('../comfy', () => ({ comfyStatus: mocks.comfyStatus, cancelComfy: mocks.cancelComfy }))
+vi.mock('../comfy', () => ({ comfyStatus: mocks.comfyStatus, cancelComfy: mocks.cancelComfy, isDesktopWithComfy: vi.fn(() => false) }))
 vi.mock('../localDiffusion', () => ({
   localDiffusionStatus: mocks.localDiffusionStatus,
   cancelLocalDiffusion: vi.fn(),
+  isDesktopWithLocalDiffusion: vi.fn(() => false),
 }))
 vi.mock('./http', () => ({ proxyFetch: vi.fn() }))
 vi.mock('./imageGen', () => ({
@@ -43,6 +48,9 @@ vi.mock('./localGen', () => ({
   localImageGenTool: { execute: mocks.localImageGenerate },
   localTextVideoGenTool: { execute: mocks.localTextVideoGenerate },
   localVideoGenTool: { execute: mocks.localVideoGenerate },
+}))
+vi.mock('../video/diffusionWarmPool', () => ({
+  acquireDiffusionBackend: mocks.acquireDiffusionBackend,
 }))
 
 import { videoRenderTool } from './videoRender'
@@ -80,6 +88,25 @@ describe('long-form character reference continuity', () => {
     vi.clearAllMocks()
     observedMotionTrackIndexes.length = 0
     mocks.localDiffusionStatus.mockResolvedValue({ runtimeReady: false, running: false, videoModels: [] })
+    mocks.acquireDiffusionBackend.mockResolvedValue({
+      backend: {
+        kind: 'comfy',
+        ready: true,
+        model: 'hunyuanvideo1.5_720p_i2v_fp16.safetensors',
+        status: {
+          running: true,
+          videoModels: {
+            hasHunyuan15ImageToVideo: true,
+            hasClipVisionEncode: true,
+            clipVisionModels: ['sigclip_vision_patch14_384.safetensors'],
+            diffusionModels: ['hunyuanvideo1.5_720p_i2v_fp16.safetensors'],
+          },
+          checkpoints: [],
+          svdCheckpoints: [],
+        },
+      },
+      wasWarmed: true,
+    })
     mocks.paintFrame.mockImplementation((_ctx, _spec, frameTime) => {
       if (Number.isInteger(frameTime?.scene?._motionActiveTrack)) {
         observedMotionTrackIndexes.push(frameTime.scene._motionActiveTrack)
@@ -268,6 +295,20 @@ describe('long-form character reference continuity', () => {
       set src(_value) { queueMicrotask(() => this.onload?.()) }
     }
     vi.stubGlobal('Image', FakeImage)
+    mocks.acquireDiffusionBackend.mockResolvedValue({
+      backend: {
+        kind: 'comfy',
+        ready: true,
+        model: 'illustration-model.safetensors',
+        status: {
+          running: true,
+          videoModels: {},
+          checkpoints: ['illustration-model.safetensors'],
+          svdCheckpoints: [],
+        },
+      },
+      wasWarmed: true,
+    })
     mocks.comfyStatus.mockResolvedValue({
       running: true,
       videoModels: {},
@@ -305,6 +346,22 @@ describe('long-form character reference continuity', () => {
       set src(_value) { queueMicrotask(() => this.onload?.()) }
     }
     vi.stubGlobal('Image', FakeImage)
+    mocks.acquireDiffusionBackend.mockResolvedValue({
+      backend: {
+        kind: 'builtin',
+        ready: true,
+        model: 'animate-diff-v1.5',
+        status: {
+          runtimeReady: true,
+          running: true,
+          videoModels: [],
+          videoModelDetails: [],
+          checkpoints: [],
+          diffusersModels: [],
+        },
+      },
+      wasWarmed: true,
+    })
     mocks.localDiffusionStatus.mockResolvedValue({ runtimeReady: true, running: true, videoModels: [] })
     mocks.localImageGenerate.mockResolvedValue({ success: true, display_url: 'https://images.example/scene.png' })
     mocks.localTextVideoGenerate.mockResolvedValue({ success: false, error: 'No compatible video model.' })
@@ -325,7 +382,13 @@ describe('long-form character reference continuity', () => {
       prompt: expect.stringContaining('complete, polished cinematic scene still'),
     }))
     expect(mocks.imageGenerate).not.toHaveBeenCalled()
-    expect(mocks.localTextVideoGenerate).toHaveBeenCalledWith(expect.objectContaining({ provider: 'builtin' }))
+    expect(mocks.localTextVideoGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'builtin' }),
+      expect.objectContaining({
+        builtinStatus: expect.objectContaining({ running: true }),
+        comfyStatus: null,
+      }),
+    )
     expect(mocks.comfyStatus).not.toHaveBeenCalled()
     expect(result.warnings[0]).toMatch(/using a full-scene cinematic image with smooth camera movement/i)
     expect(result.visual_quality_note).toMatch(/generated still keyframes with camera movement/i)

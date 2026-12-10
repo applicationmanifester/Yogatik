@@ -291,13 +291,13 @@ export async function wsMove(src, dest, { overwrite = false } = {}) {
  * that, because silently showing literal results for a regex the user wrote
  * looks like the regex simply did not match.
  */
-export async function wsSearch(query, { glob = '', regex = false, maxResults = 200 } = {}) {
-  return invoke('fs_search', { query, glob, regex, maxResults })
+export async function wsSearch(query, { glob = '', regex = false, includeIgnored = false } = {}) {
+  return invoke('fs_search', { query, glob, regex, includeIgnored })
 }
 
 /** Filename/glob discovery — no file contents read. */
-export async function wsFindFiles(pattern, { extension = '', maxDepth = 12, limit = 200, includeIgnored = false } = {}) {
-  return invoke('fs_find_files', { pattern, extension: extension || undefined, maxDepth, limit, includeIgnored })
+export async function wsFindFiles(pattern, { extension = '', maxDepth = Number.POSITIVE_INFINITY, includeIgnored = false } = {}) {
+  return invoke('fs_find_files', { pattern, extension: extension || undefined, maxDepth, includeIgnored })
 }
 
 /**
@@ -541,7 +541,7 @@ export const fsReadTool = {
       type: 'object',
       properties: {
         path: { type: 'string', description: 'Absolute path, or relative to this chat’s primary folder.' },
-        max_bytes: { type: 'number', description: 'Optional byte cap (default 5000000).' },
+        max_bytes: { type: 'number', description: 'Optional explicit byte cap. By default the complete text file is read.' },
         start_line: { type: 'number', description: 'Optional 1-indexed starting line number (or offset).' },
         offset: { type: 'number', description: 'Optional 1-indexed starting line number (alias for start_line).' },
         end_line: { type: 'number', description: 'Optional 1-indexed ending line number.' },
@@ -642,7 +642,9 @@ export const fsReadTool = {
 
       const res = await invoke('fs_read', {
         path,
-        maxBytes: args.max_bytes || 5000000,
+        ...(Number.isFinite(Number(args.max_bytes)) && Number(args.max_bytes) > 0
+          ? { maxBytes: Number(args.max_bytes) }
+          : {}),
         offset,
         limit,
         tail,
@@ -741,7 +743,7 @@ export const fsBatchReadTool = {
           items: { type: 'string' },
           description: 'Array of relative file paths (or { path, start_line, limit, tail, line_numbers } objects) to read concurrently.',
         },
-        max_bytes_per_file: { type: 'number', description: 'Maximum bytes per file (default 500000).' },
+        max_bytes_per_file: { type: 'number', description: 'Optional explicit byte cap per file. By default each complete text file is read.' },
       },
       required: ['paths'],
     },
@@ -749,10 +751,14 @@ export const fsBatchReadTool = {
   async execute(args = {}, opts = {}) {
     const rawPaths = args.paths || args.files || args.file_paths || args.filepaths || []
     const paths = Array.isArray(rawPaths) ? rawPaths : (typeof rawPaths === 'string' ? [rawPaths] : [])
-    const max_bytes_per_file = Number(args.max_bytes_per_file ?? args.maxBytesPerFile ?? 500000) || 500000
+    const requestedMaxBytes = args.max_bytes_per_file ?? args.maxBytesPerFile
+    const parsedMaxBytes = Number(requestedMaxBytes)
+    const readOptions = requestedMaxBytes == null || !Number.isFinite(parsedMaxBytes) || parsedMaxBytes <= 0
+      ? {}
+      : { maxBytesPerFile: parsedMaxBytes }
     if (!paths.length) return fail('paths array is required and must not be empty')
     return guard(async () => {
-      const files = await invoke('fs_batch_read', { paths, maxBytesPerFile: max_bytes_per_file }, opts?.ctx)
+      const files = await invoke('fs_batch_read', { paths, ...readOptions }, opts?.ctx)
       for (const f of files) {
         if (f?.success && !f.range && !f.truncated && f.path && f.content != null) {
           globalFsCache.set(f.path, null, null, { ...f, totalLines: f.total_lines }, cacheScope(opts))
@@ -928,7 +934,7 @@ export const fsWriteTool = {
       let previousText = ''
       if (!dry_run) {
         try {
-          const prev = globalFsCache.get(path, null, null, cacheScope(opts)) || (await invoke('fs_read', { path, maxBytes: 250000 }, opts?.ctx).catch(() => null))
+          const prev = globalFsCache.get(path, null, null, cacheScope(opts)) || (await invoke('fs_read', { path }, opts?.ctx).catch(() => null))
           previousText = typeof prev === 'string' ? prev : prev?.content || ''
         } catch {}
       }
@@ -1312,14 +1318,13 @@ export const fsPingTool = {
 export const fsFindFilesTool = {
   schema: {
     name: 'fs_find_files',
-    description: 'Find files across the workspace by filename, glob pattern (e.g. "**/*.jsx", "*.test.js"), or extension. Fast path discovery without scanning file contents. Desktop app only.',
+    description: 'Find every matching file path across the full workspace by filename, glob pattern (e.g. "**/*.jsx", "*.test.js"), or extension. No result count or default depth cap. Fast path discovery without scanning file contents. Desktop app only.',
     parameters: {
       type: 'object',
       properties: {
         pattern: { type: 'string', description: 'Filename, substring, or glob pattern to search for (e.g. "*.json", "src/**/*.jsx").' },
         extension: { type: 'string', description: 'Optional file extension filter (e.g. "js", "png", "md").' },
-        max_depth: { type: 'number', description: 'Maximum directory recursion depth (default 10).' },
-        limit: { type: 'number', description: 'Maximum number of matching file paths to return (default 100).' },
+        max_depth: { type: 'number', description: 'Optional directory depth bound. By default all directory depths are searched.' },
         include_ignored: { type: 'boolean', description: 'Whether to include node_modules, .git, and dist folders (default false).' },
       },
       required: ['pattern'],
@@ -1328,9 +1333,11 @@ export const fsFindFilesTool = {
   async execute(args = {}, opts = {}) {
     const pattern = args.pattern ?? args.glob ?? args.query ?? args.name ?? args.search ?? ''
     const extension = args.extension ?? args.ext ?? ''
-    const requestedDepth = Number(args.max_depth ?? args.maxDepth ?? args.depth ?? 10)
-    const max_depth = Number.isFinite(requestedDepth) ? Math.max(0, requestedDepth) : 10
-    const limit = Number(args.limit ?? args.max_results ?? args.maxResults ?? 100) || 100
+    const rawDepth = args.max_depth ?? args.maxDepth ?? args.depth
+    const requestedDepth = Number(rawDepth)
+    const max_depth = rawDepth == null || !Number.isFinite(requestedDepth)
+      ? Number.POSITIVE_INFINITY
+      : Math.max(0, requestedDepth)
     const include_ignored = Boolean(args.include_ignored ?? args.includeIgnored ?? false)
     if (!pattern && !extension) return fail('Either pattern or extension is required')
     return guard(async () => {
@@ -1340,7 +1347,6 @@ export const fsFindFilesTool = {
           pattern: pattern || '*',
           extension: extension || undefined,
           maxDepth: max_depth,
-          limit,
           includeIgnored: !!include_ignored,
         }, opts?.ctx)
       } catch {
@@ -1376,7 +1382,6 @@ export const fsFindFilesTool = {
         return true
       })
 
-      matched = matched.slice(0, limit)
       return ok({
         tool: 'fs_find_files',
         pattern,
@@ -1390,14 +1395,14 @@ export const fsFindFilesTool = {
 
 export const fsSearchTool = {
   schema: {
-    description: 'Search file contents across every folder bound to this chat for a substring or regex. Skips binary files and ignored directories automatically. Returns matching files with line numbers and optional surrounding context lines. Desktop app only.',
+    description: 'Search file contents across every folder bound to this chat for a substring or regex. Returns every matching line with line numbers and optional surrounding context. Long lines include a focused snippet with match position metadata. Binary files are skipped. Set include_ignored=true to search ignored folders such as node_modules, .git, and dist. Desktop app only.',
     parameters: {
       type: 'object',
       properties: {
         query: { type: 'string', description: 'Substring or regular expression to search for.' },
         glob: { type: 'string', description: 'Optional filename glob filter, e.g. "*.js".' },
         regex: { type: 'boolean', description: 'Treat query as a regex (default false).' },
-        max_results: { type: 'number', description: 'Cap on matches returned (default 100).' },
+        include_ignored: { type: 'boolean', description: 'Search normally ignored folders such as node_modules, .git, and dist (default false).' },
         case_sensitive: { type: 'boolean', description: 'Match case sensitively (default false).' },
         context_lines: { type: 'number', description: 'Surrounding before/after lines of code to include with each match (default 0).' },
       },
@@ -1408,20 +1413,27 @@ export const fsSearchTool = {
     const query = args.query ?? args.search ?? args.term ?? args.pattern ?? args.q ?? args.find ?? ''
     const glob = args.glob ?? args.filter ?? args.include ?? ''
     const regex = Boolean(args.regex ?? args.is_regex ?? args.isRegex ?? false)
-    const max_results = Number(args.max_results ?? args.limit ?? args.maxResults ?? 100) || 100
     const case_sensitive = Boolean(args.case_sensitive ?? args.caseSensitive ?? false)
     const context_lines = Number(args.context_lines ?? args.contextLines ?? args.surround ?? 0) || 0
+    const include_ignored = Boolean(args.include_ignored ?? args.includeIgnored ?? false)
     if (!query) return fail('query is required')
     return guard(async () => {
-      const matches = await invoke('fs_search', {
+      const result = await invoke('fs_search', {
         query,
         glob,
         regex,
-        maxResults: max_results,
         caseSensitive: case_sensitive,
         contextLines: context_lines,
+        includeIgnored: include_ignored,
       }, opts?.ctx)
-      return ok({ tool: 'fs_search', query, count: matches?.length || 0, matches: matches || [] })
+      const matches = Array.isArray(result) ? result : (result?.results || [])
+      return ok({
+        tool: 'fs_search',
+        query,
+        count: matches.length,
+        matches,
+        ...(result?.pattern_rejected ? { pattern_rejected: true, note: result.note } : {}),
+      })
     })
   },
 }
@@ -1741,7 +1753,7 @@ export const fsFileInfoTool = {
       if (st.is_dir) {
         return ok({ tool: 'fs_file_info', path, is_dir: true, bytes: st.size, mtimeMs: st.mtimeMs, mode: st.mode })
       }
-      const res = await invoke('fs_read', { path, maxBytes: 2000000 }, opts?.ctx)
+      const res = await invoke('fs_read', { path }, opts?.ctx)
       const text = typeof res === 'string' ? res : (res?.content || '')
       return ok({
         tool: 'fs_file_info',
