@@ -170,46 +170,7 @@ html, body {
   min-height: 0;              /* lets the inner scroll region actually shrink */
   overflow: hidden;
 }
-/* Slim rail toggle button inside header */
-.sidebar-slim-toggle {
-  position: absolute;
-  top: 10px;
-  left: 8px;
-  z-index: 10;
-  width: 28px;
-  height: 28px;
-  border: none;
-  border-radius: 6px;
-  background: var(--bg-tertiary);
-  color: var(--text-secondary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  line-height: 1;
-}
-.sidebar-slim-toggle:hover { background: var(--bg-hover); color: var(--text-primary); }
-.sidebar.slim .sidebar-slim-toggle { left: auto; right: 8px; }
-/* Slim toggle should remain visible when collapsed */
-.sidebar.collapsed .sidebar-slim-toggle { display: none; }
 .sidebar.collapsed { transform: translateX(calc(-100% + 56px)); position: absolute; width: 56px; }
-.sidebar.slim { width: 56px; transition: width var(--transition), transform var(--transition); }
-.sidebar.slim .sidebar-header h2,
-.sidebar.slim .sidebar-header > *:not(.sidebar-toggle),
-.sidebar.slim .new-chat-btn > span,
-.sidebar.slim .conv-search input,
-.sidebar.slim .project-bar > *:not(.project-icon),
-.sidebar.slim .sidebar-search-btn > span,
-.sidebar.slim .conversation-item > *:not(.conv-icon),
-.sidebar.slim .settings-btn > span,
-.sidebar.slim .sidebar-ad { display: none !important; }
-.sidebar.slim .conversation-item { justify-content: center; padding: 8px 6px; }
-.sidebar.slim .new-chat-btn { padding: 8px; justify-content: center; gap: 4px; }
-.sidebar.slim .new-chat-btn > span { display: none; }
-/* Slim rail overrides for nested elements */
-.sidebar.slim .conversation-item .conv-label,
-.sidebar.slim .conversation-item .conv-meta { display: none; }
 
 /* Sidebar resize handle */
 .sidebar-resize-handle {

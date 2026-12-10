@@ -341,7 +341,6 @@ export default function App() {
   }, [])
 
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth > 768)
-  const [sidebarSlim, setSidebarSlim] = useState(false)
   const [sidebarWidth, setSidebarWidth] = useState(256)
   const [provider, setProviderState] = useState('local')
   const [model, setModel] = useState('')
@@ -6085,20 +6084,10 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       )}
       {sidebarOpen && <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} />}
       <aside
-        className={`sidebar ${sidebarOpen ? 'open' : ''} ${sidebarOpen ? '' : 'collapsed'} ${sidebarSlim ? 'slim' : ''}`}
-        style={{ width: `${sidebarSlim ? 56 : sidebarWidth}px` }}
+        className={`sidebar ${sidebarOpen ? 'open' : ''} ${sidebarOpen ? '' : 'collapsed'}`}
+        style={{ width: `${sidebarWidth}px` }}
       >
         <div className="sidebar-header">
-          <button
-            type="button"
-            className="sidebar-slim-toggle sidebar-toggle"
-            onClick={(e) => { e.stopPropagation(); setSidebarSlim(!sidebarSlim); }}
-            title={sidebarSlim ? 'Expand sidebar' : 'Collapse to slim rail'}
-            aria-label={sidebarSlim ? 'Expand sidebar' : 'Collapse to slim rail'}
-            aria-pressed={sidebarSlim}
-          >
-            {sidebarSlim ? '»' : '«'}
-          </button>
           <h2
             onClick={() => setShowOverviewModal(true)}
             style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', userSelect: 'none' }}
@@ -6501,7 +6490,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
         className="sidebar-resize-handle"
         onMouseDown={onResizeMouseDown}
         onTouchStart={onResizeTouchStart}
-        style={{ display: sidebarOpen || sidebarSlim ? 'block' : 'none' }}
+        style={{ display: sidebarOpen ? 'block' : 'none' }}
       />
       <div
         className={`sidebar-backdrop ${sidebarOpen ? 'visible' : ''}`}
