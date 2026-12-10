@@ -109,7 +109,8 @@ jobs:
   # ══════════════════════════════════════════════════════════════════════
   build-ios:
     name: Build iOS IPA
-    runs-on: macos-latest
+    # Xcode targets iOS arm64 from the Intel-hosted macOS runner.
+    runs-on: macos-15-intel
     env:
       # The shared Vite production bundle can exceed Node's default heap.
       NODE_OPTIONS: --max-old-space-size=8192

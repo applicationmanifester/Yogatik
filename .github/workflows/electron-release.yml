@@ -36,7 +36,8 @@ jobs:
             name: Windows
             build: npm run electron:build
             browser_build: npm run build
-          - os: macos-latest
+          # Use the Intel pool to avoid the constrained ARM runner queue.
+          - os: macos-15-intel
             name: macOS
             build: npm run electron:build:mac
             browser_build: npm run build:mac
