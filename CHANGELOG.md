@@ -1,3 +1,10 @@
+## [57.0.0] — 2026-12-11: Sticky Model Selection & Command Palette Polish
+
+- Carry the most recently active conversation's provider and model into new chats, including choices made in a fresh draft.
+- Keep an explicitly measured fastest-model choice sticky without probing providers on every chat start.
+- Align command palette results to full width, inset the search field, and group the keyboard hints.
+- Synchronize web, desktop, browser, Android, and iOS release metadata at `57.0.0`.
+
 ## [56.0.0] — 2026-12-10: Cross-Platform Release & Platform Sync
 
 - Synchronize web, desktop, standalone browser, Android, and iOS metadata at `56.0.0`.

@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '56.0.0'
+export const APP_VERSION = '57.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 56.0.0 — Cross-Platform Release & Platform Sync'
+export const APP_CODENAME = 'Yogatik 57.0.0 — Sticky Model Selection & Command Palette Polish'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,39 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "57.0.0",
+    "title": "Yogatik 57.0.0: Sticky Model Selection & Command Palette Polish",
+    "date": "December 11, 2026",
+    "codename": "Sticky Model Selection & Command Palette Polish",
+    "isLatest": true,
+    "highlights": [
+      ["Sticky Model Choice", "Carry the active conversation's provider and model into new chats, including choices made in a fresh draft."],
+      ["Fastest Model Picker", "Keep the measured fastest-model choice across new chats without adding a benchmark delay to every chat start."],
+      ["Command Palette", "Align results to a consistent full-width layout and clarify search and keyboard controls."],
+      ["Cross-Platform Release", "Synchronize web, desktop, browser, Android, and iOS version metadata at 57.0.0."]
+    ],
+    "sections": [
+      {
+        "category": "Chat & Navigation",
+        "items": [
+          { "title": "Sticky Model Selection", "description": "New chats use the most recently active conversation's provider and model; the explicit fastest-model picker also becomes the default." },
+          { "title": "Command Palette Layout", "description": "Use aligned full-width results, a clearly inset search field, and grouped keyboard hints." }
+        ]
+      },
+      {
+        "category": "Platform Release",
+        "items": [
+          { "title": "Version Synchronization", "description": "Update the web app, desktop app, standalone browser, Android, and iOS to 57.0.0." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "56.0.0",
     "title": "Yogatik 56.0.0: Cross-Platform Release & Platform Sync",
     "date": "December 10, 2026",
     "codename": "Cross-Platform Release & Platform Sync",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Cross-Platform Release", "Align the web app, desktop app, standalone browser, Android, and iOS at version 56.0.0."],
       ["Platform Sync", "Update version references across all platform entry points (web, desktop, browser, mobile, platforms page)."],
