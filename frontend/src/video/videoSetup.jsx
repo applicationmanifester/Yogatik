@@ -33,6 +33,10 @@ import {
 } from '../localDiffusion'
 import { loadNarrator, narratorCached } from './speech'
 import { grantConsent, hasConsent } from '../downloadConsent'
+import {
+  assertVideoSetupStepSucceeded,
+  getVideoSetupProgressRatio,
+} from './videoSetupHelpers'
 
 const SETUP_KEY = 'yogatik.videoSetupComplete'
 const STEPS_KEY = 'yogatik.videoSetupSteps'
@@ -169,14 +173,13 @@ export function VideoSetup({ onComplete, onReset }) {
           }
           setStepText('Installing PyTorch + Diffusers runtime…')
           const unsubscribe = onLocalDiffusionProgress((p) => {
-            if (p?.progress != null) setStepProgress(p.progress / 100)
+            const ratio = getVideoSetupProgressRatio(p)
+            if (ratio !== null) setStepProgress(ratio)
             if (p?.text) setStepText(p.text)
           })
           try {
             const res = await installLocalDiffusionRuntime()
-            if (!res?.ok && res?.ok !== false) {
-              throw new Error(res?.error || 'Runtime install failed')
-            }
+            assertVideoSetupStepSucceeded(res, 'Runtime install failed')
             markStepDone('runtime')
             setStepIndex(stepIndex + 1)
           } finally {
@@ -193,14 +196,13 @@ export function VideoSetup({ onComplete, onReset }) {
           const model = selectedModel || MODEL_PRESETS[MODEL_PRESETS.length - 1]
           setStepText(`Downloading ${model.name} (${model.sizeHint})…`)
           const unsubscribe = onLocalDiffusionProgress((p) => {
-            if (p?.progress != null) setStepProgress(p.progress / 100)
+            const ratio = getVideoSetupProgressRatio(p)
+            if (ratio !== null) setStepProgress(ratio)
             if (p?.text) setStepText(p.text)
           })
           try {
             const res = await downloadLocalDiffusionModel(model.repo)
-            if (!res?.ok && res?.ok !== false) {
-              throw new Error(res?.error || 'Model download failed')
-            }
+            assertVideoSetupStepSucceeded(res, 'Model download failed')
             markStepDone('model')
             setStepIndex(stepIndex + 1)
           } finally {
@@ -212,9 +214,7 @@ export function VideoSetup({ onComplete, onReset }) {
         case 'daemon': {
           setStepText('Starting local diffusion daemon…')
           const res = await startLocalDiffusion()
-          if (!res?.ok && res?.ok !== false) {
-            throw new Error(res?.error || 'Daemon start failed')
-          }
+          assertVideoSetupStepSucceeded(res, 'Daemon start failed')
           setStepIndex(stepIndex + 1)
           break
         }
