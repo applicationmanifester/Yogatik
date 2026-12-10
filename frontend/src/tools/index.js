@@ -375,6 +375,9 @@ const ALL_TOOLS = {
   local_text_to_video: localTextVideoGenTool,
   local_text_to_video_batch: localTextVideoBatchTool,
   local_slkivideo: localSLKIVideoTool,
+  comfy_status: comfyStatusTool,
+  local_runtime_setup: localRuntimeSetupTool,
+  comfy_workflow: comfyWorkflowTool,
   // Cast this app's own generated media to a TV over UPnP/DLNA. Desktop only.
   cast_to_tv: castToTvTool,
   diagram_render: diagramRenderTool,

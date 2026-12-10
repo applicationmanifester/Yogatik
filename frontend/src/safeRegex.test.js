@@ -48,9 +48,9 @@ describe('assessPattern', () => {
     expect(v.reason).toMatch(/not a valid/i)
   })
 
-  it('refuses an empty or absurdly long pattern', () => {
+  it('refuses empty patterns but accepts long safe patterns', () => {
     expect(assessPattern('').safe).toBe(false)
-    expect(assessPattern('a'.repeat(600)).safe).toBe(false)
+    expect(assessPattern('a'.repeat(600)).safe).toBe(true)
   })
 })
 

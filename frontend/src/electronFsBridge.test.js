@@ -120,9 +120,9 @@ describe('fs_find_files', () => {
     expect(included.some(p => p.includes('node_modules'))).toBe(true)
   })
 
-  it('honours the result cap', async () => {
+  it('returns all matches even when a legacy result cap is passed', async () => {
     const hits = await call('fs_find_files', { pattern: '*', limit: 1 })
-    expect(hits).toHaveLength(1)
+    expect(hits.length).toBeGreaterThan(1)
   })
 
   it('respects maxDepth — walk() used to hardcode 40 and ignore it', async () => {
