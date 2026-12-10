@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, useDeferredValue, startTransition } from 'react'
 import ReactDOM from 'react-dom'
-import { Send, Plus, Sun, Moon, Upload, Menu, X, Trash2, Plug, LogIn, LogOut, User, Square, Download, DownloadCloud, Share2, Sparkles, Mic, Wrench, Smartphone, AlertTriangle, Globe, FileText, Film, Search, Pencil, RefreshCw, ChevronDown, Key, Cloud, Zap, GitCompare, Radio, Sliders, Cpu, Folder, Star, Tag, Clock, Monitor, Activity, Bot, ListPlus, Edit2, PanelLeft, TerminalSquare, Compass, CheckCircle2, PlayCircle, ShieldCheck, Shield, ShieldAlert, ShieldOff, Play, ExternalLink, TrendingUp, Package, Lock, Archive, GitBranch, Workflow } from 'lucide-react'
+import { Send, Plus, Sun, Moon, Upload, Menu, X, Trash2, Plug, LogIn, LogOut, User, UserRoundPlus, Square, Download, DownloadCloud, Share2, Sparkles, Mic, Wrench, Smartphone, AlertTriangle, Globe, FileText, Film, Search, Pencil, RefreshCw, ChevronDown, Key, Cloud, Zap, GitCompare, Radio, Sliders, Cpu, Folder, Star, Tag, Clock, Monitor, Activity, Bot, ListPlus, Edit2, PanelLeft, TerminalSquare, Compass, CheckCircle2, PlayCircle, ShieldCheck, Shield, ShieldAlert, ShieldOff, Play, ExternalLink, TrendingUp, Package, Lock, Archive, GitBranch, Workflow } from 'lucide-react'
 import { streamMessage, stopGeneration, stopGenerationMatching, enhancePromptText, uploadDocument, getModels, removeProvider, testProvider, saveProviderApiKey, logout, getMe, getConversations, getConversation, deleteConversation, getTemplates, requestTTS, stopTTS, listDocuments, removeDocument, createConversation, saveMessage, renameConversation, updateConversationFolder, updateConversationTags, updateConversationModel, trimConversationFrom, getActiveProvider, setActiveProvider, getActiveModel, setActiveModel, getAllProviderStatus, ensureTested, autoPickModel, getTools, setToolEnabled, setToolsEnabledBulk, getPrefs, setPref, getTodayUsage, getProjects, createProject, deleteProject, getActiveProject, setActiveProject, hasAcceptedTerms, acceptTerms, downloadBackup, restoreBackup, getMeasuredModels, isRetiredModelError, pruneRetiredModel, getAllKeyInfo, forgetApiKey, getLiveConfig, checkGoogleRedirect, authRedirectPending, hasAnyProviderKey, getStoredProvider, getVisionStatus, syncCloudKeys, createTemplate, updateTemplate, deleteTemplate, addCustomModelToProvider } from './api'
 import { isDesktop, addRoot, listRoots, removeRoot, setPrimaryRoot, rebindChatRoots, unbindChatRoots, setWorkspaceContext } from './tools/localFs'
 import { getFavoriteLocations, addFavoriteLocation, removeFavoriteLocation, isFavoriteLocation, toggleFavoriteLocation, getRecentLocations, recordRecentLocation } from './tools/favoriteLocations'
@@ -6476,8 +6476,8 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               <button className="icon-btn" onClick={() => navigateDashboard('providers')} title={`Providers & Keys — ${Object.values(models).filter(m => m.available).length} ready`} aria-label="Providers and keys">
                 <Key size={17} />
               </button>
-              <button className="icon-btn" onClick={() => setShowPersonaModal(true)} title="Create or choose a persona" aria-label="Personas">
-                <Sparkles size={17} />
+              <button className="icon-btn" onClick={() => setShowPersonaModal(true)} title="Create or choose a persona" aria-label="Create or choose a persona">
+                <UserRoundPlus size={17} />
               </button>
               <button className="icon-btn" onClick={() => setShowScheduler(true)} title="Scheduled tasks" aria-label="Scheduled tasks">
                 <Clock size={17} />
@@ -7532,7 +7532,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 type="button"
                 className={`enhance-prompt-btn ${isEnhancing ? 'enhancing' : ''}`}
                 onClick={handleEnhancePrompt}
-                title="✨ Enhance prompt with clear structure & constraints"
+                title="Enhance prompt with clear structure and constraints"
                 aria-label="Enhance prompt"
                 disabled={isEnhancing}
                 style={{
