@@ -1109,6 +1109,8 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       const { localTextVideoBatchTool } = await import('../tools/localGen')
 
       const prompts = approvedShots.map(s => s.motionPrompt || s.action || s.description || s.title || `Shot ${s.id}`)
+      setProductionProgress(`Generating ${prompts.length} approved shots through ComfyUI…`)
+      const result = await localTextVideoBatchTool.execute({ prompts, concurrency: 2 })
 
       if (!result?.success) throw new Error(result?.error || 'Batch generation failed.')
 
