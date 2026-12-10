@@ -25,6 +25,7 @@
 @import './styles/17-component-polish.css';
 @import './styles/18-sidebar-ux.css';
 @import './styles/19-tool-catalog.css';
+@import './styles/20-command-palette.css';
 /*
  * 15-device-adaptive.css stays the LAST import (after high-contrast AND the
  * mobile-optimization layers it thumbs — the 44px targets, the 16px input

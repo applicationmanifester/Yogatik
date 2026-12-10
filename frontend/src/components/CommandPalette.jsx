@@ -283,8 +283,8 @@ export function CommandPalette({
     border: `1px solid ${tokens.colors.border}`,
     borderRadius: tokens.radius.xl,
     boxShadow: tokens.shadow.xl,
-    width: 'min(720px, 90vw)',
-    maxHeight: '70vh',
+    width: 'min(760px, calc(100vw - 32px))',
+    maxHeight: 'min(70vh, 720px)',
     overflow: 'hidden',
     display: 'flex',
     flexDirection: 'column',
@@ -293,7 +293,9 @@ export function CommandPalette({
 
   const inputStyle = {
     width: '100%',
-    padding: `${tokens.spacing[3]} ${tokens.spacing[4]} ${tokens.spacing[3]} ${tokens.spacing[10]}`,
+    boxSizing: 'border-box',
+    height: 58,
+    padding: '0 48px',
     fontSize: tokens.typography.size.base,
     fontFamily: tokens.typography.fontFamily,
     color: tokens.colors.text,
@@ -305,7 +307,7 @@ export function CommandPalette({
 
   const searchIconStyle = {
     position: 'absolute',
-    left: tokens.spacing[4],
+    left: 16,
     top: '50%',
     transform: 'translateY(-50%)',
     color: tokens.colors.textMuted,
@@ -341,11 +343,21 @@ export function CommandPalette({
   const itemStyle = (selected) => ({
     display: 'flex',
     alignItems: 'center',
+    boxSizing: 'border-box',
+    width: '100%',
+    minHeight: 58,
     gap: tokens.spacing[3],
-    padding: `${tokens.spacing[2]} ${tokens.spacing[4]}`,
+    padding: `${tokens.spacing[2]} ${tokens.spacing[3]}`,
+    margin: 0,
     cursor: 'pointer',
     background: selected ? tokens.colors.brandLight : 'transparent',
-    borderLeft: selected ? `3px solid ${tokens.colors.brand}` : '3px solid transparent',
+    border: `1px solid ${selected ? tokens.colors.border : 'transparent'}`,
+    borderRadius: tokens.radius.md,
+    color: tokens.colors.text,
+    fontFamily: 'inherit',
+    fontSize: tokens.typography.size.sm,
+    textAlign: 'left',
+    outline: 'none',
     transition: `background-color ${tokens.motion.fast}, border-color ${tokens.motion.fast}`,
   })
 
@@ -402,16 +414,17 @@ export function CommandPalette({
 
   return (
     <div style={overlayStyle} onClick={onClose} role="dialog" aria-modal="true" aria-label="Command palette">
-      <div style={paletteStyle} onClick={e => e.stopPropagation()}>
-        <div style={{ position: 'relative' }}>
-          <Search size={20} style={searchIconStyle} aria-hidden="true" />
+      <div className="command-palette" style={paletteStyle} onClick={e => e.stopPropagation()}>
+        <div className="command-palette-search" style={{ position: 'relative', width: '100%' }}>
+          <Search className="command-palette-search-icon" size={20} style={searchIconStyle} aria-hidden="true" />
           <input
+            className="command-palette-input"
             ref={inputRef}
             type="text"
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={e => { if (e.key === 'Escape') onClose() }}
-            placeholder="Search commands, website links, or conversations… (Esc to close)"
+            placeholder="Search chats, commands, and links…"
             style={inputStyle}
             autoComplete="off"
             spellCheck={false}
@@ -431,15 +444,17 @@ export function CommandPalette({
           )}
         </div>
 
-        <div id="command-results" ref={listRef} role="listbox" style={{ overflowY: 'auto', maxHeight: '60vh' }}>
+        <div id="command-results" className="command-palette-results" ref={listRef} role="listbox" style={{ overflowY: 'auto', maxHeight: '60vh' }}>
           {urlResults.length > 0 && (
             <>
-              <div style={sectionStyle} role="presentation">Websites &amp; Direct Links</div>
+              <div className="command-palette-section" style={sectionStyle} role="presentation">Websites &amp; Direct Links</div>
               {urlResults.map((urlItem) => {
                 const idx = filteredResults.indexOf(urlItem)
                 const isSel = idx === selectedIndex
                 return (
                   <button
+                    type="button"
+                    className="command-palette-item"
                     key={urlItem.id}
                     id={`cmd-${urlItem.id}`}
                     role="option"
@@ -451,12 +466,11 @@ export function CommandPalette({
                     <span style={iconWrapperStyle}>
                       <Globe size={16} style={{ color: isSel ? tokens.colors.brand : '#38bdf8' }} />
                     </span>
-                    <div style={textStyle}>
-                      <div style={labelStyle(isSel)}>{urlItem.label}</div>
-                      <div style={descStyle}>{urlItem.description}</div>
+                    <div className="command-palette-item-copy" style={textStyle}>
+                      <div className="command-palette-item-label" style={labelStyle(isSel)}>{urlItem.label}</div>
+                      <div className="command-palette-item-description" style={descStyle}>{urlItem.description}</div>
                     </div>
                     <ExternalLink size={14} style={{ color: tokens.colors.textMuted, marginRight: 4 }} />
-                    <kbd style={kbdStyle}>Enter ↵</kbd>
                   </button>
                 )
               })}
@@ -465,13 +479,15 @@ export function CommandPalette({
 
           {commands.length > 0 && (
             <>
-              <div style={sectionStyle} role="presentation">Commands</div>
+              <div className="command-palette-section" style={sectionStyle} role="presentation">Commands</div>
               {commands.map((cmd) => {
                 const idx = filteredResults.indexOf(cmd)
                 const isSel = idx === selectedIndex
                 const IconComponent = cmd.icon || Zap
                 return (
                   <button
+                    type="button"
+                    className="command-palette-item"
                     key={cmd.id}
                     id={`cmd-${cmd.id}`}
                     role="option"
@@ -483,12 +499,11 @@ export function CommandPalette({
                     <span style={iconWrapperStyle}>
                       <IconComponent size={16} style={{ color: isSel ? tokens.colors.brand : tokens.colors.textSecondary }} />
                     </span>
-                    <div style={textStyle}>
-                      <div style={labelStyle(isSel)}>{cmd.label}</div>
-                      <div style={descStyle}>{cmd.description}</div>
+                    <div className="command-palette-item-copy" style={textStyle}>
+                      <div className="command-palette-item-label" style={labelStyle(isSel)}>{cmd.label}</div>
+                      <div className="command-palette-item-description" style={descStyle}>{cmd.description}</div>
                     </div>
                     {cmd.url && <ExternalLink size={12} style={{ color: tokens.colors.textMuted, marginRight: 4 }} />}
-                    <kbd style={kbdStyle}>Cmd+K</kbd>
                   </button>
                 )
               })}
@@ -497,13 +512,15 @@ export function CommandPalette({
 
           {conversationsListFull.length > 0 && (
             <>
-              <div style={sectionStyle} role="presentation">{messageHits.length > 0 ? 'Conversations & Message Matches' : 'Conversations'}</div>
+              <div className="command-palette-section" style={sectionStyle} role="presentation">{messageHits.length > 0 ? 'Conversations & Message Matches' : 'Conversations'}</div>
               {conversationsListFull.map((conv) => {
                 const idx = filteredResults.indexOf(conv)
                 const isSel = idx === selectedIndex
                 const IconComponent = conv.icon || MessageSquare
                 return (
                   <button
+                    type="button"
+                    className="command-palette-item"
                     key={conv.id}
                     id={`cmd-${conv.id}`}
                     role="option"
@@ -515,9 +532,9 @@ export function CommandPalette({
                     <span style={iconWrapperStyle}>
                       <IconComponent size={16} style={{ color: isSel ? tokens.colors.brand : tokens.colors.textSecondary }} />
                     </span>
-                    <div style={textStyle}>
-                      <div style={labelStyle(isSel)}>{conv.label}</div>
-                      <div style={descStyle}>{conv.description}</div>
+                    <div className="command-palette-item-copy" style={textStyle}>
+                      <div className="command-palette-item-label" style={labelStyle(isSel)}>{conv.label}</div>
+                      <div className="command-palette-item-description" style={descStyle}>{conv.description}</div>
                     </div>
                   </button>
                 )
@@ -532,10 +549,10 @@ export function CommandPalette({
           )}
         </div>
 
-        <div style={{ padding: tokens.spacing[3], borderTop: `1px solid ${tokens.colors.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: tokens.typography.size.xs, color: tokens.colors.textMuted }}>
-          <kbd style={kbdStyle}>↑↓</kbd> Navigate
-          <kbd style={kbdStyle}>Enter</kbd> Select
-          <kbd style={kbdStyle}>Esc</kbd> Close
+        <div className="command-palette-footer" style={{ padding: tokens.spacing[3], borderTop: `1px solid ${tokens.colors.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: tokens.typography.size.xs, color: tokens.colors.textMuted }}>
+          <span><kbd style={{ ...kbdStyle, marginLeft: 0 }}>↑↓</kbd> Navigate</span>
+          <span><kbd style={{ ...kbdStyle, marginLeft: 0 }}>Enter</kbd> Select</span>
+          <span><kbd style={{ ...kbdStyle, marginLeft: 0 }}>Esc</kbd> Close</span>
         </div>
         <style jsx>{`
           @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }

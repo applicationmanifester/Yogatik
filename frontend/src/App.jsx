@@ -1685,6 +1685,10 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     preconnectProvider(id)
     const provDef = getLLMProviders()[id]
     const defModel = provDef?.default_model || provDef?.preferred?.[0] || provDef?.models?.[0] || ''
+    // Keep the user's current choice as the default for the next chat, including
+    // when the active conversation is still a new, unsaved draft.
+    chatDefaultsRef.current = { ...chatDefaultsRef.current, provider: id, model: defModel }
+    Promise.all([setActiveProvider(id), setActiveModel(id, defModel)]).catch(() => {})
     setProviderState(id)
     setModel(defModel)
 
@@ -1732,6 +1736,8 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     const targetClientId = conversationsRef.current[curIdx]?.clientId
     const activeConv = conversationsRef.current[curIdx]
     const pid = providerId || activeConv?.provider || provider
+    chatDefaultsRef.current = { ...chatDefaultsRef.current, provider: pid, model: cleanModel }
+    Promise.all([setActiveProvider(pid), setActiveModel(pid, cleanModel)]).catch(() => {})
     if (cleanModel) {
       addCustomModelToProvider(pid, cleanModel, { activate: false }).catch(() => {})
       setModels(prev => {
@@ -2877,6 +2883,13 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       activeIdxRef.current = 0
     } else {
       const top = filtered[0]
+      // Start a fresh chat from the newest conversation's model choice rather
+      // than an older app-wide provider default.
+      chatDefaultsRef.current = {
+        ...chatDefaultsRef.current,
+        provider: top.provider ?? activeP,
+        model: top.model ?? (top.provider && top.provider !== activeP ? '' : activeM),
+      }
       if (top.provider) setProviderState(top.provider)
       if (top.model !== undefined) setModel(top.model)
       if (top.temperature !== undefined) setTemperatureState(top.temperature)
@@ -3248,6 +3261,8 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     setShowDemoModal(false)
     setShowDiagnosticsModal(false)
 
+    // chatDefaultsRef tracks the current conversation's selection, so a new
+    // chat keeps the last provider/model until the user changes it.
     const newConv = {
       ...chatDefaultsRef.current,
       clientId: "c_new_" + crypto.randomUUID(),
@@ -3355,6 +3370,11 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     restoreComposerDraft(formatted)
     setProviderState(formatted.provider)
     setModel(formatted.model)
+    chatDefaultsRef.current = {
+      ...chatDefaultsRef.current,
+      provider: formatted.provider,
+      model: formatted.model,
+    }
     setActiveTemplate(formatted.persona)
     setTemperatureState(formatted.temperature)
     setWebSearchState(formatted.webSearch)
@@ -3436,6 +3456,11 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     const resolvedIdx = conversationsRef.current.findIndex(chat => chat.clientId === c.clientId)
     if (request !== chatSwitchRequestRef.current || resolvedIdx < 0) return
     const incoming = conversationsRef.current[resolvedIdx]
+    chatDefaultsRef.current = {
+      ...chatDefaultsRef.current,
+      provider: incoming.provider ?? chatDefaultsRef.current.provider,
+      model: incoming.model ?? chatDefaultsRef.current.model,
+    }
     startTransition(() => {
       setActiveIdx(resolvedIdx)
       activeIdxRef.current = resolvedIdx
@@ -3645,7 +3670,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     setAutoPicking(true)
     try {
       const res = await autoPickModel(pid, { onProgress: setAutoPickMsg })
-      setModel(res.model)
+      chooseModel(res.model, pid)
       setProviderStatus(await getAllProviderStatus())
       setMeasuredModels(await getMeasuredModels(pid))
       showToast(`Selected ${res.model} (${formatLatency(res.latencyMs)})`)
@@ -3655,7 +3680,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       setAutoPicking(false)
       setAutoPickMsg('')
     }
-  }, [provider, showToast])
+  }, [provider, showToast, chooseModel])
 
   const handleOpenArtifact = useCallback((art) => setActiveArtifact(art), [])
   const handleOpenSettings = useCallback(() => { setSidebarOpen(true); navigateDashboard('providers') }, [navigateDashboard])
@@ -3676,7 +3701,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
 
   const handlePickProviderModel = async (pid, val) => {
     await setActiveModel(pid, val)
-    if (pid === chatDefaultsRef.current.provider) chatDefaultsRef.current.model = val
+    if (pid === chatDefaultsRef.current.provider) chatDefaultsRef.current = { ...chatDefaultsRef.current, model: val }
     setProviderStatus(await getAllProviderStatus())
   }
 
