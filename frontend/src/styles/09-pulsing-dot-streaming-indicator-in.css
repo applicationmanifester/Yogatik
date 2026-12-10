@@ -1,3 +1,9 @@
+@keyframes streamPulse {
+  0%   { opacity: 0.6; transform: scale(0.9); box-shadow: 0 0 6px rgba(59, 130, 246, 0.4); }
+  50%  { opacity: 1; transform: scale(1.2); box-shadow: 0 0 12px rgba(59, 130, 246, 0.8); }
+  100% { opacity: 0.6; transform: scale(0.9); box-shadow: 0 0 6px rgba(59, 130, 246, 0.4); }
+}
+
 /* Pulsing dot streaming indicator in transcript */
 .streaming-indicator {
   display: inline-block;

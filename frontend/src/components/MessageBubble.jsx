@@ -838,13 +838,19 @@ const MessageBubble = React.memo(function MessageBubble({
         </div>
       )}
        {/* Check if message content is long enough to warrant collapsing */}
-       {typeof answer === 'string' && answer.length > 500 && msg.role === 'assistant' ? (
+       {typeof answer === 'string' && answer.length > 1200 && msg.role === 'assistant' ? (
          <div className="message-content">
            {!isExpanded && (
              <>
                <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                 {answer.substring(0, 500)}...
+                 {answer.substring(0, 1200)}
                </ReactMarkdown>
+               <span style={{
+                 display: 'inline-block', marginLeft: '6px', fontSize: '12px',
+                 color: 'var(--text-secondary, #94a3b8)', fontStyle: 'italic',
+              }}>
+                &hellip; ({Math.round((1 - 1200 / answer.length) * 100)}% hidden)
+               </span>
                <button
                  className="message-toggle-btn"
                  onClick={() => setIsExpanded(true)}

@@ -225,4 +225,44 @@ function spriteIdByBody(bodyId, group) {
   }
   return null;
 }
+
+/**
+ * Build a Canvas2D draw function for a sprite from its declarative draw type.
+ * Painted in body-local space (translate already applied by Sprite.paint).
+ */
+export function makeSpriteDrawFn(type, label, color, fontSize) {
+  return (ctx, sprite) => {
+    const b = sprite.body
+    const r = (b?.radius ?? 20) * sprite.scale
+    ctx.fillStyle = color || '#ff6b35'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    switch (type) {
+      case 'circle':
+        ctx.beginPath()
+        ctx.arc(0, 0, r, 0, Math.PI * 2)
+        ctx.fill()
+        break
+      case 'rect': {
+        const w = (b?.width ?? 40) * sprite.scale
+        const h = (b?.height ?? 40) * sprite.scale
+        ctx.fillRect(-w / 2, -h / 2, w, h)
+        break
+      }
+      case 'text':
+        ctx.font = `${fontSize || 24}px sans-serif`
+        ctx.fillText(label || sprite.id, 0, 0)
+        break
+      case 'particle':
+        ctx.beginPath()
+        ctx.arc(0, 0, 4 * sprite.scale, 0, Math.PI * 2)
+        ctx.fill()
+        break
+      default:
+        ctx.beginPath()
+        ctx.arc(0, 0, r, 0, Math.PI * 2)
+        ctx.fill()
+    }
+  }
+}
 export {};

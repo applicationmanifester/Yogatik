@@ -1,39 +1,37 @@
 /**
  * Input — Form input component built on design tokens
+ *
+ * Enhancements (UI improvements):
+ *   - size variants ('sm' | 'md' | 'lg') with token-driven padding/font-size/min-height
+ *   - focus ring applied via :focus-visible behaviour (tracked with React state so it works with inline styles)
+ *   - error border + focus ring applied automatically when `error` is present
+ *   - optional `errorIcon` for inline validation icon in error state
+ *   - disabled state keeps opacity + cursor + background tokens
+ *   - All ARIA attributes preserved (aria-invalid, aria-describedby, aria-required)
  */
-import React, { forwardRef, useId } from 'react'
+import React, { forwardRef, useId, useState } from 'react'
 import { tokens } from '../tokens'
 
-const baseStyles = {
-  width: '100%',
-  fontFamily: tokens.typography.fontFamily,
-  fontSize: tokens.typography.size.sm,
-  lineHeight: tokens.typography.leading.normal,
-  color: tokens.colors.text,
-  background: tokens.colors.panel,
-  border: `1px solid ${tokens.colors.border}`,
-  borderRadius: tokens.radius.md,
-  padding: `${tokens.spacing[2]} ${tokens.spacing[3]}`,
-  minHeight: 40,
-  outline: 'none',
-  transition: `border-color ${tokens.motion.fast}, box-shadow ${tokens.motion.fast}, background-color ${tokens.motion.fast}`,
-  boxSizing: 'border-box',
-}
-
-const focusStyles = {
-  borderColor: tokens.colors.accent,
-  boxShadow: tokens.shadow.focus,
-}
-
-const errorStyles = {
-  borderColor: tokens.colors.error,
-  boxShadow: tokens.shadow.focusError,
-}
-
-const disabledStyles = {
-  opacity: 0.5,
-  cursor: 'not-allowed',
-  background: tokens.colors.bgElevated,
+// Size scale — keeps the component consistent with the spacing/typography tokens.
+const sizeScale = {
+  sm: {
+    fontSize: tokens.typography.size.xs,
+    padding: `${tokens.spacing[1]} ${tokens.spacing[2]}`,
+    minHeight: 32,
+    gap: 4,
+  },
+  md: {
+    fontSize: tokens.typography.size.sm,
+    padding: `${tokens.spacing[2]} ${tokens.spacing[3]}`,
+    minHeight: 40,
+    gap: 6,
+  },
+  lg: {
+    fontSize: tokens.typography.size.base,
+    padding: `${tokens.spacing[3]} ${tokens.spacing[4]}`,
+    minHeight: 48,
+    gap: 8,
+  },
 }
 
 const labelStyles = {
@@ -51,12 +49,24 @@ const helperStyles = {
   marginTop: tokens.spacing[1],
 }
 
+const iconStyles = {
+  position: 'absolute',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  color: tokens.colors.textMuted,
+  pointerEvents: 'none',
+  zIndex: 1,
+}
+
 export const Input = forwardRef(function Input({
   label,
   error,
   helperText,
   leftIcon,
   rightIcon,
+  errorIcon,
+  size = 'md',
   fullWidth = true,
   className = '',
   style = {},
@@ -69,9 +79,49 @@ export const Input = forwardRef(function Input({
   const helperId = helperText && !error ? `${id}-helper` : undefined
   const describedBy = [errorId, helperId].filter(Boolean).join(' ') || undefined
 
+  const [isFocused, setIsFocused] = useState(false)
+  const isDisabled = props.disabled === true
+
+  const sizeToken = sizeScale[size] ?? sizeScale.md
+
+  const baseStyles = {
+    width: '100%',
+    fontFamily: tokens.typography.fontFamily,
+    fontSize: sizeToken.fontSize,
+    lineHeight: tokens.typography.leading.normal,
+    color: tokens.colors.text,
+    background: tokens.colors.panel,
+    border: `1px solid ${tokens.colors.border}`,
+    borderRadius: tokens.radius.md,
+    padding: sizeToken.padding,
+    minHeight: sizeToken.minHeight,
+    outline: 'none',
+    transition: `border-color ${tokens.motion.fast}, box-shadow ${tokens.motion.fast}, background-color ${tokens.motion.fast}`,
+    boxSizing: 'border-box',
+  }
+
+  const focusStyles = {
+    borderColor: tokens.colors.accent,
+    boxShadow: tokens.shadow.focus,
+  }
+
+  const errorStyles = {
+    borderColor: tokens.colors.error,
+    boxShadow: tokens.shadow.focusError,
+  }
+
+  const disabledStyles = {
+    opacity: 0.5,
+    cursor: 'not-allowed',
+    background: tokens.colors.bgElevated,
+  }
+
+  // Determine active styles: error takes precedence for border color; focus ring stacks on top.
   const inputStyle = {
     ...baseStyles,
-    ...(props.disabled && disabledStyles),
+    ...(isDisabled && disabledStyles),
+    ...(error && errorStyles),
+    ...(isFocused && !isDisabled && focusStyles),
     ...style,
   }
 
@@ -87,13 +137,8 @@ export const Input = forwardRef(function Input({
         {leftIcon && (
           <span
             style={{
-              position: 'absolute',
+              ...iconStyles,
               left: tokens.spacing[3],
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: tokens.colors.textMuted,
-              pointerEvents: 'none',
             }}
             aria-hidden="true"
           >
@@ -106,8 +151,10 @@ export const Input = forwardRef(function Input({
           style={{
             ...inputStyle,
             paddingLeft: leftIcon ? tokens.spacing[8] : undefined,
-            paddingRight: rightIcon ? tokens.spacing[8] : undefined,
+            paddingRight: rightIcon || errorIcon ? tokens.spacing[8] : undefined,
           }}
+          onFocus={() => setIsFocused(true)}
+          onBlur={() => setIsFocused(false)}
           aria-invalid={error ? 'true' : 'false'}
           aria-describedby={describedBy}
           aria-required={props.required}
@@ -116,27 +163,31 @@ export const Input = forwardRef(function Input({
         {rightIcon && (
           <span
             style={{
-              position: 'absolute',
+              ...iconStyles,
               right: tokens.spacing[3],
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: tokens.colors.textMuted,
-              pointerEvents: 'none',
             }}
             aria-hidden="true"
           >
             {rightIcon}
           </span>
         )}
+        {errorIcon && error && (
+          <span
+            style={{
+              ...iconStyles,
+              right: tokens.spacing[3],
+              color: tokens.colors.error,
+            }}
+            aria-hidden="true"
+          >
+            {errorIcon}
+          </span>
+        )}
         {props.loading && (
           <span
             style={{
-              position: 'absolute',
+              ...iconStyles,
               right: tokens.spacing[3],
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
               color: tokens.colors.textMuted,
             }}
             aria-hidden="true"

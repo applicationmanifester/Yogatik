@@ -6,6 +6,7 @@
 import { weatherTool } from './weather'
 import { calculatorTool } from './calculator'
 import { imageGenTool, stickerGenTool } from './imageGen'
+import { studioMediaGenTool } from './mediaStudio'
 import { ttsTool } from './tts'
 import { sttTool } from './stt'
 import { translateTool } from './translate'
@@ -55,8 +56,6 @@ import { textToAudioTool } from './textToAudio'
 import { podcastGenerateTool } from './podcastGen'
 import { webAutomationTool } from './webAutomation'
 import { seeTool } from './see'
-import { videoRenderTool } from './videoRender'
-import { studioMediaGenTool } from './mediaStudio'
 import { localImageGenTool, localVideoGenTool, localTextVideoGenTool, localTextVideoBatchTool, localSLKIVideoTool, comfyWorkflowTool, comfyStatusTool, localRuntimeSetupTool } from './localGen'
 import { castToTvTool } from './tvCast'
 import {
@@ -365,11 +364,9 @@ const ALL_TOOLS = {
   youtube: youtubeTool,
   see: seeTool,
   visual_verify: visualVerifyTool,
-  video_render: videoRenderTool,
   video_edit: videoEditTool,
   video_studio_open: videoStudioOpenTool,
-  studio_media_generate: studioMediaGenTool,
-  // Local on-device generation via a user-installed ComfyUI. Desktop only.
+  // Local on-device generation via unified engine (Wan 2.1, AnimateDiff, ComfyUI/SVD). Desktop only.
   local_image_generate: localImageGenTool,
   local_video_generate: localVideoGenTool,
   local_text_to_video: localTextVideoGenTool,

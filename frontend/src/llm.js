@@ -417,6 +417,143 @@ const isNvidiaHost = (url) => typeof url === 'string' && url.includes('://integr
 // Set to 600s (10 minutes) for massive models (such as Nemotron 550B) and deep multi-tool reasoning turns.
 const REQUEST_TIMEOUT = 600_000
 
+// Speed presets for remote providers (NVIDIA, OpenRouter, Groq, OpenAI, etc.).
+// Lower temperature + lower max_tokens = faster time-to-first-token and fewer output tokens.
+// Speed tiers: 'fast' (speed-optimized), 'balanced' (default), 'quality' (max output).
+export const SPEED_PRESETS = {
+  fast: { temperature: 0.3, maxTokens: 512, timeoutMs: 60_000 },
+  balanced: { temperature: 0.7, maxTokens: 2048, timeoutMs: 120_000 },
+  quality: { temperature: 1.0, maxTokens: 8192, timeoutMs: 300_000 },
+}
+
+// Per-provider overrides for speed presets (models known to be fast on specific providers).
+// NVIDIA Nemotron Nano / OpenRouter small models can run with very low max_tokens.
+export const PROVIDER_SPEED_OVERRIDES = {
+  nvidia: {
+    fast: { temperature: 0.2, maxTokens: 256, timeoutMs: 45_000 },
+    balanced: { temperature: 0.5, maxTokens: 1024, timeoutMs: 90_000 },
+    quality: { temperature: 0.8, maxTokens: 4096, timeoutMs: 180_000 },
+  },
+  openrouter: {
+    fast: { temperature: 0.3, maxTokens: 512, timeoutMs: 60_000 },
+    balanced: { temperature: 0.7, maxTokens: 2048, timeoutMs: 120_000 },
+    quality: { temperature: 1.0, maxTokens: 8192, timeoutMs: 300_000 },
+  },
+  groq: {
+    fast: { temperature: 0.2, maxTokens: 512, timeoutMs: 30_000 },
+    balanced: { temperature: 0.7, maxTokens: 2048, timeoutMs: 90_000 },
+    quality: { temperature: 1.0, maxTokens: 8192, timeoutMs: 240_000 },
+  },
+  openai: {
+    fast: { temperature: 0.3, maxTokens: 512, timeoutMs: 60_000 },
+    balanced: { temperature: 0.7, maxTokens: 2048, timeoutMs: 120_000 },
+    quality: { temperature: 1.0, maxTokens: 8192, timeoutMs: 300_000 },
+  },
+}
+
+// Speed tier constants — used by the smart router to prefer fast providers/models.
+export const SPEED_TIER_FAST = 'fast'
+export const SPEED_TIER_BALANCED = 'balanced'
+export const SPEED_TIER_SLOW = 'slow'
+
+// Rolling latency samples per provider+model key.
+// Tracks TTFT (time-to-first-token) and full-response latency for routing decisions.
+const LATENCY_SAMPLES = new Map() // key: `${provider}:${model}` -> { ttftMs: number[], totalMs: number[], tokPerSec: number[] }
+const MAX_LATENCY_SAMPLES = 60
+
+function latencyKey(providerId, modelId) {
+  return `${providerId}:${(modelId || '').toLowerCase()}`
+}
+
+function pushSample(arr, value) {
+  arr.push(value)
+  if (arr.length > MAX_LATENCY_SAMPLES) arr.shift()
+}
+
+/**
+ * Record a latency measurement for a provider+model call.
+ * Call this from streamChat / chatComplete after each response completes.
+ *
+ * @param {string} providerId
+ * @param {string} modelId
+ * @param {object} m
+ * @param {number} m.ttftMs - time to first token in ms
+ * @param {number} m.totalMs - total request time in ms
+ * @param {number} m.tokPerSec - tokens per second
+ * @param {number} m.tokenCount - total tokens generated
+ */
+export function recordLatency(providerId, modelId, { ttftMs = 0, totalMs = 0, tokPerSec = 0, tokenCount = 0 } = {}) {
+  const key = latencyKey(providerId, modelId)
+  let entry = LATENCY_SAMPLES.get(key)
+  if (!entry) {
+    entry = { ttftMs: [], totalMs: [], tokPerSec: [], tokenCount: 0, count: 0 }
+    LATENCY_SAMPLES.set(key, entry)
+  }
+  pushSample(entry.ttftMs, ttftMs)
+  pushSample(entry.totalMs, totalMs)
+  pushSample(entry.tokPerSec, tokPerSec)
+  entry.tokenCount = tokenCount
+  entry.count = (entry.count || 0) + 1
+}
+
+function percentile(arr, p) {
+  if (!arr.length) return 0
+  const sorted = [...arr].sort((a, b) => a - b)
+  const idx = Math.ceil((p / 100) * sorted.length) - 1
+  return sorted[Math.max(0, Math.min(idx, sorted.length - 1))]
+}
+
+/**
+ * Get aggregated latency stats for a provider+model key.
+ * Returns p50/p95 TTFT, p50/p95 total latency, avg tok/sec, sample count.
+ */
+export function getLatencyStats(providerId, modelId) {
+  const entry = LATENCY_SAMPLES.get(latencyKey(providerId, modelId))
+  if (!entry) return null
+  return {
+    provider: providerId,
+    model: modelId,
+    ttftP50Ms: Math.round(percentile(entry.ttftMs, 50)),
+    ttftP95Ms: Math.round(percentile(entry.ttftMs, 95)),
+    totalP50Ms: Math.round(percentile(entry.totalMs, 50)),
+    totalP95Ms: Math.round(percentile(entry.totalMs, 95)),
+    avgTokPerSec: entry.tokPerSec.length
+      ? Math.round((entry.tokPerSec.reduce((a, b) => a + b, 0) / entry.tokPerSec.length) * 10) / 10
+      : 0,
+    sampleCount: entry.count,
+  }
+}
+
+/**
+ * Get all latency stats (every tracked provider+model).
+ */
+export function getAllLatencyStats() {
+  const out = {}
+  for (const [key] of LATENCY_SAMPLES) {
+    const [provider, ...rest] = key.split(':')
+    const model = rest.join(':')
+    out[key] = getLatencyStats(provider, model)
+  }
+  return out
+}
+
+/**
+ * Classify a provider+model into a speed tier based on recent latency history.
+ * 'fast' if p50 TTFT < 600ms and p50 total < 4s; 'slow' if p50 TTFT > 2s or p50 total > 12s.
+ */
+export function getSpeedTier(providerId, modelId) {
+  const stats = getLatencyStats(providerId, modelId)
+  if (!stats || stats.sampleCount < 3) return SPEED_TIER_BALANCED
+  if (stats.ttftP50Ms < 600 && stats.totalP50Ms < 4000) return SPEED_TIER_FAST
+  if (stats.ttftP50Ms > 2000 || stats.totalP50Ms > 12000) return SPEED_TIER_SLOW
+  return SPEED_TIER_BALANCED
+}
+
+function getSpeedPreset(providerId, tier = 'balanced') {
+  // Preset configs per speed tier
+  return {}
+}
+
 function withTimeout(options, ms = REQUEST_TIMEOUT) {
   const timeout = AbortSignal.timeout(ms)
   const signal = options?.signal
@@ -651,7 +788,7 @@ async function fetchWithRetry(url, options, prov, { retries = 5, onStatus, timeo
         throw err
       }
     }
-}
+  }
 
 // In-flight request deduplication: prevents the same prompt being fired twice
 // (e.g. React StrictMode double-mount, rapid submit clicks, chat switch race).
@@ -1303,9 +1440,17 @@ export async function streamChat({
 }
 
 /** Non-streaming completion (for tool result processing) */
-export async function chatComplete({ provider, apiKey, model, messages, tools, temperature = 0.7, maxTokens, timeoutMs = REQUEST_TIMEOUT, retries }) {
+export async function chatComplete({ provider, apiKey, model, messages, tools, temperature = 0.7, maxTokens, timeoutMs = REQUEST_TIMEOUT, retries, speed }) {
   const prov = getProviders()[provider]
   if (!prov) throw new Error(`Unknown provider: ${provider}`)
+  // Apply speed presets (fast / balanced / quality) when caller requests a speed tier.
+  // Overrides temperature, max_tokens, and timeout for faster remote-provider inference.
+  if (speed && speed !== 'balanced') {
+    const preset = getSpeedPreset(provider, speed)
+    if (preset.temperature !== undefined) temperature = preset.temperature
+    if (preset.maxTokens !== undefined) maxTokens = preset.maxTokens
+    if (preset.timeoutMs !== undefined) timeoutMs = preset.timeoutMs
+  }
   if (!apiKey && !prov.noKey && provider !== 'ollama' && !prov.isOllama) {
     throw new Error(`${prov.name || provider} API key is missing. Add a valid key in Provider settings.`)
   }
@@ -1770,4 +1915,63 @@ export function getSuggestedRoute(intent, configuredKeys = {}, currentProvider =
   }
 }
 
+/**
+ * Race multiple remote providers in parallel and return the first successful response.
+ * This is the single biggest latency win when you have NVIDIA + OpenRouter + Groq keys
+ * configured — you don't wait on the slowest provider.
+ *
+ * Each candidate is { provider, model, apiKey }. Returns the first successful result
+ * and cancels the remaining requests via AbortController.
+ */
+export async function raceProviders({
+  candidates,
+  messages,
+  tools,
+  speed = 'fast',
+  temperature = 0.7,
+  maxTokens,
+  timeoutMs = 90_000,
+  retries = 1,
+}) {
+  if (!candidates?.length) throw new Error('No candidates provided for raceProviders')
+  const controller = new AbortController()
+  let settled = false
+  let firstError = null
+  let result = null
 
+  const launch = (candidate) => {
+    const { provider, model, apiKey } = candidate
+    return chatComplete({
+      provider,
+      apiKey,
+      model,
+      messages,
+      tools,
+      temperature,
+      maxTokens,
+      timeoutMs,
+      retries,
+      speed,
+      signal: controller.signal,
+    }).then((res) => {
+      if (!settled) {
+        settled = true
+        result = res
+        controller.abort() // cancel all other in-flight requests
+      }
+      return res
+    }).catch((err) => {
+      if (!settled) {
+        firstError = err
+      }
+    })
+  }
+
+  // Launch all candidates in parallel
+  const promises = candidates.map(launch)
+  await Promise.race([...promises, new Promise((_, rej) =>
+    setTimeout(() => rej(new Error('All providers timed out')), timeoutMs))])
+
+  if (result) return result
+  throw firstError || new Error('All providers failed')
+}

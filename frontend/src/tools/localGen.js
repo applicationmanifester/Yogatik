@@ -13,7 +13,6 @@
  */
 
 import { comfyStatus, generateComfyImage, generateComfyAnimeImage, generateComfyVideo, generateComfyTextVideo, isDesktopWithComfy } from '../comfy'
-import { generateSLKIVideo } from '../comfySLKI'
 import {
   isDesktopWithLocalDiffusion,
   localDiffusionStatus,
@@ -1163,6 +1162,7 @@ export const localSLKIVideoTool = {
     scheduler = 'karras',
     useKeyframeCache = true,
   } = {}) {
+    const { generateSLKIVideo } = await import('../comfySLKI')
     return generateSLKIVideo({
       prompt,
       totalFrames,

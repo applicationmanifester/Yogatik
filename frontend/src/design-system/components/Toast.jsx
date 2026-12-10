@@ -1,20 +1,71 @@
 /**
  * Toast — Notification component built on design tokens
+ *
+ * Enhancements (UI improvements):
+ *   - position prop ('bottom-right' | 'bottom-left' | 'top-right' | 'top-left')
+ *   - maxToasts prop to bound the visible stack (default 5)
+ *   - optional title rendered above the message (rich toasts)
+ *   - position-aware slide-in animation (from the correct side / top)
+ *   - progress bar pauses on hover
+ *   - All existing props remain backward compatible (toast, onDismiss, onAction)
  */
-import React from 'react'
+import React, { useState } from 'react'
 import { tokens } from '../tokens'
 import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react'
 
-const containerStyles = {
-  position: 'fixed',
-  bottom: tokens.spacing[4],
-  right: tokens.spacing[4],
-  zIndex: tokens.zIndex.toast,
-  display: 'flex',
-  flexDirection: 'column',
-  gap: tokens.spacing[2],
-  pointerEvents: 'none',
-  maxWidth: '420px',
+const Positions = {
+  'bottom-right': { bottom: tokens.spacing[4], right: tokens.spacing[4] },
+  'bottom-left': { bottom: tokens.spacing[4], left: tokens.spacing[4] },
+  'top-right': { top: tokens.spacing[4], right: tokens.spacing[4] },
+  'top-left': { top: tokens.spacing[4], left: tokens.spacing[4] },
+}
+
+const animationForPosition = (position) => {
+  switch (position) {
+    case 'bottom-right':
+    case 'top-right':
+      return {
+        from: { opacity: 0, transform: 'translateX(100%) scale(0.95)' },
+        to: { opacity: 1, transform: 'translateX(0) scale(1)' },
+        name: 'slideInRight',
+      }
+    case 'bottom-left':
+    case 'top-left':
+      return {
+        from: { opacity: 0, transform: 'translateX(-100%) scale(0.95)' },
+        to: { opacity: 1, transform: 'translateX(0) scale(1)' },
+        name: 'slideInLeft',
+      }
+    default:
+      return {
+        from: { opacity: 0, transform: 'translateX(100%) scale(0.95)' },
+        to: { opacity: 1, transform: 'translateX(0) scale(1)' },
+        name: 'slideInRight',
+      }
+  }
+}
+
+const containerStyles = (position = 'bottom-right') => {
+  const pos = Positions[position] ?? Positions['bottom-right']
+  return {
+    position: 'fixed',
+    ...pos,
+    zIndex: tokens.zIndex.toast,
+    display: 'flex',
+    flexDirection:
+      position === 'top-right' || position === 'top-left' ? 'column-reverse' : 'column',
+    gap: tokens.spacing[2],
+    pointerEvents: 'none',
+    maxWidth: '420px',
+    paddingTop:
+      position === 'top-right' || position === 'top-left'
+        ? `${tokens.spacing[4]}`
+        : undefined,
+    paddingBottom:
+      position === 'bottom-right' || position === 'bottom-left'
+        ? `${tokens.spacing[4]}`
+        : undefined,
+  }
 }
 
 const baseToastStyles = {
@@ -25,10 +76,15 @@ const baseToastStyles = {
   borderRadius: tokens.radius.lg,
   boxShadow: tokens.shadow.xl,
   border: `1px solid ${tokens.colors.border}`,
-  animation: `slideInRight ${tokens.motion.spring}`,
   pointerEvents: 'auto',
   minWidth: 280,
   maxWidth: '100%',
+  transition: `transform ${tokens.motion.fast}, opacity ${tokens.motion.fast}`,
+}
+
+const hoverStyles = {
+  transform: 'scale(1.02)',
+  boxShadow: tokens.shadow['2xl'],
 }
 
 const variantStyles = {
@@ -59,10 +115,22 @@ const iconStyles = {
   marginTop: 2,
 }
 
-const messageStyles = {
+const contentStyles = {
   flex: 1,
+  minWidth: 0,
+}
+
+const titleStyles = {
   fontSize: tokens.typography.size.sm,
+  fontWeight: tokens.typography.weight.semibold,
   lineHeight: tokens.typography.leading.normal,
+  color: tokens.colors.text,
+}
+
+const messageStyles = {
+  fontSize: tokens.typography.size.xs,
+  lineHeight: tokens.typography.leading.normal,
+  color: tokens.colors.textSecondary,
   wordBreak: 'break-word',
 }
 
@@ -112,7 +180,6 @@ const progressStyles = {
   left: 0,
   height: 3,
   borderRadius: `0 0 ${tokens.radius.lg} ${tokens.radius.lg}`,
-  transition: 'width 0.1s linear',
 }
 
 const variantProgressColors = {
@@ -123,9 +190,36 @@ const variantProgressColors = {
 }
 
 export function Toast({ toast, onDismiss, onAction }) {
-  const { id, message, variant = 'info', actions = [], progress, done } = toast
-  const style = { ...baseToastStyles, ...variantStyles[variant] }
-  
+  const {
+    id,
+    message,
+    title,
+    variant = 'info',
+    actions = [],
+    progress,
+    done,
+    position = 'bottom-right',
+  } = toast
+
+  const [hovered, setHovered] = useState(false)
+  const anim = animationForPosition(position)
+
+  const style = {
+    ...baseToastStyles,
+    ...variantStyles[variant],
+    ...(hovered ? hoverStyles : {}),
+    ...(!done
+      ? {
+          animation: `${anim.name} ${tokens.motion.spring} forwards`,
+          opacity: 1,
+        }
+      : {
+          opacity: 0,
+          transform: position.includes('right') ? 'translateX(120%)' : 'translateX(-120%)',
+          transition: `transform ${tokens.motion.fast}, opacity ${tokens.motion.fast}`,
+        }),
+  }
+
   const IconComponent = {
     info: Info,
     success: CheckCircle2,
@@ -136,13 +230,22 @@ export function Toast({ toast, onDismiss, onAction }) {
   return (
     <div
       style={style}
+      data-toast-id={id}
       role={variant === 'error' ? 'alert' : 'status'}
       aria-live={variant === 'error' ? 'assertive' : 'polite'}
-      data-toast-id={id}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
     >
-      <IconComponent size={18} style={{ ...iconStyles, color: variantProgressColors[variant] }} aria-hidden="true" />
-      <span style={messageStyles}>{message}</span>
-      
+      <IconComponent
+        size={18}
+        style={{ ...iconStyles, color: variantProgressColors[variant] }}
+        aria-hidden="true"
+      />
+      <div style={contentStyles}>
+        {title && <span style={titleStyles}>{title}</span>}
+        <span style={messageStyles}>{message}</span>
+      </div>
+
       {(actions.length > 0 || progress !== undefined) && (
         <div style={actionsStyles}>
           {actions.map((action, index) => (
@@ -150,9 +253,13 @@ export function Toast({ toast, onDismiss, onAction }) {
               key={index}
               style={action.primary ? primaryActionStyles : secondaryActionStyles}
               onClick={() => {
-                try { action.onClick?.() }
-                catch (err) { console.error('Toast action error:', err) }
-                finally { if (action.keepOpen !== true) onDismiss(id) }
+                try {
+                  action.onClick?.()
+                } catch (err) {
+                  console.error('Toast action error:', err)
+                } finally {
+                  if (action.keepOpen !== true) onDismiss(id)
+                }
               }}
             >
               {action.label}
@@ -172,21 +279,27 @@ export function Toast({ toast, onDismiss, onAction }) {
         <div
           style={{
             ...progressStyles,
-            width: progress === null ? '100%' : `${Math.max(0, Math.min(100, progress * 100))}%`,
-            background: variantProgressColors[variant],
-            animation: progress === null ? 'indeterminate 1.5s ease-in-out infinite' : 'none',
+            width:
+              progress === null || hovered ? '100%' : `${Math.max(0, Math.min(100, progress * 100))}%`,
+            background:
+              progress === null ? `color-mix(in srgb, ${variantProgressColors[variant]} 60%, transparent)` : variantProgressColors[variant],
+            animation:
+              progress === null && !hovered ? 'indeterminate 1.5s ease-in-out infinite' : undefined,
           }}
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={progress === null ? undefined : Math.round(progress * 100)}
+          aria-valuenow={
+            progress === null || hovered ? undefined : Math.round(progress * 100)
+          }
+          aria-label="Toast dismiss timer"
         />
       )}
-      
+
       <style jsx>{`
-        @keyframes slideInRight {
-          from { opacity: 0; transform: translateX(100%) scale(0.95); }
-          to { opacity: 1; transform: translateX(0) scale(1); }
+        @keyframes ${anim.name} {
+          from { opacity: 0; transform: ${anim.from.transform}; }
+          to { opacity: 1; transform: ${anim.to.transform}; }
         }
         @keyframes indeterminate {
           0% { transform: translateX(-100%) scaleX(0.3); }
@@ -198,11 +311,26 @@ export function Toast({ toast, onDismiss, onAction }) {
   )
 }
 
-export function ToastContainer({ toasts, onDismiss }) {
+export function ToastContainer({
+  toasts = [],
+  onDismiss,
+  position = 'bottom-right',
+  maxToasts = 5,
+}) {
+  const visibleToasts = toasts.slice(-maxToasts)
+
   return (
-    <div style={containerStyles} aria-live="polite" aria-atomic="false">
-      {toasts.map(toast => (
-        <Toast key={toast.id} toast={toast} onDismiss={onDismiss} />
+    <div
+      style={containerStyles(position)}
+      aria-live="polite"
+      aria-atomic="false"
+    >
+      {visibleToasts.map((toast) => (
+        <Toast
+          key={toast.id}
+          toast={{ ...toast, position }}
+          onDismiss={onDismiss}
+        />
       ))}
     </div>
   )

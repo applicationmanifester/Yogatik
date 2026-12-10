@@ -21,6 +21,7 @@
  *     updates several times a second. Only errors assert.
  */
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react'
+import { ToastContainer } from '../design-system/components/Toast'
 
 const ToastContext = createContext(null)
 
@@ -91,48 +92,7 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={{ show, showError, dismiss, update, toasts }}>
       {children}
-      <div className="toast-container">
-        {toasts.map(t => (
-          <div
-            key={t.id}
-            className={`toast toast-${t.variant || 'info'}${t.actions?.length || t.progress !== undefined ? ' toast-interactive' : ''}`}
-            role={t.variant === 'error' ? 'alert' : 'status'}
-            aria-live={t.variant === 'error' ? 'assertive' : 'polite'}
-          >
-            <div className="toast-body">
-              <span className="toast-message">{t.message}</span>
-              {t.actions?.length > 0 && (
-                <span className="toast-actions">
-                  {t.actions.map((a, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      className={`toast-action${a.primary ? ' toast-action-primary' : ''}`}
-                      onClick={() => {
-                        try { a.onClick?.() }
-                        catch (err) { console.error('Toast action error:', err) }
-                        finally { if (a.keepOpen !== true) dismiss(t.id) }
-                      }}
-                    >{a.label}</button>
-                  ))}
-                  <button type="button" className="toast-action toast-dismiss" onClick={() => dismiss(t.id)} aria-label="Dismiss">×</button>
-                </span>
-              )}
-            </div>
-            {t.progress !== undefined && (
-              <div
-                className={`toast-progress${t.progress === null ? ' toast-progress-indeterminate' : ''}`}
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                {...(t.progress === null ? {} : { 'aria-valuenow': Math.round(t.progress * 100) })}
-              >
-                <div className="toast-progress-bar" style={t.progress === null ? undefined : { width: `${Math.max(0, Math.min(1, t.progress)) * 100}%` }} />
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
+      <ToastContainer toasts={toasts} onDismiss={dismiss} />
     </ToastContext.Provider>
   )
 }

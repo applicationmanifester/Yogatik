@@ -74,6 +74,7 @@ import { registerServiceWorker } from './pwa'
 import { enqueueOutbox, flushOutbox } from './offlineQueue'
 import { requestPersistence, storageReport, formatBytes } from './storage'
 import { DEFAULT_LOCAL_MODEL, webGpuDetails, loadLocalModel, LOCAL_MODELS, clearLocalModelCache, isLocalReady, isLocalModelCached } from './localLLM'
+import { VideoSetup } from './video/videoSetup'
 import { isDirectTimeQuery } from './timeQuery'
 import { isInstalledApp, shareYogatik, nativeShareAvailable } from './share'
 import { groupConversations } from './convGroups'
@@ -272,6 +273,12 @@ export default function App() {
   }])
   const [activeArtifact, setActiveArtifact] = useState(null)
   const [showMovieStudio, setShowMovieStudio] = useState(false)
+  const [videoSetupComplete, setVideoSetupComplete] = useState(() => localStorage.getItem('yogatik.videoSetupComplete') === 'true')
+  const resetVideoSetup = useCallback(() => {
+    localStorage.removeItem('yogatik.videoSetupComplete')
+    localStorage.removeItem('yogatik.videoSetupSteps')
+    setVideoSetupComplete(false)
+  }, [])
   const [activeIdx, setActiveIdx] = useState(0)
   const [input, setInput] = useState('')
   const intent = useMemo(() => classifyQueryIntent(input), [input])
@@ -328,6 +335,8 @@ export default function App() {
   }, [])
 
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth > 768)
+  const [sidebarSlim, setSidebarSlim] = useState(false)
+  const [sidebarWidth, setSidebarWidth] = useState(180)
   const [provider, setProviderState] = useState('local')
   const [model, setModel] = useState('')
   const [webSearch, setWebSearchState] = useState(true)
@@ -586,6 +595,61 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     }, 300)
     return () => clearTimeout(timer)
   }, [input])
+
+  // Sidebar resize — drag the handle to widen/narrow the sidebar and give
+  // the chat area more (or less) space. Minimum 140px so the slim rail
+  // toggle and key icons stay usable.
+  const isResizingRef = useRef(false)
+  const startXRef = useRef(0)
+  const startWidthRef = useRef(180)
+
+  const onResizeMouseDown = (e) => {
+    e.preventDefault()
+    isResizingRef.current = true
+    startXRef.current = e.clientX
+    startWidthRef.current = sidebarWidth
+    document.addEventListener('mousemove', onResizeMouseMove)
+    document.addEventListener('mouseup', onResizeMouseUp)
+  }
+
+  const onResizeTouchStart = (e) => {
+    e.preventDefault()
+    isResizingRef.current = true
+    startXRef.current = e.touches[0].clientX
+    startWidthRef.current = sidebarWidth
+    document.addEventListener('touchmove', onResizeTouchMove, { passive: false })
+    document.addEventListener('touchend', onResizeTouchEnd)
+  }
+
+  const onResizeMouseMove = (e) => {
+    if (!isResizingRef.current) return
+    const dx = e.clientX - startXRef.current
+    let newWidth = Math.max(140, Math.min(400, startWidthRef.current + dx))
+    setSidebarWidth(newWidth)
+    setSidebarSlim(false) // dragging exits slim mode
+  }
+
+  const onResizeMouseUp = () => {
+    isResizingRef.current = false
+    document.removeEventListener('mousemove', onResizeMouseMove)
+    document.removeEventListener('mouseup', onResizeMouseUp)
+  }
+
+  const onResizeTouchMove = (e) => {
+    if (!isResizingRef.current) return
+    e.preventDefault()
+    const dx = e.touches[0].clientX - startXRef.current
+    let newWidth = Math.max(140, Math.min(400, startWidthRef.current + dx))
+    setSidebarWidth(newWidth)
+    setSidebarSlim(false)
+  }
+
+  const onResizeTouchEnd = () => {
+    isResizingRef.current = false
+    document.removeEventListener('touchmove', onResizeTouchMove)
+    document.removeEventListener('touchend', onResizeTouchEnd)
+  }
+
   // Toasts live in the ToastProvider (hooks/useToast.jsx), which main.jsx
   // already wraps this component in. App used to keep its own single-slot
   // toast state and a `.toast` div with `pointer-events: none` — so only one
@@ -5956,6 +6020,16 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     )
   }
 
+  // ── First-run video stack setup ──
+  // If the local video stack (runtime + AnimateDiff + Kokoro) hasn't been
+  // installed yet, show the setup wizard instead of the main shell. On web
+  // builds this is skipped entirely (VideoSetup returns null for non-desktop).
+  if (!videoSetupComplete) {
+    return (
+      <VideoSetup onComplete={() => setVideoSetupComplete(true)} onReset={resetVideoSetup} />
+    )
+  }
+
   return (
     <SafeBranch
       fallback={
@@ -5999,8 +6073,20 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
         getPipMount() || pipWindow.document.body
       )}
       {sidebarOpen && <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} />}
-      <aside className={`sidebar ${sidebarOpen ? 'open' : ''} ${sidebarOpen ? '' : 'collapsed'}`}>
+      <aside
+        className={`sidebar ${sidebarOpen ? 'open' : ''} ${sidebarOpen ? '' : 'collapsed'} ${sidebarSlim ? 'slim' : ''}`}
+        style={{ width: `${sidebarWidth}px` }}
+      >
         <div className="sidebar-header">
+          <button
+            type="button"
+            className="sidebar-slim-toggle"
+            onClick={(e) => { e.stopPropagation(); setSidebarSlim(!sidebarSlim); }}
+            title={sidebarSlim ? 'Expand sidebar' : 'Collapse to slim rail'}
+            aria-label={sidebarSlim ? 'Expand sidebar' : 'Collapse to slim rail'}
+          >
+            {sidebarSlim ? '»' : '«'}
+          </button>
           <h2
             onClick={() => setShowOverviewModal(true)}
             style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', userSelect: 'none' }}
@@ -6386,6 +6472,14 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
           </div>
         </div>
       </aside>
+
+      {/* Sidebar resize handle */}
+      <div
+        className="sidebar-resize-handle"
+        onMouseDown={onResizeMouseDown}
+        onTouchStart={onResizeTouchStart}
+        style={{ display: sidebarOpen || sidebarSlim ? 'block' : 'none' }}
+      />
       <div
         className={`sidebar-backdrop ${sidebarOpen ? 'visible' : ''}`}
         onClick={() => setSidebarOpen(false)}

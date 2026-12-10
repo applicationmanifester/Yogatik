@@ -1,4 +1,4 @@
-import { bitrateForQuality } from './edit'
+import { bitrateForQuality, qualityPreset } from './edit'
 import { getStreamingProfile } from './renderPresets'
 
 // ┄────────────────────────────────────────────────────────────────
@@ -6,20 +6,24 @@ import { getStreamingProfile } from './renderPresets'
 // ┄────────────────────────────────────────────────────────────────
 
 /** Resolve an output bitrate (bps) from a streaming profile key, falling back
- *  to the legacy bpp curve when no profile is given. */
-export function bitrateForProfile(width, height, fps, profileKey, scene = null) {
+ *  to the quality-preset bpp curve (or legacy curve) when no profile is given.
+ *
+ *  A lower quality preset (draft) uses fewer bits-per-pixel, so the encoder
+ *  churns through less data and finishes faster — at the cost of file size.
+ *  profileKey still wins when explicitly set (e.g. a YouTube upload profile). */
+export function bitrateForProfile(width, height, fps, profileKey, scene = null, quality = null) {
   if (profileKey) {
     const profile = getStreamingProfile(profileKey)
     if (profile) return Math.round(profile.videoBitrateKbps * 1000)
   }
-  return bitrateFor(width, height, fps, scene)
+  return bitrateFor(width, height, fps, scene, quality)
 }
 
 /** Build the WebCodecs base config, optionally overriding codec via encoder hint.
  *  When a hardware-oriented hint is passed (e.g. NVENC/QuickSync), we still
  *  negotiate via WebCodecs but prefer H.264 (widest hardware support). */
-export function buildEncoderBase({ width, height, fps, profileKey, encoderHint, scene }) {
-  const bitrate = bitrateForProfile(width, height, fps, profileKey, scene)
+export function buildEncoderBase({ width, height, fps, profileKey, encoderHint, scene, quality }) {
+  const bitrate = bitrateForProfile(width, height, fps, profileKey, scene, quality)
 
   // Hardware encoders (NVENC/QSV/AMF) generally need H.264/HEVC; prefer H.264.
   const preferredCodecs =
@@ -134,11 +138,14 @@ export function isStaticContent(scene) {
   return true
 }
 
-/** Adaptive bitrate: lower for static content, higher for cinematic. */
-export function bitrateFor(width, height, fps, scene = null) {
+/** Adaptive bitrate: lower for static content, higher for cinematic.
+ *  `quality` (draft|standard|high|max) scales the bits-per-pixel curve so a
+ *  draft render encodes less data and finishes faster. */
+export function bitrateFor(width, height, fps, scene = null, quality = null) {
   const isStatic = isStaticContent(scene)
-  const bpp = isStatic ? 0.05 : 0.13  // 5% vs 13% bits-per-pixel
-  const cap = isStatic ? 6e6 : 16e6  // 6 Mbps vs 16 Mbps cap
+  const q = qualityPreset(quality)
+  const bpp = isStatic ? 0.05 : q.bpp  // 5% static vs preset curve (draft 0.07 … max 0.32)
+  const cap = q.maxBitrate
   const floor = isStatic ? 1e6 : 2e6
   return Math.round(Math.min(cap, Math.max(floor, width * height * fps * bpp)))
 }
@@ -241,7 +248,7 @@ export async function encodeVideo({ canvas, drawFrame, totalFrames, fps, audio, 
       console.warn('WebCodecs encode failed, falling back to MediaRecorder:', err)
     }
   }
-  return encodeWithMediaRecorder({ canvas, drawFrame, totalFrames, fps, audio, onProgress, signal, scene })
+  return encodeWithMediaRecorder({ canvas, drawFrame, totalFrames, fps, audio, onProgress, signal, scene, quality })
 }
 
 async function encodeWithWebCodecs({ canvas, drawFrame, totalFrames, fps, audio, onProgress, signal, quality, profileKey, encoderHint, scene }) {
@@ -250,7 +257,7 @@ async function encodeWithWebCodecs({ canvas, drawFrame, totalFrames, fps, audio,
   const height = canvas.height
 
   // Streaming / proxy profile (or legacy bpp curve) sets bitrate & codec preference.
-  const base = buildEncoderBase({ width, height, fps, profileKey, encoderHint, scene })
+  const base = buildEncoderBase({ width, height, fps, profileKey, encoderHint, scene, quality })
   const codec = await pickCodec(base, base.preferredCodecs)
   if (!codec) throw new Error('No supported video encoder configuration (tried AV1, VP9, H.264)')
 
@@ -355,7 +362,7 @@ function attachNarration(stream, audio) {
   return { ctx, start: () => src.start() }
 }
 
-async function encodeWithMediaRecorder({ canvas, drawFrame, totalFrames, fps, audio, onProgress, signal, scene }) {
+async function encodeWithMediaRecorder({ canvas, drawFrame, totalFrames, fps, audio, onProgress, signal, scene, quality }) {
   if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
     throw new Error('This browser cannot record video (no WebCodecs and no MediaRecorder).')
   }
@@ -367,7 +374,7 @@ async function encodeWithMediaRecorder({ canvas, drawFrame, totalFrames, fps, au
     throw new Error('Narration is ready, but this browser could not attach it to the video recording. Enable audio capture and try again.')
   }
   const mime = pickRecorderMime()
-  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrateFor(canvas.width, canvas.height, fps, scene) })
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrateFor(canvas.width, canvas.height, fps, scene, quality) })
 
   const chunks = []
   rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }

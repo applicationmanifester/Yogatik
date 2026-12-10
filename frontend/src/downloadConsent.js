@@ -26,6 +26,7 @@ const KNOWN_SIZES = {
   localLLM: 350,         // WebLLM quantised chat model
   neuralVoice: 90,       // Kokoro-82M narrator
   whisper: 145,          // Whisper-base STT
+  video_stack: 3000,     // PyTorch runtime + AnimateDiff + Kokoro narrator
 }
 
 /** Human labels used in the blocking prompt. */
@@ -36,6 +37,7 @@ const FEATURE_LABELS = {
   localLLM: 'On-device chat model',
   neuralVoice: 'Neural voice',
   whisper: 'On-device speech recognition',
+  video_stack: 'Local video stack',
 }
 
 /**

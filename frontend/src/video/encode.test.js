@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { pickCodec } from './encode'
+import { pickCodec, bitrateFor, bitrateForProfile } from './encode'
 import { encodeVideo } from './encode'
 
 /**
@@ -103,5 +103,34 @@ describe('async frame painting', () => {
     })
 
     expect(capturedAfterPaint).toBe(true)
+  })
+})
+
+describe('quality bitrate scaling', () => {
+  const dims = { width: 1280, height: 720, fps: 30 }
+
+  it('scales bitrate from draft up through max (draft encodes less data, faster)', () => {
+    const draft = bitrateFor(dims.width, dims.height, dims.fps, null, 'draft')
+    const standard = bitrateFor(dims.width, dims.height, dims.fps, null, 'standard')
+    const high = bitrateFor(dims.width, dims.height, dims.fps, null, 'high')
+    const max = bitrateFor(dims.width, dims.height, dims.fps, null, 'max')
+    expect(draft).toBeLessThan(standard)
+    expect(standard).toBeLessThan(high)
+    expect(high).toBeLessThan(max)
+    // draft is roughly half of standard (0.07 vs 0.13 bpp)
+    expect(draft / standard).toBeCloseTo(0.07 / 0.13, 1)
+  })
+
+  it('lets an explicit streaming profile override the quality curve', () => {
+    const draftWithProfile = bitrateForProfile(dims.width, dims.height, dims.fps, 'youtube_1080p', null, 'draft')
+    const standardWithProfile = bitrateForProfile(dims.width, dims.height, dims.fps, 'youtube_1080p', null, 'standard')
+    expect(draftWithProfile).toBe(standardWithProfile)
+    expect(draftWithProfile).toBe(8000 * 1000)
+  })
+
+  it('falls back to standard when quality is unknown', () => {
+    const unknown = bitrateFor(dims.width, dims.height, dims.fps, null, 'not-a-preset')
+    const standard = bitrateFor(dims.width, dims.height, dims.fps, null, 'standard')
+    expect(unknown).toBe(standard)
   })
 })

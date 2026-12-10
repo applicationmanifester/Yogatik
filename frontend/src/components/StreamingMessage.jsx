@@ -63,6 +63,8 @@ export const StreamingMessage = forwardRef(function StreamingMessage(
   const frame = useRef(0)
   const pending = useRef('')
   const started = useRef(!!initialText)
+  const tokenCount = useRef(0)
+  const streamStartTime = useRef(Date.now())
 
   // Optional typewriter effect (bypassed by default for ultra-low latency real-time streaming)
   const { displayedText, isComplete, skip } = useTypewriter({
@@ -82,6 +84,19 @@ export const StreamingMessage = forwardRef(function StreamingMessage(
       setText(pending.current)
     })
   }, [onFirstToken])
+
+  // Track streaming speed (tokens per second)
+  useEffect(() => {
+    if (!text || !started.current) return
+    const words = text.trim().split(/\s+/).filter(Boolean).length
+    tokenCount.current = words
+  }, [text, started])
+
+  const tokPerSec = useMemo(() => {
+    if (!started.current || tokenCount.current === 0) return 0
+    const elapsedSec = (Date.now() - streamStartTime.current) / 1000
+    return elapsedSec > 0 ? (tokenCount.current / elapsedSec).toFixed(1) : 0
+  }, [text, started])
 
   const [activeAction, setActiveAction] = useState(null)
 
@@ -347,16 +362,31 @@ export const StreamingMessage = forwardRef(function StreamingMessage(
         </div>
       </div>
     }>
-    <div className="message assistant" role="article" aria-busy={completed ? undefined : true}
-      aria-label={completed ? 'Assistant response complete' : 'Assistant is responding'}>
-      <div className="message-role" aria-hidden="true">Yogatik</div>
-      {body}
-      {/* Polite completion notice only — aria-live="off" during streaming so
-          screen readers are never flooded with per-token updates. */}
-      <span className="sr-only" role="status">
-        {completed ? 'Assistant response complete.' : ''}
-      </span>
-    </div>
+      <div className="message assistant" role="article" aria-busy={completed ? undefined : true}
+        aria-label={completed ? 'Assistant response complete' : 'Assistant is responding'}>
+        <div className="message-role" aria-hidden="true">Yogatik</div>
+        {body}
+        {!completed && text.length > 0 && (
+          <div className="streaming-status" style={{
+            display: 'flex', alignItems: 'center', gap: '8px',
+            marginTop: '8px', fontSize: '11px', color: '#94a3b8',
+          }}>
+            <span style={{
+              width: '7px', height: '7px', borderRadius: '50%',
+              background: '#3b82f6',
+              boxShadow: '0 0 8px #3b82f6',
+              animation: 'streamPulse 1.2s infinite ease-in-out',
+            }} />
+            <span>Streaming…</span>
+            <span style={{ opacity: 0.7 }}>{text.length.toLocaleString()} chars · {Math.max(1, Math.round(text.length / 5))} words · {tokPerSec} tok/s</span>
+          </div>
+        )}
+        {/* Polite completion notice only — aria-live="off" during streaming so
+            screen readers are never flooded with per-token updates. */}
+        <span className="sr-only" role="status">
+          {completed ? 'Assistant response complete.' : ''}
+        </span>
+      </div>
     </SafeBranch>
   )
 })

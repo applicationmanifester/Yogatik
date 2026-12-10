@@ -1,5 +1,6 @@
 import React, { memo } from 'react'
 import { MessageBubble } from './MessageBubble'
+import { VirtualizedMessageList } from './VirtualizedMessageList'
 
 /**
  * MessageList — renders a stable list of MessageBubble children.
@@ -13,8 +14,28 @@ import { MessageBubble } from './MessageBubble'
  *   objects on every render.
  * - Memoised: re-renders only when the shownMessages array reference changes.
  *   Individual bubbles are memoised inside MessageBubble (areMessageBubblePropsEqual).
+ *
+ * Virtual scrolling:
+ * - When shownMessages.length exceeds VIRTUAL_THRESHOLD, the list switches to
+ *   VirtualizedMessageList which only mounts visible bubbles + an overscan
+ *   buffer. Off-screen bubbles are unmounted, keeping the DOM small and React
+ *   reconciliation cheap for long conversations.
  */
-export const MessageList = memo(function MessageList({ shownMessages }) {
+const VIRTUAL_THRESHOLD = 20
+
+export const MessageList = memo(function MessageList({ shownMessages, scrollToBottom }) {
+  const useVirtual = shownMessages.length > VIRTUAL_THRESHOLD
+
+  if (useVirtual) {
+    return (
+      <VirtualizedMessageList
+        messages={shownMessages}
+        scrollToBottom={scrollToBottom}
+        className="flex flex-col gap-2 py-2 px-3"
+      />
+    )
+  }
+
   return (
     <div className="flex flex-col gap-2 py-2 px-3">
       {shownMessages.map((m) => (

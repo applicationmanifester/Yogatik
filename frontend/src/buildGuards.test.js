@@ -263,10 +263,12 @@ describe('reachability', () => {
       'src/tools/visualRegression.js',       // browser test harness visual screenshot comparison runner
       'src/mediaStore.js',                  // standalone media persistence — not yet wired into any consumer
       'src/rustAccel.js',                   // standalone Rust acceleration probe — no importer
-      // Video render pipeline — loaded dynamically inside renderWorker.js
-      // (OffscreenCanvas + WebCodecs worker), not statically from main.jsx.
+      // Video render pipeline — renderWorker.js (off-main-thread encode entry
+      // point) is written but not currently wired into videoRender.js due to a
+      // Vite worker-bundling format limitation; kept allowlisted so it can be
+      // wired in a future pass.
       'src/video/camera.js',                // virtual camera with keyframed pan/zoom/rotate
-      'src/video/renderWorker.js',          // off-main-thread video encode entry point
+      'src/video/renderWorker.js',
       // lipSync.js was listed here while it had no importer; tools/videoRender.js
       // now dynamic-imports it, so the entry is gone — an allowlist entry for a
       // reachable file silently disables the guard for that name.
