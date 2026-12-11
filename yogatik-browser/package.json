@@ -12,7 +12,7 @@
     "build": "electron-builder --win nsis --publish never",
     "build:all": "electron-builder -mwl --publish never",
     "build:mac": "electron-builder --mac --publish never",
-    "build:mac:zip": "electron-builder --mac zip --publish never",
+    "build:mac:zip": "electron-builder --mac zip --arm64 --x64 --publish never",
     "build:linux": "electron-builder --linux --publish never",
     "test": "node tests/run-tests.cjs"
   },
