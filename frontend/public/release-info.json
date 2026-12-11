@@ -1,5 +1,55 @@
 {
   "tag_name": "v59.0.0",
   "html_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/tag/v59.0.0",
-  "assets": []
+  "published_at": "2026-12-11T13:22:30Z",
+  "assets": [
+    {
+      "name": "browser.yml",
+      "size": 346,
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.0.0/browser.yml",
+      "content_type": "application/octet-stream"
+    },
+    {
+      "name": "latest.yml",
+      "size": 332,
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.0.0/latest.yml",
+      "content_type": "application/octet-stream"
+    },
+    {
+      "name": "Yogatik-Setup.exe",
+      "size": 234192919,
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.0.0/Yogatik-Setup.exe",
+      "content_type": "application/x-msdownload"
+    },
+    {
+      "name": "Yogatik-Setup.exe.blockmap",
+      "size": 242844,
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.0.0/Yogatik-Setup.exe.blockmap",
+      "content_type": "application/octet-stream"
+    },
+    {
+      "name": "Yogatik-v59.0.0-android.apk",
+      "size": 10801153,
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.0.0/Yogatik-v59.0.0-android.apk",
+      "content_type": "application/vnd.android.package-archive"
+    },
+    {
+      "name": "Yogatik-v59.0.0-ios.ipa",
+      "size": 6317630,
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.0.0/Yogatik-v59.0.0-ios.ipa",
+      "content_type": "application/octet-stream"
+    },
+    {
+      "name": "YogatikBrowser-Setup.exe",
+      "size": 105991990,
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.0.0/YogatikBrowser-Setup.exe",
+      "content_type": "application/x-msdownload"
+    },
+    {
+      "name": "YogatikBrowser-Setup.exe.blockmap",
+      "size": 111090,
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.0.0/YogatikBrowser-Setup.exe.blockmap",
+      "content_type": "application/octet-stream"
+    }
+  ]
 }
