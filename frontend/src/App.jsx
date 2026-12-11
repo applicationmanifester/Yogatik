@@ -1131,17 +1131,23 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   }, [])
 
   const handleAddFolder = useCallback(async (directPath) => {
-    const ctx = { conversationId: scopeId, projectId: activeProject }
-    const added = await addRoot(ctx, typeof directPath === 'string' ? directPath : undefined)
-    if (added) {
-      if (added.path) recordRecentLocation(added.path, added.label)
-      const roots = await listRoots(ctx)
-      setChatRoots(roots)
-      syncConversationWorkingFolder(scopeId, roots)
-      setFavLocations(getFavoriteLocations())
-      setRecentLocations(getRecentLocations())
+    try {
+      const ctx = { conversationId: scopeId, projectId: activeProject }
+      const added = await addRoot(ctx, typeof directPath === 'string' ? directPath : undefined)
+      if (added) {
+        if (added.path) recordRecentLocation(added.path, added.label)
+        const roots = await listRoots(ctx)
+        setChatRoots(roots)
+        syncConversationWorkingFolder(scopeId, roots)
+        setFavLocations(getFavoriteLocations())
+        setRecentLocations(getRecentLocations())
+      }
+      return added
+    } catch (error) {
+      showToast(error?.message || 'Could not open the folder picker.')
+      return null
     }
-  }, [scopeId, activeProject, syncConversationWorkingFolder])
+  }, [scopeId, activeProject, syncConversationWorkingFolder, showToast])
   const handleRemoveFolder = useCallback(async (rootId) => {
     const ctx = { conversationId: scopeId, projectId: activeProject }
     const updated = await removeRoot(rootId, ctx)
@@ -6486,7 +6492,10 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
           <WorkspaceDock
             open={showWorkspace}
             onUpgrade={() => setShowUpgrade(true)}
+            onError={showToast}
+            onAddFolder={handleAddFolder}
             onClose={() => setShowWorkspace(false)}
+            projectId={activeProject}
             conversationId={scopeId}
             dark={theme !== 'light'}
             changesRequest={workspaceChangesRequest}
@@ -6769,7 +6778,15 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             </button>
             {isDesktop() && (
               <div ref={rootsWrapRef} className="desktop-folder-indicator" style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, marginRight: 8, color: 'var(--text-secondary)' }}>
-                <Folder size={15} />
+                <button
+                  type="button"
+                  className="icon-btn roots-folder-trigger"
+                  onClick={() => { setRootsOpen(false); void handleAddFolder() }}
+                  title="Add working folder"
+                  aria-label="Add working folder"
+                >
+                  <Folder size={15} />
+                </button>
                 <button
                   type="button"
                   className="small-btn roots-trigger"
@@ -6819,7 +6836,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                       <div className="roots-inherited">Inherited from {chatRoots[0].source}. Changing them here affects only this chat.</div>
                     )}
                     <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
-                      <button className="small-btn primary" onClick={() => handleAddFolder()} style={{ flex: 1 }}>
+                      <button className="small-btn primary" onClick={async () => { if (await handleAddFolder()) setRootsOpen(false) }} style={{ flex: 1 }}>
                         <Plus size={12} style={{ marginRight: 4 }} /> Add folder…
                       </button>
                     </div>

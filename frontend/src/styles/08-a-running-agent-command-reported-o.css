@@ -424,13 +424,19 @@
 /* ── Search ───────────────────────────────────────────────────────────── */
 .ws-search-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ws-results { flex: 1; min-height: 0; overflow: auto; }
+.ws-search-status {
+  display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 2px 9px;
+  border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 10.5px;
+}
 .ws-result-group { border-bottom: 1px solid var(--border); }
 .ws-result-head {
   display: flex; align-items: center; gap: 6px;
-  padding: 4px 8px; cursor: pointer; color: var(--text-secondary);
-  background: var(--bg-primary); white-space: nowrap;
+  width: 100%; padding: 4px 8px; cursor: pointer; color: var(--text-secondary);
+  background: var(--bg-primary); white-space: nowrap; text-align: left;
+  border: 0; font: inherit;
 }
 .ws-result-head:hover { color: var(--text-primary); }
+.ws-result-head:focus-visible, .ws-result-row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .ws-result-row {
   display: flex; gap: 8px; padding: 2px 8px 2px 26px; cursor: pointer;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

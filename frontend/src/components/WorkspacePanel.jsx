@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Files, GitBranch, Search, PanelLeftClose, Sparkles, Lock, Map as MapIcon } from 'lucide-react'
+import { Files, GitBranch, Search, PanelLeftClose, Sparkles, Lock, Map as MapIcon, X } from 'lucide-react'
 import ExplorerPanel from './ExplorerPanel'
 import ChangesPanel from './ChangesPanel'
 import CodeEditorPane from './CodeEditorPane'
@@ -53,8 +53,9 @@ const VIEWS = [
   { id: 'map', label: 'Codebase Map', Icon: MapIcon },
 ]
 
-export function WorkspacePanel({ open, onClose, conversationId, dark = true, changesRequest = null, onChangesRequestHandled }) {
+export function WorkspacePanel({ open, onClose, onError, onAddFolder, projectId, conversationId, dark = true, changesRequest = null, onChangesRequestHandled }) {
   const [view, setView] = useState('explorer')
+  const [openViews, setOpenViews] = useState(['explorer', 'search', 'scm'])
   const [changesTab, setChangesTab] = useState('git')
   const [width, setWidth] = useState(() => storedWidth(STORAGE_KEY, 300, MAX_W))
   const [editorWidth, setEditorWidth] = useState(() => storedWidth(EDITOR_KEY, 620, MAX_EDITOR_W))
@@ -67,6 +68,7 @@ export function WorkspacePanel({ open, onClose, conversationId, dark = true, cha
   useEffect(() => {
     if (changesRequest == null) return
     setView('scm')
+    setOpenViews(views => views.includes('scm') ? views : [...views, 'scm'])
     setChangesTab('journal')
     onChangesRequestHandled?.(changesRequest)
   }, [changesRequest, onChangesRequestHandled])
@@ -121,11 +123,14 @@ export function WorkspacePanel({ open, onClose, conversationId, dark = true, cha
   }, [open])
 
   const openFile = useCallback((row) => {
-    setTabs((t) => (t.some(x => x.id === row.id)
-      ? t
+    setTabs((t) => {
+      if (t.some(x => x.id === row.id)) {
+        return t.map(x => x.id === row.id && row.line != null ? { ...x, line: row.line } : x)
+      }
       // A hard cap, because tabs are cheap to open and each holds a full
       // document in memory; 12 open 2MB files is 24MB of renderer heap.
-      : [...t.slice(-11), { id: row.id, path: row.path, name: row.name, rootId: row.rootId }]))
+      return [...t.slice(-11), { id: row.id, path: row.path, name: row.name, rootId: row.rootId, line: row.line ?? null }]
+    })
     setActiveTab(row.id)
   }, [])
 
@@ -137,10 +142,29 @@ export function WorkspacePanel({ open, onClose, conversationId, dark = true, cha
     })
   }, [])
 
+  const openView = useCallback((id) => {
+    setOpenViews(views => views.includes(id) ? views : [...views, id])
+    setView(id)
+  }, [])
+
+  const closeView = useCallback((id) => {
+    if (id === 'explorer') return
+    setOpenViews(views => views.filter(viewId => viewId !== id))
+    setView(current => current === id ? 'explorer' : current)
+  }, [])
+
   const grant = useCallback(async () => {
-    await addRoot()
-    tree.refreshRoots()
-  }, [tree])
+    try {
+      const added = onAddFolder
+        ? await onAddFolder()
+        : await addRoot({ conversationId, projectId })
+      if (added) await tree.refreshRoots()
+      return added
+    } catch (error) {
+      onError?.(error?.message || 'Could not open the folder picker.')
+      return null
+    }
+  }, [conversationId, onAddFolder, onError, projectId, tree])
 
   /* ── the agent just touched a file: show it ───────────────────────────── */
   useEffect(() => {
@@ -171,7 +195,7 @@ export function WorkspacePanel({ open, onClose, conversationId, dark = true, cha
             className={`ws-rail-btn ${view === id ? 'active' : ''}`}
             title={label}
             aria-label={label}
-            onClick={() => setView(id)}
+            onClick={() => openView(id)}
           >
             <Icon size={17} />
           </button>
@@ -184,22 +208,57 @@ export function WorkspacePanel({ open, onClose, conversationId, dark = true, cha
 
       <div className="ws-body">
         <div className="ws-head">
-          <span>{VIEWS.find(v => v.id === view)?.label}</span>
+          <div className="ws-view-tabs" role="tablist" aria-label="Workspace views">
+            {openViews.map(id => {
+              const item = VIEWS.find(candidate => candidate.id === id)
+              if (!item) return null
+              const Icon = item.Icon
+              return (
+                <div className={`ws-view-tab ${view === id ? 'active' : ''}`} key={id}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={view === id}
+                    className="ws-view-tab-select"
+                    onClick={() => setView(id)}
+                    title={item.label}
+                  >
+                    <Icon size={13} /> <span>{id === 'scm' ? 'Changes' : item.label}</span>
+                  </button>
+                  {id !== 'explorer' && (
+                    <button
+                      type="button"
+                      className="ws-view-tab-close"
+                      title={`Close ${item.label} tab`}
+                      aria-label={`Close ${item.label} tab`}
+                      onClick={() => closeView(id)}
+                    ><X size={12} /></button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
           {primaryRoot && <code title={primaryRoot.path}>{primaryRoot.label}</code>}
         </div>
 
         <div className="ws-side">
-          {view === 'explorer' && (
+          {openViews.includes('explorer') && (
+            <div className="ws-side-pane" hidden={view !== 'explorer'}>
             <ExplorerPanel
               tree={tree}
               onOpenFile={openFile}
               onAddFolder={grant}
               activePath={activeTab}
             />
+            </div>
           )}
-          {view === 'search' && (
+          {openViews.includes('search') && (
+            <div className="ws-side-pane" hidden={view !== 'search'}>
             <WorkspaceSearch
-              onOpenFile={(absPath, name) => {
+              key={`${conversationId || ''}:${primaryRoot?.path || ''}`}
+              active={view === 'search'}
+              root={primaryRoot?.path}
+              onOpenFile={(absPath, name, line) => {
                 const rootId = primaryRoot?.id
                 if (!rootId) return
                 // Search results carry ABSOLUTE paths (that is what the index
@@ -207,16 +266,21 @@ export function WorkspacePanel({ open, onClose, conversationId, dark = true, cha
                 // tree row for the same file, so both the id and the reveal
                 // would silently miss.
                 const rel = toRelative(absPath, primaryRoot.path)
-                openFile({ id: nodeId(rootId, rel), path: rel, name, rootId })
+                openFile({ id: nodeId(rootId, rel), path: rel, name, rootId, line })
                 tree.reveal(rootId, rel)
               }}
             />
+            </div>
           )}
-          {view === 'scm' && (
-            <ChangesPanel tab={changesTab} onTab={setChangesTab} root={primaryRoot?.path} selectionRequest={changesRequest} />
+          {openViews.includes('scm') && (
+            <div className="ws-side-pane" hidden={view !== 'scm'}>
+            <ChangesPanel key={`${conversationId || ''}:${primaryRoot?.path || ''}`} tab={changesTab} onTab={setChangesTab} root={primaryRoot?.path} selectionRequest={changesRequest} />
+            </div>
           )}
-          {view === 'map' && (
-            <CodebaseMapPanel root={primaryRoot?.path} />
+          {openViews.includes('map') && (
+            <div className="ws-side-pane" hidden={view !== 'map'}>
+            <CodebaseMapPanel key={primaryRoot?.path || ''} root={primaryRoot?.path} />
+            </div>
           )}
         </div>
 

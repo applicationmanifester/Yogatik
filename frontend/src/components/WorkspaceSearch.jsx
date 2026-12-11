@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react'
-import { Search, Regex, Loader2, AlertTriangle, FileCode, ChevronDown, ChevronRight } from 'lucide-react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Search, Regex, Loader2, AlertTriangle, FileCode, File, ChevronDown, ChevronRight, X } from 'lucide-react'
 import { wsSearch, wsFindFiles } from '../tools/localFs'
 import { normPath } from '../workspace/treeStore'
 
@@ -17,7 +17,7 @@ import { normPath } from '../workspace/treeStore'
  * Showing them silently would read as "your regex matched nothing".
  */
 
-export function WorkspaceSearch({ onOpenFile }) {
+export function WorkspaceSearch({ onOpenFile, active = true, root = '' }) {
   const [query, setQuery] = useState('')
   const [glob, setGlob] = useState('')
   const [useRegex, setUseRegex] = useState(false)
@@ -25,10 +25,19 @@ export function WorkspaceSearch({ onOpenFile }) {
   const [state, setState] = useState({ status: 'idle', results: [], note: null, rejected: false })
   const [collapsed, setCollapsed] = useState({})
   const seq = useRef(0)
+  const queryInput = useRef(null)
+
+  useEffect(() => {
+    if (active) queryInput.current?.focus()
+  }, [active])
 
   const run = useCallback(async () => {
     const q = query.trim()
-    if (!q) { setState({ status: 'idle', results: [], note: null, rejected: false }); return }
+    if (!q) {
+      seq.current += 1
+      setState({ status: 'idle', results: [], note: null, rejected: false })
+      return
+    }
     const my = ++seq.current
     setState(s => ({ ...s, status: 'running' }))
     try {
@@ -37,7 +46,7 @@ export function WorkspaceSearch({ onOpenFile }) {
         if (my !== seq.current) return
         setState({
           status: 'done',
-          results: (files || []).map(p => ({ path: typeof p === 'string' ? p : p.path, line: null, text: '' })),
+          results: (Array.isArray(files) ? files : []).map(p => ({ path: typeof p === 'string' ? p : p?.path, line: null, text: '' })).filter(row => typeof row.path === 'string' && row.path),
           note: null,
           rejected: false,
         })
@@ -45,7 +54,12 @@ export function WorkspaceSearch({ onOpenFile }) {
       }
       const res = await wsSearch(q, { glob, regex: useRegex })
       if (my !== seq.current) return
-      const rows = Array.isArray(res) ? res : (res?.results || [])
+      const candidateRows = Array.isArray(res) ? res : res?.results
+      const rows = Array.isArray(candidateRows)
+        ? candidateRows
+          .filter(row => row && typeof row.path === 'string' && row.path)
+          .map(row => ({ ...row, text: typeof row.text === 'string' ? row.text : String(row.text ?? '') }))
+        : []
       setState({
         status: 'done',
         results: rows,
@@ -63,6 +77,7 @@ export function WorkspaceSearch({ onOpenFile }) {
   const groups = useMemo(() => {
     const map = new Map()
     for (const r of state.results) {
+      if (typeof r?.path !== 'string' || !r.path) continue
       const p = normPath(r.path)
       if (!map.has(p)) map.set(p, [])
       map.get(p).push(r)
@@ -70,19 +85,37 @@ export function WorkspaceSearch({ onOpenFile }) {
     return [...map.entries()]
   }, [state.results])
 
+  const clear = () => {
+    seq.current += 1
+    setQuery('')
+    setState({ status: 'idle', results: [], note: null, rejected: false })
+  }
+
+  const changeMode = nextMode => {
+    if (nextMode === mode) return
+    seq.current += 1
+    setMode(nextMode)
+    setState({ status: 'idle', results: [], note: null, rejected: false })
+  }
+
   return (
     <div className="ws-search-view">
       <div className="ws-toolbar column">
         <div className="ws-search">
           <Search size={12} />
           <input
+            ref={queryInput}
             value={query}
-            autoFocus
             placeholder={mode === 'files' ? 'Filename or glob, e.g. **/*.test.js' : 'Search in files'}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && run()}
             aria-label="Search query"
           />
+          {query && (
+            <button className="icon-btn" type="button" title="Clear search" aria-label="Clear search" onClick={clear}>
+              <X size={12} />
+            </button>
+          )}
           {mode === 'content' && (
             <button
               className={`icon-btn ${useRegex ? 'on' : ''}`}
@@ -106,13 +139,23 @@ export function WorkspaceSearch({ onOpenFile }) {
           </div>
         )}
         <div className="ws-seg">
-          <button className={mode === 'content' ? 'active' : ''} onClick={() => setMode('content')}>Contents</button>
-          <button className={mode === 'files' ? 'active' : ''} onClick={() => setMode('files')}>Filenames</button>
+          <button type="button" aria-pressed={mode === 'content'} className={mode === 'content' ? 'active' : ''} onClick={() => changeMode('content')}>Contents</button>
+          <button type="button" aria-pressed={mode === 'files'} className={mode === 'files' ? 'active' : ''} onClick={() => changeMode('files')}>Filenames</button>
           <div className="ws-spacer" />
           <button className="ws-primary-btn sm" onClick={run} disabled={state.status === 'running'}>
             {state.status === 'running' ? <Loader2 size={11} className="ws-spin" /> : <Search size={11} />} Search
           </button>
         </div>
+      </div>
+
+      <div className="ws-search-status" role="status" aria-live="polite">
+        {state.status === 'running'
+          ? <><Loader2 size={11} className="ws-spin" /> Searching…</>
+          : state.status === 'done'
+            ? mode === 'files'
+              ? `${state.results.length} file${state.results.length === 1 ? '' : 's'} found`
+              : `${state.results.length} match${state.results.length === 1 ? '' : 'es'} in ${groups.length} file${groups.length === 1 ? '' : 's'}`
+            : state.status === 'error' ? 'Search failed' : 'Search file names or contents'}
       </div>
 
       {state.rejected && (
@@ -124,27 +167,31 @@ export function WorkspaceSearch({ onOpenFile }) {
       {!state.rejected && state.note && <div className="ws-notice error">{state.note}</div>}
 
       <div className="ws-results">
-        {state.status === 'done' && !groups.length && <div className="ws-empty sm"><p>No matches.</p></div>}
+        {state.status === 'done' && !groups.length && <div className="ws-empty sm"><p>No matches found</p><span>Try a shorter query or check the active folder.</span></div>}
         {groups.map(([path, hits]) => {
           const open = !collapsed[path]
-          const name = path.split('/').pop()
-          const dir = path.split('/').slice(0, -1).join('/')
+          const rootPath = normPath(root)
+          const relativePath = rootPath && path.startsWith(`${rootPath}/`) ? path.slice(rootPath.length + 1) : path
+          const name = relativePath.split('/').pop()
+          const dir = relativePath.split('/').slice(0, -1).join('/')
           return (
             <div className="ws-result-group" key={path}>
-              <div
+              <button
+                type="button"
                 className="ws-result-head"
-                role="button"
-                tabIndex={0}
-                onClick={() => setCollapsed(c => ({ ...c, [path]: open }))}
-                onKeyDown={e => e.key === 'Enter' && setCollapsed(c => ({ ...c, [path]: open }))}
+                aria-expanded={mode === 'files' ? undefined : open}
+                title={mode === 'files' ? `Open ${path}` : path}
+                onClick={() => mode === 'files'
+                  ? onOpenFile?.(path, name)
+                  : setCollapsed(c => ({ ...c, [path]: open }))}
               >
-                {open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-                <FileCode size={12} />
+                {mode === 'content' && (open ? <ChevronDown size={11} /> : <ChevronRight size={11} />)}
+                {mode === 'files' ? <File size={12} /> : <FileCode size={12} />}
                 <span className="ws-change-name">{name}</span>
                 <span className="ws-change-dir" title={dir}>{dir}</span>
-                <span className="ws-count">{hits.length}</span>
-              </div>
-              {open && hits.map((h, i) => (
+                <span className="ws-count">{mode === 'files' ? 'Open' : hits.length}</span>
+              </button>
+              {mode === 'content' && open && hits.map((h, i) => (
                 <div
                   className="ws-result-row"
                   key={`${h.line}:${i}`}

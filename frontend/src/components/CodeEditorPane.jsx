@@ -41,7 +41,7 @@ function Fallback({ value, onChange, readOnly }) {
   )
 }
 
-function Editor({ doc, ext, dark, readOnly, onChange, onSave }) {
+function Editor({ doc, ext, dark, readOnly, line, onChange, onSave }) {
   const hostRef = useRef(null)
   const viewRef = useRef(null)
   const [cm, setCm] = useState(undefined)   // undefined = loading, null = unavailable
@@ -72,6 +72,17 @@ function Editor({ doc, ext, dark, readOnly, onChange, onSave }) {
     // keystroke. The tab key forces a fresh mount when the file changes.
 
   }, [cm, ext, dark, readOnly])
+
+  useEffect(() => {
+    const view = viewRef.current
+    const targetLine = Number(line)
+    if (!view || !Number.isInteger(targetLine) || targetLine < 1 || targetLine > view.state.doc.lines) return
+    const position = view.state.doc.line(targetLine).from
+    view.dispatch({
+      selection: { anchor: position },
+      effects: cm.view.EditorView.scrollIntoView(position, { y: 'center' }),
+    })
+  }, [cm, line])
 
   // While the chunk resolves the file is shown in the plain editor rather than
   // behind a spinner. It is the same text, editable, and typing carries across
@@ -256,6 +267,7 @@ export function CodeEditorPane({ tabs, activeId, onActivate, onClose, onCloseAll
             ext={extOf(active.name)}
             dark={dark}
             readOnly={!!doc.readOnly}
+            line={active.line}
             onChange={(v) => setText(active.id, v)}
             onSave={save}
           />

@@ -165,8 +165,14 @@ function asRoot(p, source) {
 export async function addRoot(ctxOverride, directPath) {
   if (!isDesktop()) return null
   try { return await invoke('roots_add', directPath ? { path: directPath } : {}, ctxOverride) }
-  catch {
-    try { return asRoot(await invoke('fs_grant', directPath ? { path: directPath } : {}, ctxOverride), 'chat') } catch { return null }
+  catch (rootsError) {
+    if (/cancel(?:led|ed)?/i.test(String(rootsError?.message || rootsError || ''))) return null
+    try {
+      return asRoot(await invoke('fs_grant', directPath ? { path: directPath } : {}, ctxOverride), 'chat')
+    } catch (grantError) {
+      const reason = grantError?.message || rootsError?.message || String(grantError || rootsError || '')
+      throw new Error(reason ? `Could not open the folder picker: ${reason}` : 'Could not open the folder picker.')
+    }
   }
 }
 export async function listRoots(ctxOverride) {

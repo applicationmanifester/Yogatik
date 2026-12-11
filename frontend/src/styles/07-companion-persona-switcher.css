@@ -930,15 +930,34 @@ body.ws-resizing { cursor: col-resize; user-select: none; }
   font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em;
   color: var(--text-muted);
 }
+.ws-view-tabs { display: flex; align-items: center; gap: 3px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.ws-view-tab {
+  display: inline-flex; align-items: center; flex: 0 0 auto; gap: 1px;
+  border: 1px solid transparent; border-radius: 7px;
+}
+.ws-view-tab.active { background: var(--bg-tertiary); border-color: var(--border); color: var(--text-primary); }
+.ws-view-tab-select, .ws-view-tab-close {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 27px; padding: 4px 7px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-muted); cursor: pointer;
+  font: inherit; text-transform: none; letter-spacing: 0; white-space: nowrap;
+}
+.ws-view-tab-select:hover, .ws-view-tab-close:hover { color: var(--text-primary); background: var(--bg-input); }
+.ws-view-tab.active .ws-view-tab-select { color: var(--text-primary); }
+.ws-view-tab-close { padding: 4px; opacity: .7; }
+.ws-view-tab-close:hover { opacity: 1; color: #f0a8a3; }
+.ws-view-tabs + code { flex: 0 1 auto; }
 .ws-head code {
   margin-left: auto; font-size: 10.5px; text-transform: none; letter-spacing: 0;
-  color: var(--text-secondary); max-width: 55%; overflow: hidden;
+  color: var(--text-secondary); max-width: 38%; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap;
 }
 /* The side view and the editor split the dock vertically. The editor gets the
    smaller share by default because the tree is what you scan and the editor is
    what you glance at; drag the dock wider for real editing. */
 .ws-side { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.ws-side-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.ws-side-pane[hidden] { display: none; }
 
 /* The editor is a SIBLING COLUMN of the dock, not a pane inside it. Stacked
    under a 300px tree it got ~40% of an already narrow strip, which is not a

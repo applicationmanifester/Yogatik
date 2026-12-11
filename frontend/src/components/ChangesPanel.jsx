@@ -67,11 +67,22 @@ function GitView() {
 
   const load = useCallback(async () => {
     setLoading(true)
-    const [st, lg] = await Promise.all([gitStatus(), gitLog(15)])
-    setStatus(st)
-    setErr(st?.success ? null : st?.error || 'git is unavailable here.')
-    setLog(lg?.success ? lg.commits : [])
-    setLoading(false)
+    try {
+      const [stResult, logResult] = await Promise.allSettled([gitStatus(), gitLog(15)])
+      const st = stResult.status === 'fulfilled' ? stResult.value : null
+      const lg = logResult.status === 'fulfilled' ? logResult.value : null
+      setStatus(st)
+      setErr(st?.success
+        ? null
+        : st?.error || (stResult.status === 'rejected' ? (stResult.reason?.message || String(stResult.reason || '')) : null) || 'git is unavailable here.')
+      setLog(lg?.success ? lg.commits : [])
+    } catch (error) {
+      setStatus(null)
+      setErr(error?.message || 'Could not read repository changes.')
+      setLog([])
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
   useEffect(() => { load() }, [load])
@@ -79,34 +90,44 @@ function GitView() {
   const openDiff = useCallback(async (file) => {
     setSel(file)
     setDiff({ loading: true })
-    if (file.untracked) {
-      // An untracked file has no git diff at all. Rendering "no changes" for a
-      // brand-new file the agent just wrote would be the single most misleading
-      // thing this panel could say, so it is shown as wholly added.
-      const res = await gitShowUntracked(file.path)
-      if (!res?.success) { setDiff({ error: res?.error || 'Could not read the file.' }); return }
-      if (res.binary) { setDiff({ binary: true, hunks: [], added: 0, removed: 0 }); return }
-      const d = diffTexts('', res.content)
-      setDiff({ ...d, note: 'Untracked — the whole file is new.' })
-      return
+    try {
+      if (file.untracked) {
+        // An untracked file has no git diff at all. Rendering "no changes" for a
+        // brand-new file the agent just wrote would be the single most misleading
+        // thing this panel could say, so it is shown as wholly added.
+        const res = await gitShowUntracked(file.path)
+        if (!res?.success) { setDiff({ error: res?.error || 'Could not read the file.' }); return }
+        if (res.binary) { setDiff({ binary: true, hunks: [], added: 0, removed: 0 }); return }
+        const d = diffTexts('', res.content)
+        setDiff({ ...d, note: 'Untracked — the whole file is new.' })
+        return
+      }
+      const res = await gitDiff({ path: file.path, staged: file.staged && !file.unstaged })
+      if (!res?.success) { setDiff({ error: res?.error || 'Could not read the diff.' }); return }
+      const files = parseUnifiedDiff(res.diff)
+      const f = files[0]
+      if (!f) { setDiff({ hunks: [], added: 0, removed: 0 }); return }
+      setDiff({ hunks: f.hunks, added: f.added, removed: f.removed, binary: f.binary })
+    } catch (error) {
+      setDiff({ error: error?.message || 'Could not read the diff.' })
     }
-    const res = await gitDiff({ path: file.path, staged: file.staged && !file.unstaged })
-    if (!res?.success) { setDiff({ error: res?.error || 'Could not read the diff.' }); return }
-    const files = parseUnifiedDiff(res.diff)
-    const f = files[0]
-    if (!f) { setDiff({ hunks: [], added: 0, removed: 0 }); return }
-    setDiff({ hunks: f.hunks, added: f.added, removed: f.removed, binary: f.binary })
   }, [])
 
   const run = useCallback(async (op, opts = {}) => {
     setBusy(true)
-    const res = await gitWrite(op, opts)
-    setBusy(false)
-    if (!res?.success) { setErr(res?.error || 'git command failed.'); return false }
-    setErr(null)
-    if (op === 'commit') { setMessage(''); setSel(null); setDiff(null) }
-    await load()
-    return true
+    try {
+      const res = await gitWrite(op, opts)
+      if (!res?.success) { setErr(res?.error || 'git command failed.'); return false }
+      setErr(null)
+      if (op === 'commit') { setMessage(''); setSel(null); setDiff(null) }
+      await load()
+      return true
+    } catch (error) {
+      setErr(error?.message || 'git command failed.')
+      return false
+    } finally {
+      setBusy(false)
+    }
   }, [load])
 
   /**
@@ -361,11 +382,17 @@ function JournalView({ root, selectionRequest = null }) {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ preserveNotice = false } = {}) => {
     setLoading(true)
-    const list = await listJournal()
-    setEntries(Array.isArray(list) ? list : [])
-    setLoading(false)
+    try {
+      const list = await listJournal()
+      setEntries(Array.isArray(list) ? list : [])
+      if (!preserveNotice) setNotice(null)
+    } catch (error) {
+      setNotice({ tone: 'error', text: error?.message || 'Could not read the agent change journal.' })
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
   useEffect(() => { load() }, [load])
@@ -373,19 +400,23 @@ function JournalView({ root, selectionRequest = null }) {
   const open = useCallback(async (entry) => {
     setSel(entry)
     setDiff({ loading: true })
-    const res = await journalDiff(entry.id)
-    if (!res?.success) { setDiff({ error: res?.error || 'No comparison available for this entry.' }); return }
-    if (res.binary) { setDiff({ binary: true, hunks: [], added: 0, removed: 0 }); return }
-    if (res.tooLarge) { setDiff({ truncated: true, hunks: [], added: 0, removed: 0 }); return }
-    const d = diffTexts(res.before, res.after)
-    setDiff({
-      ...d,
-      note: res.beforeMissing
-        ? 'This file did not exist before — everything here was created by the agent.'
-        : res.afterMissing
-          ? 'The file no longer exists on disk. Restore puts back the snapshot below.'
-          : null,
-    })
+    try {
+      const res = await journalDiff(entry.id)
+      if (!res?.success) { setDiff({ error: res?.error || 'No comparison available for this entry.' }); return }
+      if (res.binary) { setDiff({ binary: true, hunks: [], added: 0, removed: 0 }); return }
+      if (res.tooLarge) { setDiff({ truncated: true, hunks: [], added: 0, removed: 0 }); return }
+      const d = diffTexts(res.before, res.after)
+      setDiff({
+        ...d,
+        note: res.beforeMissing
+          ? 'This file did not exist before — everything here was created by the agent.'
+          : res.afterMissing
+            ? 'The file no longer exists on disk. Restore puts back the snapshot below.'
+            : null,
+      })
+    } catch (error) {
+      setDiff({ error: error?.message || 'Could not compare this journal entry.' })
+    }
   }, [])
 
   useEffect(() => {
@@ -397,22 +428,31 @@ function JournalView({ root, selectionRequest = null }) {
 
   const restore = useCallback(async (entry) => {
     setBusy(true)
-    const res = await revertJournalEntry(entry.id)
-    setBusy(false)
-    setNotice(res?.success
-      ? { tone: 'ok', text: `Restored ${shortPath(entry.target, root)}` }
-      : { tone: 'error', text: res?.error || 'Could not restore.' })
-    if (res?.success) { setSel(null); setDiff(null); load() }
+    try {
+      const res = await revertJournalEntry(entry.id)
+      setNotice(res?.success
+        ? { tone: 'ok', text: `Restored ${shortPath(entry.target, root)}` }
+        : { tone: 'error', text: res?.error || 'Could not restore.' })
+      if (res?.success) { setSel(null); setDiff(null); await load({ preserveNotice: true }) }
+    } catch (error) {
+      setNotice({ tone: 'error', text: error?.message || 'Could not restore this file.' })
+    } finally {
+      setBusy(false)
+    }
   }, [load, root])
 
   if (loading) return <div className="ws-empty sm"><Loader2 size={18} className="ws-spin" /><p>Reading journal…</p></div>
 
   if (!entries.length) {
     return (
-      <div className="ws-empty">
-        <Sparkles size={22} />
-        <p>No agent file changes yet</p>
-        <span>Every file the agent writes, edits, moves or deletes is snapshotted first and listed here, with a diff and a one-click restore.</span>
+      <div className="ws-changes">
+        {notice && <div className={`ws-notice ${notice.tone}`}>{notice.text}</div>}
+        <div className="ws-empty">
+          <Sparkles size={22} />
+          <p>No agent file changes yet</p>
+          <span>Every file the agent writes, edits, moves or deletes is snapshotted first and listed here, with a diff and a one-click restore.</span>
+          {notice && <button className="ws-ghost-btn sm" type="button" onClick={() => load()}>Retry</button>}
+        </div>
       </div>
     )
   }
@@ -422,7 +462,7 @@ function JournalView({ root, selectionRequest = null }) {
       <div className="ws-toolbar">
         <span className="ws-branch"><Sparkles size={12} /> Agent changes</span>
         <span className="ws-muted">{entries.length}</span>
-        <button className="icon-btn" title="Refresh" aria-label="Refresh journal" onClick={load}><RefreshCw size={13} /></button>
+        <button className="icon-btn" title="Refresh" aria-label="Refresh journal" onClick={() => load()}><RefreshCw size={13} /></button>
       </div>
 
       {notice && <div className={`ws-notice ${notice.tone}`}>{notice.text}</div>}

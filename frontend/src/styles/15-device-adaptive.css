@@ -680,6 +680,14 @@
   justify-content: center;
 }
 
+.chat-header-actions .roots-folder-trigger {
+  width: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px;
+  flex: 0 0 28px;
+}
+
 .chat-header-actions .extensions-wrap {
   display: flex;
   align-items: center;
@@ -693,7 +701,9 @@
 .chat-header-actions .desktop-folder-indicator {
   min-width: 0;
   max-width: 100%;
-  overflow: hidden;
+  overflow: visible;
+  position: relative;
+  z-index: 121;
 }
 
 .header-actions-row-columns .desktop-folder-indicator {
