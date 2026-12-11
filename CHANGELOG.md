@@ -1,3 +1,9 @@
+## [59.0.0] — 2026-12-11: Video Render Guardrails & Cross-Platform Stability
+
+- Reject non-finite AnimateDiff latents and completely black frames instead of saving broken clips as valid MP4s.
+- Work around the observed macOS hosted-runner DMG detach failure by packaging Yogatik Browser as a ZIP.
+- Synchronize web, desktop, browser, Android, and iOS release metadata at `59.0.0`.
+
 ## [58.0.0] — 2026-12-11: Native AnimateDiff & Local Video Reliability
 
 - Remove active external ComfyUI clients, services, tools, workflow importers, and movie-studio bridges; keep Yogatik's native local node graphs.

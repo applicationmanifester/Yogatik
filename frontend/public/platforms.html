@@ -715,11 +715,39 @@
     (function () {
       var RELEASES = [
   {
+    "version": "59.0.0",
+    "title": "Yogatik 59.0.0: Video Render Guardrails & Cross-Platform Stability",
+    "date": "December 11, 2026",
+    "codename": "Video Render Guardrails & Cross-Platform Stability",
+    "isLatest": true,
+    "highlights": [
+      ["Video Render Validation", "Reject non-finite video output and completely black clips with an actionable error instead of saving an unusable MP4."],
+      ["macOS Browser Packaging", "Build the standalone browser as a ZIP on hosted macOS runners to avoid the observed DMG detach failure."],
+      ["Cross-Platform Version", "Synchronize web, desktop, browser, Android, and iOS release metadata at 59.0.0."]
+    ],
+    "sections": [
+      {
+        "category": "Video Reliability",
+        "items": [
+          { "title": "Reject Invalid Video Output", "description": "Check AnimateDiff latents before decoding and reject completely black frames so failed generations are not reported as successful clips." },
+          { "title": "Actionable Render Errors", "description": "Report when the local model produces non-finite values or unusable black frames." }
+        ]
+      },
+      {
+        "category": "Platform Release",
+        "items": [
+          { "title": "macOS Browser Build", "description": "Package Yogatik Browser as a ZIP on the macOS CI runner to avoid the observed hdiutil DMG eject failure." },
+          { "title": "Version Synchronization", "description": "Update web, desktop, standalone browser, Android, and iOS metadata to 59.0.0." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "58.0.0",
     "title": "Yogatik 58.0.0: Native AnimateDiff & Local Video Reliability",
     "date": "December 11, 2026",
     "codename": "Native AnimateDiff & Local Video Reliability",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Built-in Local Video", "Run local AnimateDiff video generation through Yogatik's Diffusers engine without external workflow dependencies."],
       ["Faster Low-VRAM Renders", "Use a compact 384px, 8-step AnimateDiff fast profile and reuse loaded pipelines to reduce work per scene."],

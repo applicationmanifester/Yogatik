@@ -478,10 +478,18 @@ def _encode_pil_png_b64(img):
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def _step_callback(total_steps):
+def _step_callback(total_steps, validate_latents=False):
     def _cb(_pipe, step_index, _timestep, callback_kwargs):
         if _INTERRUPT_EVENT.is_set():
             _pipe._interrupt = True
+        if validate_latents:
+            latents = callback_kwargs.get("latents")
+            torch = __import__("torch")
+            if torch.is_tensor(latents) and not bool(torch.isfinite(latents).all().item()):
+                raise RuntimeError(
+                    f"AnimateDiff produced non-finite values during sampling at step {step_index + 1}/{total_steps}. "
+                    "This model and local precision combination is unstable. Try a compatible SD 1.5 base model or another local runtime."
+                )
         pct = int(min(99, round(((step_index + 1) / max(1, total_steps)) * 100)))
         _set_progress(step=step_index + 1, total_steps=total_steps, percent=pct)
         return callback_kwargs
@@ -697,6 +705,7 @@ def _resolve_animatediff_memory_plan(hw, width, height, num_frames, fps, steps, 
 
 def generate_video(payload):
     import torch
+    import numpy as np
     from diffusers import (
         AnimateDiffPipeline,
         DDIMScheduler,
@@ -854,12 +863,20 @@ def generate_video(payload):
                         num_inference_steps=steps,
                         guidance_scale=cfg,
                         generator=generator,
-                        callback_on_step_end=_step_callback(steps),
+                        callback_on_step_end=_step_callback(steps, validate_latents=True),
                     )
                     frames = out.frames[0]
 
             if _INTERRUPT_EVENT.is_set():
                 return {"success": False, "error": "Video generation cancelled by user."}
+
+            if not frames:
+                raise RuntimeError("The video model returned no frames.")
+            if all(not np.asarray(frame.convert("RGB")).any() for frame in frames):
+                raise RuntimeError(
+                    "The video model returned completely black frames. "
+                    "The render was rejected instead of saving an unusable clip."
+                )
 
             b64, mime, ext = _frames_to_mp4_b64(frames, fps=fps)
             elapsed_ms = int((time.time() - t0) * 1000)

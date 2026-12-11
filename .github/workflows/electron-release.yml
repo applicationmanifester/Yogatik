@@ -1,6 +1,6 @@
 name: Build web app and desktop apps (Windows, macOS, Linux)
 
-# Manual run (Actions tab -> Run workflow) or on a version tag like v58.0.0.
+# Manual run (Actions tab -> Run workflow) or on a version tag like v59.0.0.
 #
 # WHY A MATRIX: macOS installers cannot be cross-compiled — electron-builder
 # needs a real macOS runner to produce a .dmg, and AppImage/deb want Linux
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish into, e.g. v58.0.0. Leave blank for desktop-latest.'
+        description: 'Release tag to publish into, e.g. v59.0.0. Leave blank for desktop-latest.'
         required: false
         default: ''
   push:
@@ -40,7 +40,9 @@ jobs:
           - os: macos-15-intel
             name: macOS
             build: npm run electron:build:mac
-            browser_build: npm run build:mac
+            # ZIP bundles avoid a flaky hdiutil eject failure after DMG creation
+            # on hosted macOS runners. The download pages support .zip builds.
+            browser_build: npm run build:mac:zip
           - os: ubuntu-22.04
             name: Linux
             build: npm run electron:build:linux
