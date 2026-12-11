@@ -7,7 +7,7 @@
 
 ## 1. The problem this solves
 
-The app shipped Ollama and ComfyUI daemons and a block of GPU feature
+The app shipped Ollama and a built-in Diffusers engine with GPU feature
 switches, but nothing ever MEASURED the machine:
 
 | Gap | Consequence |
@@ -15,7 +15,7 @@ switches, but nothing ever MEASURED the machine:
 | `--max-old-space-size=8192` unconditional | 8GB heap on a 4GB machine = OS swap thrash; on 32GB = starves model runtimes |
 | No `app.getGPUInfo` probe anywhere | The app never knows what GPU (or how much VRAM) it has |
 | Ollama never tuned (`num_gpu`/`num_thread`) | Defaults to CPU inference — GPU sits idle during chat |
-| ComfyUI defaults conservative | Small renders on a 24GB card; OOM on a 4GB card |
+| Local diffusion defaults conservative | Small renders on a 24GB card; OOM on a 4GB card |
 | No capability channel for the agent | The AI cannot size its own work to the hardware |
 
 ## 2. What was added
@@ -23,7 +23,7 @@ switches, but nothing ever MEASURED the machine:
 | File | Change |
 |------|--------|
 | `electron/core/AiCapabilities.ts` *(new)* | Hardware probe: GPU adapter + VRAM (`app.getGPUInfo('complete')`), cores, memory, WebGPU support. Cached with a 5-min TTL; concurrent calls share one probe. Pure tuning functions (testable without Electron). |
-| `electron/core/AiCapabilities.test.ts` *(new)* | 14 tests: layer monotonicity + cap, thread clamps, Comfy limits per VRAM tier, heap scaling (asserts the old unconditional 8192 is gone on 4GB). |
+| `electron/core/AiCapabilities.test.ts` *(new)* | 14 tests: layer monotonicity + cap, thread clamps, local diffusion limits per VRAM tier, heap scaling (asserts the old unconditional 8192 is gone on 4GB). |
 | `electron/core/IpcRegistration.ts` | `desktop:getAiCapabilities` channel (cached, 10s timeout). |
 | `electron/core/ServiceRegistry.ts` | Boot-time warm probe (first renderer call is instant; Ollama defaults ready before the model is invoked) + structured log of what was found. |
 | `electron/core/Application.ts` | Heap SCALED: 25% of RAM clamped [512, 16384] MB, replacing the hardcoded 8192. `ignore-gpu-blocklist` kept but documented as the first switch to drop on rendering corruption. |
@@ -44,8 +44,8 @@ slower token rate.
 |-----------------|------|-----|
 | `ollamaNumGpuLayers` | 70% of est. VRAM ÷ (4.5GB ÷ 32 layers), clamped [0, 32]; 0 if < 1.5GB usable | 7B Q4_K_M ≈ 4.5GB; GPU must also hold KV cache + OS share |
 | `ollamaNumThread` | ½ logical cores, clamped [1, 16] | Physical beats logical for compute-bound matmuls (hyperthreading hurts token latency) |
-| `comfyMaxResolution` | 512 / 1024 / 1536 / 2048 per VRAM tier (<4 / ≥4 / ≥8 / ≥16 GB) | SDXL OOM ceilings per card class |
-| `comfyMaxSteps` | 20 / 30 / 35 / 40 per tier | Steps beyond ~30 add seconds with diminishing returns |
+| `diffusionMaxResolution` | 512 / 1024 / 1536 / 2048 per VRAM tier (<4 / ≥4 / ≥8 / ≥16 GB) | Model OOM ceilings per card class |
+| `diffusionMaxSteps` | 20 / 30 / 35 / 40 per tier | Steps beyond ~30 add seconds with diminishing returns |
 | `rendererHeapMb` | 25% of RAM, clamped [512, 16384] | Fixed 8192 swap-thrashes a 4GB machine and starves a 32GB one |
 
 ## 4. How the pieces consume it

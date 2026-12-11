@@ -10,15 +10,9 @@ vi.mock('./projectStorage', () => ({
   saveAnimationProject: vi.fn().mockResolvedValue(true),
 }))
 
-vi.mock('../tools/localGen', () => ({
-  comfyStatusTool: {
-    execute: vi.fn().mockResolvedValue({ success: true, desktop: false, running: false, installed: false }),
-  },
-}))
-
-vi.mock('../comfy', () => ({
-  generateComfyAudio: vi.fn().mockResolvedValue({ success: false, error: 'Offline' }),
-  generateComfyAnimation: vi.fn().mockResolvedValue({ success: false, error: 'Offline' }),
+vi.mock('../localDiffusion', () => ({
+  localDiffusionStatus: vi.fn().mockResolvedValue({ success: true, desktop: true, running: false, runtimeReady: false }),
+  startLocalDiffusion: vi.fn().mockResolvedValue({ ok: true }),
 }))
 
 describe('AnimationStudio UI', () => {
@@ -87,7 +81,6 @@ describe('AnimationStudio UI', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Render/i }))
     expect(screen.getByText('Video provider for this render')).toBeDefined()
     expect(screen.getByRole('option', { name: /Yogatik Local Diffusion only/i })).toBeDefined()
-    expect(screen.getByRole('option', { name: /ComfyUI only · optional local engine/i })).toBeDefined()
     expect(screen.getByRole('button', { name: /Generate Video \+ Audio/i })).toBeDefined()
 
     fireEvent.click(screen.getByRole('tab', { name: /Story/i }))

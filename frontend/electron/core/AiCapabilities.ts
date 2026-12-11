@@ -4,7 +4,7 @@
  * What it answers (and why): the AI agent and the local-inference daemons
  * cannot size their work to the machine they run on until somebody measures
  * it. Ollama defaults to CPU inference unless told how many layers fit in
- * VRAM; ComfyUI defaults to conservative resolutions; the renderer's heap was
+ * VRAM; local diffusion defaults to conservative resolutions; the renderer's heap was
  * a hardcoded 8GB even on a 4GB machine, which swap-thrashes.
  *
  * This module probes ONCE (cached with a TTL — the numbers do not change
@@ -14,7 +14,7 @@
  *   - WebGPU support (the renderer's AI canvas path)
  *   - CPU cores + model, total/free memory
  *   - SMART DEFAULTS: num_gpu layers + num_thread for Ollama, resolution/steps
- *     ceiling for ComfyUI, heap size for the renderer
+ *     ceiling for local diffusion, heap size for the renderer
  *
  * Every estimate is deliberately CONSERVATIVE and documented: a wrong-guess
  * OOM in a local model is a crash the user experiences, while a
@@ -54,10 +54,10 @@ export interface AiCapabilities {
     ollamaNumGpuLayers: number
     /** Ollama: CPU thread count (≈ physical cores, capped). */
     ollamaNumThread: number
-    /** ComfyUI: max sensible SDXL-class resolution per side. */
-    comfyMaxResolution: number
-    /** ComfyUI: max sensible steps for a 512-class checkpoint. */
-    comfyMaxSteps: number
+    /** Local diffusion: max sensible image resolution per side. */
+    diffusionMaxResolution: number
+    /** Local diffusion: max sensible steps for a 512-class checkpoint. */
+    diffusionMaxSteps: number
     /** Renderer heap: --max-old-space-size in MB, proportional to RAM. */
     rendererHeapMb: number
   }
@@ -118,11 +118,11 @@ export function tuneOllamaNumThread(logicalCores: number): number {
 }
 
 /**
- * ComfyUI resolution ceiling: SDXL-class models OOM above ~1536px per side on
+ * Local diffusion resolution ceiling: SDXL-class models OOM above ~1536px per side on
  * 8GB; 512-class models OOM above ~768px on 4GB. Steps beyond ~30 add seconds
  * with diminishing returns for a 512-class checkpoint.
  */
-export function tuneComfyLimits(vramBytes: number | null): { maxResolution: number; maxSteps: number } {
+export function tuneDiffusionLimits(vramBytes: number | null): { maxResolution: number; maxSteps: number } {
   if (!vramBytes || vramBytes <= 0) return { maxResolution: 512, maxSteps: 20 }
   const gb = vramBytes / (1024 * 1024 * 1024)
   if (gb >= 16) return { maxResolution: 2048, maxSteps: 40 }
@@ -232,8 +232,8 @@ export async function probeAiCapabilities(force = false): Promise<AiCapabilities
       inference: {
         ollamaNumGpuLayers: tuneOllamaNumGpuLayers(vramEstimate),
         ollamaNumThread: tuneOllamaNumThread(cpus?.length || 1),
-        comfyMaxResolution: tuneComfyLimits(vramEstimate).maxResolution,
-        comfyMaxSteps: tuneComfyLimits(vramEstimate).maxSteps,
+        diffusionMaxResolution: tuneDiffusionLimits(vramEstimate).maxResolution,
+        diffusionMaxSteps: tuneDiffusionLimits(vramEstimate).maxSteps,
         rendererHeapMb: tuneRendererHeapMb(os.totalmem()),
       },
       probedAt: now,

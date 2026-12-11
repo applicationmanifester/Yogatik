@@ -47,7 +47,7 @@ class Shot:
     location: str = ""         # e.g. "SPACESHIP BRIDGE"
     time_of_day: str = ""      # e.g. "DAY", "NIGHT"
     characters: list[str] = field(default_factory=list)
-    action: str = ""           # visual description for ComfyUI prompt
+    action: str = ""           # visual description for the local renderer
     dialogue: list[CharacterCue] = field(default_factory=list)
     duration_seconds: float = 3.0
     camera: str = "static"     # static, pan, zoom, dolly, tracking, handheld

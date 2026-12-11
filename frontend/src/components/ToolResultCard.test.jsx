@@ -9,15 +9,19 @@
  * `diff` result did exactly that to a live chat. These tests feed every branch a
  * result whose every field is an object and assert the app survives.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ToolResultCard } from './ToolResultCard'
 
 let host = null
 let root = null
+let expectedErrorLog = null
 
 beforeEach(() => {
+  // Malformed-result cases intentionally hit React's error boundary. Keep
+  // React's expected console report from flooding the full-suite CI output.
+  expectedErrorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -27,6 +31,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  expectedErrorLog?.mockRestore()
 })
 
 // Every tool the card has a dedicated branch for.
@@ -74,6 +79,24 @@ describe('ToolResultCard crash containment', () => {
 })
 
 describe('ToolResultCard normal rendering', () => {
+  it.each([undefined, null, 42, {}, ['not-a-url']])('handles a malformed image_url (%s) and its image error event', (image_url) => {
+    renderCard('image_generate', {
+      success: true,
+      image_url,
+      display_url: 'https://example.test/generated.png',
+    })
+
+    const image = host.querySelector('img')
+    expect(image).not.toBeNull()
+    act(() => image.dispatchEvent(new Event('error')))
+    expect(host.textContent).toContain('This image was cleared to make room for newer ones.')
+  })
+
+  it.each([undefined, null, 42, {}, ['not-a-url']])('handles a malformed video_url (%s)', (video_url) => {
+    expect(() => renderCard('video_render', { success: true, video_url })).not.toThrow()
+    expect(host.textContent.length).toBeGreaterThan(0)
+  })
+
   it('shows visual-quality limits for a rendered animation', () => {
     renderCard('video_render', {
       success: true, video_url: 'blob:animation', duration_sec: 3, resolution: '256x256', fps: 12,

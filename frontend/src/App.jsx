@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback, useMemo, useDeferredVa
 import ReactDOM from 'react-dom'
 import { Send, Plus, Sun, Moon, Upload, Menu, X, Trash2, Plug, LogIn, LogOut, User, UserRoundPlus, Square, Download, DownloadCloud, Share2, Sparkles, Mic, Wrench, Smartphone, AlertTriangle, Globe, FileText, Film, Search, Pencil, RefreshCw, ChevronDown, Key, Cloud, Zap, GitCompare, Radio, Sliders, Cpu, Folder, Star, Tag, Clock, Monitor, Activity, Bot, ListPlus, Edit2, PanelLeft, TerminalSquare, Compass, CheckCircle2, PlayCircle, ShieldCheck, Shield, ShieldAlert, ShieldOff, Play, ExternalLink, TrendingUp, Package, Lock, Archive, GitBranch, Workflow } from 'lucide-react'
 import { streamMessage, stopGeneration, stopGenerationMatching, enhancePromptText, uploadDocument, getModels, removeProvider, testProvider, saveProviderApiKey, logout, getMe, getConversations, getConversation, deleteConversation, getTemplates, requestTTS, stopTTS, listDocuments, removeDocument, createConversation, saveMessage, renameConversation, updateConversationFolder, updateConversationTags, updateConversationModel, trimConversationFrom, getActiveProvider, setActiveProvider, getActiveModel, setActiveModel, getAllProviderStatus, ensureTested, autoPickModel, getTools, setToolEnabled, setToolsEnabledBulk, getPrefs, setPref, getTodayUsage, getProjects, createProject, deleteProject, getActiveProject, setActiveProject, hasAcceptedTerms, acceptTerms, downloadBackup, restoreBackup, getMeasuredModels, isRetiredModelError, pruneRetiredModel, getAllKeyInfo, forgetApiKey, getLiveConfig, checkGoogleRedirect, authRedirectPending, hasAnyProviderKey, getStoredProvider, getVisionStatus, syncCloudKeys, createTemplate, updateTemplate, deleteTemplate, addCustomModelToProvider } from './api'
-import { isDesktop, addRoot, listRoots, removeRoot, setPrimaryRoot, rebindChatRoots, unbindChatRoots, setWorkspaceContext } from './tools/localFs'
+import { isDesktop, addRoot, listRoots, listRootsByConversation, removeRoot, setPrimaryRoot, rebindChatRoots, unbindChatRoots, setWorkspaceContext } from './tools/localFs'
 import { getFavoriteLocations, addFavoriteLocation, removeFavoriteLocation, isFavoriteLocation, toggleFavoriteLocation, getRecentLocations, recordRecentLocation } from './tools/favoriteLocations'
 import { setUserQuestionHandler } from './tools/askUser'
 import { setSecretRequestHandler } from './tools/requestSecret'
@@ -25,7 +25,7 @@ import { summariseToolResults } from './toolSummary'
 import { YogatikLogo } from './components/YogatikLogo'
 import { ToolResultCard, TOOL_ICONS } from './components/ToolResultCard'
 import { ToolCatalog } from './components/ToolCatalog'
-import { ComfyPanel } from './components/ComfyPanel'
+import { LocalDiffusionPanel } from './components/LocalDiffusionPanel'
 import { ContextMeter } from './components/ContextMeter'
 import { forceSettleAll } from './toolStatus'
 import { announce, announceAssertive } from './components/A11yAnnouncer'
@@ -162,7 +162,6 @@ const AppOverviewModal = safeLazy(() => import('./components/AppOverviewModal').
 const DownloadModal = safeLazy(() => import('./components/DownloadModal').then(m => ({ default: m.DownloadModal })))
 const DiagnosticsModal = safeLazy(() => import('./components/DiagnosticsModal').then(m => ({ default: m.DiagnosticsModal })))
 const BillingPanel = safeLazy(() => import('./components/BillingPanel'))
-const MovieStudio = safeLazy(() => import('./components/MovieStudio').then(m => ({ default: m.MovieStudio })))
 // The seven settings-family panels above (Personalise, Skills, Agents,
 // Diagnostics, Billing) now share one full-page DashboardShell instead of
 // each floating as its own modal. McpServers/PluginsManager were already
@@ -276,7 +275,6 @@ export default function App() {
     tools: true,
   }])
   const [activeArtifact, setActiveArtifact] = useState(null)
-  const [showMovieStudio, setShowMovieStudio] = useState(false)
   const [videoSetupComplete, setVideoSetupComplete] = useState(() =>
     !canInstallLocalVideoStack() || localStorage.getItem('yogatik.videoSetupComplete') === 'true'
   )
@@ -1114,26 +1112,48 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   const [favLocations, setFavLocations] = useState(() => getFavoriteLocations())
   const [recentLocations, setRecentLocations] = useState(() => getRecentLocations())
 
+  const syncConversationWorkingFolder = useCallback((chatId, roots) => {
+    if (chatId == null) return
+    const primary = (Array.isArray(roots) ? roots : []).find(root => root?.primary) || roots?.[0]
+    const workingFolder = primary?.label || (primary?.path ? String(primary.path).split(/[/\\]/).filter(Boolean).pop() : '') || null
+    const key = String(chatId)
+    setConversations(prev => {
+      let changed = false
+      const next = prev.map(chat => {
+        if (![chat.id, chat.clientId].some(id => id != null && String(id) === key) || chat.workingFolder === workingFolder) return chat
+        changed = true
+        return { ...chat, workingFolder }
+      })
+      if (!changed) return prev
+      conversationsRef.current = next
+      return next
+    })
+  }, [])
+
   const handleAddFolder = useCallback(async (directPath) => {
     const ctx = { conversationId: scopeId, projectId: activeProject }
     const added = await addRoot(ctx, typeof directPath === 'string' ? directPath : undefined)
     if (added) {
       if (added.path) recordRecentLocation(added.path, added.label)
-      setChatRoots(await listRoots(ctx))
+      const roots = await listRoots(ctx)
+      setChatRoots(roots)
+      syncConversationWorkingFolder(scopeId, roots)
       setFavLocations(getFavoriteLocations())
       setRecentLocations(getRecentLocations())
     }
-  }, [scopeId, activeProject])
+  }, [scopeId, activeProject, syncConversationWorkingFolder])
   const handleRemoveFolder = useCallback(async (rootId) => {
     const ctx = { conversationId: scopeId, projectId: activeProject }
     const updated = await removeRoot(rootId, ctx)
     setChatRoots(updated || [])
-  }, [scopeId, activeProject])
+    syncConversationWorkingFolder(scopeId, updated || [])
+  }, [scopeId, activeProject, syncConversationWorkingFolder])
   const handleMakePrimary = useCallback(async (rootId) => {
     const ctx = { conversationId: scopeId, projectId: activeProject }
     const updated = await setPrimaryRoot(rootId, ctx)
     setChatRoots(updated || [])
-  }, [scopeId, activeProject])
+    syncConversationWorkingFolder(scopeId, updated || [])
+  }, [scopeId, activeProject, syncConversationWorkingFolder])
 
   const handleToggleFavorite = useCallback((p, label) => {
     const updated = toggleFavoriteLocation(p, label)
@@ -1448,8 +1468,13 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   // makes switching chats switch the working folder.
   useEffect(() => {
     if (!isDesktop()) return
-    listRoots({ conversationId: scopeId, projectId: activeProject }).then(setChatRoots).catch(() => setChatRoots([]))
-  }, [scopeId, activeProject])
+    listRoots({ conversationId: scopeId, projectId: activeProject })
+      .then(roots => {
+        setChatRoots(roots)
+        syncConversationWorkingFolder(scopeId, roots)
+      })
+      .catch(() => setChatRoots([]))
+  }, [scopeId, activeProject, syncConversationWorkingFolder])
 
   // clientId, NOT id. A turn publishes its reasoning and tool steps under
   // targetClientId, and every other per-chat map here (loadingMap, streamingMap,
@@ -2128,12 +2153,13 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     }
     const id = await createConversation(
       title,
-      current?.projectId ?? activeProject?.id ?? null,
+      current?.projectId ?? activeProject ?? null,
       providerId,
       modelId,
       settings,
     )
     if (!id) throw new Error('Could not create a conversation for the Live session.')
+    if (current?.folder) await updateConversationFolder(id, current.folder).catch(() => {})
 
     liveConvRef.current = id
     if (current?.clientId) {
@@ -2824,6 +2850,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       const defConv = {
         clientId: `c_def_${Date.now()}`,
         id: null,
+        projectId: projectId ?? null,
         title: 'New Chat',
         messages: [],
         provider: activeP,
@@ -2833,6 +2860,11 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
         temperature: pref?.temperature ?? 1.0,
         webSearch: pref?.web_search ?? true,
         tools: pref?.tools_enabled ?? true,
+      }
+      if (isDesktop()) {
+        const roots = await listRoots({ conversationId: defConv.clientId, projectId: defConv.projectId }).catch(() => [])
+        const primary = roots.find(root => root?.primary) || roots[0]
+        defConv.workingFolder = primary?.label || null
       }
       setConversations([defConv])
       conversationsRef.current = [defConv]
@@ -2846,35 +2878,43 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       if (pref?.persona) setActiveTemplate(pref.persona)
       return
     }
-    const first = await getConversation(convs[0].id)
+    const [first, rootsByConversation] = await Promise.all([
+      getConversation(convs[0].id),
+      listRootsByConversation(convs).catch(() => ({})),
+    ])
     if (first && first.id) {
       convCacheRef.current.set(first.id, {
         ...first,
         hydratedMessages: (first.messages || []).map(hydrate),
       })
     }
-    const mapped = convs.map((c, i) => ({
-      clientId: `c_${c.id}`,
-      id: c.id,
-      projectId: c.projectId ?? null,
-      title: c.title,
-      folder: c.folder || null,
-      tags: c.tags || [],
-      provider: c.provider || activeP,
-      model: c.model ?? (c.provider && c.provider !== activeP ? '' : activeM),
-      systemPrompt: c.settings?.systemPrompt ?? c.systemPrompt ?? '',
-      persona: c.settings?.persona ?? c.persona ?? 'default',
-      temperature: c.settings?.temperature ?? c.temperature ?? chatDefaultsRef.current.temperature,
-      webSearch: c.settings?.webSearch ?? c.webSearch ?? chatDefaultsRef.current.webSearch,
-      tools: c.settings?.tools ?? c.tools ?? chatDefaultsRef.current.tools,
-      lockModel: Boolean(c.settings?.lockModel),
-      selectedLlms: Array.isArray(c.settings?.selectedLlms) ? c.settings.selectedLlms : [],
-      orchestrationMode: c.settings?.orchestrationMode || DEFAULT_ORCHESTRATION_MODE,
-      maxCandidates: c.settings?.maxCandidates ?? c.maxCandidates ?? DEFAULT_MAX_CANDIDATE_MODELS,
-      adaptiveSimplePrompts: Boolean(c.settings?.adaptiveSimplePrompts ?? c.adaptiveSimplePrompts),
-      maxParallelModels: c.settings?.maxParallelModels ?? c.maxParallelModels ?? DEFAULT_MAX_PARALLEL_MODELS,
-      messages: i === 0 && first ? (first.messages || []).map(hydrate) : [],
-    }))
+    const mapped = convs.map((c, i) => {
+      const roots = rootsByConversation[String(c.id)] || []
+      const primaryRoot = roots.find(root => root?.primary) || roots[0]
+      return {
+        clientId: `c_${c.id}`,
+        id: c.id,
+        projectId: c.projectId ?? null,
+        title: c.title,
+        folder: c.folder || null,
+        workingFolder: primaryRoot?.label || null,
+        tags: c.tags || [],
+        provider: c.provider || activeP,
+        model: c.model ?? (c.provider && c.provider !== activeP ? '' : activeM),
+        systemPrompt: c.settings?.systemPrompt ?? c.systemPrompt ?? '',
+        persona: c.settings?.persona ?? c.persona ?? 'default',
+        temperature: c.settings?.temperature ?? c.temperature ?? chatDefaultsRef.current.temperature,
+        webSearch: c.settings?.webSearch ?? c.webSearch ?? chatDefaultsRef.current.webSearch,
+        tools: c.settings?.tools ?? c.tools ?? chatDefaultsRef.current.tools,
+        lockModel: Boolean(c.settings?.lockModel),
+        selectedLlms: Array.isArray(c.settings?.selectedLlms) ? c.settings.selectedLlms : [],
+        orchestrationMode: c.settings?.orchestrationMode || DEFAULT_ORCHESTRATION_MODE,
+        maxCandidates: c.settings?.maxCandidates ?? c.maxCandidates ?? DEFAULT_MAX_CANDIDATE_MODELS,
+        adaptiveSimplePrompts: Boolean(c.settings?.adaptiveSimplePrompts ?? c.adaptiveSimplePrompts),
+        maxParallelModels: c.settings?.maxParallelModels ?? c.maxParallelModels ?? DEFAULT_MAX_PARALLEL_MODELS,
+        messages: i === 0 && first ? (first.messages || []).map(hydrate) : [],
+      }
+    })
     const filtered = mapped.filter(c => c.title || (c.messages && c.messages.length))
     setConversations(filtered)
     conversationsRef.current = filtered
@@ -3267,6 +3307,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       ...chatDefaultsRef.current,
       clientId: "c_new_" + crypto.randomUUID(),
       id: null,
+      projectId: activeProject ?? null,
       title: 'New Chat',
       messages: [],
       systemPrompt: '',
@@ -3296,7 +3337,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
 
     if (window.innerWidth <= 768) setSidebarOpen(false)
     setTimeout(() => textareaRef.current?.focus(), 50)
-  }, [provider, model, temperature, webSearch, tools, activeTemplate, saveComposerDraft, dismissToast])
+  }, [provider, model, temperature, webSearch, tools, activeTemplate, activeProject, saveComposerDraft, dismissToast])
 
   const newChatRef = useRef(newChat)
   newChatRef.current = newChat  // always current — no useEffect lag
@@ -4092,9 +4133,16 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
           selectedLlms: turnLlms,
           orchestrationMode: turnOrchestrationMode,
         }
-        convId = await createConversation(updated.title, null, targetConv.provider || useProvider, targetConv.model ?? useModel, chatSettings)
+        convId = await createConversation(
+          updated.title,
+          targetConv.projectId ?? activeProject ?? null,
+          targetConv.provider || useProvider,
+          targetConv.model ?? useModel,
+          chatSettings,
+        )
         if (!convId) convId = `conv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
         updated.id = convId
+        if (targetConv.folder) await updateConversationFolder(convId, targetConv.folder).catch(() => {})
         // Folders added while this chat was still a draft are keyed by clientId;
         // move them onto the real id or they'd be orphaned on the next render.
         if (targetClientId) await rebindChatRoots(targetClientId, convId)
@@ -4281,6 +4329,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       }
 
       const roots = isDesktop() ? await listRoots({ conversationId: convId || targetClientId, projectId: targetConv.projectId ?? activeProject }).catch(() => []) : []
+      if (isDesktop()) syncConversationWorkingFolder(convId || targetClientId, roots)
       const orchestrating = turnLlms.length >= 2 && attempt === 0
       const handleDone = (_final, meta) => {
         // Tell the user their answer arrived if they looked away. The desktop
@@ -5516,7 +5565,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       { id: 'extensions-menu', group: 'Tools', label: '📦 Extensions & Power Tools (Trading, Torrents, Hub, Browser)', run: () => setExtensionsOpen(true) },
       { id: 'indian-stock-trading', group: 'Trading', label: '📈 Zerodha & Indian Stock Trading (NSE/BSE)', hint: 'Live & Paper Trading', run: () => handleOpenTradingTerminal() },
       { id: 'creative-media-studio', group: 'Tools', label: '🎬 Creative Media Studio (Kling, Seedance, Soul, Wan, Flux)', hint: 'AI Video & Image', run: () => handleOpenMediaStudio() },
-      { id: 'node-workflow-studio', group: 'Tools', label: '🔀 Node Workflow Studio (Comfy-style Built-in Image & Video)', hint: 'Opens in its own window', run: () => handleOpenNodeWorkflowStudio() },
+      { id: 'node-workflow-studio', group: 'Tools', label: '🔀 Node Workflow Studio (Built-in Image & Video)', hint: 'Opens in its own window', run: () => handleOpenNodeWorkflowStudio() },
       { id: 'video-studio', group: 'Tools', label: isDesktop() ? 'Video Studio — Create long videos and animation' : '✂️ Video Studio & Precision Trimmer (VLC, WebCodecs, Audio Extract)', hint: isDesktop() ? 'Generate 3+ hour videos, play & edit' : 'Play & Edit Videos', run: () => handleOpenVideoStudio() },
       { id: 'file-editor', group: 'Tools', label: '📝 Create or edit a file in the workspace', hint: isDesktop() ? 'Workspace' : 'Desktop app', run: () => setShowFileEditor(true) },
       { id: 'workspace', group: 'View', label: '🗂️ File explorer & changes', hint: isDesktop() ? 'Ctrl+B' : 'Desktop app', run: () => setShowWorkspace(v => !v) },
@@ -5631,7 +5680,10 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   // Folders & Tags for organization
   const allFolders = useMemo(() => {
     const set = new Set()
-    conversations.forEach(c => { if (c.folder) set.add(c.folder) })
+    conversations.forEach(c => {
+      const folderName = c.folder || c.workingFolder
+      if (folderName) set.add(folderName)
+    })
     return Array.from(set)
   }, [conversations])
 
@@ -5647,12 +5699,13 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     return conversations
       .map((c, i) => ({ c, i }))
       .filter(({ c }) => {
-        if (activeFolder && (c.folder || '') !== activeFolder) return false
+        if (activeFolder && (c.folder || c.workingFolder || '') !== activeFolder) return false
         if (activeTag && !(c.tags || []).includes(activeTag)) return false
         if (!deferredConvQuery.trim()) return true
         const q = deferredConvQuery.toLowerCase()
         return c.title.toLowerCase().includes(q) ||
           (c.folder && c.folder.toLowerCase().includes(q)) ||
+          (c.workingFolder && c.workingFolder.toLowerCase().includes(q)) ||
           (c.tags && c.tags.some(t => t.toLowerCase().includes(q))) ||
           c.messages.some(m => (m.content || '').toLowerCase().includes(q))
       })
@@ -5947,7 +6000,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                     </p>
                   </div>
                   <div className="account-card" style={{ marginTop: 16 }}>
-                    <ComfyPanel onOpenNodeStudio={() => { closeDashboard(); handleOpenNodeWorkflowStudio() }} />
+                    <LocalDiffusionPanel onOpenNodeStudio={() => { closeDashboard(); handleOpenNodeWorkflowStudio() }} />
                   </div>
                   <div className="account-card">
                     <div className="account-card-head">
@@ -6232,9 +6285,9 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 >
                 <span className="conv-title">
                   <span className="conv-title-text">{c.title}</span>
-                  {c.folder && (
+                  {(c.folder || c.workingFolder) && (
                     <span className="conv-folder-chip">
-                      <Folder size={10} aria-hidden="true" /> {c.folder}
+                      <Folder size={10} aria-hidden="true" /> {c.folder || c.workingFolder}
                     </span>
                   )}
                   {!!(c.clientId && loadingMap[c.clientId]) && <span className="conv-streaming-dot" title="Generating response…" />}
@@ -6444,11 +6497,8 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
 
       <main id="main-chat" tabIndex={-1} className={`chat-area safe-top safe-bottom ${showActivity || showWorkspace || browserPanel ? 'has-side-panel' : 'no-side-panel'}`}>
         <header className="chat-header">
-          {/* minWidth was 0, and an inline value outranks the stylesheet: the
-              action row took the full width on a phone and this block — the
-              chat title AND the hamburger that is the only way to open the
-              sidebar — collapsed to 0px, present and focusable but invisible.
-              88px is a floor the h1 still ellipsizes inside. */}
+          {/* Keep the title and sidebar toggle visible while the title and
+              responsive action grid wrap within the available header width. */}
           <div className="chat-header-title">
             {!sidebarOpen && <button className="icon-btn sidebar-toggle" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar"><Menu size={18} /></button>}
             <span
@@ -8336,7 +8386,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               e.preventDefault()
               const name = e.target.elements.name.value.trim()
               const system_prompt = e.target.elements.system_prompt.value.trim()
-              const icon = e.target.elements.icon.value.trim() || '🤖'
+              const icon = e.target.elements.icon.value.trim() || '👤'
               if (!name || !system_prompt) {
                 setErrorModalMsg('Persona Name and System Instructions are both required.')
                 return
@@ -8362,8 +8412,8 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 id="persona-icon"
                 name="icon"
                 type="text"
-                defaultValue={editingPersona ? editingPersona.icon : '🤖'}
-                placeholder="e.g. 🤖, 🧑‍💻, ✍️"
+                defaultValue={editingPersona ? editingPersona.icon : '👤'}
+                placeholder="e.g. 👤, 🧑‍💻, ✍️"
                 maxLength={4}
                 style={{ padding: '8px', background: 'var(--bg-input, rgba(127,127,127,0.1))', border: '1px solid var(--border, rgba(127,127,127,0.2))', borderRadius: '4px', color: 'var(--text-primary, inherit)' }}
               />

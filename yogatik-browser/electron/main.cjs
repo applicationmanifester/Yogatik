@@ -1,7 +1,7 @@
 // Yogatik Browser — Standalone Electron main process.
 //
 // This is the BROWSER-ONLY entry point. It does NOT load:
-//   - Terminal sessions, MCP stdio, ollama daemon, comfy workflows
+//   - Terminal sessions, MCP stdio, Ollama daemon, local diffusion workflows
 //   - Sub-agent runners, companion windows, cast control
 //   - File system bridges, git integration, code editors
 //

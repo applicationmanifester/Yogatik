@@ -289,7 +289,6 @@ describe('reachability', () => {
       'src/components/PermissionBrokerCard.jsx', // standalone permission card — no consumer yet
       // Dead modules from this sweep — standalone utilities with no consumer yet:
       'src/audioEncoder.js',                // standalone audio encoder — no importer
-      'src/comfyClient.js',                 // standalone ComfyUI client — no importer
       'src/components/ExportImportPanel.jsx', // standalone export/import panel — no consumer
       'src/components/ChatComposer.jsx',      // standalone chat composer — no consumer yet
       'src/components/ConversationHistory.jsx', // standalone conversation history — no consumer yet

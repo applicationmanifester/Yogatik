@@ -1,8 +1,7 @@
 /**
  * localDiffusionDaemon.cjs — Built-in PyTorch + Diffusers engine inside Yogatik.
  *
- * Replaces any external ComfyUI dependency by managing Yogatik's own local
- * Python runtime (.venv), HuggingFace/local checkpoint folder, GPU memory profile,
+ * Manages the local Python runtime (.venv), model folders, GPU memory profile,
  * and local image/video/node-graph generation worker on 127.0.0.1:7865.
  */
 
@@ -23,8 +22,7 @@ const {
   NODE_CATALOG,
   WORKFLOW_PRESETS,
   resolveVramProfile,
-  canvasToApiWorkflow,
-  apiToCanvasWorkflow,
+  canvasToLocalGraph,
 } = require('./localDiffusionCore.cjs')
 
 const DEFAULT_PORT = 7865
@@ -33,7 +31,7 @@ const IMAGE_TIMEOUT_MS = 5 * 60 * 1000
 // legitimately take longer than image inference; avoid killing their socket
 // while the Python worker is still producing frames.
 const VIDEO_TIMEOUT_MS = 60 * 60 * 1000
-const DOWNLOAD_TIMEOUT_MS = 30 * 60 * 1000
+const DOWNLOAD_TIMEOUT_MS = 2 * 60 * 60 * 1000
 
 function log(msg) {
   console.log(`[diffusion] ${msg}`)
@@ -209,12 +207,12 @@ async function checkPackages(pythonExe, prefixArgs = []) {
   }
 }
 
-function httpJson(method, urlPath, body, timeoutMs = 15000) {
+function httpJson(method, urlPath, body, timeoutMs = 15000, requestPort = port()) {
   return new Promise((resolve, reject) => {
     const payload = body ? Buffer.from(JSON.stringify(body)) : null
     const req = http.request({
       host: '127.0.0.1',
-      port: port(),
+      port: requestPort,
       path: urlPath,
       method,
       headers: payload
@@ -238,12 +236,12 @@ function httpJson(method, urlPath, body, timeoutMs = 15000) {
   })
 }
 
-async function probeServer({ readyOnly = false } = {}) {
+async function probeServer({ readyOnly = false, requestPort = port() } = {}) {
   try {
     // Startup must not wait for torch/diffusers imports. The worker exposes a
     // lightweight /ready route that only confirms the HTTP server is accepting
     // loopback requests; /health can be slower while it probes GPU/runtime data.
-    const health = await httpJson('GET', readyOnly ? '/ready' : '/health', null, readyOnly ? 2000 : 8000)
+    const health = await httpJson('GET', readyOnly ? '/ready' : '/health', null, readyOnly ? 2000 : 8000, requestPort)
     const isYogatikWorker = health?.service === 'yogatik-local-diffusion'
       || (health?.ok && typeof health?.python === 'string' && typeof health?.ready === 'boolean' && typeof health?.device === 'string')
     if (readyOnly && health?.listening !== true) return null
@@ -270,11 +268,11 @@ async function ensureServerScriptFile() {
   return fs.existsSync(serverCopy) ? serverCopy : null
 }
 
-async function waitForServer(maxMs = 30000, child = null) {
+async function waitForServer(maxMs = 30000, child = null, requestPort = port()) {
   const deadline = Date.now() + maxMs
   while (Date.now() < deadline) {
     if (child && (child.exitCode !== null || child.signalCode !== null || child._yogatikSpawnError)) return null
-    const h = await probeServer({ readyOnly: true })
+    const h = await probeServer({ readyOnly: true, requestPort })
     if (h?.ok) return h
     await new Promise(r => setTimeout(r, 450))
   }
@@ -350,7 +348,7 @@ async function spawnServer() {
       if (_daemonProcess === child) _daemonProcess = null
     })
 
-    const ready = await waitForServer(30000, child)
+    const ready = await waitForServer(30000, child, selectedPort)
     if (!ready) {
       try { child.kill() } catch {}
       if (_daemonProcess === child) _daemonProcess = null
@@ -608,9 +606,9 @@ function registerLocalDiffusionIpc(getWindow) {
   ipcMain.handle('diffusion:execute-workflow', async (_e, args = {}) => {
     const start = await spawnServer()
     if (!start.ok) return { success: false, error: start.error }
-    const apiWorkflow = args.canvas ? canvasToApiWorkflow(args.canvas) : args.workflow
+    const localGraph = args.canvas ? canvasToLocalGraph(args.canvas) : args.workflow
     return withProgressPolling(getWindow, () =>
-      httpJson('POST', '/workflow/execute', { workflow: apiWorkflow }, VIDEO_TIMEOUT_MS)
+      httpJson('POST', '/workflow/execute', { workflow: localGraph }, VIDEO_TIMEOUT_MS)
     )
   })
 
@@ -625,16 +623,9 @@ function registerLocalDiffusionIpc(getWindow) {
 
   ipcMain.handle('diffusion:compile-canvas', async (_e, { canvas } = {}) => ({
     ok: true,
-    workflow: canvasToApiWorkflow(canvas),
+    workflow: canvasToLocalGraph(canvas),
   }))
 
-  ipcMain.handle('diffusion:import-api', async (_e, { workflow } = {}) => {
-    try {
-      return { ok: true, canvas: apiToCanvasWorkflow(workflow) }
-    } catch (e) {
-      return { ok: false, error: e?.message || String(e) }
-    }
-  })
 
   log('IPC registered')
 }

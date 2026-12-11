@@ -2,7 +2,7 @@
  * castControl.cjs — cast Yogatik's own already-rendered media (video/render
  * output, generated images) to a UPnP/DLNA TV or receiver on the LAN.
  *
- * Same shape as ollamaDaemon.cjs / comfyDaemon.cjs: probe/discover first,
+ * Same shape as ollamaDaemon.cjs / localDiffusionDaemon.cjs: probe/discover first,
  * never assume, never pretend a capability that isn't there. Unlike those
  * two there is no external app to detect or spawn — UPnP AVTransport is an
  * open protocol every mainstream smart TV already speaks, so this is pure

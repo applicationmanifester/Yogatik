@@ -17,6 +17,9 @@ import { ChartRenderer, DiagramRenderer, DataTableRenderer, MathRenderer } from 
 import { fsWriteTool } from '../tools/localFs'
 import { TradeConfirmationCard } from './TradeConfirmationCard'
 
+const asUrlString = value => typeof value === 'string' && value.length > 0 ? value : null
+const isBlobUrl = value => typeof value === 'string' && value.startsWith('blob:')
+
 // Standardised, friendly failure card: a plain-language line from diagnoseError
 // plus a collapsible "View details" holding the raw error for debugging.
 // Replaces the bare `result.error` dump (Phase-1 pain-point: "error messages
@@ -134,17 +137,21 @@ function RenderedVideo({ result }) {
   // If IndexedDB persistence failed (for example, a large long-form part hit
   // quota), keep using the live blob URL so the rendered result stays usable
   // until the page closes. Durable media IDs still reload from the media store.
-  const [src, setSrc] = React.useState(result.video_url && (!result.video_url.startsWith('blob:') || !result.media_id) ? result.video_url : null)
+  const videoUrl = asUrlString(result.video_url)
+  const [src, setSrc] = React.useState(videoUrl && (!isBlobUrl(videoUrl) || !result.media_id) ? videoUrl : null)
   const [gone, setGone] = React.useState(false)
 
   React.useEffect(() => {
-    if (!result.video_url?.startsWith('blob:')) return
-    return () => URL.revokeObjectURL(result.video_url)
-  }, [result.video_url])
+    if (!isBlobUrl(videoUrl)) return
+    return () => URL.revokeObjectURL(videoUrl)
+  }, [videoUrl])
 
   React.useEffect(() => {
-    if (src && !src.startsWith('blob:')) return
-    if (!result.media_id) return
+    if (src && !isBlobUrl(src)) return
+    if (!result.media_id) {
+      if (!videoUrl) { setSrc(null); setGone(true) }
+      return
+    }
     let url = null
     let cancelled = false
     getMedia(result.media_id).then((row) => {
@@ -152,9 +159,9 @@ function RenderedVideo({ result }) {
       if (!row?.blob) { setGone(true); return }
       url = URL.createObjectURL(row.blob)
       setSrc(url)
-    }).catch(() => setGone(true))
+    }).catch(() => { setSrc(null); setGone(true) })
     return () => { cancelled = true; if (url) URL.revokeObjectURL(url) }
-  }, [result.media_id])
+  }, [result.media_id, videoUrl])
 
   const mb = result.bytes ? (result.bytes / 1048576).toFixed(1) : null
 
@@ -166,9 +173,10 @@ function RenderedVideo({ result }) {
             if (result.media_id) {
               getMedia(result.media_id).then(row => {
                 if (row?.blob) setSrc(URL.createObjectURL(row.blob))
-                else setGone(true)
-              }).catch(() => setGone(true))
+                else { setSrc(null); setGone(true) }
+              }).catch(() => { setSrc(null); setGone(true) })
             } else {
+              setSrc(null)
               setGone(true)
             }
           }} />
@@ -180,7 +188,7 @@ function RenderedVideo({ result }) {
       </p>
       {src && (
         <a className="small-btn" href={src} download={result.filename}>
-          <FileDown size={12} /> Download {result.filename?.endsWith('.mp4') ? 'MP4' : 'WebM'}
+          <FileDown size={12} /> Download {typeof result.filename === 'string' && result.filename.endsWith('.mp4') ? 'MP4' : 'WebM'}
         </a>
       )}
       <RenderNotes warning={result.warning} warnings={result.warnings} />
@@ -216,8 +224,9 @@ function LongVideoPlaylist({ parts }) {
     setSrc(null)
     setStatus(`Loading part ${partIndex + 1} of ${parts.length}…`)
     const part = parts[partIndex]
-    const load = part.video_url && (!part.video_url.startsWith('blob:') || !part.media_id)
-      ? Promise.resolve({ url: part.video_url })
+    const partVideoUrl = asUrlString(part.video_url)
+    const load = partVideoUrl && (!isBlobUrl(partVideoUrl) || !part.media_id)
+      ? Promise.resolve({ url: partVideoUrl })
       : part.media_id
         ? getMedia(part.media_id).then(row => row?.blob ? { blob: row.blob } : null)
         : Promise.resolve(null)
@@ -242,7 +251,7 @@ function LongVideoPlaylist({ parts }) {
 
     return () => {
       cancelled = true
-      if (objectUrl?.startsWith('blob:')) URL.revokeObjectURL(objectUrl)
+      if (isBlobUrl(objectUrl)) URL.revokeObjectURL(objectUrl)
     }
   }, [playing, partIndex, parts])
 
@@ -364,7 +373,7 @@ function RenderedLongVideo({ result }) {
       <RenderNotes warning={result.warning} warnings={result.warnings} />
       {result.visual_quality_note && <p className="tool-detail">{result.visual_quality_note}</p>}
       {result.partial && <p className="tool-detail" role="status">Render stopped early. The completed parts are available below. {result.error}</p>}
-      {result.parts.some(part => !part.media_id && part.video_url?.startsWith('blob:')) && (
+      {result.parts.some(part => !part.media_id && isBlobUrl(part.video_url)) && (
         <p className="tool-detail" role="status">Some parts could not be saved for reload. Download them before closing this chat.</p>
       )}
       {result.parts.length > 1 && <LongVideoPlaylist parts={result.parts} />}
@@ -403,12 +412,16 @@ function RenderedLongVideo({ result }) {
  * mime-branch — the two have different failure DOMs, not just different props.
  */
 function RenderedLocalVideo({ result }) {
-  const [src, setSrc] = React.useState(result.video_url && !result.video_url.startsWith('blob:') ? result.video_url : null)
+  const videoUrl = asUrlString(result.video_url)
+  const [src, setSrc] = React.useState(videoUrl && !isBlobUrl(videoUrl) ? videoUrl : null)
   const [gone, setGone] = React.useState(false)
 
   React.useEffect(() => {
-    if (src && !src.startsWith('blob:')) return
-    if (!result.media_id) return
+    if (src && !isBlobUrl(src)) return
+    if (!result.media_id) {
+      if (!videoUrl) { setSrc(null); setGone(true) }
+      return
+    }
     let url = null
     let cancelled = false
     getMedia(result.media_id).then((row) => {
@@ -416,9 +429,9 @@ function RenderedLocalVideo({ result }) {
       if (!row?.blob) { setGone(true); return }
       url = URL.createObjectURL(row.blob)
       setSrc(url)
-    }).catch(() => setGone(true))
+    }).catch(() => { setSrc(null); setGone(true) })
     return () => { cancelled = true; if (url) URL.revokeObjectURL(url) }
-  }, [result.media_id])
+  }, [result.media_id, videoUrl])
 
   const mb = result.bytes ? (result.bytes / 1048576).toFixed(1) : null
 
@@ -430,9 +443,10 @@ function RenderedLocalVideo({ result }) {
             if (result.media_id) {
               getMedia(result.media_id).then(row => {
                 if (row?.blob) setSrc(URL.createObjectURL(row.blob))
-                else setGone(true)
-              }).catch(() => setGone(true))
+                else { setSrc(null); setGone(true) }
+              }).catch(() => { setSrc(null); setGone(true) })
             } else {
+              setSrc(null)
               setGone(true)
             }
           }} />
@@ -451,26 +465,30 @@ function RenderedLocalVideo({ result }) {
 
 /** On-device narration audio. Same media-store recovery as video. */
 function RenderedAudio({ result, title = 'Narrated Audio' }) {
-  const [src, setSrc] = React.useState(result.audio_url && !result.audio_url.startsWith('blob:') ? result.audio_url : null)
+  const audioUrl = asUrlString(result.audio_url)
+  const [src, setSrc] = React.useState(audioUrl && !isBlobUrl(audioUrl) ? audioUrl : null)
   const [gone, setGone] = React.useState(false)
 
   React.useEffect(() => {
-    if (!result.audio_url?.startsWith('blob:')) return
-    return () => URL.revokeObjectURL(result.audio_url)
-  }, [result.audio_url])
+    if (!isBlobUrl(audioUrl)) return
+    return () => URL.revokeObjectURL(audioUrl)
+  }, [audioUrl])
 
   React.useEffect(() => {
-    if (src && !src.startsWith('blob:')) return
-    if (!result.media_id) return
+    if (src && !isBlobUrl(src)) return
+    if (!result.media_id) {
+      if (!audioUrl) { setSrc(null); setGone(true) }
+      return
+    }
     let url = null, cancelled = false
     getMedia(result.media_id).then((row) => {
       if (cancelled) return
       if (!row?.blob) { setGone(true); return }
       url = URL.createObjectURL(row.blob)
       setSrc(url)
-    }).catch(() => setGone(true))
+    }).catch(() => { setSrc(null); setGone(true) })
     return () => { cancelled = true; if (url) URL.revokeObjectURL(url) }
-  }, [result.media_id])
+  }, [result.media_id, audioUrl])
 
   return (
     <div className="tool-result-card">
@@ -480,15 +498,16 @@ function RenderedAudio({ result, title = 'Narrated Audio' }) {
             if (result.media_id) {
               getMedia(result.media_id).then(row => {
                 if (row?.blob) setSrc(URL.createObjectURL(row.blob))
-                else setGone(true)
-              }).catch(() => setGone(true))
+                else { setSrc(null); setGone(true) }
+              }).catch(() => { setSrc(null); setGone(true) })
             } else {
+              setSrc(null)
               setGone(true)
             }
           }} />
         : <p className="tool-detail">{gone ? 'This audio was cleared to make room for newer files.' : 'Loading audio…'}</p>}
       <p className="tool-prompt">
-        {result.duration_sec ? `${result.duration_sec}s · ` : ''}{result.voice || (title.startsWith('ComfyUI') ? 'ComfyUI' : 'elevenlabs/kokoro')}{result.bytes ? ` · ${(result.bytes / 1048576).toFixed(1)} MB` : ''}
+        {result.duration_sec ? `${result.duration_sec}s · ` : ''}{result.voice || 'elevenlabs/kokoro'}{result.bytes ? ` · ${(result.bytes / 1048576).toFixed(1)} MB` : ''}
       </p>
       {src && (
         <a className="small-btn" href={src} download={result.filename || 'audio.wav'}>
@@ -501,37 +520,43 @@ function RenderedAudio({ result, title = 'Narrated Audio' }) {
 
 /** On-device or generated image. Recovers cleanly from media-store if blob URL is stale. */
 function RenderedImage({ result, isSticker = false }) {
-  const initialUrl = (result.image_url && !result.image_url.startsWith('blob:'))
-    ? result.image_url
-    : (result.display_url && !result.display_url.startsWith('blob:'))
-      ? result.display_url
+  // Tool and MCP results are untrusted data. Keep URL handling string-only so
+  // malformed image fields cannot crash this card while it renders or recovers.
+  const imageUrl = asUrlString(result.image_url)
+  const displayUrl = asUrlString(result.display_url)
+  const initialUrl = (imageUrl && !isBlobUrl(imageUrl))
+    ? imageUrl
+    : (displayUrl && !isBlobUrl(displayUrl))
+      ? displayUrl
       : null
+  const fallbackUrl = initialUrl
   const [src, setSrc] = React.useState(initialUrl)
   const [gone, setGone] = React.useState(false)
 
   React.useEffect(() => {
-    if (src && !src.startsWith('blob:')) return
+    if (src && !isBlobUrl(src)) return
     if (!result.media_id) {
-      if (result.image_url) setSrc(result.image_url)
-      else if (result.display_url) setSrc(result.display_url)
+      const liveUrl = imageUrl || displayUrl
+      if (liveUrl) { setSrc(liveUrl); setGone(false) }
+      else { setSrc(null); setGone(true) }
       return
     }
     let url = null, cancelled = false
     getMedia(result.media_id).then((row) => {
       if (cancelled) return
       if (!row?.blob) {
-        if (result.image_url && !result.image_url.startsWith('blob:')) setSrc(result.image_url)
-        else setGone(true)
+        if (fallbackUrl) { setSrc(fallbackUrl); setGone(false) }
+        else { setSrc(null); setGone(true) }
         return
       }
       url = URL.createObjectURL(row.blob)
       setSrc(url)
     }).catch(() => {
-      if (result.image_url && !result.image_url.startsWith('blob:')) setSrc(result.image_url)
-      else setGone(true)
+      if (fallbackUrl) { setSrc(fallbackUrl); setGone(false) }
+      else { setSrc(null); setGone(true) }
     })
     return () => { cancelled = true; if (url) URL.revokeObjectURL(url) }
-  }, [result.media_id, result.image_url, result.display_url])
+  }, [result.media_id, imageUrl, displayUrl, fallbackUrl])
 
   const title = isSticker ? `Sticker Graphic (${result.style || 'Vector'})` : 'Generated Image'
   const filename = isSticker
@@ -550,14 +575,16 @@ function RenderedImage({ result, isSticker = false }) {
             style={isSticker ? { maxHeight: 220, objectFit: 'contain' } : {}}
             loading="lazy"
             onError={() => {
-              if (result.image_url && !result.image_url.startsWith('blob:') && src !== result.image_url) {
-                setSrc(result.image_url)
+              if (fallbackUrl && src !== fallbackUrl) {
+                setSrc(fallbackUrl)
+                setGone(false)
               } else if (result.media_id) {
                 getMedia(result.media_id).then(row => {
                   if (row?.blob) setSrc(URL.createObjectURL(row.blob))
-                  else setGone(true)
-                }).catch(() => setGone(true))
+                  else { setSrc(null); setGone(true) }
+                }).catch(() => { setSrc(null); setGone(true) })
               } else {
+                setSrc(null)
                 setGone(true)
               }
             }}
@@ -682,13 +709,14 @@ function FileDiffViewer({ diff, oldString, newString }) {
         maxHeight: expanded ? 260 : 160, overflowY: 'auto', background: 'rgba(0,0,0,0.4)', padding: '6px 8px'
       }}>
         {displayLines.map((line, idx) => {
-          const isAdd = line.startsWith('+')
-          const isDel = line.startsWith('-')
+          const diffLine = typeof line === 'string' ? line : String(line ?? '')
+          const isAdd = diffLine.startsWith('+')
+          const isDel = diffLine.startsWith('-')
           const bg = isAdd ? 'rgba(16, 185, 129, 0.12)' : isDel ? 'rgba(239, 68, 68, 0.12)' : 'transparent'
           const color = isAdd ? '#34d399' : isDel ? '#f87171' : 'var(--text-secondary, #cbd5e1)'
           return (
             <div key={idx} style={{ background: bg, color, padding: '1px 4px', borderRadius: 2 }}>
-              {line}
+              {diffLine}
             </div>
           )
         })}
@@ -968,34 +996,6 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
     return <RenderedLongVideo result={result} />
   }
 
-  if (tool === 'comfy_workflow' && (
-    (Array.isArray(result.display_urls) && result.display_urls.length) ||
-    (Array.isArray(result.video_assets) && result.video_assets.length) ||
-    (Array.isArray(result.audio_assets) && result.audio_assets.length)
-  )) {
-    const engineTitle = result.engine === 'yogatik-local-diffusers'
-      ? 'Yogatik Local Diffusion Output'
-      : 'Workflow Generated Media'
-    return (
-      <div className="tool-result-card">
-        <div className="tool-result-header"><Film size={14} /> {engineTitle}</div>
-        <p className="tool-detail">Generated media assets are saved locally and can be reused or combined with video_render.</p>
-        {(result.display_urls || []).map((url, index) => (
-          <RenderedImage
-            key={(result.media_ids && result.media_ids[index]) || `img-${index}`}
-            result={{ display_url: url, media_id: result.media_ids?.[index], prompt: result.outputs?.[index]?.filename || `Output ${index + 1}` }}
-            isSticker={false}
-          />
-        ))}
-        {(result.video_assets || []).map((asset, index) => ['image/webp', 'image/gif'].includes(asset.mime)
-          ? <RenderedLocalVideo key={asset.media_id || index} result={{ ...asset, fps: asset.fps || 6, frames: asset.frames || 0, checkpoint: engineTitle }} />
-          : <RenderedVideo key={asset.media_id || index} result={{ ...asset, duration_sec: asset.duration_sec || 0, resolution: asset.resolution || 'Generated clip', fps: asset.fps || 0 }} />
-        )}
-        {(result.audio_assets || []).map((asset, index) => <RenderedAudio key={asset.media_id || `audio-${index}`} result={asset} title={`Generated Audio ${index + 1}`} />)}
-      </div>
-    )
-  }
-
   if (tool === 'video_render' && (result.video_url || result.media_id)) {
     return <RenderedVideo result={result} />
   }
@@ -1008,7 +1008,7 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
   }
 
   if (tool === 'local_video_generate' && (result.video_url || result.media_id)) {
-    return result.mime?.startsWith('video/')
+    return typeof result.mime === 'string' && result.mime.startsWith('video/')
       ? <RenderedVideo result={result} />
       : <RenderedLocalVideo result={result} />
   }
@@ -1017,14 +1017,15 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
     return <RenderedVideo result={result} />
   }
 
-  if (tool === 'chart' && result.image_url) {
+  const chartImageUrl = asUrlString(result.image_url)
+  if (tool === 'chart' && chartImageUrl) {
     return (
       <div className="tool-result-card">
         <div className="tool-result-header"><Image size={14} /> Chart</div>
-        <img src={result.image_url} alt={result.title || 'Chart'}
+        <img src={chartImageUrl} alt={result.title || 'Chart'}
           className="generated-image" loading="lazy" />
         <a
-          href={result.image_url}
+          href={chartImageUrl}
           download="chart.png"
           target="_blank"
           rel="noopener noreferrer"
@@ -1286,11 +1287,12 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
     )
   }
 
-  if (tool === 'qr_generate' && result.image_url) {
+  const qrImageUrl = asUrlString(result.image_url)
+  if (tool === 'qr_generate' && qrImageUrl) {
     return (
       <div className="tool-result-card">
         <div className="tool-result-header"><QrCode size={14} /> QR Code</div>
-        <img src={result.image_url} alt={`QR code for ${result.data || ''}`} className="generated-image" style={{ maxWidth: 200 }} />
+        <img src={qrImageUrl} alt={`QR code for ${result.data || ''}`} className="generated-image" style={{ maxWidth: 200 }} />
       </div>
     )
   }
@@ -1511,23 +1513,24 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
   }
 
   if ((tool === 'md_to_pdf' || tool === 'document_generator' || result?.data_url || result?.pdf_data_url) && result?.filename) {
-    const downloadUrl = result.pdf_data_url || result.data_url
+    const filename = typeof result.filename === 'string' ? result.filename : 'generated-file'
+    const downloadUrl = asUrlString(result.pdf_data_url) || asUrlString(result.data_url)
     const handleDownload = () => {
       if (downloadUrl) {
         const a = document.createElement('a')
         a.href = downloadUrl
-        a.download = result.filename
+        a.download = filename
         document.body.appendChild(a)
         a.click()
         document.body.removeChild(a)
       }
     }
-    const isPdf = result.filename.toLowerCase().endsWith('.pdf') || result.format === 'pdf'
-    const isDocx = result.filename.toLowerCase().endsWith('.docx') || result.format === 'docx'
-    const isExcel = result.filename.toLowerCase().endsWith('.xlsx') || result.format === 'xlsx' || result.format === 'csv'
-    const isMarkdown = result.filename.toLowerCase().endsWith('.md') || result.format === 'markdown'
+    const isPdf = filename.toLowerCase().endsWith('.pdf') || result.format === 'pdf'
+    const isDocx = filename.toLowerCase().endsWith('.docx') || result.format === 'docx'
+    const isExcel = filename.toLowerCase().endsWith('.xlsx') || result.format === 'xlsx' || result.format === 'csv'
+    const isMarkdown = filename.toLowerCase().endsWith('.md') || result.format === 'markdown'
     const cardTitle = isPdf ? 'PDF Document Ready' : isDocx ? 'Word Document Ready' : isExcel ? 'Spreadsheet Ready' : isMarkdown ? 'Markdown Document Ready' : 'Document Ready'
-    const formatBadge = (result.format || result.filename.split('.').pop() || 'FILE').toUpperCase()
+    const formatBadge = (typeof result.format === 'string' ? result.format : filename.split('.').pop() || 'FILE').toUpperCase()
     const sizeDisplay = result.size || (result.size_kb ? `${result.size_kb} KB` : (result.bytes ? `${(result.bytes / 1024).toFixed(1)} KB` : null))
 
     return (
@@ -1541,7 +1544,7 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
           </span>
         </div>
         <div className="tool-detail" style={{ margin: '8px 0', fontSize: 13, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span>File: <strong>{result.filename}</strong></span>
+          <span>File: <strong>{filename}</strong></span>
           {sizeDisplay && <span style={{ color: 'var(--text-muted)' }}>({sizeDisplay})</span>}
           {result.saved_to_workspace && (
             <span style={{ fontSize: 10, background: 'rgba(16, 185, 129, 0.12)', color: '#10b981', padding: '1px 6px', borderRadius: 4, fontWeight: 600 }}>
@@ -1560,7 +1563,7 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
               fontWeight: 600, cursor: 'pointer', marginTop: 4,
             }}
           >
-            <FileDown size={14} /> Download {result.filename}
+            <FileDown size={14} /> Download {filename}
           </button>
         )}
       </div>
@@ -1639,7 +1642,7 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
         document.body.removeChild(a)
         return
       }
-      const isCsv = result.format === 'csv' || result.filename?.endsWith('.csv')
+      const isCsv = result.format === 'csv' || (typeof result.filename === 'string' && result.filename.endsWith('.csv'))
       const content = isCsv ? '\uFEFF' + result.exported_text : result.exported_text
       const blob = new Blob([content], { type: result.mime_type || 'text/plain' })
       const url = URL.createObjectURL(blob)
@@ -2241,10 +2244,11 @@ const ToolResultCardInner = React.memo(function ToolResultCard({ tool, result })
 
   // Generic fallback for other tools
   if (result && result.success !== false) {
-    const Icon = TOOL_ICONS[tool] || (tool.startsWith('mcp__') ? Plug : Wrench)
+    const safeTool = typeof tool === 'string' ? tool : 'tool'
+    const Icon = TOOL_ICONS[safeTool] || (safeTool.startsWith('mcp__') ? Plug : Wrench)
     return (
       <div className="tool-result-card">
-        <div className="tool-result-header"><Icon size={14} /> {tool.replace(/_/g, ' ')}</div>
+        <div className="tool-result-header"><Icon size={14} /> {safeTool.replace(/_/g, ' ')}</div>
         <pre className="code-output">{JSON.stringify(result, null, 2)}</pre>
       </div>
     )

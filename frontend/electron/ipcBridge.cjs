@@ -3,7 +3,7 @@
  *
  * Exposes a single `invoke(channel, payload)` helper that the renderer uses
  * to ask the Electron main process to perform privileged operations
- * (filesystem writes, auto-updater checks, ComfyUI daemon control, etc.).
+ * (filesystem writes, auto-updater checks, Local Diffusion control, etc.).
  *
  * All channels are validated on the main side; this file only wires the
  * renderer preload to ipcRenderer.invoke.
@@ -17,20 +17,6 @@ const ALLOWED_CHANNELS = new Set([
   'fs:writeFile',
   'fs:readFile',
   'fs:listDir',
-  // ComfyUI daemon
-  'comfy:status',
-  'comfy:set-root',
-  'comfy:start',
-  'comfy:cancel',
-  'comfy:generate-image',
-  'comfy:generate-image-anime',
-  'comfy:generate-video',
-  'comfy:generate-video-from-text',
-  'comfy:mux-mp4',
-  'comfy:mux-video-audio',
-  'comfy:anime-presets',
-  'comfy:generate-audio',
-  'comfy:generate-animation',
   // Media studio
   'media:save-generated',
   'media:join-generated-videos',

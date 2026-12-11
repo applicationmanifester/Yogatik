@@ -1,7 +1,7 @@
 {
   "name": "yogatik",
   "private": true,
-  "version": "57.0.0",
+  "version": "58.0.0",
   "description": "Yogatik — AI Desktop & Web Application",
   "homepage": "https://yogatik.web.app",
   "desktopName": "yogatik",
@@ -177,16 +177,8 @@
         ]
       },
       {
-        "from": "../animation_movie_studio/pipeline/comfy_client.py",
-        "to": "animation_movie_studio/pipeline/comfy_client.py"
-      },
-      {
         "from": "../animation_movie_studio/pipeline/config.py",
         "to": "animation_movie_studio/pipeline/config.py"
-      },
-      {
-        "from": "../animation_movie_studio/pipeline/__init__.py",
-        "to": "animation_movie_studio/pipeline/__init__.py"
       }
     ],
     "publish": [

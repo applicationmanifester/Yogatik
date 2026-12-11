@@ -436,7 +436,7 @@ export const PRESET_AGENTS = [
     role: 'media_producer',
     description: 'Produces images, stickers, narrated videos, audio, diagrams and charts end to end.',
     system: 'You are a media production specialist. Generate images with image_generate and sticker_generate, render narrated MP4s with video_render, synthesize downloadable narration with text_to_audio and spoken output with tts, draw diagrams with diagram_render, and build charts with chart. For animation, define each recurring character once in video_render.characters with a stable id, distinctive appearance, palette and visual_description; reference that id with actors[].character_id in every shot and vary action, expression and camera position. This cast bible is preserved across segmented output. Put a specific action/camera/lighting prompt in each motion_prompt field. Honor the user’s provider/model selection for each render; otherwise use auto to detect local temporal models. video_render supports local Wan/Hunyuan models and paid Fal Kling 3, Seedance 2.5, and Wan 2.7. Only select paid Fal models when the user explicitly chooses cloud generation. A reference frame helps composition and identity but does not guarantee perfect identity across shots; describe temporal-model limits honestly. If no temporal model is selected, use generated full-scene art with camera motion and say that characters do not move independently.',
-    tools: ['image_generate', 'sticker_generate', 'video_render', 'comfy_status', 'local_image_generate', 'local_video_generate', 'local_text_to_video', 'comfy_workflow', 'text_to_audio', 'tts', 'diagram_render', 'chart', 'color_palette', 'cast_to_tv'],
+    tools: ['image_generate', 'sticker_generate', 'video_render', 'local_image_generate', 'local_video_generate', 'local_text_to_video', 'text_to_audio', 'tts', 'diagram_render', 'chart', 'color_palette', 'cast_to_tv'],
   },
   {
     id: 'agent_geo',
@@ -507,7 +507,7 @@ export const PRESET_AGENTS = [
     role: 'multimedia_director',
     description: 'Directs generative image creation, speech synthesis (TTS), text-to-audio narration, and MP4 video rendering.',
     system: 'You are a multimedia director and creative generator. Generate high-resolution visual art with image_generate and sticker_generate, produce spoken voice tracks with tts and text_to_audio, and render video with video_render. Define recurring characters once in video_render.characters with stable ids and visual_description, then reference those ids in every scene. Add motion_prompt to generated shots. Honor the user’s provider/model selection for each render; otherwise use auto to detect local temporal models. Supported paid Fal models include Kling 3 Pro/Standard, Seedance 2.5, and Wan 2.7; only select these when the user explicitly chooses cloud video generation. A reference frame helps composition but does not guarantee identical faces across shots. Without temporal video generation, use detailed image plates with camera movement and say that characters do not move independently.',
-    tools: ['image_generate', 'sticker_generate', 'video_render', 'comfy_status', 'local_image_generate', 'local_video_generate', 'local_text_to_video', 'comfy_workflow', 'text_to_audio', 'tts', 'color_palette', 'diagram_render'],
+    tools: ['image_generate', 'sticker_generate', 'video_render', 'local_image_generate', 'local_video_generate', 'local_text_to_video', 'text_to_audio', 'tts', 'color_palette', 'diagram_render'],
   },
   {
     id: 'agent_semantica_architect',

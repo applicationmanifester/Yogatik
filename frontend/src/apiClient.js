@@ -14,7 +14,7 @@ async function request(path, opts = {}) {
   const res = await fetch(`${API_BASE}${path}`, {
     ...opts,
     headers,
-    credentials: 'include',
+    credentials: 'omit',
   });
 
   if (!res.ok) {
@@ -31,7 +31,7 @@ async function requestBlob(path) {
   const headers = {}
   const token = typeof localStorage !== 'undefined' ? localStorage.getItem('yogatik_token') : null
   if (token) headers.Authorization = `Bearer ${token}`
-  const res = await fetch(`${API_BASE}${path}`, { headers, credentials: 'include' })
+  const res = await fetch(`${API_BASE}${path}`, { headers, credentials: 'omit' })
   if (!res.ok) throw new Error((await res.text().catch(() => '')) || `Request failed: ${res.status}`)
   return res.blob()
 }

@@ -7,16 +7,13 @@
  *   3. Streams audio to backend; backend responds with TTS audio chunks
  *   4. Plays assistant audio back in real time via Web Audio API
  *   5. Supports interrupt / barge-in (client can stop assistant mid-sentence)
- *   6. Falls back to the async ComfyUI + MP4 mux flow if WebSocket unavailable
+ *   6. Keeps live audio streaming independent from offline video rendering
  *
- * Nothing is sent off-device except audio to the local backend and prompts
- * to the local ComfyUI daemon.
+ * Audio is sent only to the configured Yogatik backend for live transcription
+ * and speech. Local video generation runs separately through Local Diffusion.
  */
 
 import { useLiveSessionStore } from './liveSessionStore'
-import { encodeMp3FromText } from './audioEncoder'
-import { muxFramesToMp4, saveMp4ViaIpc } from './videoMuxer'
-import { comfyGenerateFrames } from './comfyClient'
 
 const WS_BASE = (() => {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -412,57 +409,6 @@ export function getLiveStatus() {
     isSpeaking: useLiveSessionStore.getState().isSpeaking,
     canInterrupt: useLiveSessionStore.getState().canInterrupt,
     latencyMs: useLiveSessionStore.getState().latencyMs,
-  }
-}
-
-/* ═══════════════════════════════════════════════════════════════════════╗
-   LEGACY ASYNC FLOW — kept for non-streaming video generation fallback   ║
-   ╚═══════════════════════════════════════════════════════════════════╝ */
-
-/**
- * Start a full live video+audio generation session (legacy async fallback).
- *
- * @param {string} prompt - User's generation prompt
- * @param {object} [opts]
- * @param {number} [opts.frameCount] - how many frames to generate (default 8)
- * @param {string} [opts.audioType] - 'tts' | 'music' | 'none' (default 'tts')
- * @returns {Promise<string>} sessionId
- */
-export async function startLiveSession(prompt, opts = {}) {
-  const store = useLiveSessionStore.getState()
-  const id = store.startSession(prompt)
-
-  const frameCount = opts.frameCount || 8
-  const audioType = opts.audioType || 'tts'
-
-  try {
-    // Step 1: Generate frames via ComfyUI
-    store.setProgress(0.1)
-    const frames = await comfyGenerateFrames(prompt, frameCount)
-    store.addFrames(frames)
-    store.setProgress(0.5)
-
-    // Step 2: Generate audio track
-    let audioUri = null
-    if (audioType !== 'none') {
-      audioUri = await encodeMp3FromText(prompt)
-      store.setAudioTrack(audioUri)
-    }
-    store.setProgress(0.7)
-
-    // Step 3: Mux frames + audio into MP4
-    const { buffer } = await muxFramesToMp4(frames, audioUri)
-    store.setProgress(0.9)
-
-    // Step 4: Save MP4 to disk via IPC
-    const filename = 'live_output_' + Date.now() + '.mp4'
-    const filePath = await saveMp4ViaIpc(buffer, filename)
-    store.setVideoOutput(filePath)
-
-    return id
-  } catch (err) {
-    store.setError(err)
-    throw err
   }
 }
 

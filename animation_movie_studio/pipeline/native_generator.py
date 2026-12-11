@@ -1,21 +1,24 @@
 """
 animation-movie-studio / pipeline / native_generator.py
 
-Native Yogatik image & video generation engine — ZERO ComfyUI dependency.
+Native Yogatik image & video generation engine, running directly in-process.
 
 Loads diffusion models directly (safetensors / diffusers format) and runs
-them in-process with PyTorch + Hugging Face diffusers. Replaces the
-ComfyClient HTTP/WebSocket workflow with direct model calls.
+them in-process with PyTorch + Hugging Face diffusers, without an external
+workflow server.
 
 Supported backends:
   - Images:  Stable Diffusion 1.5, Stable Diffusion XL, Flux.1 (dev/schnell)
   - Video:   Stable Video Diffusion (SVD) — text->video & image->video
+             AnimateDiff v1.5 (SD1.5 + MotionAdapter) — text->video
   - Export:  FFmpeg (already vendored in animation_movie_studio)
 
 Requirements (install once):
     pip install torch torchvision diffusers transformers accelerate safetensors
     # optional, for faster CUDA inference on Windows:
     pip install onnxruntime-gpu tensorrt  # or use torch CUDA directly
+    # optional, for low-VRAM GPUs (4 GB and under):
+    #   accelerate handles sequential CPU offload automatically
 """
 
 from __future__ import annotations
@@ -42,7 +45,7 @@ from PIL import Image
 # ═════════════════════════════════════════════════════════════════════════
 
 ImageModel = Literal["sd15", "sdxl", "flux_dev", "flux_schnell"]
-VideoModel = Literal["svd", "svd_xt"]
+VideoModel = Literal["svd", "svd_xt", "animatediff"]
 Device = Literal["cuda", "cpu", "directml"]
 
 
@@ -64,10 +67,19 @@ class GenerationConfig:
     strength: float = 0.8  # for img2img
 
     # Video settings
-    num_frames: int = 25          # SVD default is 25 frames
-    fps: int = 6                  # SVD recommended ~3-7 fps
+    num_frames: int = 25          # SVD default is 25 frames; AnimateDiff uses 16 by default
+    fps: int = 6                  # SVD recommended ~3-7 fps; AnimateDiff recommends 8-16 fps
     motion_bucket_id: int = 127   # SVD motion bucket (0-255)
     noise_aug_strength: float = 0.02  # SVD noise augmentation
+
+    # AnimateDiff settings (used when video_model == "animatediff")
+    animatediff_base_model: str = "stable-diffusion-v1-5"   # SD1.5 base repo id
+    motion_adapter_repo: str = "guoyww/animatediff-motion-adapter-v1-5-3"
+    motion_scale: float = 0.0                                # 0 = no motion, 1 = strong motion
+
+    # Low-VRAM optimizations (critical for 4 GB cards like GTX 1650 Max-Q)
+    use_low_vram_mode: bool = True        # sequential CPU offload + attention slicing
+    vae_tiling: bool = True               # tile VAE to reduce peak VRAM
 
     # Paths
     model_dir: str | Path = "./models"
@@ -76,6 +88,12 @@ class GenerationConfig:
     # LoRA / ControlNet (optional, loaded by repo id or local path)
     lora_path: str | None = None
     controlnet_path: str | None = None
+
+    # ── AnimateDiff enhancements ───────────────────────────────────────
+    animatediff_scheduler: str = "unipc"          # unipc | euler | ddim | dpm
+    animatediff_upscale_factor: int = 1           # 1 = none, 2 = 2×, 3 = 3×
+    animatediff_frame_interpolation: bool = False  # insert smooth in-between frames
+    animatediff_output_format: str = "mp4"        # mp4 | webm | gif
 
 
 @dataclass
@@ -150,8 +168,11 @@ class NativeGenerator:
                 StableDiffusionXLPipeline,
                 FluxPipeline,
                 StableVideoDiffusionPipeline,
+                AnimateDiffPipeline,
+                MotionAdapter,
                 EulerDiscreteScheduler,
                 DPMSolverMultistepScheduler,
+                UniPCMultistepScheduler,
             )
             self._diffusers = {
                 "StableDiffusionPipeline": StableDiffusionPipeline,
@@ -216,6 +237,33 @@ class NativeGenerator:
         self._loaded_image_model = model
         return pipe
 
+    def _apply_low_vram_opts(self, pipe, torch):
+        """Aggressive VRAM savings for 4 GB cards (GTX 1650 Max-Q etc.)."""
+        if not self.cfg.use_low_vram_mode:
+            return pipe
+        try:
+            pipe.enable_attention_slicing("max")
+        except Exception:
+            pass
+        try:
+            pipe.enable_vae_slicing()
+        except Exception:
+            pass
+        try:
+            if self.cfg.vae_tiling:
+                pipe.enable_vae_tiling()
+        except Exception:
+            pass
+        # sequential offload is the single biggest saver; call once per pipeline type
+        try:
+            pipe.enable_sequential_cpu_offload()
+        except Exception:
+            try:
+                pipe.enable_model_cpu_offload()
+            except Exception:
+                pass
+        return pipe
+
     def _load_video_pipeline(self, model: VideoModel):
         torch, diffusers = self._lazy_imports()
 
@@ -224,12 +272,16 @@ class NativeGenerator:
 
         dtype = torch.float16 if self._device_str == "cuda" else torch.float32
 
-        # Accept either a VideoModel enum key ("svd"/"svd_xt") or a full model ID string
+        # Accept either a VideoModel enum key ("svd"/"svd_xt"/"animatediff") or a full model ID string
         model_map = {
             "svd": "stabilityai/stable-video-diffusion-img2vid",
             "svd_xt": "stabilityai/stable-video-diffusion-img2vid-xt",
+            "animatediff": self.cfg.animatediff_base_model,
         }
         model_id = model_map.get(model, model)
+
+        if model == "animatediff":
+            return self._load_animatediff_pipeline(model_id, dtype)
 
         pipe = diffusers["StableVideoDiffusionPipeline"].from_pretrained(
             model_id,
@@ -251,8 +303,76 @@ class NativeGenerator:
         else:
             pipe = pipe.to("cpu")
 
+        pipe = self._apply_low_vram_opts(pipe, torch)
         self._video_pipe = pipe
         self._loaded_video_model = model
+        return pipe
+
+    def _load_animatediff_pipeline(self, base_model_id: str, dtype: torch.dtype):
+        """Load SD1.5 + AnimateDiff MotionAdapter for text-to-video generation.
+
+        This uses the local AnimateDiff runtime directly.
+        Optimised for low-VRAM GPUs (sequential offload + max attention slicing).
+        """
+        torch, diffusers = self._lazy_imports()
+
+        if (
+            self._video_pipe is not None
+            and self._loaded_video_model == "animatediff"
+        ):
+            return self._video_pipe
+
+        # 1. Load the motion adapter (the AnimateDiff "motion" weights)
+        adapter = MotionAdapter.from_pretrained(
+            self.cfg.motion_adapter_repo,
+            torch_dtype=dtype,
+            cache_dir=str(self.model_dir),
+        )
+
+        # 2. Load SD1.5 base and attach the motion adapter
+        pipe = diffusers["AnimateDiffPipeline"].from_pretrained(
+            base_model_id,
+            motion_adapter=adapter,
+            torch_dtype=dtype,
+            use_safetensors=True,
+            cache_dir=str(self.model_dir),
+        )
+
+        # Use the configured scheduler (UniPC recommended for AnimateDiff)
+        sched_name = self.cfg.animatediff_scheduler.lower()
+        if sched_name == "unipc":
+            pipe.scheduler = UniPCMultistepScheduler.from_config(pipe.scheduler.config)
+        elif sched_name == "euler":
+            from diffusers import EulerDiscreteScheduler
+
+            pipe.scheduler = EulerDiscreteScheduler.from_config(pipe.scheduler.config)
+        elif sched_name == "ddim":
+            from diffusers import DDIMScheduler
+
+            pipe.scheduler = DDIMScheduler.from_config(pipe.scheduler.config)
+        elif sched_name == "dpm":
+            from diffusers import DPMSolverMultistepScheduler
+
+            pipe.scheduler = DPMSolverMultistepScheduler.from_config(
+                pipe.scheduler.config
+            )
+        else:
+            # Fall back to UniPC on unknown scheduler name
+            pipe.scheduler = UniPCMultistepScheduler.from_config(pipe.scheduler.config)
+
+        if self._device_str == "cuda":
+            pipe = pipe.to("cuda")
+        elif self._device_str == "directml":
+            import torch_directml  # type: ignore
+
+            pipe = pipe.to(torch_directml.device())
+        else:
+            pipe = pipe.to("cpu")
+
+        pipe = self._apply_low_vram_opts(pipe, torch)
+
+        self._video_pipe = pipe
+        self._loaded_video_model = "animatediff"
         return pipe
 
     # ── public API: image generation ─────────────────────────────────────
@@ -270,7 +390,7 @@ class NativeGenerator:
         seed: int | None = None,
         output_name: str | None = None,
     ) -> GenerationResult:
-        """Generate a single image directly in-process (no ComfyUI)."""
+        """Generate a single image directly in-process."""
         start = time.perf_counter()
         torch, _ = self._lazy_imports()
 
@@ -479,27 +599,46 @@ class NativeGenerator:
         noise_aug_strength: float | None = None,
         num_inference_steps: int | None = None,
         guidance_scale: float | None = None,
+        motion_scale: float | None = None,
         output_name: str | None = None,
     ) -> GenerationResult:
         """
-        Generate video frames directly with Stable Video Diffusion, then mux
-        to MP4 via FFmpeg (vendored in animation_movie_studio).
+        Generate video frames directly with Stable Video Diffusion or AnimateDiff,
+        then mux to MP4 via FFmpeg (vendored in animation_movie_studio).
 
         If first_frame_path is given -> image-conditioned video (I2V).
-        Otherwise -> text-conditioned video (T2V) via SVD's conditioning.
+        Otherwise -> text-conditioned video (T2V).
+
+        For model="animatediff": uses SD1.5 + MotionAdapter (local AnimateDiff engine).
+          - motion_scale controls motion strength (0.0 = none, 1.0 = strong)
+          - num_frames defaults to 16 (AnimateDiff default)
+          - fps defaults to 8 (AnimateDiff recommended)
+          - num_inference_steps defaults to 6-8 (fast, good for low-VRAM)
+          - guidance_scale defaults to 7.5
+          - Schedulers: UniPCMultistepScheduler (recommended for AnimateDiff)
         """
         start = time.perf_counter()
         torch, _ = self._lazy_imports()
 
         model = model or self.cfg.video_model
-        num_frames = num_frames or self.cfg.num_frames
-        fps = fps or self.cfg.fps
+        is_animatediff = model == "animatediff"
+        num_frames = num_frames or (self.cfg.num_frames if not is_animatediff else 16)
+        fps = fps or (self.cfg.fps if not is_animatediff else 8)
         motion_bucket_id = motion_bucket_id if motion_bucket_id is not None else self.cfg.motion_bucket_id
         noise_aug_strength = (
             noise_aug_strength if noise_aug_strength is not None else self.cfg.noise_aug_strength
         )
-        num_inference_steps = num_inference_steps if num_inference_steps is not None else self.cfg.num_inference_steps
+        num_inference_steps = (
+            num_inference_steps
+            if num_inference_steps is not None
+            else (self.cfg.num_inference_steps if not is_animatediff else 6)
+        )
         guidance_scale = guidance_scale if guidance_scale is not None else self.cfg.guidance_scale
+        motion_scale = (
+            motion_scale
+            if motion_scale is not None
+            else (0.0 if not is_animatediff else self.cfg.motion_scale)
+        )
         output_name = output_name or f"yogatik_vid_{int(time.time())}.mp4"
 
         try:
@@ -509,12 +648,18 @@ class NativeGenerator:
                 prompt=prompt,
                 negative_prompt=negative_prompt,
                 num_frames=num_frames,
-                motion_bucket_id=motion_bucket_id,
-                noise_aug_strength=noise_aug_strength,
                 num_inference_steps=num_inference_steps,
                 guidance_scale=guidance_scale,
                 decode_chunk_size=8,  # lower VRAM during decode
             )
+
+            if is_animatediff:
+                # AnimateDiff-specific kwargs (no motion_bucket_id / noise_aug_strength)
+                kwargs["motion_scale"] = motion_scale
+            else:
+                # SVD-specific kwargs
+                kwargs["motion_bucket_id"] = motion_bucket_id
+                kwargs["noise_aug_strength"] = noise_aug_strength
 
             if first_frame_path:
                 init_image = Image.open(first_frame_path).convert("RGB")
@@ -565,8 +710,14 @@ class NativeGenerator:
         return torch.device(self._device_str)
 
     @staticmethod
-    def _mux_frames_to_mp4(frame_paths: list[Path], output_path: Path, fps: int = 6):
-        """Mux PNG frames into MP4 using FFmpeg (vendored, system, or imageio-ffmpeg package)."""
+    def _mux_frames_to_video(
+        frame_paths: list[Path],
+        output_path: Path,
+        fps: int = 6,
+        output_format: str = "mp4",
+    ):
+        """Mux PNG frames into MP4 / WebM / GIF using FFmpeg (vendored, system, or imageio-ffmpeg package)."""
+        output_format = (output_format or "mp4").lower()
         ffmpeg_candidates: list[str] = [
             str(Path("animation_movie_studio/ffmpeg.exe")),
             str(Path("ffmpeg")),
@@ -583,22 +734,216 @@ class NativeGenerator:
         ffmpeg_bin = next((p for p in ffmpeg_candidates if p and Path(p).exists()), "ffmpeg")
 
         input_pattern = str(frame_paths[0].parent / "frame_%04d.png")
-        cmd = [
-            str(ffmpeg_bin),
-            "-y",
-            "-framerate",
-            str(fps),
-            "-i",
-            input_pattern,
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-crf",
-            "18",
-            str(output_path),
-        ]
+        if output_format == "gif":
+            # GIF: generate a palette first for better quality, then encode
+            palette_path = str(output_path.with_suffix(".png"))
+            cmd_palette = [
+                str(ffmpeg_bin),
+                "-y",
+                "-i",
+                input_pattern,
+                "-vf",
+                "palettegen",
+                palette_path,
+            ]
+            subprocess.run(cmd_palette, check=True, capture_output=True)
+            cmd = [
+                str(ffmpeg_bin),
+                "-y",
+                "-framerate",
+                str(fps),
+                "-i",
+                input_pattern,
+                "-i",
+                palette_path,
+                "-filter_complex",
+                "paletteuse",
+                "-loop",
+                "0",
+                str(output_path),
+            ]
+        elif output_format == "webm":
+            cmd = [
+                str(ffmpeg_bin),
+                "-y",
+                "-framerate",
+                str(fps),
+                "-i",
+                input_pattern,
+                "-c:v",
+                "libvpx-vp9",
+                "-crf",
+                "30",
+                "-b:v",
+                "0",
+                str(output_path),
+            ]
+        else:  # mp4 (default)
+            cmd = [
+                str(ffmpeg_bin),
+                "-y",
+                "-framerate",
+                str(fps),
+                "-i",
+                input_pattern,
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-crf",
+                "18",
+                str(output_path),
+            ]
         subprocess.run(cmd, check=True, capture_output=True)
+
+    # ── public video generation entry point ────────────────────────────────
+
+    def generate_video(
+        self,
+        prompt: str,
+        output_path: str | Path | None = None,
+        negative_prompt: str | None = None,
+        **overrides: Any,
+    ) -> GenerationResult:
+        """Generate an animated video from a text prompt using the built-in
+        AnimateDiff engine (Stable Diffusion 1.5 + MotionAdapter), entirely
+        offline without an external generation service.
+
+        Args:
+            prompt: Text description of the video to generate.
+            output_path: Where to write the final video file. Defaults to
+                <workspace>/animation_movie_studio/output/<prompt-slug>.<ext>.
+            negative_prompt: Things to avoid in the video.
+            **overrides: Override any GenerationConfig field (e.g.
+                num_frames=16, fps=8, motion_scale=0.8, animatediff_scheduler="dpm",
+                animatediff_upscale_factor=2, animatediff_frame_interpolation=True,
+                animatediff_output_format="webm").
+
+        Returns:
+            GenerationResult with the output file path and generation metadata.
+        """
+        import hashlib
+
+        import torch
+        from diffusers import AnimateDiffPipeline, MotionAdapter
+
+        # Merge per-call overrides into a temporary config
+        cfg = self.cfg
+        if overrides:
+            cfg = GenerationConfig(**{**asdict(self.cfg), **overrides})
+
+        start_ts = time.time()
+
+        out_dir = Path(
+            output_path
+            if output_path
+            else Path("animation_movie_studio/output")
+        )
+        out_dir = out_dir if out_dir.suffix else out_dir / f"{hashlib.md5(prompt.encode()).hexdigest()[:8]}"
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        if output_path and Path(output_path).suffix:
+            final_path = Path(output_path)
+        else:
+            ext = f".{cfg.animatediff_output_format}"
+            final_path = out_dir / f"animatediff_{int(time.time())}{ext}"
+
+        # ── Load pipeline (cached on self for repeat calls) ──────────────
+        pipe_key = f"animatediff:{cfg.animatediff_base_model}:{cfg.motion_adapter_repo}"
+        pipe = getattr(self, "_pipe_cache", {}).get(pipe_key)
+        if pipe is None:
+            pipe = self._load_animatediff_pipeline(cfg)
+            self._pipe_cache = {**getattr(self, "_pipe_cache", {}), pipe_key: pipe}
+
+        # ── Apply LoRA if configured ─────────────────────────────────────
+        if cfg.lora_path:
+            pipe.load_lora_weights(cfg.lora_path)
+        if cfg.controlnet_path:
+            from diffusers import ControlNetModel
+
+            controlnet = ControlNetModel.from_pretrained(
+                cfg.controlnet_path,
+                torch_dtype=torch.float16 if cfg.device == "cuda" else torch.float32,
+            )
+            pipe.controlnet = controlnet
+
+        # ── Generate frames ──────────────────────────────────────────────
+        generator = None
+        if cfg.seed is not None:
+            generator = torch.Generator(device=cfg.device).manual_seed(cfg.seed)
+
+        result = pipe(
+            prompt=prompt,
+            negative_prompt=negative_prompt,
+            num_frames=cfg.num_frames,
+            guidance_scale=cfg.guidance_scale,
+            num_inference_steps=cfg.num_inference_steps,
+            generator=generator,
+            motion_scale=cfg.motion_scale,
+        )
+
+        frames = result.frames[0]  # list[PIL.Image]
+
+        # ── Optional upscale ─────────────────────────────────────────────
+        if cfg.animatediff_upscale_factor and cfg.animatediff_upscale_factor > 1:
+            factor = cfg.animatediff_upscale_factor
+            frames = [
+                f.resize(
+                    (f.width * factor, f.height * factor),
+                    Image.LANCZOS,
+                )
+                for f in frames
+            ]
+
+        # ── Optional frame interpolation (linear blend in-between frames) ─
+        if cfg.animatediff_frame_interpolation and len(frames) > 1:
+            interpolated: list[Image.Image] = []
+            for i in range(len(frames) - 1):
+                interpolated.append(frames[i])
+                img_a = np.asarray(frames[i], dtype=np.float32)
+                img_b = np.asarray(frames[i + 1], dtype=np.float32)
+                mid = Image.fromarray(((img_a + img_b) / 2).astype(np.uint8))
+                interpolated.append(mid)
+            interpolated.append(frames[-1])
+            frames = interpolated
+
+        # ── Save frames as PNGs ──────────────────────────────────────────
+        frame_dir = out_dir / "frames"
+        frame_dir.mkdir(parents=True, exist_ok=True)
+        frame_paths: list[Path] = []
+        for idx, frame in enumerate(frames):
+            fp = frame_dir / f"frame_{idx:04d}.png"
+            frame.save(fp)
+            frame_paths.append(fp)
+
+        # ── Mux to final video ───────────────────────────────────────────
+        self._mux_frames_to_video(
+            frame_paths,
+            final_path,
+            fps=cfg.fps,
+            output_format=cfg.animatediff_output_format,
+        )
+
+        # Clean up intermediate frames
+        for fp in frame_paths:
+            try:
+                fp.unlink()
+            except OSError:
+                pass
+        try:
+            frame_dir.rmdir()
+        except OSError:
+            pass
+
+        return GenerationResult(
+            success=True,
+            outputs=[final_path],
+            prompt=prompt,
+            model_used=cfg.video_model,
+            device=cfg.device,
+            seconds=round(time.time() - start_ts, 3),
+            error=None,
+        )
 
     # ── convenience batch helpers ────────────────────────────────────────
 
@@ -608,7 +953,7 @@ class NativeGenerator:
         return [self.generate_image(p, **kwargs) for p in prompts]
 
     def ping(self) -> bool:
-        """Always reachable — no external ComfyUI process to ping."""
+        """Always reachable — generation runs in this process."""
         return True
 
     # ── LoRA support ───────────────────────────────────────────────

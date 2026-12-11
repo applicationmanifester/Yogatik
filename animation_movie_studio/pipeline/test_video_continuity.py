@@ -1,5 +1,5 @@
 """
-Repeatable multi-shot & multi-clip validation suite for the Yogatik-ComfyUI
+Repeatable multi-shot & multi-clip validation suite for Yogatik's native
 video-generation pipeline.
 
 Tests:
@@ -122,7 +122,7 @@ def test_multi_shot_30fps_and_audio_continuity(tmp_path: Path) -> dict:
     ff = FFmpegTools(ffmpeg_bin=cfg.ffmpeg_bin, ffprobe_bin=cfg.ffprobe_bin)
     gen = ShotGenerator(cfg)
 
-    # Simulate 3 ComfyUI shots at heterogeneous native frame rates & resolutions:
+    # Simulate 3 generated shots at heterogeneous native frame rates & resolutions:
     # Shot 1: Wan-like 16 fps @ 832x480, 2.0s (shorter than 2.5s target -> tests tpad)
     # Shot 2: Hunyuan-like 24 fps @ 848x480, 2.5s (longer than 2.0s target -> tests trim)
     # Shot 3: Native 30 fps @ 1280x720, 1.5s (exact match -> tests no-reencode path)
@@ -359,7 +359,6 @@ def test_generalist_modes_script_ken_burns_subtitles(tmp_path: Path) -> None:
         title="Generalist Run",
         visual_style="documentary",
         burn_subtitles=True,
-        comfy_url="http://127.0.0.1:19999",  # unreachable -> triggers procedural_plate fallback
         tts_url="http://127.0.0.1:19998",
         music_url="http://127.0.0.1:19997",
         target=RenderTarget(name="720p30", width=1280, height=720, fps=30, target_duration_seconds=6.0),

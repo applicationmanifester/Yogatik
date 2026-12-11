@@ -182,7 +182,7 @@ export async function saveMedia({ blob, mime, filename, meta = {} }) {
   const resolvedMime = mime || blob?.type || 'application/octet-stream'
   let storagePath = null
   // Keep IndexedDB as the in-app preview/cache, while also placing a durable
-  // copy in the ComfyUI shared output folder (or G:\\Animation fallback).
+  // copy in Yogatik's local generated-media folder (or G:\\Animation fallback).
   // Browser/mobile builds have no Electron bridge and continue using IndexedDB.
   try {
     const bridge = globalThis.window?.__YOGATIK_MEDIA__

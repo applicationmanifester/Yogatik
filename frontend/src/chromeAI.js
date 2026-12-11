@@ -48,7 +48,7 @@ export function chromeAIPresent() {
  * one-time download itself); callers that must never trigger a surprise
  * download (the zero-key auto-boot in App.jsx) check `state === 'available'`
  * specifically — "a download is a decision, not a fallback" applies here
- * exactly as it does for the local ComfyUI/WebLLM paths elsewhere in this app.
+ * exactly as it does for the local diffusion/WebLLM paths elsewhere in this app.
  */
 export async function getChromeAIAvailability() {
   const a = api()

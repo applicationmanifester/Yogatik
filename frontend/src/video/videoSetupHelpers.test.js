@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   assertVideoSetupStepSucceeded,
   getVideoSetupProgressRatio,
+  isVideoModelInstalled,
+  isVideoSetupComplete,
+  estimateVideoStackSizeMB,
 } from './videoSetupHelpers.js'
 
 describe('video setup result handling', () => {
@@ -22,6 +25,40 @@ describe('video setup result handling', () => {
       .toThrow('Model download failed')
     expect(() => assertVideoSetupStepSucceeded({}, 'Runtime install failed'))
       .toThrow('Runtime install failed')
+  })
+})
+
+describe('video setup model detection and download estimates', () => {
+  const animateDiff = {
+    id: 'animatediff-sd15',
+    repo: 'guoyww/animatediff-motion-adapter-v1-5-3',
+    downloadSizeMB: 1700,
+    baseRepo: 'Lykon/dreamshaper-8',
+    baseDownloadSizeMB: 2750,
+  }
+
+  it('detects models by their repo or installed model filename', () => {
+    expect(isVideoModelInstalled([{ name: 'guoyww--animatediff-motion-adapter-v1-5-3' }], animateDiff)).toBe(true)
+    expect(isVideoModelInstalled(['animatediff-motion-adapter-v1-5-3'], animateDiff)).toBe(true)
+    expect(isVideoModelInstalled(['some-other-model.safetensors'], animateDiff)).toBe(false)
+  })
+
+  it('requires an AnimateDiff base checkpoint as well as its motion adapter', () => {
+    expect(isVideoSetupComplete({
+      videoModels: ['guoyww--animatediff-motion-adapter-v1-5-3'],
+      diffusersModels: [],
+    }, { ...animateDiff, baseRepo: 'Lykon/dreamshaper-8' })).toBe(false)
+    expect(isVideoSetupComplete({
+      videoModels: ['guoyww--animatediff-motion-adapter-v1-5-3'],
+      diffusersModels: ['Lykon--dreamshaper-8'],
+    }, { ...animateDiff, baseRepo: 'Lykon/dreamshaper-8' })).toBe(true)
+  })
+
+  it('includes runtime, selected model, and narrator in the download estimate', () => {
+    expect(estimateVideoStackSizeMB(animateDiff)).toBe(6540)
+    expect(estimateVideoStackSizeMB(null)).toBe(6540)
+    expect(estimateVideoStackSizeMB({ downloadSizeMB: 9500 })).toBe(11590)
+    expect(estimateVideoStackSizeMB({ downloadSizeMB: 1700, baseDownloadSizeMB: 2750 })).toBe(6540)
   })
 })
 

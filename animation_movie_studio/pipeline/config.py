@@ -201,7 +201,6 @@ def resolve_rife_paths() -> tuple[str | None, str | None]:
     model_dir = os.environ.get("YOGATIK_RIFE_MODEL_DIR")
     if not model_dir:
         candidates = [
-            Path.home() / "Documents" / "Yogatik" / "ComfyUI" / "models" / "frame_interpolation",
             Path(os.environ.get("LOCALAPPDATA", "")) / "Yogatik" / "models" / "rife",
         ]
         for c in candidates:
@@ -385,9 +384,7 @@ class MovieConfig:
     # Where TTS / Music are reachable (IPC or HTTP)
     tts_url: str = "http://127.0.0.1:7762"
     music_url: str = "http://127.0.0.1:7760"
-    comfy_url: str = "http://127.0.0.1:8188"
-
-    # Native generation model IDs (no external ComfyUI server required)
+    # Native generation model IDs for the in-process local engine.
     image_model: str = "stabilityai/stable-diffusion-xl-base-1.0"
     video_model: str = "stabilityai/stable-video-diffusion-img2vid-xt"
     guidance_scale: float = 7.5

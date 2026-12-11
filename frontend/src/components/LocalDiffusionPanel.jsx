@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import {
   Cpu, FolderOpen, Play, CheckCircle2, AlertTriangle, RefreshCw,
-  ExternalLink, Download, Workflow, Loader2, Plus,
+  Download, Workflow, Loader2, Plus,
 } from 'lucide-react'
-import { comfyStatus, setComfyRoot, startComfy, isDesktopWithComfy } from '../comfy'
 import {
   isDesktopWithLocalDiffusion,
   localDiffusionStatus,
@@ -17,13 +16,12 @@ import {
 } from '../localDiffusion'
 
 /**
- * Built-in Local Diffusion Engine panel + optional external ComfyUI fallback.
- * Lets Desktop users install PyTorch + Diffusers with one click, download open
- * image/video models directly into Yogatik, and open the Visual Node Studio.
+ * Built-in Local Diffusion controls for Yogatik Desktop.
+ * Lets users install PyTorch + Diffusers, download image/video models, and
+ * open the Visual Node Studio.
  */
-export function ComfyPanel({ onOpenNodeStudio }) {
+export function LocalDiffusionPanel({ onOpenNodeStudio }) {
   const [diffStatus, setDiffStatus] = useState(null)
-  const [comfyStat, setComfyStat] = useState(null)
   const [busy, setBusy] = useState(false)
   const [downloadingRepo, setDownloadingRepo] = useState('')
   const [customRepo, setCustomRepo] = useState('')
@@ -35,17 +33,12 @@ export function ComfyPanel({ onOpenNodeStudio }) {
   const [hfBusy, setHfBusy] = useState(false)
 
   const hasDiff = isDesktopWithLocalDiffusion()
-  const hasComfy = isDesktopWithComfy()
 
   const refresh = useCallback(async () => {
-    const [d, c] = await Promise.all([
-      hasDiff ? localDiffusionStatus() : Promise.resolve(null),
-      hasComfy ? comfyStatus() : Promise.resolve(null),
-    ])
+    const d = hasDiff ? await localDiffusionStatus() : null
     setDiffStatus(d)
-    setComfyStat(c)
-    return { d, c }
-  }, [hasDiff, hasComfy])
+    return d
+  }, [hasDiff])
 
   useEffect(() => {
     refresh()
@@ -131,39 +124,7 @@ export function ComfyPanel({ onOpenNodeStudio }) {
     }
   }
 
-  const pickComfyFolder = async () => {
-    const d = window.__YOGATIK_DIALOG__
-    if (!d) return
-    setBusy(true); setError('')
-    try {
-      const picked = await d.pickFolder({ title: 'Select your ComfyUI folder (optional)' })
-      if (!picked?.success) return
-      const r = await setComfyRoot(picked.path)
-      if (!r.ok) { setError(r.error || 'That folder does not look like a ComfyUI install.'); return }
-      await refresh()
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const startExternalComfy = async () => {
-    setBusy(true); setError('')
-    try {
-      const r = await startComfy()
-      if (!r.ok) { setError(r.error || 'Could not start ComfyUI.'); return }
-      await refresh()
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const openComfy = async () => {
-    try { await window.__YOGATIK_DESKTOP__?.openExternal(`http://127.0.0.1:${comfyStat?.port || 8188}`) }
-    catch (e) { setError(e?.message || 'Could not open the ComfyUI page.') }
-  }
-
   const d = diffStatus
-  const s = comfyStat
   const vramGb = d?.vramTotal ? (d.vramTotal / 1024 ** 3).toFixed(1) : null
   const installedCount = (d?.checkpoints?.length || 0) + (d?.diffusersModels?.length || 0) + (d?.videoModels?.length || 0)
   const presets = d?.presets?.length ? d.presets : LOCAL_DIFFUSION_PRESETS
@@ -171,7 +132,7 @@ export function ComfyPanel({ onOpenNodeStudio }) {
   return (
     <div className="local-panel">
       <div className="local-head">
-        <Cpu size={13} /> Yogatik Built-in Diffusion Engine (No ComfyUI Required)
+        <Cpu size={13} /> Yogatik Local Diffusion
         {d?.running && <span className="local-badge ready"><CheckCircle2 size={11} /> running</span>}
         {!d?.running && d?.runtimeReady && <span className="local-badge ready">runtime ready</span>}
         {hasDiff && !d?.runtimeReady && <span className="local-badge">setup needed</span>}
@@ -182,7 +143,7 @@ export function ComfyPanel({ onOpenNodeStudio }) {
         {hasDiff ? (
           <>
             Yogatik runs <strong>PyTorch + Diffusers</strong> locally inside the desktop app for text-to-image,
-            img2img, LoRAs, AnimateDiff/Wan text-to-video, and SVD image-to-video — no external ComfyUI install needed.
+            img2img, LoRAs, AnimateDiff/Wan text-to-video, and SVD image-to-video in one managed local engine.
             {d?.gpu ? <> GPU: <code>{d.gpu}</code>{vramGb ? ` (${vramGb} GB VRAM · ${d?.vramProfile?.profile || 'auto'} profile)` : ''}.</> : ''}
             {d?.vramTotal > 0 && d.vramTotal < 6 * 1024 ** 3 && ' Low-VRAM CPU offloading & VAE tiling are automatically enabled for 4 GB GPUs.'}
           </>
@@ -317,33 +278,9 @@ export function ComfyPanel({ onOpenNodeStudio }) {
         {hfModels.length === 0 && <p className="local-note">Search for video models to see matching Hugging Face repositories.</p>}
       </details>
 
-      {hasComfy && (
-        <details style={{ marginTop: 10 }}>
-          <summary className="local-note" style={{ cursor: 'pointer', fontWeight: 600 }}>
-            Optional: External ComfyUI Server ({s?.running ? 'connected' : s?.root ? 'configured' : 'not connected'})
-          </summary>
-          <p className="local-note" style={{ marginTop: 6 }}>
-            If you already run external ComfyUI on <code>127.0.0.1:{s?.port || 8188}</code>, Yogatik can still connect to it optionally.
-          </p>
-          <div className="local-actions">
-            <button className="small-btn" onClick={pickComfyFolder} disabled={busy}>
-              <FolderOpen size={12} /> {s?.root ? 'Change ComfyUI folder' : 'Configure ComfyUI folder'}
-            </button>
-            {s?.root && !s?.running && (
-              <button className="small-btn" onClick={startExternalComfy} disabled={busy}>
-                <Play size={12} /> Start ComfyUI
-              </button>
-            )}
-            {s?.running && (
-              <button className="small-btn" onClick={openComfy}>
-                <ExternalLink size={12} /> Open ComfyUI
-              </button>
-            )}
-          </div>
-        </details>
-      )}
-
       {error && <div className="local-error"><AlertTriangle size={11} /> {error}</div>}
     </div>
   )
 }
+
+export default LocalDiffusionPanel

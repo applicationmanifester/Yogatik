@@ -4,7 +4,7 @@ import { create } from 'zustand'
  * mediaStore.js — multi-track media timeline state for video, music, voice-over.
  *
  * Tracks:
- *   video   — generated video clips (ComfyUI text-to-video / img2vid / mp4 mux)
+ *   video   — generated video clips (AnimateDiff/Wan text-to-video, SVD image-to-video, MP4 mux)
  *   music   — background scoring (MusicGen / Stable Audio Open)
  *   voice   — narration / cloned voice-over (Piper / MeloTTS / Fish Speech)
  *

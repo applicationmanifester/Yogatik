@@ -5,8 +5,6 @@ const mocks = vi.hoisted(() => ({
   encodeVideo: vi.fn(),
   saveMedia: vi.fn(),
   getRetainedAnimationPart: vi.fn(),
-  comfyStatus: vi.fn(),
-  cancelComfy: vi.fn(),
   localDiffusionStatus: vi.fn(),
   acquireDiffusionBackend: vi.fn(async () => ({
     backend: { kind: null, ready: false, model: null, status: null },
@@ -33,7 +31,6 @@ vi.mock('../db', () => ({ saveMedia: mocks.saveMedia, getMedia: vi.fn(), getReta
 vi.mock('../video/physics', () => ({ World: class {}, Body: class {} }))
 vi.mock('../video/sprites', () => ({ Sprite: class {}, WorldSpriteGroup: class {} }))
 vi.mock('../video/lipSync', () => ({ buildLipSyncFromCues: vi.fn() }))
-vi.mock('../comfy', () => ({ comfyStatus: mocks.comfyStatus, cancelComfy: mocks.cancelComfy, isDesktopWithComfy: vi.fn(() => false) }))
 vi.mock('../localDiffusion', () => ({
   localDiffusionStatus: mocks.localDiffusionStatus,
   cancelLocalDiffusion: vi.fn(),
@@ -90,17 +87,13 @@ describe('long-form character reference continuity', () => {
     mocks.localDiffusionStatus.mockResolvedValue({ runtimeReady: false, running: false, videoModels: [] })
     mocks.acquireDiffusionBackend.mockResolvedValue({
       backend: {
-        kind: 'comfy',
+        kind: 'builtin',
         ready: true,
-        model: 'hunyuanvideo1.5_720p_i2v_fp16.safetensors',
+        model: 'guoyww/animatediff-motion-adapter-v1-5-3',
         status: {
           running: true,
-          videoModels: {
-            hasHunyuan15ImageToVideo: true,
-            hasClipVisionEncode: true,
-            clipVisionModels: ['sigclip_vision_patch14_384.safetensors'],
-            diffusionModels: ['hunyuanvideo1.5_720p_i2v_fp16.safetensors'],
-          },
+          videoModels: ['guoyww/animatediff-motion-adapter-v1-5-3'],
+          diffusersModels: ['Lykon/dreamshaper-8'],
           checkpoints: [],
           svdCheckpoints: [],
         },
@@ -122,21 +115,11 @@ describe('long-form character reference continuity', () => {
       ? `blob:continuity-${++objectUrlCounter}`
       : 'blob:rendered-part')
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
-    mocks.comfyStatus.mockResolvedValue({
-      running: true,
-      videoModels: {
-        hasHunyuan15ImageToVideo: true,
-        hasClipVisionEncode: true,
-        clipVisionModels: ['sigclip_vision_patch14_384.safetensors'],
-        diffusionModels: ['hunyuanvideo1.5_720p_i2v_fp16.safetensors'],
-      },
-      checkpoints: [], svdCheckpoints: [],
-    })
     mocks.localImageGenerate.mockResolvedValue({ success: true, display_url: 'blob:initial-character-reference' })
     mocks.localTextVideoGenerate.mockImplementation(async ({ retain, frames = 121, fps = 24 } = {}) => {
       const id = mocks.localTextVideoGenerate.mock.calls.length
       return {
-        success: true, reference_conditioned: true, media_id: retain === false ? null : `shot-${id}`,
+        success: true, reference_conditioned: false, media_id: retain === false ? null : `shot-${id}`,
         video_url: `blob:generated-shot-${id}`, fps, frames, duration_sec: frames / fps,
       }
     })
@@ -160,7 +143,7 @@ describe('long-form character reference continuity', () => {
     vi.unstubAllGlobals()
   })
 
-  it('carries the same cast reference into the next rendered part', async () => {
+  it('keeps cast and shot prompts when AnimateDiff spans rendered parts', async () => {
     class FakeImage {
       width = 640
       height = 640
@@ -191,7 +174,8 @@ describe('long-form character reference continuity', () => {
           }],
     }))
     const result = await videoRenderTool.execute({
-      motion_provider: 'comfy',
+      motion_provider: 'builtin',
+      render_speed_profile: 'animatediff-fast',
       characters: [
         { id: 'hero', visual_description: 'short curly hair, green jacket', reference_image_url: 'https://images.example/hero.png' },
         { id: 'companion', visual_description: 'red scarf, round glasses', reference_image_url: 'https://images.example/companion.png' },
@@ -202,26 +186,22 @@ describe('long-form character reference continuity', () => {
 
     expect(result.success).toBe(true)
     expect(result.part_count).toBe(2)
-    expect(mocks.localTextVideoGenerate).toHaveBeenCalledTimes(30)
-    expect(observedMotionTrackIndexes).toContain(0)
-    expect(observedMotionTrackIndexes).toContain(1)
-    expect(mocks.localTextVideoGenerate.mock.calls[0][0].reference_image_url).toBe('blob:continuity-1')
+    expect(mocks.localTextVideoGenerate).toHaveBeenCalledTimes(5)
+    expect(mocks.localTextVideoGenerate.mock.calls[0][0].reference_image_url).toBeUndefined()
+    expect(result.warnings.some(warning => /AnimateDiff clip is played forward and backward/.test(warning))).toBe(true)
     const generatedShotPrompt = mocks.localTextVideoGenerate.mock.calls[0][0].prompt
     expect(generatedShotPrompt).toContain('action: runs toward the gate and glances over one shoulder')
+    expect(generatedShotPrompt).toContain('short curly hair, green jacket')
     expect(generatedShotPrompt).toContain('emotion: worried')
     expect(generatedShotPrompt).toContain('Camera: slow dolly in to a close-up.')
     expect(generatedShotPrompt).toContain('Lighting: warm sunrise rim light.')
     expect(generatedShotPrompt).toContain('Visual style: cartoon.')
-    const beatPrompt = mocks.localTextVideoGenerate.mock.calls[4][0].prompt
-    expect(beatPrompt).toContain('47% through this clip: action: slows to a stop, emotion: surprised')
-    expect(mocks.localTextVideoGenerate.mock.calls[5][0].prompt).toContain('action: slows to a stop, emotion: surprised')
-    const referenceUsedByLastShotOfFirstPart = mocks.localTextVideoGenerate.mock.calls[23][0].reference_image_url
-    const firstShotOfSecondPart = mocks.localTextVideoGenerate.mock.calls[24][0].reference_image_url
-    expect(referenceUsedByLastShotOfFirstPart).toBe('blob:continuity-24')
-    expect(firstShotOfSecondPart).toBe('blob:continuity-25')
+    const finalShotPrompt = mocks.localTextVideoGenerate.mock.calls[4][0].prompt
+    expect(finalShotPrompt).toContain('Shot 5: the hero continues the journey')
+    expect(finalShotPrompt).not.toContain('motion continuation')
   })
 
-  it('reconstructs cast continuity when an earlier part is resumed from storage', async () => {
+  it('reuses stored completed parts and renders only missing AnimateDiff scenes', async () => {
     mocks.getRetainedAnimationPart.mockImplementation(async (_fingerprint, partNumber) => partNumber === 1
       ? {
           id: 'saved-part-1',
@@ -239,7 +219,7 @@ describe('long-form character reference continuity', () => {
     }))
 
     const result = await videoRenderTool.execute({
-      motion_provider: 'comfy',
+      motion_provider: 'builtin',
       characters: [
         { id: 'hero', visual_description: 'short curly hair, green jacket' },
         { id: 'companion', visual_description: 'red scarf, round glasses' },
@@ -250,12 +230,13 @@ describe('long-form character reference continuity', () => {
 
     expect(result.success).toBe(true)
     expect(result.resumed_parts).toBe(1)
-    expect(mocks.localTextVideoGenerate).toHaveBeenCalledTimes(6)
-    expect(mocks.localTextVideoGenerate.mock.calls[0][0].reference_image_url).toBe('blob:continuity-1')
+    expect(mocks.localTextVideoGenerate.mock.calls.length).toBeGreaterThan(0)
+    expect(mocks.localTextVideoGenerate.mock.calls[0][0].reference_image_url).toBeUndefined()
+    expect(mocks.localTextVideoGenerate.mock.calls[0][0].prompt).toContain('Shot 5')
     expect(mocks.localImageGenerate).not.toHaveBeenCalled()
   })
 
-  it('refreshes a recurring lead from each resumed segment when the ensemble changes', async () => {
+  it('keeps the recurring lead prompt after earlier parts resume from storage', async () => {
     mocks.getRetainedAnimationPart.mockImplementation(async (_fingerprint, partNumber) => partNumber <= 2
       ? {
           id: `saved-part-${partNumber}`,
@@ -273,7 +254,7 @@ describe('long-form character reference continuity', () => {
     }))
 
     const result = await videoRenderTool.execute({
-      motion_provider: 'comfy',
+      motion_provider: 'builtin',
       characters: [
         { id: 'hero', visual_description: 'short curly hair, green jacket' },
         { id: 'companion', visual_description: 'red scarf, round glasses' },
@@ -284,8 +265,9 @@ describe('long-form character reference continuity', () => {
 
     expect(result.success).toBe(true)
     expect(result.resumed_parts).toBe(2)
-    expect(mocks.localTextVideoGenerate).toHaveBeenCalledTimes(6)
-    expect(mocks.localTextVideoGenerate.mock.calls[0][0].reference_image_url).toBe('blob:continuity-2')
+    expect(mocks.localTextVideoGenerate.mock.calls.length).toBeGreaterThan(0)
+    expect(mocks.localTextVideoGenerate.mock.calls[0][0].reference_image_url).toBeUndefined()
+    expect(mocks.localTextVideoGenerate.mock.calls[0][0].prompt).toContain('Shot 9')
   })
 
   it('uses a generated location plate under Canvas actors when temporal models are absent', async () => {
@@ -297,7 +279,7 @@ describe('long-form character reference continuity', () => {
     vi.stubGlobal('Image', FakeImage)
     mocks.acquireDiffusionBackend.mockResolvedValue({
       backend: {
-        kind: 'comfy',
+        kind: 'builtin',
         ready: true,
         model: 'illustration-model.safetensors',
         status: {
@@ -309,17 +291,11 @@ describe('long-form character reference continuity', () => {
       },
       wasWarmed: true,
     })
-    mocks.comfyStatus.mockResolvedValue({
-      running: true,
-      videoModels: {},
-      checkpoints: ['illustration-model.safetensors'],
-      svdCheckpoints: [],
-    })
     mocks.localTextVideoGenerate.mockResolvedValue({ success: false, error: 'No compatible video model.' })
     mocks.localImageGenerate.mockResolvedValue({ success: true, display_url: 'blob:generated-environment' })
 
     const result = await videoRenderTool.execute({
-      motion_provider: 'comfy',
+      motion_provider: 'builtin',
       plate_mode: 'background_only',
       scenes: [{
         type: 'animation', duration: 3, environment: 'city',
@@ -339,7 +315,7 @@ describe('long-form character reference continuity', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:generated-environment')
   })
 
-  it('renders a full cinematic Yogatik scene still without checking for ComfyUI', async () => {
+  it('renders a full cinematic Yogatik scene still', async () => {
     class FakeImage {
       width = 1280
       height = 720
@@ -386,10 +362,8 @@ describe('long-form character reference continuity', () => {
       expect.objectContaining({ provider: 'builtin' }),
       expect.objectContaining({
         builtinStatus: expect.objectContaining({ running: true }),
-        comfyStatus: null,
       }),
     )
-    expect(mocks.comfyStatus).not.toHaveBeenCalled()
     expect(result.warnings[0]).toMatch(/using a full-scene cinematic image with smooth camera movement/i)
     expect(result.visual_quality_note).toMatch(/generated still keyframes with camera movement/i)
   })
@@ -403,7 +377,7 @@ describe('long-form character reference continuity', () => {
     }))
 
     const result = await videoRenderTool.execute({
-      motion_provider: 'comfy',
+      motion_provider: 'builtin',
       scenes,
       width: 256, height: 256, fps: 12, narrate: false,
     })

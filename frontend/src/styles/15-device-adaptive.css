@@ -596,11 +596,10 @@
 
 /* ── Chat header responsiveness inside 3-pane workspace / narrow chat panes ── */
 .chat-header {
-  /* Keep the conversation chrome on one compact row. The action tray can
-     scroll horizontally in a narrow chat pane instead of growing the header
-     into several rows and stealing space from the conversation. */
-  flex-wrap: nowrap;
-  row-gap: 0;
+  /* Let the title and action panel take another row when the chat pane is
+     narrow, rather than forcing either one outside the header. */
+  flex-wrap: wrap;
+  row-gap: 8px;
   min-height: 64px;
   padding-block: 8px;
   container-type: inline-size;
@@ -609,41 +608,47 @@
 
 .chat-header-title {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
-  min-width: clamp(120px, 22%, 260px);
-  flex: 0 1 clamp(220px, 31vw, 440px);
-  overflow: hidden;
+  min-width: min(100%, 240px);
+  flex: 1 1 320px;
+  overflow: visible;
 }
 
 .chat-header-title .chat-title-text {
   margin: 0;
-  font-size: 15px;
+  min-width: 0;
+  max-width: none;
+  flex: 1 1 auto;
+  font-size: clamp(16px, 1.8cqi, 24px);
   font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 440px;
+  line-height: 1.12;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  text-overflow: clip;
 }
 
 /* A chat title is utility chrome, not a page headline. The generic fluid h1
    scale otherwise makes titles such as “Live — timestamp” dominate the bar. */
 [data-device="laptop"] .chat-header-title .chat-title-text,
 [data-device="desktop"] .chat-header-title .chat-title-text {
-  font-size: clamp(16px, 1.15vw, 21px);
+  font-size: clamp(16px, 1.8cqi, 24px);
   line-height: 1.2;
 }
 
 .chat-header-actions {
   display: flex;
-  flex: 0 1 auto;
+  flex: 0 1 560px;
   flex-direction: column;
-  align-items: flex-end;
-  justify-content: flex-end;
+  align-items: stretch;
+  justify-content: center;
   gap: 4px;
   min-width: 0;
-  width: max-content;
-  max-width: min(480px, calc(100% - 140px));
+  width: min(560px, 100%);
+  max-width: min(560px, 100%);
+  box-sizing: border-box;
   overflow: visible;
 }
 
@@ -652,24 +657,43 @@
 }
 
 .header-actions-row {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(36px, 1fr));
+  grid-auto-rows: minmax(36px, auto);
   align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
+  justify-content: stretch;
+  gap: 3px;
   min-width: 0;
-  width: max-content;
+  width: 100%;
   max-width: 100%;
 }
 
 .header-actions-row .header-btn-group {
-  display: inline-flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
+  display: contents;
+}
+
+.chat-header-actions .icon-btn {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px;
+  justify-content: center;
+}
+
+.chat-header-actions .extensions-wrap {
+  display: flex;
   align-items: center;
-  gap: 2px;
-  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.chat-header-actions .extensions-trigger {
+  width: 100%;
+}
+
+.chat-header-actions .desktop-folder-indicator {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .header-actions-row-columns .desktop-folder-indicator {
@@ -679,33 +703,34 @@
 @container chatheader (max-width: 680px) {
   .chat-header {
     padding: 8px 12px;
-    gap: 6px 10px;
-  }
-
-  .chat-header-actions {
-    gap: 2px;
-    padding: 2px 4px;
-  }
-
-  .chat-header {
     flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
   }
 
   .chat-header-title {
     flex: 1 1 100%;
-    min-width: 88px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .chat-header-title .chat-title-text,
+  [data-device="laptop"] .chat-header-title .chat-title-text,
+  [data-device="desktop"] .chat-header-title .chat-title-text {
+    font-size: clamp(15px, 2.8cqi, 22px);
+    line-height: 1.15;
   }
 
   .chat-header-actions {
     flex: 1 1 100%;
     width: 100%;
     max-width: 100%;
-    align-items: flex-start;
+    align-items: stretch;
   }
 
   .header-actions-row {
-    flex-wrap: wrap;
-    justify-content: flex-start;
+    grid-template-columns: repeat(auto-fit, minmax(36px, 1fr));
+    justify-content: stretch;
     width: 100%;
   }
 
@@ -777,7 +802,7 @@
     flex: 1 1 100%;
     width: 100%;
     max-width: 100%;
-    align-items: flex-start;
+    align-items: stretch;
     overflow: visible;
   }
 
@@ -786,9 +811,10 @@
   }
 
   .header-actions-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(36px, 1fr));
     width: 100%;
-    flex-wrap: wrap;
-    justify-content: flex-start;
+    justify-content: stretch;
   }
 
   .roots-popover {

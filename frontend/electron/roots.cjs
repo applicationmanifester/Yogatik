@@ -134,6 +134,21 @@ function registerRootsIpc(opts = {}) {
     return listFor(ctx)
   })
 
+  // The conversation sidebar needs folder labels for many chats at once.
+  // Resolve them in one pass so opening history does not issue one IPC call
+  // (and one prune scan) per conversation.
+  ipcMain.handle('roots_list_by_conversation', (_e, { conversations } = {}) => {
+    const pruned = core.pruneMissing(state)
+    if (pruned.removed.length) { state = pruned.state; save() }
+    const result = {}
+    for (const chat of Array.isArray(conversations) ? conversations : []) {
+      if (!chat || chat.conversationId == null) continue
+      const key = String(chat.conversationId)
+      result[key] = listFor({ conversationId: chat.conversationId, projectId: chat.projectId ?? null })
+    }
+    return result
+  })
+
   ipcMain.handle('roots_remove', (_e, { ctx, rootId } = {}) => {
     state = core.removeRoot(state, ctx, rootId)
     save()

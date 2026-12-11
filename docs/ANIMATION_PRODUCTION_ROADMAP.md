@@ -7,11 +7,11 @@ Build a dependable creator workflow for short, directed animation projects: plan
 ## Current foundation
 
 - Yogatik's video renderer accepts a story bible, recurring character designs, reference images, shot directions, transitions, narration, dialogue, and soundtrack inputs.
-- The desktop app can inspect a local ComfyUI instance and run supported Wan/Hunyuan video workflows. The renderer can fall back to illustrated animation when no temporal model is usable; it reports that distinction.
+- The desktop app uses Yogatik Local Diffusion for image and AnimateDiff video generation. The renderer reports when generated footage is unavailable and falls back to clearly labeled Canvas animation.
 - Animation Studio now stores a versioned portable project with a logline, visual direction, character design bible, reference provenance, shot notes, order, duration, and approval state.
 - Projects autosave in IndexedDB, survive app reloads, support a local project picker, and can be imported/exported as `.yogatik-animation.json` files.
 - Approved shot plans can be handed to the existing `video_render` tool, with character locks, selected cast, shot direction, reference images, and continuity notes mapped to the renderer. Individual approved shots can be rendered as takes, previewed, downloaded, and reviewed with available model/seed provenance and renderer quality notes.
-- Animation Studio surfaces the desktop ComfyUI connection state and installed video workflow capabilities, and identifies when the studio is running in browser-only mode.
+- Animation Studio surfaces local diffusion readiness and installed model capabilities, and identifies when the studio is running in browser-only mode.
 - Storyboard shots can be previewed as a timed animatic with reference frames, story beats, and camera notes before video generation.
 - Character and storyboard references can be embedded in the project for offline review and passed into reference-conditioned shot generation; the project records reference provenance notes.
 - Recorded dialogue tracks can side-chain duck music and ambience during the Animation Studio canvas export, with browser codec decoding and an audio-capable WebM fallback.
@@ -20,9 +20,9 @@ Build a dependable creator workflow for short, directed animation projects: plan
 
 ### M1 — Dependable local production foundation
 
-**Build:** model/node/VRAM capability report; workflow preflight; explicit queued/running/cancelled/failed states; actionable errors; verified output files and media; resumable render queue.
+**Build:** model/VRAM capability report; local model preflight; explicit queued/running/cancelled/failed states; actionable errors; verified output files and media; resumable render queue.
 
-**Exit gate:** a clean desktop install can connect to ComfyUI, identify a supported workflow before rendering, cancel safely, and recover a completed output after app restart. No model mismatch silently produces a misleading success.
+**Exit gate:** a clean desktop install can load a supported local model before rendering, cancel safely, and recover a completed output after app restart. No model mismatch silently produces a misleading success.
 
 ### M2 — Persistent story and asset bible
 
@@ -38,7 +38,7 @@ Build a dependable creator workflow for short, directed animation projects: plan
 
 ### M4 — Controlled shot generation and continuity
 
-**Build:** per-shot model/workflow selection; first/last-frame conditioning; pose, depth, edge, and motion controls when the chosen workflow supports them; selectable takes; continuity-frame chains; shot locking; targeted rerender; no silent fallback.
+**Build:** per-shot local model selection; first/last-frame conditioning; pose, depth, edge, and motion controls when the selected model supports them; selectable takes; continuity-frame chains; shot locking; targeted rerender; no silent fallback.
 
 **Exit gate:** a multi-shot benchmark keeps the approved character design, wardrobe, screen direction, and action intent within a published review rubric; a failed shot can be rerendered without changing approved neighbors.
 
@@ -62,7 +62,7 @@ Build a dependable creator workflow for short, directed animation projects: plan
 
 ## Technical decisions
 
-- Treat ComfyUI as a versioned generation backend behind a stable Yogatik shot contract. Keep user-authored workflows intact; translate only validated inputs and keep the selected workflow/model visible in shot metadata.
+- Keep the built-in Diffusers engine behind a stable Yogatik shot contract. Validate model inputs and keep the selected model visible in shot metadata.
 - Make the project file the source of truth. Store large images, audio, and video as media assets with stable identifiers instead of expiring `blob:` URLs. Persist generation seed, prompt, model, workflow version, and source references for every take.
 - Separate generated footage from authored 2D/3D animation. Label each output honestly and never claim a still-image or Canvas fallback is equivalent to temporal character animation.
 - Prioritize human review and targeted revision. Automatic generation should produce editable candidates and clear warnings, not silently decide final story or performance.
@@ -70,4 +70,4 @@ Build a dependable creator workflow for short, directed animation projects: plan
 
 ## Current implementation boundary
 
-The current slice implements portable project persistence, character and shot planning, embedded references, a timed storyboard animatic, shot approval, per-shot take generation and review, a ComfyUI readiness panel, audio recording/playback/ducking/mixing, and a direct handoff to Yogatik's existing local ComfyUI-first renderer. It does not yet implement a real multi-track video editor, a resumable render queue, exact continuity guarantees, full 3D rigs, studio lighting/render infrastructure, or the pilot-quality acceptance gate. Those are separate milestones and require iterative artist review plus model/hardware validation.
+The current slice implements portable project persistence, character and shot planning, embedded references, a timed storyboard animatic, shot approval, per-shot take generation and review, local diffusion readiness, audio recording/playback/ducking/mixing, and a direct handoff to Yogatik's built-in local renderer. It does not yet implement a real multi-track video editor, a resumable render queue, exact continuity guarantees, full 3D rigs, studio lighting/render infrastructure, or the pilot-quality acceptance gate. Those are separate milestones and require iterative artist review plus model/hardware validation.

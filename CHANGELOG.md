@@ -1,3 +1,11 @@
+## [58.0.0] — 2026-12-11: Native AnimateDiff & Local Video Reliability
+
+- Remove active external ComfyUI clients, services, tools, workflow importers, and movie-studio bridges; keep Yogatik's native local node graphs.
+- Use the built-in PyTorch and Diffusers AnimateDiff engine with a low-VRAM fast profile, smaller clip settings, and cached pipelines.
+- Probe local diffusion readiness on the worker's selected loopback port and show model-download progress and actionable errors.
+- Guard image-result URL handling against missing and non-string values.
+- Synchronize web, desktop, browser, Android, and iOS release metadata at `58.0.0`.
+
 ## [57.0.0] — 2026-12-11: Sticky Model Selection & Command Palette Polish
 
 - Carry the most recently active conversation's provider and model into new chats, including choices made in a fresh draft.

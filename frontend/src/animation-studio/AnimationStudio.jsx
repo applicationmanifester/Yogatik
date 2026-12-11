@@ -172,12 +172,10 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const [dialogueAudioBusy, setDialogueAudioBusy] = useState('')
   const [animationBusy, setAnimationBusy] = useState(false)
   const [animationResult, setAnimationResult] = useState(null)
-  const [comfyReady, setComfyReady] = useState(null)
-  const [comfyChecking, setComfyChecking] = useState(false)
-  const [comfyActionBusy, setComfyActionBusy] = useState(false)
-  const builtinDiffusion = comfyReady?.builtin_diffusion || null
-  const comfyuiStatus = comfyReady?.comfyui || null
-  const selectedMotionProvider = localMotionModel.match(/^(builtin|comfy)::/i)?.[1]?.toLowerCase() || motionProvider
+  const [builtinDiffusion, setBuiltinDiffusion] = useState(null)
+  const [builtinChecking, setBuiltinChecking] = useState(false)
+  const [builtinActionBusy, setBuiltinActionBusy] = useState(false)
+  const selectedMotionProvider = motionProvider
   const [shotBusyId, setShotBusyId] = useState(null)
   const [takePreviews, setTakePreviews] = useState({})
   const takePreviewUrlsRef = useRef(new Set())
@@ -345,97 +343,43 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     if (engineRef.current) engineRef.current.loop = loopPlayback
   }, [loopPlayback])
 
-  const refreshComfyReadiness = useCallback(async () => {
-    setComfyChecking(true)
+  const refreshBuiltinReadiness = useCallback(async () => {
+    setBuiltinChecking(true)
     try {
-      const { comfyStatusTool } = await import('../tools/localGen')
-      setComfyReady(await comfyStatusTool.execute())
+      const { localDiffusionStatus } = await import('../localDiffusion')
+      setBuiltinDiffusion(await localDiffusionStatus())
     } catch (statusError) {
-      setComfyReady({ success: false, running: false, error: statusError?.message || 'ComfyUI status could not be read.' })
-    } finally { setComfyChecking(false) }
+      setBuiltinDiffusion({ success: false, running: false, error: statusError?.message || 'Built-in diffusion status could not be read.' })
+    } finally { setBuiltinChecking(false) }
   }, [])
 
-  const connectOrStartComfy = useCallback(async () => {
-    setComfyActionBusy(true)
-    setError('')
-    try {
-      const { startComfy, setComfyRoot, isDesktopWithComfy } = await import('../comfy')
-      if (!isDesktopWithComfy()) {
-        setError('ComfyUI video rendering is available in the Yogatik desktop app. This browser can still edit and preview the project.')
-        return
-      }
-      if (!comfyReady?.comfyui_installed) {
-        const dialog = window.__YOGATIK_DIALOG__
-        if (!dialog?.pickFolder) {
-          setError('Choose the ComfyUI installation folder from Settings → Providers & Keys → ComfyUI video connection.')
-          return
-        }
-        const selected = await dialog.pickFolder({ title: 'Select your ComfyUI folder' })
-        if (!selected?.success || !selected.path) return
-        const configured = await setComfyRoot(selected.path)
-        if (!configured.ok) throw new Error(configured.error || 'That folder does not contain a supported ComfyUI installation.')
-      }
-      const started = await startComfy()
-      if (!started.ok) throw new Error(started.error || 'ComfyUI could not be started. Check the installation and try again.')
-      await refreshComfyReadiness()
-      return true
-    } catch (comfyError) {
-      setError(comfyError?.message || 'Could not connect to ComfyUI.')
-      return false
-    } finally {
-      setComfyActionBusy(false)
-    }
-  }, [comfyReady?.comfyui_installed, refreshComfyReadiness])
-
   const startBuiltinDiffusion = useCallback(async () => {
-    setComfyActionBusy(true)
+    setBuiltinActionBusy(true)
     setError('')
     try {
       const { startLocalDiffusion } = await import('../localDiffusion')
       const started = await startLocalDiffusion()
       if (!started?.ok) throw new Error(started?.error || 'Yogatik Local Diffusion could not start.')
-      await refreshComfyReadiness()
+      await refreshBuiltinReadiness()
       return true
     } catch (diffusionError) {
       setError(diffusionError?.message || 'Could not start Yogatik Local Diffusion.')
       return false
     } finally {
-      setComfyActionBusy(false)
+      setBuiltinActionBusy(false)
     }
-  }, [refreshComfyReadiness])
+  }, [refreshBuiltinReadiness])
 
   const ensureMotionEngineReady = useCallback(async () => {
-    if (selectedMotionProvider === 'builtin') {
-      if (builtinDiffusion?.running) return true
-      if (builtinDiffusion?.runtimeReady) return startBuiltinDiffusion()
-      setError('Yogatik Local Diffusion is not installed. Open Settings → Providers & Keys to install its runtime and a video model.')
-      return false
-    }
-    if (selectedMotionProvider === 'comfy') {
-      if (comfyuiStatus?.running) return true
-      if (comfyuiStatus?.installed) return connectOrStartComfy()
-      setError('ComfyUI is not connected. Start or configure it from the Render tab first.')
-      return false
-    }
-    if (selectedMotionProvider === 'slki') {
-      if (comfyuiStatus?.running) return true
-      if (comfyuiStatus?.installed) return connectOrStartComfy()
-      setError('SLKI requires ComfyUI to be running. Start ComfyUI from the Render tab first.')
-      return false
-    }
-
     if (builtinDiffusion?.running) return true
     if (builtinDiffusion?.runtimeReady) {
       if (await startBuiltinDiffusion()) return true
-      if (comfyuiStatus?.running) { setError(''); return true }
     }
-    if (comfyuiStatus?.running) return true
-    if (comfyuiStatus?.installed) return connectOrStartComfy()
-    setError('No local video engine is ready. Install Yogatik Local Diffusion or configure ComfyUI in the Render tab.')
+    setError('No local video engine is ready. Install Yogatik Local Diffusion from Settings → Providers & Keys.')
     return false
-  }, [selectedMotionProvider, builtinDiffusion?.running, builtinDiffusion?.runtimeReady, comfyuiStatus?.running, comfyuiStatus?.installed, startBuiltinDiffusion, connectOrStartComfy])
+  }, [builtinDiffusion?.running, builtinDiffusion?.runtimeReady, startBuiltinDiffusion])
 
-  useEffect(() => { refreshComfyReadiness() }, [refreshComfyReadiness])
+  useEffect(() => { refreshBuiltinReadiness() }, [refreshBuiltinReadiness])
 
   useEffect(() => {
     const engine = engineRef.current
@@ -967,7 +911,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         id: crypto.randomUUID(),
         mediaId: Number(row.media_id),
         createdAt: Date.now(),
-        provider: manifestTake?.provider || row.provider || 'comfy-or-illustrated-fallback',
+        provider: manifestTake?.provider || row.provider || 'builtin-or-illustrated-fallback',
         model: manifestTake?.model || row.model || row.model_family || null,
         seed: Number.isFinite(manifestTake?.seed) ? manifestTake.seed : Number.isFinite(row.seed) ? row.seed : null,
         prompt: shot.motionPrompt || shot.action || shot.description || '',
@@ -1109,7 +1053,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       const { localTextVideoBatchTool } = await import('../tools/localGen')
 
       const prompts = approvedShots.map(s => s.motionPrompt || s.action || s.description || s.title || `Shot ${s.id}`)
-      setProductionProgress(`Generating ${prompts.length} approved shots through ComfyUI…`)
+      setProductionProgress(`Generating ${prompts.length} approved shots through the built-in engine…`)
       const result = await localTextVideoBatchTool.execute({ prompts, concurrency: 2 })
 
       if (!result?.success) throw new Error(result?.error || 'Batch generation failed.')
@@ -1125,7 +1069,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
             id: crypto.randomUUID(),
             mediaId: mediaIds[mediaIndex],
             createdAt: Date.now(),
-            provider: 'comfyui-batch',
+            provider: 'builtin-batch',
             model: 'batch',
             seed: null,
             prompt: shot.motionPrompt || shot.action || shot.description || '',
@@ -1293,35 +1237,19 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     })
   }
 
-  const videoModelCaps = comfyReady?.text_video_models && typeof comfyReady.text_video_models === 'object' ? comfyReady.text_video_models : null
   const falVideoModels = STUDIO_MODELS.filter(model => model.kind === 'video')
   const isModelFilename = (name) => typeof name === 'string' && !!name.trim() && !/^put[_ -]/i.test(name.trim())
   const builtinVideoInventory = builtinDiffusion?.videoModelDetails?.length
     ? builtinDiffusion.videoModelDetails.filter(model => model.source === 'local_hf').map(model => model.name)
     : (builtinDiffusion?.videoModels || [])
   const builtinVideoModels = builtinVideoInventory.filter(name => isModelFilename(name) && /wan|animatediff|svd|stable.video/i.test(name))
-  const comfyVideoModels = (comfyReady?.comfyui?.videoModels?.diffusionModels || videoModelCaps?.diffusionModels || []).filter(name => isModelFilename(name) && /wan|hunyuan/i.test(name))
-  const videoDiffusionWeights = [...new Set([...builtinVideoModels, ...comfyVideoModels])]
-  const svdWeights = [...new Set([
-    ...(comfyReady?.svd_checkpoints || []).filter(isModelFilename),
-    ...builtinVideoModels.filter(name => /svd|stable.video/i.test(name)),
-  ])]
-  const imageCheckpoints = (comfyReady?.checkpoints || []).filter(isModelFilename)
-  const localMotionModelOptions = motionProvider === 'builtin'
-    ? builtinVideoModels.map(name => ({ value: `builtin::${name}`, label: name }))
-    : motionProvider === 'comfy'
-      ? [...comfyVideoModels, ...(comfyReady?.svd_checkpoints || []).filter(isModelFilename)].map(name => ({ value: `comfy::${name}`, label: name }))
-      : [
-        ...builtinVideoModels.map(name => ({ value: `builtin::${name}`, label: `Yogatik · ${name}` })),
-        ...[...comfyVideoModels, ...(comfyReady?.svd_checkpoints || []).filter(isModelFilename)].map(name => ({ value: `comfy::${name}`, label: `ComfyUI · ${name}` })),
-      ]
-  const videoModelNames = videoModelCaps
-    ? [...(videoModelCaps.diffusionModels || []), ...(videoModelCaps.textEncoders1 || []), ...(videoModelCaps.textEncoders2 || [])].filter(isModelFilename)
-    : []
-  const comfyRuntime = comfyReady?.runtime
-  const vramTotalGB = Number(comfyRuntime?.vramTotal) > 0 ? (Number(comfyRuntime.vramTotal) / 1024 ** 3).toFixed(1) : null
-  const ramTotalGB = Number(comfyRuntime?.ramTotal) > 0 ? (Number(comfyRuntime.ramTotal) / 1024 ** 3).toFixed(1) : null
-  const ramFreeGB = Number(comfyRuntime?.ramFree) > 0 ? (Number(comfyRuntime.ramFree) / 1024 ** 3).toFixed(1) : null
+  const svdWeights = builtinVideoModels.filter(name => /svd|stable.video/i.test(name))
+  const localMotionModelOptions = builtinVideoModels.map(name => ({ value: `builtin::${name}`, label: `Yogatik · ${name}` }))
+  const videoModelNames = []
+  const builtinRuntime = builtinDiffusion?.runtime
+  const vramTotalGB = Number(builtinRuntime?.vramTotal) > 0 ? (Number(builtinRuntime.vramTotal) / 1024 ** 3).toFixed(1) : null
+  const ramTotalGB = Number(builtinRuntime?.ramTotal) > 0 ? (Number(builtinRuntime.ramTotal) / 1024 ** 3).toFixed(1) : null
+  const ramFreeGB = Number(builtinRuntime?.ramFree) > 0 ? (Number(builtinRuntime.ramFree) / 1024 ** 3).toFixed(1) : null
 
   const handleGenerateAudio = async () => {
     if (!audioText.trim() && !audioPrompt.trim()) {
@@ -1384,7 +1312,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         reference_image_url: character.referenceImageUrl || undefined,
       }))
 
-      // SLKI mode: sparse keyframe interpolation via ComfyUI — VRAM-friendly for GTX 1650 4 GB
+      // SLKI mode: sparse keyframe interpolation via built-in engine — VRAM-friendly for GTX 1650 4 GB
       if (motionProvider === 'slki') {
         const { localSLKIVideoTool } = await import('../tools/localGen')
         const slkiResult = await localSLKIVideoTool.execute({
@@ -1463,10 +1391,10 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   }
 
   const approvedShotsCount = project.story.shots.filter(shot => shot.status === 'approved').length
-  const comfyBadgeState = comfyChecking ? 'checking' : 'ready'
-  const comfyBadgeLabel = comfyChecking
-    ? 'Checking optional engine…'
-    : comfyReady?.running
+  const builtinBadgeState = builtinChecking ? 'checking' : 'ready'
+  const builtinBadgeLabel = builtinChecking
+    ? 'Checking built-in engine…'
+    : builtinDiffusion?.running
       ? 'Local GPU Ready'
       : 'Built-in Ready'
   const canvasValue = `${project.width}x${project.height}`
@@ -1568,13 +1496,13 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
 
           <button
             type="button"
-            className={`animation-engine-pill is-${comfyBadgeState}`}
+            className={`animation-engine-pill is-${builtinBadgeState}`}
             onClick={() => setInspectorTab('render')}
-            title="ComfyUI is required for all image/video generation"
-            aria-label={`Renderer status: ${comfyBadgeLabel}`}
+            title="Built-in local engine is required for all image/video generation"
+            aria-label={`Renderer status: ${builtinBadgeLabel}`}
           >
             <span className="animation-engine-pill__dot" />
-            <span>{comfyBadgeLabel}</span>
+            <span>{builtinBadgeLabel}</span>
           </button>
 
           <button type="button" className="animation-button animation-button--export" onClick={handleExport} disabled={isExporting}>
@@ -1783,7 +1711,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
             >
               <Sparkles size={14} />
               <span>Render</span>
-              <span className={`animation-tab-dot is-${comfyBadgeState}`} />
+              <span className={`animation-tab-dot is-${builtinBadgeState}`} />
             </button>
           </nav>
 
@@ -1984,7 +1912,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                                 ? <a className="animation-take-download" href={takePreviews[take.id]} download={`${(shot.title || 'shot').replace(/[^\w-]+/g, '_')}-take-${takeIndex + 1}.mp4`}>Download</a>
                                 : <button type="button" className="animation-take-download" onClick={() => previewTake(take)}>Load preview</button>}
                               {takePreviews[take.id] && <video controls preload="metadata" src={takePreviews[take.id]} />}
-                              {take.warning && <small className="animation-comfy-status__warning">{take.warning}</small>}
+                              {take.warning && <small className="animation-engine-status__warning">{take.warning}</small>}
                             </div>
                           ))}
                         </div>
@@ -2450,70 +2378,49 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
 
             {inspectorTab === 'render' && (
               <div className="animation-inspector__pane">
-                <section className={`animation-comfy-status${builtinDiffusion?.running ? ' is-ready' : ''}`} aria-live="polite">
-                  <div className="animation-comfy-status__top">
+                <section className={`animation-engine-status${builtinDiffusion?.running ? ' is-ready' : ''}`} aria-live="polite">
+                  <div className="animation-engine-status__top">
                     <strong><Cpu size={14} /> Yogatik Local Engine</strong>
-                    <button type="button" className="animation-shot__status" onClick={refreshComfyReadiness} disabled={comfyChecking}>
-                      <RefreshCw size={11} className={comfyChecking ? 'is-spinning' : ''} />
-                      <span>{comfyChecking ? 'Checking…' : 'Refresh'}</span>
+                    <button type="button" className="animation-shot__status" onClick={refreshBuiltinReadiness} disabled={builtinChecking}>
+                      <RefreshCw size={11} className={builtinChecking ? 'is-spinning' : ''} />
+                      <span>{builtinChecking ? 'Checking…' : 'Refresh'}</span>
                     </button>
                   </div>
-                  {comfyReady?.desktop
+                  {builtinDiffusion?.desktop !== false
                     ? <p>{builtinDiffusion?.running
                       ? `Worker responding at 127.0.0.1:${builtinDiffusion.port || 7865}.`
                       : builtinDiffusion?.runtimeReady
                         ? 'Runtime installed; the local worker is stopped.'
                         : 'Built-in runtime is not installed on this desktop.'}</p>
                     : <p>Local rendering runs in Yogatik Desktop. This browser can edit and preview projects; use the desktop app for local video generation.</p>}
-                  {comfyReady?.desktop && builtinDiffusion?.runtimeReady && !builtinDiffusion?.running && (
-                    <button type="button" className="animation-comfy-status__connect" onClick={startBuiltinDiffusion} disabled={comfyActionBusy || comfyChecking}>
-                      {comfyActionBusy ? 'Starting…' : 'Start Yogatik Local Engine'}
+                  {builtinDiffusion?.desktop !== false && builtinDiffusion?.runtimeReady && !builtinDiffusion?.running && (
+                    <button type="button" className="animation-engine-status__connect" onClick={startBuiltinDiffusion} disabled={builtinActionBusy || builtinChecking}>
+                      {builtinActionBusy ? 'Starting…' : 'Start Yogatik Local Engine'}
                     </button>
                   )}
-                  {comfyReady?.desktop && !builtinDiffusion?.runtimeReady && (
-                    <p>Install the built-in runtime and a temporal model from Settings → Providers &amp; Keys. ComfyUI remains an optional local backend.</p>
+                  {builtinDiffusion?.desktop !== false && !builtinDiffusion?.runtimeReady && (
+                    <p>Install the built-in runtime and a temporal model from Settings → Providers &amp; Keys.</p>
                   )}
-                    {comfyReady?.desktop && comfyReady.running && !videoDiffusionWeights.length && !svdWeights.length && (
-                      <p className="animation-comfy-status__warning">No temporal video model weights are installed. Install a compatible model (Wan, Hunyuan, SVD) in ComfyUI and refresh.</p>
-                    )}
-                  {comfyuiStatus?.running
-                    ? <p>ComfyUI server is connected on port {comfyuiStatus.port || 8188}.</p>
-                    : comfyuiStatus?.installed
-                      ? <p>ComfyUI is installed but not running. Start it below.</p>
-                    : <p>ComfyUI is not installed or reachable. Install ComfyUI, point Yogatik at it from Settings → Providers & Keys, then start it below.</p>}
-                  {comfyReady?.desktop && !comfyuiStatus?.running && (
-                    <button type="button" className="animation-comfy-status__connect" onClick={connectOrStartComfy} disabled={comfyActionBusy || comfyChecking}>
-                      {comfyActionBusy ? 'Connecting…' : comfyuiStatus?.installed ? 'Start ComfyUI' : 'Choose ComfyUI folder'}
-                    </button>
+                  {builtinDiffusion?.desktop !== false && builtinDiffusion?.running && !builtinVideoModels.length && !svdWeights.length && (
+                    <p className="animation-engine-status__warning">No temporal video model weights are installed. Install a compatible model (Wan, Hunyuan, SVD) from Settings → Providers & Keys and refresh.</p>
                   )}
-                  {videoModelNames.length > 0 && (
-                    <p>Installed video components: {videoModelNames.slice(0, 5).join(', ')}{videoModelNames.length > 5 ? ` +${videoModelNames.length - 5} more` : ''}</p>
+                  {builtinDiffusion?.running && (
+                    <p>Built-in engine is running on port {builtinDiffusion?.port || 7865}.</p>
                   )}
-                  {comfyuiStatus?.running && (
-                    <p>Image checkpoints: {imageCheckpoints.length ? imageCheckpoints.join(', ') : 'none detected'}.</p>
+                  {builtinDiffusion?.running && (
+                    <p>Temporal video weights: {[...builtinVideoModels, ...svdWeights].length ? [...builtinVideoModels, ...svdWeights].join(', ') : 'none installed'}.</p>
                   )}
-                  {comfyuiStatus?.running && (
-                    <p>Temporal video weights: {[...videoDiffusionWeights, ...svdWeights].length ? [...videoDiffusionWeights, ...svdWeights].join(', ') : 'none installed'}.</p>
+                  {builtinRuntime?.gpu && (
+                    <p>Hardware: {builtinRuntime.gpu}{vramTotalGB ? ` · ${vramTotalGB} GB VRAM` : ''}{ramTotalGB ? ` · ${ramFreeGB || 'unknown'} / ${ramTotalGB} GB system RAM free/total` : ''}.</p>
                   )}
-                  {comfyRuntime?.gpu && (
-                    <p>Hardware: {comfyRuntime.gpu}{vramTotalGB ? ` · ${vramTotalGB} GB VRAM` : ''}{ramTotalGB ? ` · ${ramFreeGB || 'unknown'} / ${ramTotalGB} GB system RAM free/total` : ''}.</p>
+                  {builtinDiffusion?.desktop !== false && !builtinVideoModels.length && !svdWeights.length && (
+                    <p className="animation-engine-status__warning">No temporal model is detected. Install an AnimateDiff or SVD model for generated motion; without one, Yogatik can only animate a still with canvas movement.</p>
                   )}
-                  {comfyReady?.desktop && !builtinVideoModels.length && !comfyVideoModels.length && !svdWeights.length && (
-                    <p className="animation-comfy-status__warning">No temporal model is detected. Install an AnimateDiff or SVD model for generated motion; without one, Yogatik can only animate a still with canvas movement.</p>
+                  {builtinDiffusion?.running && vramTotalGB && Number(vramTotalGB) < 8 && (
+                    <p className="animation-engine-status__warning">This GPU is below Wan 2.1 1.3B's published 8.19 GB VRAM requirement. CPU text-encoder offload and smaller clips can help, but will be slower.</p>
                   )}
-                  {comfyReady?.desktop && comfyReady.running && vramTotalGB && Number(vramTotalGB) < 8 && (
-                    <p className="animation-comfy-status__warning">This GPU is below Wan 2.1 1.3B’s published 8.19 GB VRAM requirement. CPU text-encoder offload and smaller clips can help, but will be slower.</p>
-                  )}
-                  {videoModelCaps && (
-                    <p>Workflow support: {[
-                      videoModelCaps.hasHunyuanLatent && 'Hunyuan',
-                      videoModelCaps.hasHunyuan15Latent && 'Hunyuan 1.5',
-                      videoModelCaps.hasVideoSave && 'video output',
-                      videoModelCaps.hasClipVisionEncode && 'reference-image conditioning',
-                    ].filter(Boolean).join(' · ') || 'No recognized text-to-video workflow nodes detected.'}</p>
-                  )}
-                  {comfyReady?.runtime_error && <p className="animation-comfy-status__warning">{comfyReady.runtime_error}</p>}
-                  {comfyReady?.capabilities_error && <p className="animation-comfy-status__warning">Model check: {comfyReady.capabilities_error}</p>}
+                  {builtinDiffusion?.runtime_error && <p className="animation-engine-status__warning">{builtinDiffusion.runtime_error}</p>}
+                  {builtinDiffusion?.capabilities_error && <p className="animation-engine-status__warning">Model check: {builtinDiffusion.capabilities_error}</p>}
                 </section>
 
                 <section className="animation-card">
@@ -2524,23 +2431,17 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                   <label className="animation-field">
                     <span>Video provider for this render</span>
                     <select value={motionProvider} onChange={event => { setMotionProvider(event.target.value); setLocalMotionModel('') }} disabled={animationBusy || productionBusy}>
-                      <option value="auto">Auto · Yogatik Local → ComfyUI</option>
+                      <option value="auto">Auto · Yogatik Local Diffusion</option>
                       <option value="builtin">Yogatik Local Diffusion only</option>
-                      <option value="comfy">ComfyUI only · optional local engine</option>
-                      <option value="slki">ComfyUI still-frame interpolation (low VRAM)</option>
                     </select>
                     <small>{motionProvider === 'builtin'
                       ? 'Use Yogatik’s built-in PyTorch engine for local AnimateDiff, Wan, and SVD models. Install the runtime and model in Settings → Providers & Keys.'
-                      : motionProvider === 'comfy'
-                        ? 'Use ComfyUI only. The selected workflow and model stay on your machine; start ComfyUI from this tab before rendering.'
-                        : motionProvider === 'slki'
-                          ? 'Uses ComfyUI image diffusion for sparse still frames, then interpolates with FFmpeg. Low VRAM use, but this is not temporal video generation and may cause morphing or flicker.'
-                          : 'Auto prefers available Yogatik Local Diffusion temporal models, then ComfyUI. If no temporal model is ready, the result clearly reports any still-image fallback.'}</small>
+                      : 'Auto prefers available Yogatik Local Diffusion temporal models. If no temporal model is ready, the result clearly reports any still-image fallback.'}</small>
                     <button type="button" className="animation-info-toggle" onClick={event => event.stopPropagation()} title="More about providers">
                       <span>ℹ</span>
                     </button>
                     <div className="animation-provider-help">
-                      Yogatik Local Diffusion supports built-in AnimateDiff, Wan, and SVD pipelines. ComfyUI adds workflow, LoRA, and ControlNet support. Auto uses whichever compatible local engine is ready.
+                      Yogatik Local Diffusion supports built-in AnimateDiff, Wan, and SVD pipelines.
                     </div>
                   </label>
                   <label className="animation-field">
@@ -2575,17 +2476,17 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
 
                 <section className="animation-card">
                   <div className="animation-card__head">
-                    <span className="animation-card__title"><Sparkles size={14} /> Batch Generate (ComfyUI)</span>
+                    <span className="animation-card__title"><Sparkles size={14} /> Batch Generate (Built-in)</span>
                     <span className="animation-count">{approvedShotsCount}/{project.story.shots.length}</span>
                   </div>
                   <p className="animation-helper-copy">
-                    Generate motion clips for all approved shots in parallel via ComfyUI. Each clip uses the shot's motion prompt.
+                    Generate motion clips for all approved shots in parallel via the built-in engine. Each clip uses the shot's motion prompt.
                   </p>
                   <button
                     type="button"
                     className="animation-button animation-button--primary-tonal animation-render-button"
                     onClick={productionBusy ? cancelAnimationRender : batchGenerateShots}
-                    disabled={!productionBusy && (!!shotBusyId || approvedShotsCount === 0 || !comfyReady?.running)}
+                    disabled={!productionBusy && (!!shotBusyId || approvedShotsCount === 0 || !builtinDiffusion?.running)}
                   >
                     <Sparkles size={14} />
                     <span>{productionBusy ? 'Cancel batch' : `Batch generate ${approvedShotsCount} shots`}</span>

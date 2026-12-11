@@ -4,10 +4,11 @@ export default defineConfig({
   test: {
     environment: 'jsdom',          // DOMParser for the search/extract parsers
     include: ['src/**/*.test.{js,jsx}'],
-    // One jsdom environment instead of one per file: parallel environments
-    // cost more to spin up than these tests take to run.
+    // Bound parallelism so per-file jsdom startup does not serialize the suite
+    // for several minutes, while keeping CI memory use predictable.
     setupFiles: ['./test-setup.js'],
     pool: 'forks',
-    fileParallelism: false,
+    fileParallelism: true,
+    maxWorkers: 4,
   },
 })

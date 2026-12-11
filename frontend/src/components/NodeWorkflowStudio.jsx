@@ -12,7 +12,6 @@ import {
   localDiffusionStatus,
   executeNodeWorkflow,
   cancelLocalDiffusion,
-  canvasToApiWorkflow,
   stepWorkflowSeeds,
   getSavedNodeWorkflows,
   saveCustomNodeWorkflow,
@@ -296,37 +295,41 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
     selectPreset('txt2img')
   }
 
-  const handleExportApiJson = () => {
-    const api = canvasToApiWorkflow(graph)
-    setJsonText(JSON.stringify(api, null, 2))
+  const handleExportWorkflowJson = () => {
+    setJsonText(JSON.stringify({ format: 'yogatik-node-workflow', version: 1, graph }, null, 2))
     setShowJsonModal(true)
   }
 
-  const handleImportApiJson = () => {
+  const handleImportWorkflowJson = () => {
     try {
       const parsed = JSON.parse(jsonText)
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Expected Comfy API JSON object')
-      const nodes = []
-      const links = []
-      let lseq = 1
-      Object.entries(parsed).forEach(([id, raw], idx) => {
-        const spec = NODE_CATALOG[raw.class_type]
-        const values = {}
-        for (const [k, v] of Object.entries(raw.inputs || {})) {
-          if (Array.isArray(v) && v.length >= 2 && parsed[String(v[0])]) {
-            const toSlot = spec?.inputs ? spec.inputs.findIndex(s => s.name === k) : 0
-            links.push({ id: `imp_${lseq++}`, fromNode: String(v[0]), fromSlot: Number(v[1]) || 0, toNode: String(id), toSlot: toSlot >= 0 ? toSlot : 0 })
-          } else {
-            values[k] = v
-          }
-        }
-        nodes.push({ id: String(id), type: raw.class_type, x: 40 + (idx % 4) * 270, y: 40 + Math.floor(idx / 4) * 200, values })
-      })
-      setGraph({ id: 'custom', name: 'Imported API Workflow', nodes, links })
+      const source = parsed?.format === 'yogatik-node-workflow' ? parsed.graph : parsed
+      if (!source || typeof source !== 'object' || !Array.isArray(source.nodes) || !Array.isArray(source.links)) {
+        throw new Error('Expected a Yogatik workflow with nodes and links')
+      }
+      const nodes = source.nodes
+        .filter(node => node && typeof node.id !== 'undefined' && NODE_CATALOG[node.type])
+        .map(node => ({
+          id: String(node.id),
+          type: node.type,
+          x: Number.isFinite(Number(node.x)) ? Number(node.x) : 40,
+          y: Number.isFinite(Number(node.y)) ? Number(node.y) : 40,
+          values: node.values && typeof node.values === 'object' && !Array.isArray(node.values) ? node.values : {},
+        }))
+      const nodeIds = new Set(nodes.map(node => node.id))
+      if (!nodes.length) throw new Error('Workflow contains no supported Yogatik nodes')
+      const links = source.links
+        .filter(link => link && nodeIds.has(String(link.fromNode)) && nodeIds.has(String(link.toNode)))
+        .map((link, index) => ({
+          id: String(link.id || `imported_${index + 1}`),
+          fromNode: String(link.fromNode), fromSlot: Math.max(0, Number(link.fromSlot) || 0),
+          toNode: String(link.toNode), toSlot: Math.max(0, Number(link.toSlot) || 0),
+        }))
+      setGraph({ id: String(source.id || 'custom'), name: String(source.name || 'Imported Workflow'), nodes, links })
       setShowJsonModal(false)
       setError('')
     } catch (e) {
-      setError(`Invalid API JSON: ${e.message}`)
+      setError(`Invalid Yogatik workflow JSON: ${e.message}`)
     }
   }
 
@@ -391,7 +394,6 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
               <option value="auto">Auto (Local GPU → Online)</option>
               <option value="local">Yogatik Local PyTorch/Diffusers</option>
               <option value="online">Yogatik Online AI + WebCodecs</option>
-              <option value="comfy">External ComfyUI (Optional)</option>
             </select>
 
             <div className="node-add-wrap">
@@ -423,8 +425,8 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
               </button>
             </div>
 
-            <button type="button" className="small-btn" onClick={handleExportApiJson} title="Import or Export Comfy API JSON">
-              <Code2 size={13} /> API JSON
+            <button type="button" className="small-btn" onClick={handleExportWorkflowJson} title="Import or export a Yogatik node workflow">
+              <Code2 size={13} /> Workflow JSON
             </button>
 
             {onOpenModelSetup && (
@@ -776,7 +778,7 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
           <div className="modal-overlay nsf-modal">
             <div className="modal nsf-modal" style={{ maxWidth: 720 }}>
               <div className="nsf-modal-head">
-                <strong>Comfy/Yogatik API Workflow JSON</strong>
+                <strong>Yogatik Node Workflow JSON</strong>
                 <button type="button" className="icon-btn" onClick={() => setShowJsonModal(false)}><X size={16} /></button>
               </div>
               <textarea
@@ -787,7 +789,7 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
               />
               <div className="nsf-modal-foot">
                 <button type="button" className="small-btn" onClick={() => { navigator.clipboard?.writeText(jsonText) }}>Copy JSON</button>
-                <button type="button" className="small-btn primary" onClick={handleImportApiJson}>Import into Studio</button>
+                <button type="button" className="small-btn primary" onClick={handleImportWorkflowJson}>Import into Studio</button>
               </div>
             </div>
           </div>

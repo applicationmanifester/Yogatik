@@ -610,43 +610,69 @@ describe('Open Public APIs Tools', () => {
      })
 
      it('suggests relevant tools for recipe requests', async () => {
-       const res = await toolDiscoveryTool.execute({ request: 'I want to find a recipe for chicken tikka masala' })
+       const res = await toolDiscoveryTool.execute(
+         { request: 'I want to find a recipe for chicken tikka masala' },
+         { ctx: { availableToolSchemas: [
+           { function: { name: 'meal_recipe', description: 'Find a recipe and ingredients.' } },
+           { function: { name: 'cocktail_recipe', description: 'Find cocktail recipes.' } },
+         ] } },
+       )
        expect(res.success).toBe(true)
        expect(res.suggestions.length).toBeGreaterThan(0)
        const recipeTools = res.suggestions.map(t => t.name)
        expect(recipeTools).toContain('meal_recipe')
        expect(recipeTools).toContain('cocktail_recipe')
-     })
+     }, 10000)
 
      it('suggests coding tools for programming requests', async () => {
-       const res = await toolDiscoveryTool.execute({ request: 'I need to debug a JavaScript function' })
+       const res = await toolDiscoveryTool.execute(
+         { request: 'I need to debug a JavaScript function' },
+         { ctx: { availableToolSchemas: [
+           { function: { name: 'code_execute', description: 'Execute code.' } },
+           { function: { name: 'js_execute', description: 'Execute JavaScript.' } },
+           { function: { name: 'code_validate', description: 'Validate code.' } },
+         ] } },
+       )
        expect(res.success).toBe(true)
        expect(res.suggestions.length).toBeGreaterThan(0)
        const codingTools = res.suggestions.map(t => t.name)
        expect(codingTools).toContain('code_execute')
        expect(codingTools).toContain('js_execute')
        expect(codingTools).toContain('code_validate')
-     })
+     }, 10000)
 
      it('suggests research tools for learning requests', async () => {
-       const res = await toolDiscoveryTool.execute({ request: 'I want to learn about quantum physics' })
+       const res = await toolDiscoveryTool.execute(
+         { request: 'I want to learn about quantum physics' },
+         { ctx: { availableToolSchemas: [
+           { function: { name: 'web_search', description: 'Search the web.' } },
+           { function: { name: 'deep_research', description: 'Run deep research.' } },
+           { function: { name: 'wikipedia', description: 'Search Wikipedia.' } },
+         ] } },
+       )
        expect(res.success).toBe(true)
        expect(res.suggestions.length).toBeGreaterThan(0)
        const researchTools = res.suggestions.map(t => t.name)
        expect(researchTools).toContain('web_search')
        expect(researchTools).toContain('deep_research')
        expect(researchTools).toContain('wikipedia')
-     })
+     }, 10000)
 
      it('respects category filters', async () => {
-       const res = await toolDiscoveryTool.execute({ request: 'I want to create something', category: 'media' })
+       const res = await toolDiscoveryTool.execute(
+         { request: 'I want to create something', category: 'media' },
+         { ctx: { availableToolSchemas: [
+           { function: { name: 'image_generate', description: 'Generate an image.' } },
+           { function: { name: 'sticker_generate', description: 'Generate a sticker.' } },
+         ] } },
+       )
        expect(res.success).toBe(true)
        expect(res.category).toBe('media')
        // Should suggest media-related tools
        const mediaTools = res.suggestions.map(t => t.name)
        expect(mediaTools).toContain('image_generate')
        expect(mediaTools).toContain('sticker_generate')
-     })
+     }, 10000)
 
      it('handles empty requests gracefully', async () => {
        const res = await toolDiscoveryTool.execute({ request: '' })

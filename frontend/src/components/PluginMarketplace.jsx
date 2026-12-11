@@ -38,7 +38,7 @@ const INITIAL_PLUGINS = [
     name: 'Animation Studio',
     version: '2.4.0',
     author: 'Yogatik Labs',
-    description: 'ComfyUI-based keyframe animation with lip-sync and local video generation.',
+    description: 'Keyframe animation with lip-sync and local AnimateDiff video generation.',
     category: 'Animation',
     downloads: 12400,
     rating: 4.8,

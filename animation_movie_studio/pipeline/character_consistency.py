@@ -1,27 +1,14 @@
 """
 animation-movie-studio / pipeline / character_consistency.py
 
-Character consistency engine for feature-length animated films.
-
-Ensures that a character looks the same across thousands of shots by:
-  - Registering per-character LoRA weights + IP-Adapter reference images
-  - Generating ComfyUI workflow nodes that inject character conditioning
-  - Managing character turnarounds (front/side/back/3-quarter views)
-  - Tracking voice clone IDs per character for consistent TTS
-
-Designed to work with ComfyUI custom nodes:
-  - ComfyUI-LoRA (for character style locking)
-  - IP-Adapter (for face/character reference)
-  - ControlNet (for pose/skeleton rigging in choreography)
+Persistent character designs and prompt descriptions for local generation.
 """
 
 from __future__ import annotations
 
 import json
-import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
 
 
 @dataclass
@@ -29,9 +16,9 @@ class CharacterDesign:
     """Complete visual + audio design for a reusable animated character."""
     id: str
     name: str
-    description: str  # text prompt describing appearance (used in ComfyUI)
+    description: str  # text prompt describing appearance
 
-    # Visual conditioning (ComfyUI)
+    # Optional local model assets; unsupported assets remain metadata only.
     lora_path: str | None = None        # path to .safetensors LoRA
     lora_weight: float = 0.8            # LoRA strength (0-1)
     ip_adapter_image: str | None = None # reference image for IP-Adapter face lock
@@ -50,64 +37,6 @@ class CharacterDesign:
     # Animation style
     style_tag: str = "3d animation"     # e.g. "3d animation", "2d anime", "stop motion"
     aspect_ratio: str = "16:9"
-
-    def to_comfyui_nodes(self) -> list[dict]:
-        """
-        Generate ComfyUI workflow node snippets that condition on this character.
-
-        Returns a list of node dicts that can be merged into a shot's prompt graph.
-        """
-        nodes: list[dict] = []
-        node_id = 1000 + hash(self.id) % 9000  # stable-ish offset to avoid collisions
-
-        # ── LoRA loader ──
-        if self.lora_path:
-            nodes.append({
-                "id": node_id,
-                "type": "LoRA Loader",
-                "inputs": {
-                    "lora_name": self.lora_path,
-                    "strength_model": self.lora_weight,
-                    "strength_clip": self.lora_weight,
-                },
-            })
-            lora_node_id = node_id
-            node_id += 1
-        else:
-            lora_node_id = None
-
-        # ── IP-Adapter (face/character reference) ──
-        if self.ip_adapter_image:
-            nodes.append({
-                "id": node_id,
-                "type": "IPAdapter Apply",
-                "inputs": {
-                    "image": self.ip_adapter_image,
-                    "weight": self.ip_adapter_weight,
-                    "model": "ip-adapter-plus_sd15.safetensors",  # configurable
-                },
-            })
-            ipa_node_id = node_id
-            node_id += 1
-        else:
-            ipa_node_id = None
-
-        # ── ControlNet (pose rigging) ──
-        if self.controlnet_model:
-            nodes.append({
-                "id": node_id,
-                "type": "ControlNet Apply",
-                "inputs": {
-                    "control_net_name": self.controlnet_model,
-                    "weight": self.controlnet_weight,
-                },
-            })
-            cn_node_id = node_id
-            node_id += 1
-        else:
-            cn_node_id = None
-
-        return nodes
 
     def to_prompt_prefix(self) -> str:
         """Build the text prompt prefix that describes this character."""
@@ -166,54 +95,6 @@ class CharacterRegistry:
             self._save()
             return True
         return False
-
-    def apply_to_shot_prompt(
-        self,
-        prompt: dict,
-        character_ids: list[str],
-        shot_action: str,
-    ) -> dict:
-        """
-        Inject character conditioning into a ComfyUI prompt dictionary.
-
-        Appends LoRA/IP-Adapter/ControlNet nodes and prepends character
-        descriptions to the positive prompt.
-        """
-        prompt = dict(prompt)  # shallow copy
-
-        # Build positive prompt with all character descriptions
-        prefixes = []
-        for cid in character_ids:
-            ch = self.get(cid)
-            if ch:
-                prefixes.append(ch.to_prompt_prefix())
-
-        # Find KSampler / CLIPTextEncode nodes and prepend prefixes
-        positive_prefix = ", ".join(prefixes)
-        if positive_prefix:
-            for node in prompt.values():
-                if isinstance(node, dict) and node.get("class_type") == "CLIPTextEncode":
-                    inputs = node.setdefault("inputs", {})
-                    if "text" in inputs:
-                        inputs["text"] = positive_prefix + ", " + inputs["text"]
-
-        # Append conditioning nodes
-        max_node_id = max(
-            (int(nid) for nid in prompt.keys() if str(nid).isdigit()),
-            default=0,
-        )
-        next_id = max_node_id + 1
-
-        for cid in character_ids:
-            ch = self.get(cid)
-            if not ch:
-                continue
-            for node in ch.to_comfyui_nodes():
-                node["id"] = next_id
-                prompt[str(next_id)] = node
-                next_id += 1
-
-        return prompt
 
 
 def asdict_shallow(obj) -> dict:

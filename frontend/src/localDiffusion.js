@@ -4,7 +4,6 @@
  */
 
 import { saveMedia } from './db'
-import { executeComfyWorkflow, comfyStatus } from './comfy'
 
 export const SAMPLERS = ['dpmpp_2m', 'euler', 'euler_ancestral', 'ddim', 'uni_pc', 'lcm']
 export const SCHEDULERS = ['karras', 'normal', 'simple', 'sgm_uniform']
@@ -393,7 +392,7 @@ export const WORKFLOW_PRESETS = {
   img2vid: {
     id: 'img2vid',
     name: 'Image → Video Animator',
-    description: 'Two-stage Comfy-style pipeline: render a detailed keyframe still, then animate it into video.',
+    description: 'Two-stage local diffusion pipeline: render a detailed keyframe still, then animate it into video.',
     nodes: [
       { id: '1', type: 'CheckpointLoaderSimple', x: 30, y: 50, values: { ckpt_name: 'Lykon/dreamshaper-8' } },
       { id: '2', type: 'CLIPTextEncode', x: 280, y: 20, values: { text: 'ocean lighthouse perched on dramatic cliffs, crashing waves under golden sunset clouds, wide cinematic shot' } },
@@ -597,10 +596,10 @@ export function onLocalDiffusionProgress(cb) {
   return b.onProgress(cb)
 }
 
-export function canvasToApiWorkflow(canvas = {}) {
+export function canvasToLocalGraph(canvas = {}) {
   const nodes = Array.isArray(canvas.nodes) ? canvas.nodes : []
   const links = Array.isArray(canvas.links) ? canvas.links : []
-  const api = {}
+  const graph = {}
   for (const node of nodes) {
     if (!node || !node.id || !node.type) continue
     const spec = NODE_CATALOG[node.type]
@@ -618,9 +617,9 @@ export function canvasToApiWorkflow(canvas = {}) {
         if (match) inputs[slot.name] = [String(match.fromNode), Number(match.fromSlot) || 0]
       })
     }
-    api[String(node.id)] = { class_type: node.type, inputs }
+    graph[String(node.id)] = { class_type: node.type, inputs }
   }
-  return api
+  return graph
 }
 
 function base64ToBlob(base64, mime = 'application/octet-stream') {
@@ -808,14 +807,13 @@ export function stepWorkflowSeeds(canvas, stepOffset = 1) {
 
 /**
  * Execute a Visual Node Studio canvas graph across:
- *   - 'auto': Built-in local PyTorch/Diffusers if ready -> External ComfyUI if running -> Yogatik Online/WebCodecs
+ *   - 'auto': Built-in local PyTorch/Diffusers if ready -> Yogatik Online/WebCodecs
  *   - 'local': Built-in local PyTorch/Diffusers inside Yogatik Desktop
- *   - 'comfy': External ComfyUI server (legacy optional)
  *   - 'online': Built-in Pollinations + WebCodecs video composer (zero install, works on Web & Desktop)
  */
 export async function executeNodeWorkflow({ canvas, workflow, engine = 'auto', onProgress } = {}) {
-  const api = canvas ? canvasToApiWorkflow(canvas) : workflow
-  if (!api || !Object.keys(api).length) {
+  const graph = canvas ? canvasToLocalGraph(canvas) : workflow
+  if (!graph || !Object.keys(graph).length) {
     return { success: false, error: 'Workflow has no nodes to run.' }
   }
 
@@ -823,10 +821,7 @@ export async function executeNodeWorkflow({ canvas, workflow, engine = 'auto', o
   if (selected === 'auto') {
     const local = await localDiffusionStatus()
     if (local.runtimeReady) selected = 'local'
-    else {
-      const comfy = await comfyStatus()
-      selected = comfy.running ? 'comfy' : 'online'
-    }
+    else selected = 'online'
   }
 
   if (selected === 'local') {
@@ -834,7 +829,7 @@ export async function executeNodeWorkflow({ canvas, workflow, engine = 'auto', o
     if (!b) return { success: false, error: 'Built-in PyTorch/Diffusers engine is only available in the Yogatik desktop app.' }
     const unsub = onLocalDiffusionProgress((p) => onProgress?.(p))
     try {
-      const res = await b.executeWorkflow({ workflow: api })
+      const res = await b.executeWorkflow({ workflow: graph })
       if (!res?.success) return { success: false, error: res?.error || 'Local diffusion workflow failed.' }
       const hydrated = []
       for (const item of res.outputs || []) {
@@ -855,19 +850,5 @@ export async function executeNodeWorkflow({ canvas, workflow, engine = 'auto', o
     }
   }
 
-  if (selected === 'comfy') {
-    const res = await executeComfyWorkflow({ workflow: api })
-    if (!res.success) return { success: false, error: res.error || 'External ComfyUI execution failed.' }
-    const hydrated = []
-    for (const item of res.outputs || []) {
-      const mime = item.mime || 'image/png'
-      const blob = base64ToBlob(item.data, mime)
-      let media_id = null
-      try { media_id = await saveMedia({ blob, mime, filename: item.filename || `comfy_${Date.now()}` }) } catch {}
-      hydrated.push({ type: item.type || (mime.startsWith('video/') ? 'video' : 'image'), url: URL.createObjectURL(blob), media_id, mime, filename: item.filename })
-    }
-    return { success: true, engine: 'external-comfyui', outputs: hydrated, prompt_id: res.prompt_id }
-  }
-
-  return executeWorkflowOnline(api, onProgress)
+  return executeWorkflowOnline(graph, onProgress)
 }

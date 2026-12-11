@@ -3,7 +3,7 @@
 // - Desktop-specific tools (shell, full filesystem access) are gated behind capability checks
 // - Mobile uses file picker API instead of unrestricted fs access
 // - Browser agent limited to in-app WebView (no external browser automation)
-// - Animation studio uses local video generation only (no ComfyUI server on mobile)
+// - Animation studio uses the built-in video tool path on mobile
 
 export const capacitorConfig = {
   appId: 'com.yogatik.ai',
@@ -47,7 +47,6 @@ export const MOBILE_CAPABILITY_MAP = {
   fs.fullFileSystem: 'unsupported', // no root filesystem access
   browser.automation: 'limited', // in-app WebView only
   video.localGeneration: 'supported', // SVD/AnimateDiff local
-  video.comfyUI: 'unsupported', // no ComfyUI server on mobile
   audio.generation: 'supported', // Kokoro TTS local
   mcp.client: 'supported', // stdio MCP over local pipes
   agent.loop: 'supported', // full agentic loop supported

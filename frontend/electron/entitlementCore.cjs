@@ -80,11 +80,8 @@ const CHANNELS = {
   fs_stat: P(CAP.FILES), fs_copy: P(CAP.FILES), fs_codebase_map: P(CAP.FILES),
   fs_exists: P(CAP.FILES), fs_write_append: P(CAP.FILES), fs_compute_hash: P(CAP.FILES),
   fs_lock: P(CAP.FILES), fs_unlock: P(CAP.FILES), fs_atomic_write: P(CAP.FILES), fs_ping: P(CAP.FILES),
-  // Movie Studio reads approved scripts and launches local render processes.
-  'movie:script:parse': P(CAP.FILES),
-  'movie:feature:start': P(CAP.SHELL), 'movie:feature:status': P(CAP.SHELL),
   // Granting a working folder is the door itself.
-  roots_add: P(CAP.FILES), roots_list: P(CAP.FILES), roots_remove: P(CAP.FILES),
+  roots_add: P(CAP.FILES), roots_list: P(CAP.FILES), roots_list_by_conversation: P(CAP.FILES), roots_remove: P(CAP.FILES),
   roots_set_primary: P(CAP.FILES), roots_rebind: P(CAP.FILES), roots_unbind: P(CAP.FILES),
   // The journal holds snapshotted file BYTES — reading it is reading files.
   journal_list: P(CAP.FILES), journal_revert: P(CAP.FILES), journal_diff: P(CAP.FILES),
@@ -184,11 +181,6 @@ const CHANNELS = {
   // Local image/video generation runs an unattended local process to
   // completion, same class as a sub-agent — gated, but discovery is not (see
   // the free block below, mirroring ollama:status).
-  'comfy:execute-workflow': P(CAP.AUTOMATION),
-  'comfy:generate-image': P(CAP.AUTOMATION), 'comfy:generate-video': P(CAP.AUTOMATION),
-  'comfy:generate-image-anime': P(CAP.AUTOMATION), 'comfy:generate-video-from-text': P(CAP.AUTOMATION),
-  'comfy:mux-mp4': P(CAP.AUTOMATION), 'comfy:anime-presets': F,
-  'comfy:cancel': P(CAP.AUTOMATION),
   // Local Music / TTS daemons (discovery/setup free, synthesis automation)
   'music:status': F, 'music:set-root': F, 'music:start': F,
   'music:generate': P(CAP.AUTOMATION), 'music:extend': P(CAP.AUTOMATION),
@@ -266,18 +258,13 @@ const CHANNELS = {
   'ollama:status': F, 'ollama:start': F, 'ollama:list': F, 'ollama:pull': F, 'ollama:cancel': F,
   'ollama:chat-stream': F, 'ollama:chat-abort': F,
   // Local generation discovery & setup — same free/gated split as Ollama:
-  // finding out whether ComfyUI is installed, pointing at a folder, and
-  // starting it are not the paid part; actually generating is PRO.
-  'comfy:status': F, 'comfy:set-root': F, 'comfy:start': F,
-  'comfy:generate-audio': P(CAP.CONTROL), 'comfy:mux-video-audio': P(CAP.CONTROL),
-  'comfy:generate-animation': P(CAP.CONTROL),
-  // Built-in local diffusion engine (PyTorch/Diffusers): setup, catalog,
-  // folder config, and canvas/API workflow compilation are free discovery/setup;
-  // unattended synthesis runs share the same AUTOMATION tier as ComfyUI.
+  // finding out whether the built-in diffusion engine is installed, pointing
+  // at a models folder, and starting it are not the paid part; actually
+  // generating is PRO.
   'diffusion:status': F, 'diffusion:install-runtime': F, 'diffusion:start': F,
   'diffusion:stop': F, 'diffusion:cancel': F, 'diffusion:add-models-dir': F,
   'diffusion:remove-models-dir': F, 'diffusion:download-model': F,
-  'diffusion:catalog': F, 'diffusion:compile-canvas': F, 'diffusion:import-api': F,
+  'diffusion:catalog': F, 'diffusion:compile-canvas': F,
   'diffusion:generate-image': P(CAP.AUTOMATION),
   'diffusion:generate-video': P(CAP.AUTOMATION),
   'diffusion:execute-workflow': P(CAP.AUTOMATION),
@@ -286,7 +273,7 @@ const CHANNELS = {
   'movie:long:start': FA, 'movie:long:pause': FA,
   'movie:long:resume': FA, 'movie:long:source': F,
   // Casting: finding devices on the LAN and reading playback state are
-  // read-only (same split as comfy:status above); actually driving a
+  // read-only; actually driving a
   // device — pushing media to it, transport control, volume — is CONTROL,
   // the same tier as computer_control and browser_control, because that is
   // exactly what it is: acting on another device rather than this one.

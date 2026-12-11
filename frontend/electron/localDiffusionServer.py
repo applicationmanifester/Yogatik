@@ -3,10 +3,10 @@
 Yogatik Built-in Local Diffusion Server (PyTorch + Diffusers).
 
 Runs as a managed loopback HTTP worker inside Yogatik Desktop, replacing any
-dependency on an external ComfyUI installation for:
+dependency on a separate generation server for:
   - Text-to-Image, Image-to-Image, Inpainting, Anime & LoRA generation
   - Text-to-Video (AnimateDiff / Wan / HunyuanVideo) & Image-to-Video (SVD)
-  - Node-graph (Comfy API-format DAG) execution
+  - Built-in visual node-graph execution
   - HuggingFace Hub & direct checkpoint downloading + local folder scanning
 """
 
@@ -255,7 +255,7 @@ def _resolve_model_ref(model_ref, kind="image"):
         if kind in ("video", "img2vid", "text2vid") and os.path.isfile(model_ref):
             raise ValueError(
                 "Yogatik Local Diffusion needs a Hugging Face Diffusers video model folder or repo. "
-                "This single-file video checkpoint is available to ComfyUI; select ComfyUI or install the Diffusers repo."
+                "This single-file video checkpoint is not supported by Yogatik Local Diffusion. Install its Hugging Face Diffusers repository instead."
             )
         return model_ref
 
@@ -267,7 +267,7 @@ def _resolve_model_ref(model_ref, kind="image"):
                 if kind in ("video", "img2vid", "text2vid") and bucket_name == "video_models" and item.get("source") != "local_hf":
                     raise ValueError(
                         "Yogatik Local Diffusion needs a Hugging Face Diffusers video model folder or repo. "
-                        "This single-file video checkpoint is available to ComfyUI; select ComfyUI or install the Diffusers repo."
+                        "This single-file video checkpoint is not supported by Yogatik Local Diffusion. Install its Hugging Face Diffusers repository instead."
                     )
                 return item["path"]
     return model_ref
@@ -299,6 +299,12 @@ def _configure_scheduler(pipe, sampler_name="dpmpp_2m", scheduler="karras"):
 
 def _load_with_multi_gpu(cls, model_ref, hw, **kwargs):
     """Use device_map='balanced' across multiple CUDA GPUs when supported."""
+    model_path = str(model_ref)
+    model_leaf = os.path.basename(model_path.rstrip("/\\")).lower()
+    dreamshaper_base = model_path.lower().rstrip("/\\") == "lykon/dreamshaper-8" or model_leaf == "lykon--dreamshaper-8"
+    fp16_unet = os.path.join(model_path, "unet", "diffusion_pytorch_model.fp16.safetensors")
+    if "variant" not in kwargs and (dreamshaper_base or os.path.isfile(fp16_unet)):
+        kwargs["variant"] = "fp16"
     if hw.get("device") == "cuda" and hw.get("gpu_count", 0) > 1:
         try:
             pipe = cls.from_pretrained(model_ref, device_map="balanced", **kwargs)
@@ -794,11 +800,32 @@ def generate_video(payload):
                     pipe = _PIPE_CACHE.get(cache_key)
                     if pipe is None:
                         _clear_cache(keep_key=cache_key)
-                        adapter = MotionAdapter.from_pretrained(vid_ref, torch_dtype=dtype, cache_dir=cache_dir)
+                        adapter_variant = "fp16" if (
+                            "animatediff-motion-adapter-v1-5-3" in str(vid_ref).lower()
+                            or (os.path.isdir(vid_ref) and os.path.isfile(os.path.join(vid_ref, "diffusion_pytorch_model.fp16.safetensors")))
+                        ) else None
+                        base_variant = "fp16" if (
+                            str(base_ref).lower().rstrip("/") == "lykon/dreamshaper-8"
+                            or (os.path.isdir(base_ref) and os.path.isfile(os.path.join(base_ref, "unet", "diffusion_pytorch_model.fp16.safetensors")))
+                        ) else None
+                        adapter_options = {"variant": adapter_variant} if adapter_variant else {}
+                        base_options = {"variant": base_variant} if base_variant else {}
+                        adapter = MotionAdapter.from_pretrained(
+                            vid_ref,
+                            torch_dtype=dtype,
+                            cache_dir=cache_dir,
+                            **adapter_options,
+                        )
                         if os.path.isfile(base_ref):
                             pipe = AnimateDiffPipeline.from_single_file(base_ref, motion_adapter=adapter, torch_dtype=dtype)
                         else:
-                            pipe = AnimateDiffPipeline.from_pretrained(base_ref, motion_adapter=adapter, torch_dtype=dtype, cache_dir=cache_dir)
+                            pipe = AnimateDiffPipeline.from_pretrained(
+                                base_ref,
+                                motion_adapter=adapter,
+                                torch_dtype=dtype,
+                                cache_dir=cache_dir,
+                                **base_options,
+                            )
                         try:
                             from diffusers import DPMSolverMultistepScheduler
                             pipe.scheduler = DPMSolverMultistepScheduler.from_config(
@@ -855,7 +882,7 @@ def generate_video(payload):
 
 
 def execute_workflow(workflow):
-    """Execute an API-format Comfy/Yogatik DAG workflow natively inside Diffusers."""
+    """Execute a Yogatik node graph natively inside Diffusers."""
     if not isinstance(workflow, dict) or not workflow:
         return {"success": False, "error": "Workflow JSON must be a non-empty node dictionary."}
 
@@ -1069,19 +1096,63 @@ def download_model(payload):
         return {"success": False, "error": "repo or URL is required"}
     try:
         from huggingface_hub import snapshot_download
+        from tqdm.auto import tqdm as Tqdm
     except Exception as exc:
-        return {"success": False, "error": f"huggingface_hub not installed: {exc}"}
+        return {"success": False, "error": f"Model download dependencies are unavailable: {exc}"}
 
     safe_name = repo.replace("/", "--")
     dest_dir = os.path.join(MODELS_DIR, "diffusers", safe_name)
     os.makedirs(dest_dir, exist_ok=True)
-    _set_progress(busy=True, phase="downloading", percent=10, message=f"Downloading {repo}…", download={"repo": repo, "status": "downloading"})
+    repo_key = repo.lower().strip("/")
+    allow_patterns = None
+    if repo_key == "guoyww/animatediff-motion-adapter-v1-5-3":
+        # The two adapter weight files are duplicate full/fp16 variants. Keep
+        # only the fp16 file used by the built-in low-VRAM video pipeline.
+        allow_patterns = ["config.json", "diffusion_pytorch_model.fp16.safetensors"]
+    elif repo_key == "lykon/dreamshaper-8":
+        # AnimateDiff needs only the fp16 text encoder, UNet, VAE and tokenizer;
+        # the safety checker and full precision duplicates add several GB.
+        allow_patterns = [
+            "model_index.json",
+            "feature_extractor/preprocessor_config.json",
+            "scheduler/scheduler_config.json",
+            "safety_checker/config.json",
+            "safety_checker/model.fp16.safetensors",
+            "text_encoder/config.json",
+            "text_encoder/model.fp16.safetensors",
+            "tokenizer/*",
+            "unet/config.json",
+            "unet/diffusion_pytorch_model.fp16.safetensors",
+            "vae/config.json",
+            "vae/diffusion_pytorch_model.fp16.safetensors",
+        ]
+
+    _set_progress(busy=True, phase="downloading", percent=0, message=f"Connecting to Hugging Face for {repo}…", download={"repo": repo, "status": "downloading"})
+
+    class DownloadProgress(Tqdm):
+        def update(self, n=1):
+            changed = super().update(n)
+            total = getattr(self, "total", None)
+            current = int(getattr(self, "n", 0) or 0)
+            label = str(getattr(self, "desc", None) or "model file")
+            detail = {"repo": repo, "status": "downloading", "file": os.path.basename(label), "downloadedBytes": current}
+            if total and total > 0:
+                file_percent = min(99, int(current * 100 / total))
+                detail.update(totalBytes=int(total), filePercent=file_percent)
+                message = f"Downloading {repo} · {os.path.basename(label)} ({file_percent}%)"
+                _set_progress(busy=True, phase="downloading", percent=file_percent, message=message, download=detail)
+            else:
+                _set_progress(busy=True, phase="downloading", message=f"Downloading {repo} · {os.path.basename(label)}…", download=detail)
+            return changed
+
     try:
         snapshot_download(
             repo_id=repo,
             local_dir=dest_dir,
             cache_dir=os.path.join(MODELS_DIR, "diffusers"),
+            allow_patterns=allow_patterns,
             ignore_patterns=["*.bin", "*.msgpack", "*.h5", "*.ot"],
+            tqdm_class=DownloadProgress,
         )
         with open(os.path.join(dest_dir, ".yogatik_repo"), "w", encoding="utf-8") as fh:
             fh.write(repo)

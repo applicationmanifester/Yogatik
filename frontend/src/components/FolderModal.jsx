@@ -17,6 +17,12 @@ import { Modal } from './Modal'
  */
 export function FolderModal({ conv, onChange, allFolders = [], setConvFolder, showToast }) {
   if (!conv) return null
+  const saveFolder = (folder) => {
+    const folderName = String(folder || '').trim()
+    setConvFolder?.(conv.idx, folderName || null)
+    showToast?.(folderName ? `Moved to folder "${folderName}"` : 'Folder cleared')
+    onChange(null)
+  }
   return (
         <Modal
           title="Organize Chat into Folder"
@@ -31,7 +37,7 @@ export function FolderModal({ conv, onChange, allFolders = [], setConvFolder, sh
             {allFolders.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <label style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
-                  Existing Folders:
+                  Existing Folders (select to move this chat):
                 </label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                   {allFolders.map(f => (
@@ -51,7 +57,8 @@ export function FolderModal({ conv, onChange, allFolders = [], setConvFolder, sh
                         gap: '4px',
                         cursor: 'pointer',
                       }}
-                      onClick={() => onChange(prev => ({ ...prev, folder: f }))}
+                      aria-pressed={conv.folder === f}
+                      onClick={() => saveFolder(f)}
                     >
                       <Folder size={12} /> {f}
                     </button>
@@ -73,9 +80,7 @@ export function FolderModal({ conv, onChange, allFolders = [], setConvFolder, sh
                 onKeyDown={e => {
                   if (e.key === 'Enter') {
                     e.preventDefault()
-                    setConvFolder(conv.idx, conv.folder)
-                    showToast(conv.folder ? `Moved to folder "${conv.folder}"` : 'Folder cleared')
-                    onChange(null)
+                    saveFolder(conv.folder)
                   }
                 }}
                 style={{
@@ -97,9 +102,7 @@ export function FolderModal({ conv, onChange, allFolders = [], setConvFolder, sh
                   className="small-btn"
                   style={{ color: '#ff6b6b' }}
                   onClick={() => {
-                    setConvFolder(conv.idx, null)
-                    showToast('Folder cleared')
-                    onChange(null)
+                    saveFolder(null)
                   }}
                 >
                   Clear Folder
@@ -117,9 +120,7 @@ export function FolderModal({ conv, onChange, allFolders = [], setConvFolder, sh
                   type="button"
                   className="small-btn btn-primary"
                   onClick={() => {
-                    setConvFolder(conv.idx, conv.folder)
-                    showToast(conv.folder ? `Moved to folder "${conv.folder}"` : 'Folder cleared')
-                    onChange(null)
+                    saveFolder(conv.folder)
                   }}
                 >
                   Save Folder

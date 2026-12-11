@@ -136,7 +136,7 @@ function invalidate(changedPath = null) {
  * mapped is never proactively built here: that would spend real disk/CPU on
  * every granted folder whether or not the map feature is ever used, the exact
  * "a download is a decision, not a fallback" mistake this codebase already
- * avoids for local models and ComfyUI.
+ * avoids for local models and local generation.
  */
 function invalidateAndRewarm(changedPath = null) {
   if (!changedPath) { cache.clear(); return }

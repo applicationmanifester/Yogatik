@@ -35,7 +35,7 @@ export interface AppConfig {
     terminal: boolean
     browserControl: boolean
     ollama: boolean
-    comfyUI: boolean
+    localDiffusion: boolean
     torrents: boolean
     cast: boolean
   }
@@ -69,7 +69,7 @@ const DEFAULT_CONFIG: AppConfig = {
     terminal: true,
     browserControl: true,
     ollama: true,
-    comfyUI: true,
+    localDiffusion: true,
     torrents: true,
     cast: true,
   },

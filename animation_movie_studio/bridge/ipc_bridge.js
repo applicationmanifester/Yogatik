@@ -5,14 +5,11 @@
  * movie pipeline. Exposes IPC handlers that the frontend renderer can call
  * to drive feature-length animated film production end-to-end.
  *
- * Wires into your existing daemons:
- *   - comfyDaemon.cjs      -> comfy:generate-video, comfy:generate-video-from-text
- *   - ttsDaemon.cjs        -> tts:speak, tts:clone-voice
- *   - musicDaemon.cjs      -> music:generate, music:extend
+ * Wires into the local animation runtime and existing audio daemons.
  *
  * Usage (from Electron main process):
  *   const { registerMovieBridge } = require('./animation-movie-studio/bridge/ipc_bridge');
- *   registerMovieBridge(ipcMain, { comfyUrl, ttsUrl, musicUrl, ffmpegPath });
+ *   registerMovieBridge(ipcMain, { ttsUrl, musicUrl, ffmpegPath });
  */
 
 'use strict';
@@ -45,9 +42,8 @@ const CLI_ENTRY = path.resolve(__dirname, '..', 'cli.js');
 // ── MovieBridge class ───────────────────────────────────────────────────
 
 class MovieBridge extends EventEmitter {
-  constructor({ comfyUrl, ttsUrl, musicUrl, ffmpegPath } = {}) {
+  constructor({ ttsUrl, musicUrl, ffmpegPath } = {}) {
     super();
-    this.comfyUrl = comfyUrl || 'http://127.0.0.1:8188';
     this.ttsUrl = ttsUrl || 'http://127.0.0.1:7762';
     this.musicUrl = musicUrl || 'http://127.0.0.1:7760';
     this.ffmpegPath = ffmpegPath || FFMPEG_PATH;
@@ -83,7 +79,6 @@ class MovieBridge extends EventEmitter {
 
     const env = {
       ...process.env,
-      COMFY_URL: this.comfyUrl,
       TTS_URL: this.ttsUrl,
       MUSIC_URL: this.musicUrl,
       FFMPEG_BIN: this.ffmpegPath,
@@ -169,7 +164,6 @@ class MovieBridge extends EventEmitter {
    *   durationHours     - target movie length in hours (default 3)
    *   soundLibrary      - path to SFX/ambience library folder
    *   outputPath        - final MP4 path
-   *   comfyuiUrl        - ComfyUI server URL
    */
   startFeature({
     scriptPath,
@@ -180,7 +174,6 @@ class MovieBridge extends EventEmitter {
     durationHours = 3,
     soundLibrary,
     outputPath,
-    comfyuiUrl,
   } = {}) {
     if (!scriptPath) {
       throw new Error('scriptPath is required for feature-length render');
@@ -201,11 +194,8 @@ class MovieBridge extends EventEmitter {
     if (charactersPath) args.push('--characters', charactersPath);
     if (soundLibrary) args.push('--sound-library', soundLibrary);
     if (outputPath) args.push('--output', outputPath);
-    if (comfyuiUrl) args.push('--comfyui-url', comfyuiUrl);
-
     const env = {
       ...process.env,
-      COMFY_URL: comfyuiUrl || this.comfyUrl,
       TTS_URL: this.ttsUrl,
       MUSIC_URL: this.musicUrl,
       FFMPEG_BIN: this.ffmpegPath,
@@ -324,7 +314,7 @@ class MovieBridge extends EventEmitter {
  * Register all movie IPC handlers on Electron's ipcMain.
  *
  * @param {Object} ipcMain - Electron ipcMain module
- * @param {Object} opts - { comfyUrl, ttsUrl, musicUrl, ffmpegPath }
+ * @param {Object} opts - { ttsUrl, musicUrl, ffmpegPath }
  * @returns {MovieBridge}
  */
 function registerMovieBridge(ipcMain, opts = {}) {
@@ -376,7 +366,6 @@ function registerMovieBridge(ipcMain, opts = {}) {
     return {
       ...bridge.status(),
       ffmpegPath: bridge.ffmpegPath,
-      comfyUrl: bridge.comfyUrl,
       ttsUrl: bridge.ttsUrl,
       musicUrl: bridge.musicUrl,
     };

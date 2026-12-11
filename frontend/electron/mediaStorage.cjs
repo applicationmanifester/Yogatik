@@ -27,9 +27,10 @@ function safeFilename(name, mime) {
 
 function getRoots() {
   const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')
+  const primaryBase = path.join(localAppData, 'Yogatik')
   return {
-    primaryBase: path.join(localAppData, 'Comfy-Desktop', 'ComfyUI-Shared'),
-    primary: path.join(localAppData, 'Comfy-Desktop', 'ComfyUI-Shared', 'output', 'yogatik-media'),
+    primaryBase,
+    primary: path.join(primaryBase, 'media', 'generated'),
     fallback: 'G:\\Animation',
   }
 }
@@ -43,10 +44,7 @@ async function writeMedia({ bytes, filename, mime }) {
   const roots = getRoots()
   let primaryError = null
   try {
-    // Treat a missing ComfyUI shared root as unavailable; keep the requested
-    // G: location as the deterministic fallback instead of creating a fake one.
-    await fs.promises.access(roots.primaryBase, fs.constants.W_OK)
-    return await writeUnique(roots.primary, safeFilename(filename, cleanMime), bytes, 'comfy-shared')
+    return await writeUnique(roots.primary, safeFilename(filename, cleanMime), bytes, 'yogatik-local')
   } catch (err) {
     primaryError = err
   }
@@ -85,7 +83,6 @@ async function resolveFfmpeg() {
     process.env.YOGATIK_FFMPEG_BIN,
     process.env.FFMPEG_PATH,
     localAppData ? path.join(localAppData, 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe') : '',
-    localAppData ? path.join(localAppData, 'Comfy-Desktop', 'ComfyUI-Installs', 'ComfyUI', 'ComfyUI', '.venv', 'Lib', 'site-packages', 'imageio_ffmpeg', 'binaries', 'ffmpeg-win-x86_64-v9.0.2.exe') : '',
   ].filter(Boolean)
   if (localAppData) {
     try {

@@ -10,7 +10,6 @@ import subprocess
 import sys
 import tempfile
 import textwrap
-import time
 import uuid
 from pathlib import Path
 
@@ -18,7 +17,6 @@ from pathlib import Path
 # Loading the entire pipeline package would require its optional ML dependencies.
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "pipeline"))
-from comfy_client import ComfyClient
 from config import resolve_ffmpeg_binary
 from long_art import THEMES, illustrate, themes_for
 
@@ -63,57 +61,6 @@ def _encode(binary, args, destination, cwd, progress):
         os.replace(temp, destination)
     finally:
         temp.unlink(missing_ok=True)
-
-
-def _checkpoint():
-    if os.environ.get("YOGATIK_LONG_VIDEO_OFFLINE") == "1":
-        return None
-    client = ComfyClient(timeout=2)
-    try:
-        spec = client._get("/object_info/CheckpointLoaderSimple")
-        options = spec["CheckpointLoaderSimple"]["input"]["required"]["ckpt_name"]
-        names = options[0] if isinstance(options[0], list) else options[1]["options"]
-        usable = [name for name in names if not re.search(r"svd|wan2|video|inpaint|flux", name, re.I)]
-        if usable:
-            client.timeout = 12
-            return client, usable[0]
-    except (OSError, ValueError, TypeError, KeyError, IndexError):
-        pass
-    return None
-
-
-def _generate_image(engine, description, seed, destination):
-    client, model = engine
-    graph = {
-        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": model}},
-        "2": {"class_type": "CLIPTextEncode", "inputs": {"text": description, "clip": ["1", 1]}},
-        "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "text, watermark, distorted, blurry", "clip": ["1", 1]}},
-        "4": {"class_type": "EmptyLatentImage", "inputs": {"width": 768, "height": 448, "batch_size": 1}},
-        "5": {"class_type": "KSampler", "inputs": {"seed": seed, "steps": 18, "cfg": 7,
-              "sampler_name": "euler", "scheduler": "normal", "denoise": 1, "model": ["1", 0],
-              "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0]}},
-        "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
-        "7": {"class_type": "PreviewImage", "inputs": {"images": ["6", 0]}},
-    }
-    prompt_id = client.post(graph, retries=0)
-    deadline = time.monotonic() + 300
-    while time.monotonic() < deadline:
-        entry = client.history(prompt_id).get(prompt_id, {})
-        images = entry.get("outputs", {}).get("7", {}).get("images", [])
-        if images:
-            item = images[0]
-            data = client.get_image(item["filename"], item.get("subfolder", ""), item.get("type", "temp"))
-            if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-                raise ValueError("The image renderer returned an invalid PNG.")
-            temp = destination.with_suffix(".partial")
-            temp.write_bytes(data)
-            os.replace(temp, destination)
-            return
-        if entry.get("status", {}).get("status_str") == "error":
-            raise RuntimeError("The local image engine could not generate this scene.")
-        yield
-        time.sleep(1)
-    raise TimeoutError("The local image engine timed out.")
 
 
 def _camera(index, seconds, width, height, foreground=False):
@@ -193,7 +140,9 @@ def render(config, work_dir, output, on_progress):
     directory.mkdir(parents=True, exist_ok=True)
     output = Path(output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    engine = None if source else _checkpoint()
+    # Long-form renders use reusable offline scene plates.
+    # Short generated clips are handled by Yogatik's built-in AnimateDiff engine.
+    engine = None
     photos = sorted((HERE / "scenery").glob("*.jpg")) if style == "normal" else []
     if style == "normal" and not (source or photos or engine):
         raise RuntimeError("The bundled scenery is missing. Restore Yogatik's scenery folder or choose local footage.")
@@ -229,20 +178,6 @@ def render(config, work_dir, output, on_progress):
             themes = themes_for(beat) or themes_for(prompt)
             theme = themes[index % len(themes)] if themes else list(THEMES)[index % len(THEMES)]
             ai_image = directory / f"art-{index:05d}.png"
-            if engine and not ai_image.exists():
-                look = "photorealistic documentary photograph" if style == "normal" else "hand-painted animated film still"
-                angle = ("wide establishing shot", "close-up detail", "low angle view", "overhead view")[index % 4]
-                request = _generate_image(engine, f"{look}, {angle}, {beat[:900]}", seed, ai_image)
-                while True:
-                    on_progress(90 * start / seconds, current + " · Generating local artwork")
-                    try:
-                        next(request)
-                    except StopIteration:
-                        break
-                    except (OSError, ValueError, KeyError, RuntimeError) as error:
-                        engine = None
-                        print(f"Local artwork unavailable, using offline scenery: {error}", file=sys.stderr, flush=True)
-                        break
             image = ai_image if ai_image.is_file() else _photo(photos, themes, index)
             is_new_beat = index == 0 or beat_index != (index - 1) * len(beats) // count
             args = _scene_args(directory, image, theme, seed, index, frames, width, height, fps, beat if is_new_beat else "")

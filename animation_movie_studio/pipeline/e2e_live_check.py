@@ -182,7 +182,6 @@ def run_simulated_wan_e2e(tmp_dir: Path) -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Yogatik Wan 2.1 E2E Preflight & Continuity Runner")
-    parser.add_argument("--comfy-url", default="http://127.0.0.1:8188", help="Ignored, kept for compatibility")
     parser.add_argument("--live", action="store_true", help="Check live Wan and fail if unreachable")
     args = parser.parse_args()
 

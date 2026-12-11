@@ -1,0 +1,17 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+.audio_studio/
+.automation/
+.keyframes/
+.lipsync/
+.plugins/
+.project_templates/
+.rag_docs/
+.rag_index/
+.workflows/
+data/
+outputs/
+uploads/

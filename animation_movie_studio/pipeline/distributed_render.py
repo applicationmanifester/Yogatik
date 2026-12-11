@@ -12,7 +12,7 @@ would take weeks. This module distributes shots across:
 
 Design:
   - A coordinator assigns shots to workers
-  - Workers pull jobs, render via ComfyUI, write outputs, report status
+  - Workers pull render jobs, write outputs, and report status
   - All state persisted to jobs.json for resume across crashes/restarts
   - Checkpointing every N shots so a 3-day render can resume mid-way
 """
@@ -47,7 +47,7 @@ class RenderJob:
     id: str = field(default_factory=lambda: str(uuid.uuid4())[:8])
     shot_id: str = ""                     # references pipeline Shot.id
     scene_id: str = ""
-    prompt: dict | None = None            # ComfyUI prompt graph
+    prompt: dict | None = None            # Model-agnostic render input
     output_path: str = ""
     status: JobStatus = JobStatus.PENDING
     assigned_worker: str | None = None
@@ -66,7 +66,7 @@ class Worker:
     id: str
     gpu_id: int = 0
     host: str = "localhost"               # "localhost" or remote IP
-    port: int = 8188                      # ComfyUI port
+    port: int | None = None               # Optional worker service endpoint
     status: str = "idle"                  # idle, busy, offline
     current_job: str | None = None
     jobs_completed: int = 0
@@ -88,7 +88,7 @@ class DistributedRenderQueue:
         coordinator_mode: bool = True,
         worker_id: str | None = None,
         gpu_id: int = 0,
-        comfyui_port: int = 8188,
+        worker_port: int | None = None,
         poll_interval: float = 2.0,
     ):
         self.state_dir = Path(state_dir)
@@ -98,7 +98,7 @@ class DistributedRenderQueue:
         self.coordinator_mode = coordinator_mode
         self.worker_id = worker_id or str(uuid.uuid4())[:8]
         self.gpu_id = gpu_id
-        self.comfyui_port = comfyui_port
+        self.worker_port = worker_port
         self.poll_interval = poll_interval
 
         self._lock = threading.Lock()
@@ -109,7 +109,7 @@ class DistributedRenderQueue:
         self._load_state()
 
         if coordinator_mode:
-            self._register_worker("coordinator", gpu_id=0, host="localhost", port=comfyui_port)
+            self._register_worker("coordinator", gpu_id=0, host="localhost", port=worker_port)
 
     # ── State persistence ──
     def _load_state(self) -> None:
@@ -354,7 +354,7 @@ class DistributedRenderQueue:
                     id=self.worker_id,
                     gpu_id=self.gpu_id,
                     host="localhost",
-                    port=self.comfyui_port,
+                    port=self.worker_port,
                     status="idle",
                     current_job=None,
                     last_heartbeat=time.time(),

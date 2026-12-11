@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react'
-import { ChevronDown, Search, Check, Edit2, Plus, Sparkles } from 'lucide-react'
+import { ChevronDown, Search, Check, Edit2, Plus } from 'lucide-react'
 
 /**
  * Persona dropdown component positioned above the chat composer.
@@ -87,7 +87,7 @@ export function PersonaPicker({
           maxWidth: '170px',
         }}
       >
-        <span style={{ fontSize: '13px', lineHeight: 1 }}>{activePersona.icon || '🤖'}</span>
+        <span style={{ fontSize: '13px', lineHeight: 1 }}>{activePersona.icon || '👤'}</span>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, textAlign: 'left' }}>
           {activePersona.name || 'Default'}
         </span>
@@ -234,7 +234,7 @@ export function PersonaPicker({
                   onClick={() => handleSelect(p.id)}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden', flex: 1 }}>
-                    <span style={{ fontSize: '15px', lineHeight: 1 }}>{p.icon || '🤖'}</span>
+                    <span style={{ fontSize: '15px', lineHeight: 1 }}>{p.icon || '👤'}</span>
                     <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', textAlign: 'left' }}>
                       <span style={{ fontWeight: isSelected ? 700 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: isSelected ? 'var(--accent, #ff6b35)' : 'var(--text-primary, inherit)' }}>
                         {p.name}

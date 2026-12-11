@@ -13,7 +13,7 @@ const FS_COMMANDS = new Set([
   // to reach it. Every new fs_* handler must be added on this line.
   'fs_multi_edit', 'fs_stat', 'fs_copy', 'fs_codebase_map',
   'fs_exists', 'fs_write_append', 'fs_compute_hash', 'fs_lock', 'fs_unlock', 'fs_atomic_write', 'fs_ping',
-  'roots_add', 'roots_list', 'roots_remove', 'roots_set_primary', 'roots_rebind', 'roots_unbind',
+  'roots_add', 'roots_list', 'roots_list_by_conversation', 'roots_remove', 'roots_set_primary', 'roots_rebind', 'roots_unbind',
   'journal_list', 'journal_revert', 'journal_diff',
   'proc_start', 'proc_output', 'proc_stop', 'proc_list',
   'hooks_run', 'hooks_list', 'hooks_trust', 'hooks_trusted',
@@ -82,20 +82,6 @@ contextBridge.exposeInMainWorld('__YOGATIK_DESKTOP__', {
   resumeLongVideo: () => ipcRenderer.invoke('movie:long:resume'),
   revealLongVideo: () => ipcRenderer.invoke('movie:long:open'),
   chooseLongVideoSource: () => ipcRenderer.invoke('movie:long:source'),
-  // Movie Studio IPC — pipeline bridge (movieBridge.cjs)
-  parseMovieScript: (scriptPath) => ipcRenderer.invoke('movie:script:parse', { scriptPath }),
-  startMovieFeature: (options) => ipcRenderer.invoke('movie:feature:start', options),
-  getMovieFeatureStatus: () => ipcRenderer.invoke('movie:feature:status'),
-  onMovieProgress: (cb) => {
-    const handler = (_e, data) => { try { cb(data) } catch {} }
-    ipcRenderer.on('movie:progress', handler)
-    return () => ipcRenderer.removeListener('movie:progress', handler)
-  },
-  onMovieLog: (cb) => {
-    const handler = (_e, data) => { try { cb(data) } catch {} }
-    ipcRenderer.on('movie:log', handler)
-    return () => ipcRenderer.removeListener('movie:log', handler)
-  },
   setVideoStudioAlwaysOnTop: (flag) => ipcRenderer.invoke('video-studio:set-always-on-top', flag),
   onVideoStudioLoadMedia: (cb) => {
     const handler = (_e, data) => { try { cb(data) } catch {} }
@@ -614,34 +600,7 @@ contextBridge.exposeInMainWorld('__YOGATIK_OLLAMA__', {
   abortChat: (id) => ipcRenderer.invoke('ollama:chat-abort', { id }),
 })
 
-// Zero-touch ComfyUI manager — local image/video generation. The main process
-// handles detect/spawn/submit/poll/fetch; the renderer only sees bytes.
-contextBridge.exposeInMainWorld('__YOGATIK_COMFY__', {
-  /** { installed, running, root, port, checkpoints, svdCheckpoints, samplers, schedulers, videoModels, runtime, diagnostics } */
-  status: () => ipcRenderer.invoke('comfy:status'),
-  /** Point Yogatik at an existing ComfyUI install folder. { ok, status? , error? } */
-  setRoot: (root) => ipcRenderer.invoke('comfy:set-root', { root }),
-  /** Start the managed server if a root is configured and nothing is running. */
-  start: () => ipcRenderer.invoke('comfy:start'),
-  /** txt2img. Returns { success, bytes (base64), mime, filename, seed, width, height } */
-  generateImage: (args) => ipcRenderer.invoke('comfy:generate-image', args || {}),
-  /** anime txt2img. Returns { success, bytes (base64), mime, filename, seed, width, height } */
-  generateImageAnime: (args) => ipcRenderer.invoke('comfy:generate-image-anime', args || {}),
-  /** img2vid (Stable Video Diffusion). Returns { success, bytes (base64 WEBP), mime, filename, seed, fps, frames } */
-  generateVideo: (args) => ipcRenderer.invoke('comfy:generate-video', args || {}),
-  /** Hunyuan text-to-video. Returns an MP4 clip plus generation settings. */
-  generateVideoFromText: (args) => ipcRenderer.invoke('comfy:generate-video-from-text', args || {}),
-  executeWorkflow: (args) => ipcRenderer.invoke('comfy:execute-workflow', args || {}),
-  /** Best-effort interrupt of whatever ComfyUI is currently running. */
-  cancel: () => ipcRenderer.invoke('comfy:cancel'),
-  onProgress: (cb) => {
-    const handler = (_e, payload) => { try { cb(payload) } catch {} }
-    ipcRenderer.on('comfy:progress', handler)
-    return () => ipcRenderer.removeListener('comfy:progress', handler)
-  },
-})
-
-// Built-in local PyTorch + Diffusers engine inside Yogatik (no external ComfyUI needed)
+// Built-in local PyTorch + Diffusers engine inside Yogatik
 contextBridge.exposeInMainWorld('__YOGATIK_DIFFUSION__', {
   status: () => ipcRenderer.invoke('diffusion:status'),
   installRuntime: () => ipcRenderer.invoke('diffusion:install-runtime'),
@@ -656,7 +615,6 @@ contextBridge.exposeInMainWorld('__YOGATIK_DIFFUSION__', {
   executeWorkflow: (args) => ipcRenderer.invoke('diffusion:execute-workflow', args || {}),
   catalog: () => ipcRenderer.invoke('diffusion:catalog'),
   compileCanvas: (canvas) => ipcRenderer.invoke('diffusion:compile-canvas', { canvas }),
-  importApi: (workflow) => ipcRenderer.invoke('diffusion:import-api', { workflow }),
   onProgress: (cb) => {
     const handler = (_e, payload) => { try { cb(payload) } catch {} }
     ipcRenderer.on('diffusion:progress', handler)
@@ -820,7 +778,7 @@ contextBridge.exposeInMainWorld('__YOGATIK_RUST__', {
 })
 
 
-// Media generation bridge — ComfyUI video / music / TTS
+// Media generation bridge — music / TTS
 contextBridge.exposeInMainWorld('__YOGATIK_MEDIA__', {
   saveGeneratedMedia: (payload) => ipcRenderer.invoke('media:save-generated', payload),
   joinGeneratedVideos: (payload) => ipcRenderer.invoke('media:join-generated-videos', payload),
@@ -829,26 +787,6 @@ contextBridge.exposeInMainWorld('__YOGATIK_MEDIA__', {
   longRenderWritePart: (payload) => ipcRenderer.invoke('long-render:write-part', payload),
   longRenderFfmpeg: (args) => ipcRenderer.invoke('long-render:ffmpeg', { args }),
   longRenderCleanup: (paths) => ipcRenderer.invoke('long-render:cleanup', { paths }),
-  // ── ComfyUI video ──────────────────────────────────────────────────────
-  comfyStatus: () => ipcRenderer.invoke('comfy:status'),
-  comfySetRoot: (root) => ipcRenderer.invoke('comfy:set-root', { root }),
-  comfyStart: () => ipcRenderer.invoke('comfy:start'),
-  comfyGenerateImage: (args) => ipcRenderer.invoke('comfy:generate-image', args),
-  comfyGenerateImageAnime: (args) => ipcRenderer.invoke('comfy:generate-image-anime', args),
-  comfyGenerateVideo: (args) => ipcRenderer.invoke('comfy:generate-video', args),
-  comfyGenerateVideoFromText: (args) => ipcRenderer.invoke('comfy:generate-video-from-text', args),
-  comfyMuxMp4: (args) => ipcRenderer.invoke('comfy:mux-mp4', args),
-  comfyAnimePresets: () => ipcRenderer.invoke('comfy:anime-presets'),
-  comfyCancel: () => ipcRenderer.invoke('comfy:cancel'),
-  onComfyProgress: (cb) => {
-    const handler = (_e, data) => { try { cb(data) } catch {} }
-    ipcRenderer.on('comfy:progress', handler)
-    return () => ipcRenderer.removeListener('comfy:progress', handler)
-  },
-  // ── Animation video + audio ───────────────────────────────────────────
-  comfyGenerateAudio: (args) => ipcRenderer.invoke('comfy:generate-audio', args),
-  comfyMuxVideoAudio: (args) => ipcRenderer.invoke('comfy:mux-video-audio', args),
-  comfyGenerateAnimation: (args) => ipcRenderer.invoke('comfy:generate-animation', args),
   // ── Music ──────────────────────────────────────────────────────────────
   musicStatus: () => ipcRenderer.invoke('music:status'),
   musicSetRoot: (root) => ipcRenderer.invoke('music:set-root', { root }),
@@ -870,19 +808,5 @@ contextBridge.exposeInMainWorld('__YOGATIK_MEDIA__', {
     const handler = (_e, data) => { try { cb(data) } catch {} }
     ipcRenderer.on('tts:progress', handler)
     return () => ipcRenderer.removeListener('tts:progress', handler)
-  },
-  // ── Movie Studio pipeline IPC ─────────────────────────────────────────
-  parseMovieScript: (scriptPath) => ipcRenderer.invoke('movie:script:parse', { scriptPath }),
-  startMovieFeature: (options) => ipcRenderer.invoke('movie:feature:start', options),
-  getMovieFeatureStatus: () => ipcRenderer.invoke('movie:feature:status'),
-  onMovieProgress: (cb) => {
-    const handler = (_e, data) => { try { cb(data) } catch {} }
-    ipcRenderer.on('movie:progress', handler)
-    return () => ipcRenderer.removeListener('movie:progress', handler)
-  },
-  onMovieLog: (cb) => {
-    const handler = (_e, data) => { try { cb(data) } catch {} }
-    ipcRenderer.on('movie:log', handler)
-    return () => ipcRenderer.removeListener('movie:log', handler)
   },
 })

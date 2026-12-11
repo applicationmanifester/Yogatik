@@ -3,10 +3,10 @@
 /**
  * musicDaemon.cjs — local music generation via MusicGen (Meta) or Stable Audio Open.
  *
- * Same daemon pattern as comfyDaemon.cjs: probe HTTP, spawn managed process
+ * Same daemon pattern as localDiffusionDaemon.cjs: probe HTTP, spawn managed process
  * only when nothing answers, never bundle multi-GB model weights.
  *
- * The user supplies models via ComfyUI custom nodes (e.g. ComfyUI-MusicGen,
+ * The user supplies compatible local model files (e.g. MusicGen,
  * Stable Audio Open integration) OR a separate local Python HTTP service.
  * This daemon talks to whichever answers first.
  *

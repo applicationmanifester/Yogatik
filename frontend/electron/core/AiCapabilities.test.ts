@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   tuneOllamaNumGpuLayers,
   tuneOllamaNumThread,
-  tuneComfyLimits,
+  tuneDiffusionLimits,
   tuneRendererHeapMb,
 } from './AiCapabilities'
 
@@ -57,17 +57,17 @@ describe('tuneOllamaNumThread', () => {
   })
 })
 
-describe('tuneComfyLimits', () => {
+describe('tuneDiffusionLimits', () => {
   it('is conservative with no VRAM (CPU-only)', () => {
-    expect(tuneComfyLimits(null)).toEqual({ maxResolution: 512, maxSteps: 20 })
+    expect(tuneDiffusionLimits(null)).toEqual({ maxResolution: 512, maxSteps: 20 })
   })
 
   it('scales resolution and steps with VRAM', () => {
-    expect(tuneComfyLimits(2 * GB).maxResolution).toBe(512)
-    expect(tuneComfyLimits(4 * GB).maxResolution).toBe(1024)
-    expect(tuneComfyLimits(8 * GB).maxResolution).toBe(1536)
-    expect(tuneComfyLimits(16 * GB).maxResolution).toBe(2048)
-    expect(tuneComfyLimits(16 * GB).maxSteps).toBe(40)
+    expect(tuneDiffusionLimits(2 * GB).maxResolution).toBe(512)
+    expect(tuneDiffusionLimits(4 * GB).maxResolution).toBe(1024)
+    expect(tuneDiffusionLimits(8 * GB).maxResolution).toBe(1536)
+    expect(tuneDiffusionLimits(16 * GB).maxResolution).toBe(2048)
+    expect(tuneDiffusionLimits(16 * GB).maxSteps).toBe(40)
   })
 })
 

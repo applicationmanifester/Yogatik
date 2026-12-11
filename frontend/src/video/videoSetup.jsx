@@ -6,7 +6,7 @@
  * generate video locally:
  *
  *   1. PyTorch + Diffusers runtime (~2 GB)
- *   2. AnimateDiff v1.5 motion model (~1.8 GB)
+ *   2. AnimateDiff v1.5 motion adapter + fp16 SD 1.5 base (~3.8 GB)
  *   3. Kokoro narrator voice (~90 MB)
  *   4. Local diffusion daemon startup
  *
@@ -36,19 +36,19 @@ import { grantConsent, hasConsent } from '../downloadConsent'
 import {
   assertVideoSetupStepSucceeded,
   getVideoSetupProgressRatio,
+  isVideoModelInstalled,
+  isVideoSetupComplete,
+  estimateVideoStackSizeMB,
 } from './videoSetupHelpers'
 
 const SETUP_KEY = 'yogatik.videoSetupComplete'
 const STEPS_KEY = 'yogatik.videoSetupSteps'
 
-// PyTorch runtime ~2 GB + AnimateDiff adapter ~1.8 GB + Kokoro ~90 MB
-const VIDEO_STACK_SIZE_MB = 3000
-
 // VRAM thresholds for model selection
 const MODEL_PRESETS = [
-  { id: 'wan2.1-t2v-1.3b', name: 'Wan 2.1 T2V 1.3B', minVramGb: 8, sizeHint: '~6.5 GB', repo: 'Wan-AI/Wan2.1-T2V-1.3B-Diffusers' },
-  { id: 'svd-xt-img2vid', name: 'Stable Video Diffusion XT', minVramGb: 6, sizeHint: '~9.5 GB', repo: 'stabilityai/stable-video-diffusion-img2vid-xt' },
-  { id: 'animatediff-sd15', name: 'AnimateDiff v1.5', minVramGb: 4, sizeHint: '~1.8 GB', repo: 'guoyww/animatediff-motion-adapter-v1-5-3' },
+  { id: 'wan2.1-t2v-1.3b', name: 'Wan 2.1 T2V 1.3B', minVramGb: 8, sizeHint: '~6.5 GB', downloadSizeMB: 6500, repo: 'Wan-AI/Wan2.1-T2V-1.3B-Diffusers' },
+  { id: 'svd-xt-img2vid', name: 'Stable Video Diffusion XT', minVramGb: 6, sizeHint: '~9.5 GB', downloadSizeMB: 9500, repo: 'stabilityai/stable-video-diffusion-img2vid-xt' },
+  { id: 'animatediff-sd15', name: 'AnimateDiff v1.5', minVramGb: 4, sizeHint: '~1.7 GB adapter + ~2.7 GB SD 1.5 base', downloadSizeMB: 1700, baseRepo: 'Lykon/dreamshaper-8', baseDownloadSizeMB: 2750, repo: 'guoyww/animatediff-motion-adapter-v1-5-3' },
 ]
 
 const STEPS = [
@@ -78,9 +78,6 @@ function readSteps() {
 function writeSteps(map) {
   try { localStorage.setItem(STEPS_KEY, JSON.stringify(map)) } catch { /* private mode */ }
 }
-function stepDone(stepId) {
-  return readSteps()[stepId] === true
-}
 function markStepDone(stepId) {
   writeSteps({ ...readSteps(), [stepId]: true })
 }
@@ -93,7 +90,7 @@ export function VideoSetup({ onComplete, onReset }) {
   const [busy, setBusy] = useState(false)
   const [skipped, setSkipped] = useState(false)
   const [status, setStatus] = useState(null)
-  const [selectedModel, setSelectedModel] = useState(null)
+  const [selectedModel, setSelectedModel] = useState(MODEL_PRESETS[MODEL_PRESETS.length - 1])
 
   const currentStep = STEPS[stepIndex]
 
@@ -114,13 +111,14 @@ export function VideoSetup({ onComplete, onReset }) {
         const st = await localDiffusionStatus()
         setStatus(st)
 
-        // Pick the best model for detected VRAM
+        // Pick the best model for detected VRAM.
         const vramGb = Number((st?.vramTotal || 0) / (1024 ** 3)).toFixed(1)
         const best = MODEL_PRESETS.find(m => Number(vramGb) >= m.minVramGb) || MODEL_PRESETS[MODEL_PRESETS.length - 1]
         setSelectedModel(best)
 
-        // If runtime + model already present, skip ahead
-        if (st?.runtimeReady && st?.models?.video_models?.some(m => m?.name?.includes(selectedModel.id))) {
+        // Match the installed adapter and any required base checkpoint by
+        // repository name or folder name; React state is still stale here.
+        if (st?.runtimeReady && isVideoSetupComplete(st, best)) {
           markStepDone('runtime')
           markStepDone('model')
         } else if (st?.runtimeReady) {
@@ -129,7 +127,7 @@ export function VideoSetup({ onComplete, onReset }) {
       } catch { /* status probe is best-effort */ }
     }
     check()
-  }, [onComplete, onReset, selectedModel?.id])
+  }, [onComplete, onReset])
 
   // ── Advance through steps ──
   const nextStep = useCallback(async () => {
@@ -144,30 +142,27 @@ export function VideoSetup({ onComplete, onReset }) {
     setError(null)
 
     try {
+      if (STEPS[stepIndex]?.id === 'consent' && !hasConsent('video_stack')) {
+        const granted = await window.confirm(
+          `Local video stack needs a one-time on-device download (~${estimateVideoStackSizeMB(selectedModel)} MB). ` +
+          `This may use significant data on metered connections. Download now?`
+        )
+        if (!granted) {
+          setSkipped(true)
+          setBusy(false)
+          onComplete()
+          return
+        }
+        grantConsent('video_stack')
+      }
+
       const next = STEPS[stepIndex + 1]
 
       switch (next.id) {
-        case 'consent': {
-          const alreadyConsented = hasConsent('video_stack')
-          if (!alreadyConsented) {
-            const granted = await window.confirm(
-              `Local video stack needs a one-time on-device model download (~${VIDEO_STACK_SIZE_MB} MB). ` +
-              `This may use significant data on metered connections. Download now?`
-            )
-            if (!granted) {
-              setSkipped(true)
-              setBusy(false)
-              onComplete()
-              return
-            }
-            grantConsent('video_stack')
-          }
-          setStepIndex(stepIndex + 1)
-          break
-        }
-
         case 'runtime': {
-          if (stepDone('runtime')) {
+          const current = await localDiffusionStatus()
+          if (current?.runtimeReady) {
+            markStepDone('runtime')
             setStepIndex(stepIndex + 1)
             break
           }
@@ -175,7 +170,8 @@ export function VideoSetup({ onComplete, onReset }) {
           const unsubscribe = onLocalDiffusionProgress((p) => {
             const ratio = getVideoSetupProgressRatio(p)
             if (ratio !== null) setStepProgress(ratio)
-            if (p?.text) setStepText(p.text)
+            const message = p?.text || p?.message
+            if (typeof message === 'string' && message) setStepText(message)
           })
           try {
             const res = await installLocalDiffusionRuntime()
@@ -189,20 +185,33 @@ export function VideoSetup({ onComplete, onReset }) {
         }
 
         case 'model': {
-          if (stepDone('model')) {
-            setStepIndex(stepIndex + 1)
-            break
-          }
           const model = selectedModel || MODEL_PRESETS[MODEL_PRESETS.length - 1]
-          setStepText(`Downloading ${model.name} (${model.sizeHint})…`)
           const unsubscribe = onLocalDiffusionProgress((p) => {
             const ratio = getVideoSetupProgressRatio(p)
             if (ratio !== null) setStepProgress(ratio)
-            if (p?.text) setStepText(p.text)
+            const message = p?.text || p?.message
+            if (typeof message === 'string' && message) setStepText(message)
           })
           try {
-            const res = await downloadLocalDiffusionModel(model.repo)
-            assertVideoSetupStepSucceeded(res, 'Model download failed')
+            const current = await localDiffusionStatus()
+            const videoModels = [
+              ...(Array.isArray(current?.videoModels) ? current.videoModels : []),
+              ...(Array.isArray(current?.videoModelDetails) ? current.videoModelDetails : []),
+            ]
+            const imageModels = [
+              ...(Array.isArray(current?.diffusersModels) ? current.diffusersModels : []),
+              ...(Array.isArray(current?.checkpoints) ? current.checkpoints : []),
+            ]
+            const downloads = []
+            if (!isVideoModelInstalled(videoModels, model)) downloads.push({ repo: model.repo, label: model.name })
+            if (model.baseRepo && !isVideoModelInstalled(imageModels, { id: model.baseRepo.split('/').pop(), repo: model.baseRepo })) {
+              downloads.push({ repo: model.baseRepo, label: 'SD 1.5 base checkpoint' })
+            }
+            for (const [index, download] of downloads.entries()) {
+              setStepText(`Downloading ${download.label} (${index + 1}/${downloads.length})…`)
+              const res = await downloadLocalDiffusionModel(download.repo)
+              assertVideoSetupStepSucceeded(res, `Model download failed: ${download.repo}`)
+            }
             markStepDone('model')
             setStepIndex(stepIndex + 1)
           } finally {
@@ -315,11 +324,11 @@ export function VideoSetup({ onComplete, onReset }) {
               <li style={{ marginBottom: 6 }}>PyTorch + Diffusers runtime (~2 GB)</li>
               {selectedModel && (
                 <li style={{ marginBottom: 6 }}>
-                  {selectedModel.name} video model ({selectedModel.sizeHint})
+                  {selectedModel.name} model ({selectedModel.sizeHint})
                 </li>
               )}
               <li style={{ marginBottom: 6 }}>Kokoro narrator voice (~90 MB)</li>
-              <li><strong>Total: ~{VIDEO_STACK_SIZE_MB / 1000} GB</strong> (one-time download)</li>
+              <li><strong>Total: ~{(estimateVideoStackSizeMB(selectedModel) / 1000).toFixed(1)} GB</strong> (one-time download)</li>
             </ul>
             {selectedModel && (
               <p style={{ fontSize: 12, color: '#94a3b8', marginBottom: 24 }}>

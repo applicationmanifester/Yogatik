@@ -38,25 +38,19 @@ const { writeFileAtomic } = require('./fsCore.cjs')
 // `registerFsBridge()` is invoked inside `app.whenReady()` after `registerRootsIpc()` and `initJournal()`.
 
 let _ollamaReg = null
-let _comfyReg = null
 let _diffusionReg = null
 let _musicReg = null
 let _ttsReg = null
 let _castReg = null
 let _torrentReg = null
 let _videoStudioReg = null
-let _movieReg = null
 let _toolWindowsReg = null
 
 // ── Register optional daemon IPC handlers ───────────────────────────────
-// Lazy-loads ComfyUI, Music, and TTS daemon modules and registers their
+// Lazy-loads Music, and TTS daemon modules and registers their
 // ipcMain.handle channels. Uses a getWindow callback so handlers work
 // even before mainWindow is created.
 function registerDaemonIpc() {
-  const comfyReg = getComfyReg()
-  if (comfyReg && typeof comfyReg.registerComfyIpc === 'function') {
-    comfyReg.registerComfyIpc(() => mainWindow)
-  }
   const diffReg = getLocalDiffusionReg()
   if (diffReg && typeof diffReg.registerLocalDiffusionIpc === 'function') {
     diffReg.registerLocalDiffusionIpc(() => mainWindow)
@@ -70,7 +64,7 @@ function registerDaemonIpc() {
     ttsReg.registerTtsIpc(() => mainWindow)
   }
 }
-// Daemon IPCs (Comfy, LocalDiffusion, Music, TTS) are registered inside app.whenReady() after loadConfig().
+// Local Diffusion, Music, and TTS IPCs are registered inside app.whenReady() after loadConfig().
 
 // ── Colon-notation IPC handlers for yogatikIpc.invoke(channel, payload) ──
 // These mirror the same underlying fs_* operations but accept the renderer
@@ -164,16 +158,12 @@ const windowState = require('./windowState.cjs')
 // ── Optional daemon modules (lazy-loaded on first use) ─────────────────────
 // These are NOT required at top level so cold start stays fast and memory
 // stays low until the user actually opens a companion window, starts Ollama,
-// ComfyUI, music, TTS, cast, torrent, video studio, or tool windows.
+// Local Diffusion, music, TTS, cast, torrent, video studio, or tool windows.
 // (Registry variables declared near top of file before registerDaemonIpc().)
 
 function getOllamaReg() {
   if (!_ollamaReg) _ollamaReg = require('./ollamaDaemon.cjs')
   return _ollamaReg
-}
-function getComfyReg() {
-  if (!_comfyReg) _comfyReg = require('./comfyDaemon.cjs')
-  return _comfyReg
 }
 function getLocalDiffusionReg() {
   if (!_diffusionReg) _diffusionReg = require('./localDiffusionDaemon.cjs')
@@ -198,10 +188,6 @@ function getTorrentReg() {
 function getVideoStudioReg() {
   if (!_videoStudioReg) _videoStudioReg = require('./videoStudioWindow.cjs')
   return _videoStudioReg
-}
-function getMovieReg() {
-  if (!_movieReg) _movieReg = require('./movieBridge.cjs')
-  return _movieReg
 }
 function getToolWindowsReg() {
   if (!_toolWindowsReg) _toolWindowsReg = require('./toolWindows.cjs')
@@ -439,8 +425,7 @@ function createWindow() {
     mainWindow = null
   })
 
-  // ── Register ComfyUI IPC handlers ──
-  try { getComfyReg().registerComfyIpc(mainWindow) } catch {}
+
 
   // The native menu has no chat context, so it shows the global default folder.
   buildMenu(mainWindow, {
@@ -694,23 +679,12 @@ if (!gotLock) {
       safeReg('Tray', () => createTray(getWindow, { onToggleCompanion: toggleCompanion }))
       safeReg('AutoUpdate', () => initAutoUpdate(getWindow))
       safeReg('Ollama', () => getOllamaReg().registerOllamaIpc?.(getWindow))
-      safeReg('Comfy', () => {
-        const m = getComfyReg()
-        m.loadConfig?.(app.getPath('userData'))
-        m.registerComfyIpc?.(getWindow)
-        // Keep app startup responsive while the local ComfyUI server boots.
-        m.startConfiguredComfy?.().then(result => {
-          if (result?.ok) log(`ComfyUI ${result.already ? 'already running' : 'started'}`)
-          else if (result?.skipped) log(`ComfyUI auto-start skipped: ${result.error || 'not configured'}`)
-          else if (result?.error) log(`ComfyUI auto-start failed: ${result.error}`)
-        }).catch(error => log(`ComfyUI auto-start failed: ${error?.message || error}`))
-      })
       safeReg('LocalDiffusion', () => { const m = getLocalDiffusionReg(); m.loadConfig?.(app.getPath('userData')); m.registerLocalDiffusionIpc?.(getWindow) })
       safeReg('Music', () => { const m = getMusicReg(); m.loadConfig?.(app.getPath('userData')); m.registerMusicIpc?.(getWindow) })
       safeReg('Tts', () => { const m = getTtsReg(); m.loadConfig?.(app.getPath('userData')); m.registerTtsIpc?.(getWindow) })
       safeReg('Cast', () => getCastReg().registerCastIpc?.())
       safeReg('VideoStudio', () => getVideoStudioReg().registerVideoStudioIpc?.({ dev: isDev, getMainWindow: getWindow }))
-      safeReg('Movie', () => getMovieReg().registerMovieIpc?.(getWindow))
+      safeReg('LongVideoJobs', () => require('./longVideoJobs.cjs').registerLongVideoIpc())
     })
 
     // Start the local search sidecar WITHOUT awaiting it.
@@ -1396,7 +1370,6 @@ if (!gotLock) {
     // Tear down optional daemon modules (only if already loaded)
     try { _toolWindowsReg?.destroyAllToolWindows?.() } catch {}
     try { _ollamaReg?.destroyOllamaDaemon?.() } catch {}
-    try { _comfyReg?.destroyComfyDaemon?.() } catch {}
     try { _diffusionReg?.destroyLocalDiffusionDaemon?.() } catch {}
     try { _musicReg?.destroyMusicDaemon?.() } catch {}
     try { _ttsReg?.destroyTtsDaemon?.() } catch {}

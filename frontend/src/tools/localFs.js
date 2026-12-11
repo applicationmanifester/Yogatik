@@ -37,7 +37,7 @@ export const DESKTOP_ONLY_TOOLS = new Set([
   'proc_start', 'proc_output',
   'proc_stop', 'proc_list', 'watch', 'computer_control', 'screen_inspect', 'desktop_action',
   'local_image_generate', 'local_video_generate', 'local_text_to_video',
-  'comfy_status', 'comfy_workflow', 'local_runtime_setup',
+  'local_runtime_setup',
   'aider_copilot', 'test_and_heal',
   'librosa_analyze',
 ])
@@ -181,6 +181,31 @@ export async function listRoots(ctxOverride) {
       return one ? [one] : []
     } catch { return [] }
   }
+}
+/**
+ * Resolve each saved chat's primary working folder in one local IPC roundtrip.
+ * The sidebar uses this to group chats by the folder they actually work in.
+ * Older shells fall back to the compatible single-chat roots_list call.
+ */
+export async function listRootsByConversation(conversations = []) {
+  if (!isDesktop()) return {}
+  const chats = (Array.isArray(conversations) ? conversations : [])
+    .filter(chat => chat && chat.id != null)
+    .map(chat => ({ conversationId: chat.id, projectId: chat.projectId ?? null }))
+  if (!chats.length) return {}
+  try {
+    const result = await invoke('roots_list_by_conversation', { conversations: chats })
+    if (result && typeof result === 'object' && !Array.isArray(result)) return result
+  } catch (error) {
+    const message = String(error?.message || error || '')
+    if (!/unknown command|command not found|not implemented|no handler registered|handler.*not found/i.test(message)) return {}
+    // Tauri and older Electron builds use the compatible single-chat fallback.
+  }
+  const entries = await Promise.all(chats.map(async chat => [
+    String(chat.conversationId),
+    await listRoots({ conversationId: chat.conversationId, projectId: chat.projectId }),
+  ]))
+  return Object.fromEntries(entries)
 }
 export async function removeRoot(rootId, ctxOverride) {
   if (!isDesktop()) return []

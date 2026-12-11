@@ -125,7 +125,7 @@ describe('stall recovery (nudgeIntoAction — bounded retries, not just one shot
     expect(onDone).toHaveBeenCalled()
   })
 
-  it('increases retry wait by 5 seconds after each nudge retry', async () => {
+  it('increases retry wait by the configured interval after each nudge retry', async () => {
     vi.useFakeTimers()
     try {
       scriptRounds([
@@ -136,14 +136,14 @@ describe('stall recovery (nudgeIntoAction — bounded retries, not just one shot
       ])
       const onStatus = vi.fn()
       const onDone = vi.fn()
-      const promise = runAgent({ ...base, onStatus, onDone })
+      const promise = runAgent({ ...base, nudgeRetryStepMs: 250, onStatus, onDone })
 
-      await vi.advanceTimersByTimeAsync(5000 + 10000 + 15000 + 100)
+      await vi.advanceTimersByTimeAsync(250 + 500 + 750 + 100)
       await promise
 
-      expect(onStatus).toHaveBeenCalledWith('⚡ Waiting 5s before retry (1/10)…')
-      expect(onStatus).toHaveBeenCalledWith('⚡ Waiting 10s before retry (2/10)…')
-      expect(onStatus).toHaveBeenCalledWith('⚡ Waiting 15s before retry (3/10)…')
+      expect(onStatus).toHaveBeenCalledWith('⚡ Waiting 250ms before retry (1/10)…')
+      expect(onStatus).toHaveBeenCalledWith('⚡ Waiting 500ms before retry (2/10)…')
+      expect(onStatus).toHaveBeenCalledWith('⚡ Waiting 750ms before retry (3/10)…')
       expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining('Done.') }))
     } finally {
       vi.useRealTimers()

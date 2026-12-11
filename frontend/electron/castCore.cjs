@@ -4,7 +4,7 @@
 //
 // MUST NOT require('electron') or touch the network: vitest collects
 // src/**/*.test.js under jsdom, where neither exists. This is the same PURE/
-// impure split as rootsCore.cjs/roots.cjs and comfyWorkflows.cjs/comfyDaemon.cjs
+// impure split as rootsCore.cjs/roots.cjs and localDiffusionCore.cjs/localDiffusionDaemon.cjs
 // — the wire-format logic (build this exact message, parse that exact response)
 // is what is actually worth pinning; castControl.cjs is the thin Electron glue
 // (dgram socket, http server, http requests) that calls into this.

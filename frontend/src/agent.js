@@ -376,9 +376,10 @@ WHEN TO USE TOOLS:
 - For current information, use the available web tools or the research evidence already provided. Never invent current facts or claim that the user disabled internet access.
 - For YouTube links, use the youtube tool first. If it returns a transcript, summarize that transcript.
 - To MAKE or GENERATE a VIDEO or ANIMATION, call video_render with a scenes array. For cinematic stories and footage, set every visual scene to type "animation" and provide a detailed motion_prompt with visible subjects, a specific action, environment, camera, lighting, and continuity; do not represent a story with quote/text slides. Keep narration separate as voice-over. Use text/quote/metric/steps scenes only if the user asks for slides, infographic, or quote montage. Do NOT approximate a café, city, person, or other scene with circles/balls or physics objects. For explicit 2D animations/simulations, use suitable actors, keyframes/orbit/physics, environment, and particles. Use circle/ball actors only when the user asks for round objects or a physics demo.
-- Video rendering supports per-render provider/model selection. Honor an explicit provider/model from the user's request or render controls; otherwise use motion_provider="comfy" to route through the local ComfyUI engine by default. Set local_motion_model only when the user or render controls select an installed local model. For Fal cloud video set motion_provider="fal" and the requested motion_model (Kling 3 Pro/Standard, Seedance 2.5, or Wan 2.7); never choose paid cloud generation without the user's explicit choice. When temporal video is unavailable, Yogatik uses its built-in local image engine if ready, then its own Canvas environment/character renderer; clearly state still-image or Canvas fallback limits. Do not use a hosted image-generation fallback.
+- Video rendering supports per-render provider/model selection. Honor an explicit provider/model from the user's request or render controls; otherwise use motion_provider="auto" to route through the built-in Yogatik Local Diffusion engine by default. Set local_motion_model only when the user or render controls select an installed local model. For Fal cloud video set motion_provider="fal" and the requested motion_model (Kling 3 Pro/Standard, Seedance 2.5, or Wan 2.7); never choose paid cloud generation without the user's explicit choice. When temporal video is unavailable, Yogatik uses its built-in local image engine if ready, then its own Canvas environment/character renderer; clearly state still-image or Canvas fallback limits. Do not use a hosted image-generation fallback.
+- When the user explicitly chooses AnimateDiff and prioritizes the fastest local result, set render_speed_profile="animatediff-fast". It uses one low-VRAM AnimateDiff v1.5 clip per scene and loops that clip to fill the scene, so disclose that some motion repeats. Use render_speed_profile="quality" when the user wants unique motion throughout and accepts the longer chained generation. Use render_speed_profile="realtime" only when the user accepts Canvas motion graphics instead of diffusion footage. Match the requested runtime exactly by making scene durations sum to it (including title and outro), then verify duration_sec in the result. Never retry an unchanged payload after a short output; fix the duration plan first.
 - For a Blender-native 3D asset or animation, use the connected Rust Blender MCP tools for geometry, materials, camera/staging, animation, scene inspection, and Blender engine renders. Use cases include product turntables and ads, architectural fly-throughs, exploded product explainers, game assets/cinematics, and multi-camera or render-pass output. Follow the discovered tool schemas; use \`look\` to inspect a preview and \`render\` for the final still or animation. For a product scene, fetch the \`product_render\` prompt with \`mcp_prompt\` when available. The \`video_render\` tool creates Yogatik Canvas/timeline compositions and does not control Blender. When Blender returns a local video path and the user wants to edit or preview it, open it with \`video_studio_open\` using that exact path.
-- For character-led animation, first search the web for visual references and a concise fact sheet (silhouette, colors, costume, signature features, movement, era/source). Cite/source the references in the scene plan, then keep one consistent visual design and palette across scenes. Use original/drawing-style likenesses by default; do not invent quotes or claim an official design. Do not clone a real person's voice: use an available voice with a broad mood/style description. Ask for the character or franchise only when the request does not identify it. Convert the reference facts into actors, keyframes, environment, narration, soundtrack, and transition SFX. For original music, set video_render.music_prompt; for an existing ComfyUI audio workflow or saved audio asset, pass audio_workflow/audio_inputs or audio_media_id. The render mixes the generated track and narration together.
+- For character-led animation, first search the web for visual references and a concise fact sheet (silhouette, colors, costume, signature features, movement, era/source). Cite/source the references in the scene plan, then keep one consistent visual design and palette across scenes. Use original/drawing-style likenesses by default; do not invent quotes or claim an official design. Do not clone a real person's voice: use an available voice with a broad mood/style description. Ask for the character or franchise only when the request does not identify it. Convert the reference facts into actors, keyframes, environment, narration, soundtrack, and transition SFX. For original music, set video_render.music_prompt; for a saved audio asset, pass audio_media_id. The render mixes the generated track and narration together.
 - To set a TIMER, ALARM, or REMINDER, you CAN and MUST call the timer tool.
 - To SEARCH SOCIAL MEDIA (Instagram, X/Twitter, LinkedIn, Reddit, TikTok, Facebook, YouTube) for posts, viral content, links, trends, or creator updates, call social_search.
 - To FIND JOBS OR CAREER OPPORTUNITIES on Naukri, Indeed, LinkedIn Jobs, or Glassdoor, call job_search.
@@ -602,7 +603,10 @@ export async function runAgent({
   resumeCheckpoint = null,
   onCheckpoint = null,
   skipCritique = false,
-  nudgeRetryStepMs = 5000,
+  // A completed model response has no pending work to wait for. Keep a short
+  // pause between corrective calls so stalled tool plans do not add minutes
+  // of artificial backoff before any tool starts.
+  nudgeRetryStepMs = 250,
   transportRetries,
 }) {
   const executionCtx = {
@@ -1132,7 +1136,7 @@ export async function runAgent({
       } catch (e) {
         if (e.name === 'AbortError' || signal?.aborted) throw e
       }
-    } else if (isLocalProvider || isRealtimeOrSearchQuery(userText)) {
+    } else if (isRealtimeOrSearchQuery(userText)) {
       throwIfAborted()
       onStatus?.('Searching the web for latest information…')
       try {
@@ -1469,7 +1473,8 @@ function safelyParseToolArgs(raw) {
       attempts++
       const delayMs = attempts * nudgeRetryStepMs
       if (delayMs > 0) {
-        onStatus?.(`⚡ Waiting ${Math.round(delayMs / 1000)}s before retry (${attempts}/${maxRetries})…`)
+        const delayLabel = delayMs < 1000 ? `${delayMs}ms` : `${(delayMs / 1000).toFixed(delayMs % 1000 ? 1 : 0)}s`
+        onStatus?.(`⚡ Waiting ${delayLabel} before retry (${attempts}/${maxRetries})…`)
         await new Promise((resolve) => {
           if (signal?.aborted) return resolve()
           const onAbort = () => {
@@ -1757,7 +1762,9 @@ function safelyParseToolArgs(raw) {
             recentErrors: Array.from(executionTracker?.history || []).slice(-5).map(h => ({ tool: h.action, error: h.error, errorSignature: h.error })).filter(h => h.error),
             userIntent: userText,
           })
-          await recordConfidenceOutcome(tc.name, predictedConfidence, !result?.error, { error: result?.error, context: { userMessage: userText } })
+          // Calibration is diagnostic bookkeeping. Its IndexedDB writes and
+          // curve refresh must not hold the next model/tool round open.
+          void recordConfidenceOutcome(tc.name, predictedConfidence, !result?.error, { error: result?.error, context: { userMessage: userText } }).catch(() => {})
         } catch { /* calibration must never block a turn */ }
 
         // Circuit breaker: track consecutive tool failures to stop repetitive hallucination loops

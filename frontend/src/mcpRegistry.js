@@ -23,7 +23,7 @@
  *     the MODEL so it can offer the connector to the user in plain language,
  *     never actioned on its own. Same "a new external connection is a
  *     decision, not a side effect" rule this codebase already applies to
- *     downloads (ComfyUI, WebLLM, chromeai).
+ *     downloads (local diffusion models, WebLLM, chromeai).
  *
  * KNOWN_MCP_SERVERS is the SAME curated list McpServers.jsx's preset picker
  * shows (imported from here, not duplicated — this codebase has hit the

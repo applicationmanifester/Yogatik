@@ -1,6 +1,5 @@
 /**
- * liveSessionStore.js — Persistent "live" session state for video/audio
- * generation orchestration via ComfyUI and real-time WebSocket streaming.
+ * liveSessionStore.js — Persistent live audio/video streaming state.
  *
  * Tracks the current live generation session:
  *   • sessionId — unique id for the current live run

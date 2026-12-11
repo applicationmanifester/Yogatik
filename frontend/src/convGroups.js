@@ -59,7 +59,9 @@ export function groupConversationsByProject(entries, projects = []) {
     const projectName = conversation.projectId != null
       ? projectNames.get(String(conversation.projectId))
       : null
-    const folderName = String(conversation.folder || '').trim()
+    // A named chat category wins; otherwise the primary working-folder name
+    // keeps chats with different selected directories out of one Unfiled pile.
+    const folderName = String(conversation.folder || conversation.workingFolder || '').trim()
     const label = projectName || folderName || 'Unfiled'
     const key = projectName
       ? `project:${conversation.projectId}`

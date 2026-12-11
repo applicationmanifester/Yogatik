@@ -43,7 +43,7 @@ def main() -> None:
     parser.add_argument("--characters", default=None, help="Path to existing characters.json")
     parser.add_argument("--style", default="cinematic", help="Visual style (cinematic, anime, documentary, photorealistic, 3d, etc.)")
     parser.add_argument("--mode", default="auto", choices=["auto", "video", "ken_burns", "source_clip"],
-                        help="Generation mode (auto adapts to ComfyUI models/GPU)")
+                        help="Generation mode (auto adapts to installed local models and GPU)")
     parser.add_argument("--source-video", default=None, help="Optional user source MP4 to slice/reframe for B-roll/recaps")
     parser.add_argument("--transition", type=float, default=0.0, help="Optional xfade transition duration in seconds (e.g. 0.25)")
     parser.add_argument("--subtitles", action="store_true", help="Burn generated SRT subtitles into final video")

@@ -1,37 +1,42 @@
 import 'fake-indexeddb/auto'
 import { JSDOM } from 'jsdom'
-const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', { url: 'http://localhost' })
+// Vitest already creates an isolated jsdom window for each test file. Reuse it
+// instead of constructing a second JSDOM instance in every setup run. Some
+// suites explicitly select the Node environment, so those get one fallback.
+const testWindow = globalThis.window?.document
+  ? globalThis.window
+  : new JSDOM('<!DOCTYPE html><html><body></body></html>', { url: 'http://localhost' }).window
 if (globalThis.indexedDB) {
-  dom.window.indexedDB = globalThis.indexedDB
-  dom.window.IDBKeyRange = globalThis.IDBKeyRange
+  testWindow.indexedDB = globalThis.indexedDB
+  testWindow.IDBKeyRange = globalThis.IDBKeyRange
 }
-global.window = dom.window;
-globalThis.window = dom.window;
-dom.window.confirm = () => true;
-dom.window.alert = () => {};
-dom.window.prompt = () => '';
+global.window = testWindow;
+globalThis.window = testWindow;
+testWindow.confirm = () => true;
+testWindow.alert = () => {};
+testWindow.prompt = () => '';
 global.confirm = () => true;
 globalThis.confirm = () => true;
 global.alert = () => {};
 globalThis.alert = () => {};
 global.prompt = () => '';
 globalThis.prompt = () => '';
-global.document = dom.window.document;
-globalThis.document = dom.window.document;
-global.DOMParser = dom.window.DOMParser;
-globalThis.DOMParser = dom.window.DOMParser;
-global.Element = dom.window.Element;
-globalThis.Element = dom.window.Element;
-global.Node = dom.window.Node;
-globalThis.Node = dom.window.Node;
-global.HTMLElement = dom.window.HTMLElement;
-globalThis.HTMLElement = dom.window.HTMLElement;
-global.HTMLAnchorElement = dom.window.HTMLAnchorElement;
-globalThis.HTMLAnchorElement = dom.window.HTMLAnchorElement;
+global.document = testWindow.document;
+globalThis.document = testWindow.document;
+global.DOMParser = testWindow.DOMParser;
+globalThis.DOMParser = testWindow.DOMParser;
+global.Element = testWindow.Element;
+globalThis.Element = testWindow.Element;
+global.Node = testWindow.Node;
+globalThis.Node = testWindow.Node;
+global.HTMLElement = testWindow.HTMLElement;
+globalThis.HTMLElement = testWindow.HTMLElement;
+global.HTMLAnchorElement = testWindow.HTMLAnchorElement;
+globalThis.HTMLAnchorElement = testWindow.HTMLAnchorElement;
 
 // Expose location for isLocalhost checks in llm.js
-global.location = dom.window.location;
-globalThis.location = dom.window.location;
+global.location = testWindow.location;
+globalThis.location = testWindow.location;
 
 // jsdom implements neither of these; both are called on mount.
 if (typeof Element !== 'undefined') {

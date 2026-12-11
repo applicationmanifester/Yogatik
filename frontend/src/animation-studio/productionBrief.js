@@ -52,7 +52,7 @@ export function buildProductionRenderArgs(project, { motionProvider = 'auto', cl
     scenes,
     motion_provider: motionProvider,
     motion_model: motionProvider === 'fal' ? cloudMotionModel || 'kling-3-pro' : undefined,
-    local_motion_model: ['auto', 'comfy'].includes(motionProvider) ? localMotionModel || undefined : undefined,
+    local_motion_model: motionProvider === 'auto' ? localMotionModel || undefined : undefined,
     width: project.width,
     height: project.height,
     fps: project.fps,

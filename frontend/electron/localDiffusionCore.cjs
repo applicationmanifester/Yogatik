@@ -20,7 +20,7 @@ const SCHEDULERS = [
 
 /**
  * Curated open-weights HuggingFace presets that Yogatik can download and run
- * directly inside its managed PyTorch/Diffusers runtime (no external ComfyUI).
+ * directly inside its managed PyTorch/Diffusers runtime.
  */
 const LOCAL_DIFFUSION_PRESETS = [
   {
@@ -144,8 +144,8 @@ const PORT_COLORS = {
 
 /**
  * Node definitions for Yogatik's Visual Node Workflow Studio & DAG Executor.
- * Mirrors ComfyUI node ergonomics while staying clean and runnable across
- * Yogatik's built-in PyTorch/Diffusers backend, online AI fallback, or ComfyUI.
+ * Provides a visual node graph for Yogatik's built-in PyTorch/Diffusers
+ * backend and online AI fallback.
  */
 const NODE_CATALOG = {
   CheckpointLoaderSimple: {
@@ -449,7 +449,7 @@ const WORKFLOW_PRESETS = {
   img2vid: {
     id: 'img2vid',
     name: 'Generate Image → Animate Video (txt2img + SVD)',
-    description: 'Two-stage Comfy-style pipeline: generate a crisp still keyframe, then animate it into video.',
+    description: 'Two-stage local diffusion pipeline: generate a crisp still keyframe, then animate it into video.',
     nodes: [
       { id: '1', type: 'CheckpointLoaderSimple', x: 30, y: 50, values: { ckpt_name: 'Lykon/dreamshaper-8' } },
       { id: '2', type: 'CLIPTextEncode', x: 280, y: 20, values: { text: 'ocean lighthouse perched on dramatic cliffs, crashing waves under golden sunset clouds, wide cinematic shot' } },
@@ -593,13 +593,13 @@ function resolveVramProfile(vramBytes = 0, task = 'image') {
 }
 
 /**
- * Convert a Visual Node Studio graph ({ nodes, links }) into an executable
- * Comfy/Diffusers API-format DAG map keyed by node ID.
+ * Compile a Visual Node Studio graph ({ nodes, links }) into the local
+ * diffusion engine's executable node graph keyed by node ID.
  */
-function canvasToApiWorkflow(canvas = {}) {
+function canvasToLocalGraph(canvas = {}) {
   const nodes = Array.isArray(canvas.nodes) ? canvas.nodes : []
   const links = Array.isArray(canvas.links) ? canvas.links : []
-  const api = {}
+  const graph = {}
 
   for (const node of nodes) {
     if (!node || !node.id || !node.type) continue
@@ -622,80 +622,13 @@ function canvasToApiWorkflow(canvas = {}) {
       })
     }
 
-    api[String(node.id)] = {
+    graph[String(node.id)] = {
       class_type: node.type,
       inputs,
     }
   }
 
-  return api
-}
-
-/**
- * Convert an API-format workflow JSON back into Visual Node Studio format
- * ({ nodes, links }) with automatic layered X/Y coordinates if none exist.
- */
-function apiToCanvasWorkflow(api = {}) {
-  if (!api || typeof api !== 'object' || Array.isArray(api)) {
-    throw new Error('Expected API workflow JSON object.')
-  }
-  const entries = Object.entries(api)
-  const nodes = []
-  const links = []
-  let linkSeq = 1
-
-  const depthCache = {}
-  const depthOf = (id, seen = new Set()) => {
-    if (id in depthCache) return depthCache[id]
-    if (seen.has(id)) return 0
-    seen.add(id)
-    const node = api[id]
-    if (!node?.inputs) return 0
-    let maxParent = -1
-    for (const val of Object.values(node.inputs)) {
-      if (Array.isArray(val) && val.length >= 2 && api[String(val[0])]) {
-        maxParent = Math.max(maxParent, depthOf(String(val[0]), seen))
-      }
-    }
-    depthCache[id] = maxParent + 1
-    return depthCache[id]
-  }
-
-  const perColCount = {}
-  for (const [id, raw] of entries) {
-    const classType = raw?.class_type || 'UnknownNode'
-    const spec = NODE_CATALOG[classType]
-    const col = depthOf(String(id))
-    const row = perColCount[col] || 0
-    perColCount[col] = row + 1
-
-    const values = {}
-    const rawInputs = raw?.inputs || {}
-    for (const [k, v] of Object.entries(rawInputs)) {
-      if (Array.isArray(v) && v.length >= 2 && api[String(v[0])]) {
-        const toSlot = spec?.inputs ? spec.inputs.findIndex(s => s.name === k) : 0
-        links.push({
-          id: `l${linkSeq++}`,
-          fromNode: String(v[0]),
-          fromSlot: Number(v[1]) || 0,
-          toNode: String(id),
-          toSlot: toSlot >= 0 ? toSlot : 0,
-        })
-      } else {
-        values[k] = v
-      }
-    }
-
-    nodes.push({
-      id: String(id),
-      type: classType,
-      x: 40 + col * 280,
-      y: 40 + row * 190,
-      values,
-    })
-  }
-
-  return { id: 'imported', name: 'Imported API Workflow', nodes, links }
+  return graph
 }
 
 module.exports = {
@@ -706,6 +639,5 @@ module.exports = {
   NODE_CATALOG,
   WORKFLOW_PRESETS,
   resolveVramProfile,
-  canvasToApiWorkflow,
-  apiToCanvasWorkflow,
+  canvasToLocalGraph,
 }

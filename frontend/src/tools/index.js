@@ -56,7 +56,7 @@ import { textToAudioTool } from './textToAudio'
 import { podcastGenerateTool } from './podcastGen'
 import { webAutomationTool } from './webAutomation'
 import { seeTool } from './see'
-import { localImageGenTool, localVideoGenTool, localTextVideoGenTool, localTextVideoBatchTool, localSLKIVideoTool, comfyWorkflowTool, comfyStatusTool, localRuntimeSetupTool } from './localGen'
+import { localImageGenTool, localVideoGenTool, localTextVideoGenTool, localTextVideoBatchTool, localSLKIVideoTool, localRuntimeSetupTool } from './localGen'
 import { castToTvTool } from './tvCast'
 import { videoRenderTool } from './videoRender'
 import {
@@ -368,15 +368,13 @@ const ALL_TOOLS = {
   video_edit: videoEditTool,
   video_render: videoRenderTool,
   video_studio_open: videoStudioOpenTool,
-  // Local on-device generation via unified engine (Wan 2.1, AnimateDiff, ComfyUI/SVD). Desktop only.
+  // Local on-device generation via unified engine (Wan 2.1, AnimateDiff, SVD). Desktop only.
   local_image_generate: localImageGenTool,
   local_video_generate: localVideoGenTool,
   local_text_to_video: localTextVideoGenTool,
   local_text_to_video_batch: localTextVideoBatchTool,
   local_slkivideo: localSLKIVideoTool,
-  comfy_status: comfyStatusTool,
   local_runtime_setup: localRuntimeSetupTool,
-  comfy_workflow: comfyWorkflowTool,
   // Cast this app's own generated media to a TV over UPnP/DLNA. Desktop only.
   cast_to_tv: castToTvTool,
   diagram_render: diagramRenderTool,
@@ -991,8 +989,6 @@ export const TOOL_ALIASES = {
   dalle: 'image_generate',
   imagegen: 'image_generate',
   generate_sticker: 'sticker_generate',
-  comfy_generate: 'local_image_generate',
-  comfyui_generate: 'local_image_generate',
   local_diffusion: 'local_image_generate',
   diffusers_generate: 'local_image_generate',
   offline_image_generate: 'local_image_generate',
@@ -1609,10 +1605,10 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
   if (/\b(image|picture|photo|draw|illustration|photorealistic|wallpaper|portrait|painting)\b/i.test(text) && !/\b(diagram|flowchart|lifecycle|architecture|schema)\b/i.test(text)) {
     scores['image_generate'] = Math.max(scores['image_generate'] || 0, 200)
   }
-  // Only surface the local/ComfyUI tools when the request actually asks for
+  // Only surface the local/built-in tools when the request actually asks for
   // local, offline or on-device generation — image_generate/video_render work
   // everywhere with no setup, so they stay the default the rest of the time.
-  if (/\b(locally|on-device|on device|offline|my own gpu|comfyui|comfy ui|stable diffusion|diffusers|local checkpoint)\b/i.test(text)) {
+  if (/\b(locally|on-device|on device|offline|my own gpu|stable diffusion|diffusers|local checkpoint)\b/i.test(text)) {
     scores['local_image_generate'] = 210
     scores['local_video_generate'] = 190
     scores['local_text_to_video'] = 195

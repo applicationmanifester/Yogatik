@@ -117,6 +117,13 @@ class FeatureMoviePipeline:
                 style_notes=cfg.get("style_tag", "3d animation"),
             )
             self.characters[char_key] = design
+            self.character_registry.add(ConsistencyCharacterDesign(
+                id=char_key,
+                name=char_name,
+                description=design.visual_prompt,
+                voice_id=cfg.get("voice_id", "default"),
+                style_tag=cfg.get("style_tag", "3d animation"),
+            ))
             print(f"[FeaturePipeline] Registered character: {char_name}")
 
     def generate_shot_video(self, shot: dict, output_dir: str | Path) -> dict:
@@ -617,8 +624,7 @@ def build_feature_config(name: str,
                          width: int = 3840,
                          height: int = 2160,
                          fps: float = 60.0,
-                         duration_hours: float = 3.0,
-                         comfy_url: str = "http://127.0.0.1:8188") -> MovieConfig:
+                         duration_hours: float = 3.0) -> MovieConfig:
     target_duration_seconds = duration_hours * 3600.0
 
     target = RenderTarget(
@@ -629,12 +635,7 @@ def build_feature_config(name: str,
         target_duration_seconds=target_duration_seconds,
     )
 
-    return MovieConfig(
-        name=name,
-        title=name,
-        target=target,
-        comfy_url=comfy_url,
-    )
+    return MovieConfig(name=name, title=name, target=target)
 
 
 def main() -> None:
@@ -645,7 +646,6 @@ def main() -> None:
     parser.add_argument("--height", type=int, default=2160)
     parser.add_argument("--fps", type=float, default=60.0)
     parser.add_argument("--duration-hours", type=float, default=3.0)
-    parser.add_argument("--comfy-url", default="http://127.0.0.1:8188")
     parser.add_argument("--sound-library", help="Path to sound effects library folder")
     parser.add_argument("--output", help="Final output MP4 path")
     parser.add_argument("--parse-only", action="store_true", help="Only parse the script and print breakdown JSON")
@@ -664,7 +664,6 @@ def main() -> None:
         height=args.height,
         fps=args.fps,
         duration_hours=args.duration_hours,
-        comfy_url=args.comfy_url,
     )
 
     pipeline = FeatureMoviePipeline(config, sound_library=args.sound_library)

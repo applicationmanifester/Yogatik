@@ -268,7 +268,7 @@ class ShotGenerator:
         characters: dict[str, CharacterDesign],
     ) -> dict[str, Any]:
         """
-        Generate one shot completely natively (no ComfyUI).
+        Generate one shot directly with Yogatik's local video engine.
 
         Returns a result dict with keys:
           * ok          — bool

@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import core from '../electron/localDiffusionCore.cjs'
 import {
   WORKFLOW_PRESETS,
-  canvasToApiWorkflow,
+  canvasToLocalGraph,
   stepWorkflowSeeds,
   executeNodeWorkflow,
   getSavedNodeWorkflows,
@@ -12,9 +12,9 @@ import {
   deleteCustomNodeWorkflow,
 } from './localDiffusion'
 import { NodeWorkflowStudio } from './components/NodeWorkflowStudio'
-import { ComfyPanel } from './components/ComfyPanel'
+import { LocalDiffusionPanel } from './components/LocalDiffusionPanel'
 
-describe('localDiffusionCore (pure workflow compiler & VRAM planner)', () => {
+describe('localDiffusionCore (local graph compiler & VRAM planner)', () => {
   it('selects CPU offload and VAE tiling for 4 GB GPUs like GTX 1650', () => {
     const prof = core.resolveVramProfile(4 * 1024 ** 3, 'video')
     expect(prof.profile).toBe('low-vram')
@@ -24,23 +24,20 @@ describe('localDiffusionCore (pure workflow compiler & VRAM planner)', () => {
     expect(prof.maxFrames).toBeLessThanOrEqual(16)
   })
 
-  it('compiles all built-in visual presets cleanly and round-trips API -> Canvas', () => {
+  it('compiles all built-in visual presets into local execution graphs', () => {
     for (const key of ['txt2img', 'img2img', 'txt2vid', 'img2vid', 'txt2img_hires', 'inpaint']) {
       const preset = core.WORKFLOW_PRESETS[key]
-      const api = core.canvasToApiWorkflow(preset)
-      expect(Object.keys(api).length).toBe(preset.nodes.length)
-      const roundTripped = core.apiToCanvasWorkflow(api)
-      expect(roundTripped.nodes.length).toBe(preset.nodes.length)
-      expect(roundTripped.links.length).toBe(preset.links.length)
+      const graph = core.canvasToLocalGraph(preset)
+      expect(Object.keys(graph).length).toBe(preset.nodes.length)
     }
   })
 
   it('wires InpaintMask image and mask ports into VAEEncode cleanly', () => {
-    const api = canvasToApiWorkflow(WORKFLOW_PRESETS.inpaint)
-    expect(api['13'].class_type).toBe('InpaintMask')
-    expect(api['9'].class_type).toBe('VAEEncode')
-    expect(api['9'].inputs.pixels).toEqual(['13', 0])
-    expect(api['9'].inputs.mask).toEqual(['13', 1])
+    const graph = canvasToLocalGraph(WORKFLOW_PRESETS.inpaint)
+    expect(graph['13'].class_type).toBe('InpaintMask')
+    expect(graph['9'].class_type).toBe('VAEEncode')
+    expect(graph['9'].inputs.pixels).toEqual(['13', 0])
+    expect(graph['9'].inputs.mask).toEqual(['13', 1])
   })
 
   it('steps sampler seeds accurately according to control_after_generate', () => {
@@ -64,19 +61,18 @@ describe('localDiffusionCore (pure workflow compiler & VRAM planner)', () => {
   })
 
   it('wires KSampler inputs cleanly from checkpoint, prompts, and empty latent', () => {
-    const api = canvasToApiWorkflow(WORKFLOW_PRESETS.txt2img)
-    expect(api['5'].class_type).toBe('KSampler')
-    expect(api['5'].inputs.model).toEqual(['1', 0])
-    expect(api['5'].inputs.positive).toEqual(['2', 0])
-    expect(api['5'].inputs.negative).toEqual(['3', 0])
-    expect(api['5'].inputs.latent_image).toEqual(['4', 0])
+    const graph = canvasToLocalGraph(WORKFLOW_PRESETS.txt2img)
+    expect(graph['5'].class_type).toBe('KSampler')
+    expect(graph['5'].inputs.model).toEqual(['1', 0])
+    expect(graph['5'].inputs.positive).toEqual(['2', 0])
+    expect(graph['5'].inputs.negative).toEqual(['3', 0])
+    expect(graph['5'].inputs.latent_image).toEqual(['4', 0])
   })
 })
 
 describe('Node Workflow Execution (built-in local GPU bridge + Web fallback)', () => {
   afterEach(() => {
     delete window.__YOGATIK_DIFFUSION__
-    delete window.__YOGATIK_COMFY__
     vi.restoreAllMocks()
   })
 
@@ -103,7 +99,7 @@ describe('Node Workflow Execution (built-in local GPU bridge + Web fallback)', (
   })
 })
 
-describe('NodeWorkflowStudio & ComfyPanel UI', () => {
+describe('NodeWorkflowStudio & LocalDiffusionPanel UI', () => {
   let host, root
 
   beforeEach(() => {
@@ -129,11 +125,11 @@ describe('NodeWorkflowStudio & ComfyPanel UI', () => {
     expect(presetSelect).toBeTruthy()
   })
 
-  it('renders built-in local diffusion setup card inside ComfyPanel', async () => {
+  it('renders built-in local diffusion setup card inside LocalDiffusionPanel', async () => {
     await act(async () => {
-      root.render(<ComfyPanel onOpenNodeStudio={() => {}} />)
+      root.render(<LocalDiffusionPanel onOpenNodeStudio={() => {}} />)
     })
-    expect(host.textContent).toContain('Yogatik Built-in Diffusion Engine')
+    expect(host.textContent).toContain('Yogatik Local Diffusion')
     expect(host.textContent).toContain('Open Node Workflow Studio')
   })
 })

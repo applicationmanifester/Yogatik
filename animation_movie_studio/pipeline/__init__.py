@@ -1,7 +1,7 @@
 """
 animation-movie-studio.pipeline
 
-Feature-length animation movie pipeline for Yogatik + ComfyUI.
+Feature-length animation movie pipeline using Yogatik's local generation engine.
 """
 
 from .config import (

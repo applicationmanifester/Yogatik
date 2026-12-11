@@ -1089,7 +1089,7 @@ a:focus-visible {
   gap: 8px;
 }
 
-/* ── Node Workflow Studio (Built-in Comfy-style Visual Canvas) ── */
+/* ── Built-in Node Workflow Studio canvas ── */
 .node-studio-shell {
   width: min(99vw, 1920px);
   height: min(98vh, 1200px);

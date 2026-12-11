@@ -68,7 +68,7 @@ export class ServiceRegistry {
         ['tray', () => this.startTray()],
         ['autoUpdate', () => this.startAutoUpdate()],
         ['ollama', () => this.startOllama()],
-        ['comfyUI', () => this.startComfyUI()],
+        ['localDiffusion', () => this.startLocalDiffusion()],
         ['cast', () => this.startCast()],
         ['torrents', () => this.startTorrents()],
       ]
@@ -93,8 +93,8 @@ export class ServiceRegistry {
 
     // Warm the AI capability probe at boot: the numbers (GPU adapter, VRAM,
     // cores) take one expensive getGPUInfo call, and doing it here means the
-    // renderer's first desktop:getAiCapabilities call is instant — and the
-    // Ollama/ComfyUI defaults are ready before the model is ever invoked.
+    // renderer's first desktop:getAiCapabilities call is instant — and Ollama
+    // is ready before the model is ever invoked.
     const { probeAiCapabilities } = require('./AiCapabilities') as {
       probeAiCapabilities(force?: boolean): Promise<{
         gpu: { available: boolean; vramBytesEstimate: number | null }
@@ -244,16 +244,11 @@ export class ServiceRegistry {
     registerOllamaIpc(() => this.getMainWindowSafe())
   }
 
-  private startComfyUI(): void {
-    const { loadConfig, registerComfyIpc } = require('./comfyDaemon')
+  private startLocalDiffusion(): void {
     const { app } = require('electron')
-    loadConfig(app.getPath('userData'))
-    registerComfyIpc(() => this.getMainWindowSafe())
-    try {
-      const diff = require('./localDiffusionDaemon')
-      diff.loadConfig(app.getPath('userData'))
-      diff.registerLocalDiffusionIpc(() => this.getMainWindowSafe())
-    } catch { /* optional */ }
+    const diffusion = require('./localDiffusionDaemon')
+    diffusion.loadConfig(app.getPath('userData'))
+    diffusion.registerLocalDiffusionIpc(() => this.getMainWindowSafe())
   }
 
   private startCast(): void {
@@ -365,7 +360,6 @@ export class ServiceRegistry {
       ['browserControl', () => require('./browserControl').destroyAllSessions()],
       ['companion', () => require('./companionWindow').destroy()],
       ['ollama', () => require('./ollamaDaemon').destroyOllamaDaemon()],
-      ['comfyUI', () => require('./comfyDaemon').destroyComfyDaemon()],
       ['localDiffusion', () => require('./localDiffusionDaemon').destroyLocalDiffusionDaemon()],
       ['cast', () => require('./castControl').destroyCastControl()],
       ['torrents', () => require('./torrentManager').destroyTorrentManager()],

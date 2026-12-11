@@ -45,8 +45,8 @@ class CharacterDesign:
     Full character bible entry.
     - visual_prompt: base prompt injected into every shot featuring this character
     - negative_prompt: things to avoid for this character's look
-    - lora: optional LoRA filename in ComfyUI for consistent appearance
-    - ip_adapter_ref: optional reference image path for IP-Adapter face lock
+    - lora: optional local adapter identifier for consistent appearance
+    - ip_adapter_ref: optional local reference image path for character consistency
     """
     name: str
     role: Literal["protagonist", "antagonist", "supporting", "extra", "narrator"] = "supporting"
@@ -93,7 +93,7 @@ class Shot:
     duration_seconds: float = 5.0  # target length of this shot in the final cut
     fps_override: int | None = None
 
-    # Generation hints passed to ComfyUI
+    # Generation hints passed to the local shot renderer
     prompt_addition: str = ""
     negative_addition: str = ""
     lora_override: str | None = None

@@ -1856,7 +1856,7 @@ body[data-theme="contrast"] .animation-studio {
 
 /* ── RENDER ENGINE & PRODUCTION ────────────────────────────────────────── */
 
-.animation-comfy-status {
+.animation-engine-status {
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -1869,12 +1869,12 @@ body[data-theme="contrast"] .animation-studio {
   line-height: 1.45;
 }
 
-.animation-comfy-status.is-ready {
+.animation-engine-status.is-ready {
   border-color: color-mix(in srgb, var(--as-success) 38%, transparent);
   background: var(--as-success-soft);
 }
 
-.animation-comfy-status__top {
+.animation-engine-status__top {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1882,19 +1882,19 @@ body[data-theme="contrast"] .animation-studio {
   color: var(--as-text);
 }
 
-.animation-comfy-status__top strong {
+.animation-engine-status__top strong {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-size: 12px;
 }
 
-.animation-comfy-status p {
+.animation-engine-status p {
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-.animation-comfy-status__warning {
+.animation-engine-status__warning {
   padding: 7px 9px;
   border-radius: 7px;
   background: var(--as-warning-soft);
@@ -1902,7 +1902,7 @@ body[data-theme="contrast"] .animation-studio {
   font-weight: 500;
 }
 
-.animation-comfy-status__connect {
+.animation-engine-status__connect {
   align-self: flex-start;
   min-height: 31px;
   padding: 0 11px;
@@ -1916,12 +1916,12 @@ body[data-theme="contrast"] .animation-studio {
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.animation-comfy-status__connect:hover:not(:disabled) {
+.animation-engine-status__connect:hover:not(:disabled) {
   border-color: var(--as-accent);
   background: color-mix(in srgb, var(--as-accent) 20%, transparent);
 }
 
-.animation-comfy-status__connect:disabled {
+.animation-engine-status__connect:disabled {
   cursor: wait;
   opacity: 0.6;
 }

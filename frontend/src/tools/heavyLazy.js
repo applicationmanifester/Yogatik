@@ -37,7 +37,7 @@ export const HEAVY_TOOL_MODULES = [
   'tools/ocr',           // dynamic vision/* + tesseract, heavy worker preferred
   'tools/videoRender',   // dynamic video/* (draw/encode/Kokoro-90MB)
   'tools/docGenerator',  // docx/slides/invoice renderers
-  'tools/localGen',      // ComfyUI diffusion payloads
+  'tools/localGen',      // Local Diffusion and AnimateDiff generation payloads
   'tools/manimEngine',   // math animation renderer
 ]
 

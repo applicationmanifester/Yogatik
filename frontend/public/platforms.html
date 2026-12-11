@@ -715,11 +715,48 @@
     (function () {
       var RELEASES = [
   {
+    "version": "58.0.0",
+    "title": "Yogatik 58.0.0: Native AnimateDiff & Local Video Reliability",
+    "date": "December 11, 2026",
+    "codename": "Native AnimateDiff & Local Video Reliability",
+    "isLatest": true,
+    "highlights": [
+      ["Built-in Local Video", "Run local AnimateDiff video generation through Yogatik's Diffusers engine without external workflow dependencies."],
+      ["Faster Low-VRAM Renders", "Use a compact 384px, 8-step AnimateDiff fast profile and reuse loaded pipelines to reduce work per scene."],
+      ["Reliable Local Setup", "Pin worker readiness checks to the selected loopback port and preserve model download progress and actionable errors."],
+      ["Cross-Platform Release", "Synchronize web, desktop, browser, Android, and iOS version metadata at 58.0.0."]
+    ],
+    "sections": [
+      {
+        "category": "Video Generation",
+        "items": [
+          { "title": "Built-in AnimateDiff Engine", "description": "Generate text-to-video clips with the local PyTorch and Diffusers worker, without an external workflow server." },
+          { "title": "Low-VRAM Fast Profile", "description": "Fit short AnimateDiff clips to smaller GPUs, use fewer inference steps, and loop a generated clip to cover longer scenes." },
+          { "title": "Native Workflow Graphs", "description": "Keep Yogatik's own local node-graph workflow format for image and video generation." }
+        ]
+      },
+      {
+        "category": "Local Runtime Reliability",
+        "items": [
+          { "title": "Worker Startup", "description": "Probe the local diffusion worker on the port selected for that process, including when the default port is occupied." },
+          { "title": "Model Setup Feedback", "description": "Show download progress and surface the model or runtime error returned by the local worker." },
+          { "title": "Safe Image Results", "description": "Handle missing or non-string image URLs without crashing tool-result rendering." }
+        ]
+      },
+      {
+        "category": "Platform Release",
+        "items": [
+          { "title": "Version Synchronization", "description": "Update web, desktop, standalone browser, Android, and iOS metadata to 58.0.0." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "57.0.0",
     "title": "Yogatik 57.0.0: Sticky Model Selection & Command Palette Polish",
     "date": "December 11, 2026",
     "codename": "Sticky Model Selection & Command Palette Polish",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Sticky Model Choice", "Carry the active conversation's provider and model into new chats, including choices made in a fresh draft."],
       ["Fastest Model Picker", "Keep the measured fastest-model choice across new chats without adding a benchmark delay to every chat start."],
