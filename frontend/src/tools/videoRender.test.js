@@ -368,6 +368,40 @@ describe('long-form character reference continuity', () => {
     expect(result.visual_quality_note).toMatch(/generated still keyframes with camera movement/i)
   })
 
+  it('fails a quality render instead of substituting a still when temporal generation fails', async () => {
+    class FakeImage {
+      width = 640
+      height = 640
+      set src(_value) { queueMicrotask(() => this.onload?.()) }
+    }
+    vi.stubGlobal('Image', FakeImage)
+    mocks.acquireDiffusionBackend.mockResolvedValue({
+      backend: {
+        kind: 'builtin',
+        ready: true,
+        model: 'animate-diff-v1.5',
+        status: { runtimeReady: true, running: true, videoModels: [], videoModelDetails: [], checkpoints: [], diffusersModels: [] },
+      },
+      wasWarmed: true,
+    })
+    mocks.localDiffusionStatus.mockResolvedValue({ runtimeReady: true, running: true, videoModels: [] })
+    mocks.localImageGenerate.mockResolvedValue({ success: true, display_url: 'https://images.example/scene.png' })
+    mocks.localTextVideoGenerate.mockResolvedValue({ success: false, error: 'AnimateDiff produced non-finite values at step 1.' })
+
+    const result = await videoRenderTool.execute({
+      motion_provider: 'builtin',
+      render_speed_profile: 'quality',
+      scenes: [{ type: 'animation', duration: 3, motion_prompt: 'A courier walks through a rainy neon street.' }],
+      width: 256, height: 256, fps: 12, narrate: false,
+    })
+
+    expect(result.success).toBe(false)
+    expect(result.error).toMatch(/Full-motion render could not generate temporal footage/i)
+    expect(result.error).toMatch(/non-finite values/i)
+    expect(mocks.localImageGenerate).not.toHaveBeenCalled()
+    expect(mocks.encodeVideo).not.toHaveBeenCalled()
+  })
+
   it('keeps rendered parts playable in the current session if durable storage is full', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     mocks.saveMedia.mockRejectedValue(new DOMException('Quota exceeded', 'QuotaExceededError'))

@@ -1047,9 +1047,9 @@ export const videoRenderTool = {
         motion_provider: { type: 'string', enum: ['auto', 'builtin', 'fal'], description: 'Per-render animation backend. Defaults to auto, which prefers an available local temporal model (Yogatik Local Diffusion / AnimateDiff) and falls back to still/Canvas motion if builtin is unavailable; builtin forces Yogatik Local Diffusion only; fal selects paid cloud video only when explicitly requested and requires a saved Fal API key. If local temporal generation is unavailable, Yogatik reports that and uses its documented still/Canvas fallback. Honor an explicit user-selected provider.' },
         motion_model: { type: 'string', enum: ['kling-3-pro', 'kling-3-std', 'kling-3-standard', 'seedance-2.5', 'wan-2.7'], description: 'Cloud video model for this render. Used only with motion_provider="fal"; supports Kling 3 Pro/Standard, Seedance 2.5, and Wan 2.7. Fal usage may be billed; do not select it unless the user chooses a cloud model.' },
         local_motion_model: { type: 'string', description: 'Optional installed local temporal model. Choose an AnimateDiff/Wan text-to-video model or an SVD image-to-video model. Leave blank for automatic detection.' },
-        render_speed_profile: { type: 'string', enum: ['auto', 'realtime', 'animatediff-fast', 'quality'], description: 'realtime skips diffusion and uses Canvas motion graphics. animatediff-fast uses one low-VRAM AnimateDiff clip per scene and loops it to cover the scene duration, reducing model calls with some repeated motion. quality generates chained motion windows for fuller unique movement. No local profile guarantees a hard deadline.' },
+        render_speed_profile: { type: 'string', enum: ['auto', 'realtime', 'animatediff-fast', 'quality'], description: 'realtime skips diffusion and uses Canvas motion graphics. animatediff-fast uses one low-VRAM AnimateDiff clip per scene and loops it to cover the scene duration, reducing model calls with some repeated motion. quality generates chained temporal video for every motion scene and returns an error rather than substituting still images or Canvas if generation fails. It takes longer and requires a working video model. No local profile guarantees a hard deadline.' },
         video_memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], description: 'Local temporal-video memory profile. auto adapts built-in AnimateDiff sizing to detected hardware; quality keeps requested/default settings.' },
-        video_motion_mode: { type: 'string', enum: ['auto', 'hybrid', 'full-motion'], description: 'auto selects hybrid on GPUs with 6 GB VRAM or less: generated scene keyframes with camera motion, and temporal video only for scenes marked motion_priority="hero". full-motion attempts temporal generation for every animation scene and uses more GPU time.' },
+        video_motion_mode: { type: 'string', enum: ['auto', 'hybrid', 'full-motion'], description: 'auto selects hybrid on GPUs with 6 GB VRAM or less: generated scene keyframes with camera motion, and temporal video only for scenes marked motion_priority="hero". full-motion attempts temporal generation for every animation scene and fails clearly rather than using still-image or Canvas substitutes.' },
         scenes: {
           type: 'array',
           description:
@@ -1343,6 +1343,8 @@ export const videoRenderTool = {
     const renderSpeedProfile = ['auto', 'realtime', 'animatediff-fast', 'quality'].includes(args.render_speed_profile)
       ? args.render_speed_profile
       : 'auto'
+    const requireTemporalMotion = renderSpeedProfile === 'quality' || args.video_motion_mode === 'full-motion'
+    if (renderSpeedProfile === 'quality') args.video_motion_mode = 'full-motion'
     // The AnimateDiff fast path deliberately prefers native local generation.
     // Keep its final timeline at a moderate rate; explicit user FPS is honored.
     if (renderSpeedProfile === 'animatediff-fast') {
@@ -1482,6 +1484,7 @@ export const videoRenderTool = {
         }
       }
       const continuityImages = sharedContinuityImages || new Map()
+      let fatalMotionError = ''
       for (const [index, scene] of generatedShots.entries()) {
         if (signal?.aborted) break
         onProgress?.(`Generating motion shot ${index + 1} of ${generatedShots.length}`)
@@ -1718,7 +1721,7 @@ export const videoRenderTool = {
               // If only image generation is available, generate a full keyframe
               // illustration plate (with Ken Burns motion) or a background-only
               // plate behind animated Canvas actors when requested.
-              if (!generated.success && !signal?.aborted && motionProvider !== 'fal' && !scene.image_url && renderSpeedProfile !== 'animatediff-fast') {
+              if (!generated.success && !signal?.aborted && motionProvider !== 'fal' && !scene.image_url && renderSpeedProfile !== 'animatediff-fast' && !requireTemporalMotion) {
                 const plateSize = localPlateSize(args.width, args.height, diffStatus)
                 const platePrompt = wantsBackgroundOnly
                   ? [
@@ -1820,10 +1823,17 @@ export const videoRenderTool = {
             scene.motion_clip_pingpong = true
             warnings.push(`Scene ${scene.startFrame ?? index + 1}: one ${Number((motionSegments[0].duration_sec || 2).toFixed(2))}s AnimateDiff clip is played forward and backward to fill ${Number(sceneDuration.toFixed(1))}s for faster completion.`)
           } else if (coveredSeconds < sceneDuration - 1 / clipFps) {
-            warnings.push(`Scene ${scene.startFrame ?? index + 1}: generated ${Number(coveredSeconds.toFixed(2))}s of ${Number(sceneDuration.toFixed(2))}s of requested motion${generationError ? ` before generation stopped (${generationError})` : ''}; the final generated frame holds for the remaining scene time.`)
+            if (requireTemporalMotion) {
+              fatalMotionError = `Full-motion render stopped after ${Number(coveredSeconds.toFixed(2))}s of ${Number(sceneDuration.toFixed(2))}s in scene ${scene.startFrame ?? index + 1}${generationError ? `: ${generationError}` : '.'}`
+            } else {
+              warnings.push(`Scene ${scene.startFrame ?? index + 1}: generated ${Number(coveredSeconds.toFixed(2))}s of ${Number(sceneDuration.toFixed(2))}s of requested motion${generationError ? ` before generation stopped (${generationError})` : ''}; the final generated frame holds for the remaining scene time.`)
+            }
           }
         } else {
-          if (environmentPlateUrl && !scene.image_url) {
+          if (requireTemporalMotion) {
+            if (environmentPlateUrl?.startsWith('blob:')) URL.revokeObjectURL(environmentPlateUrl)
+            fatalMotionError = `Full-motion render could not generate temporal footage for scene ${scene.startFrame ?? index + 1}: ${generationError || 'no compatible video model is ready'}. No still-image or Canvas substitute was rendered.`
+          } else if (environmentPlateUrl && !scene.image_url) {
             scene._generatedEnvironmentPlateUrl = environmentPlateUrl
             if (wantsBackgroundOnly) {
               scene._generatedEnvironmentPlate = true
@@ -1843,12 +1853,14 @@ export const videoRenderTool = {
             warnings.push(`Scene ${scene.startFrame ?? index + 1}: motion or local scene-image generation unavailable (${generationError || 'no compatible local video or image model'}); using Yogatik's procedural Canvas environment${scene.actors?.length ? ' and illustrated character actors' : ''}.`)
           }
         }
+        if (fatalMotionError) break
       }
       if (!sharedContinuityImages) {
         for (const reference of continuityImages.values()) {
           if (reference?.startsWith('blob:')) URL.revokeObjectURL(reference)
         }
       }
+      if (fatalMotionError) return { success: false, error: fatalMotionError }
     }
 
     // Run TTS narration generation in parallel with motion generation
