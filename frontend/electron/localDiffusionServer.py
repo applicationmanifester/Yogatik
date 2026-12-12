@@ -416,7 +416,7 @@ def _clear_cache(keep_key=None):
             pass
 
 
-def _load_image_pipeline(model_ref, mode="txt2img", hw=None):
+def _load_image_pipeline(model_ref, mode="txt2img", hw=None, dtype=None):
     import torch
     from diffusers import (
         AutoPipelineForImage2Image,
@@ -430,7 +430,7 @@ def _load_image_pipeline(model_ref, mode="txt2img", hw=None):
     )
 
     hw = hw or _hw_info()
-    dtype = torch.float16 if hw["device"] == "cuda" else torch.float32
+    dtype = dtype or (torch.float16 if hw["device"] == "cuda" else torch.float32)
     cache_key = f"{mode}:{model_ref}:{dtype}"
     if cache_key in _PIPE_CACHE:
         return _PIPE_CACHE[cache_key]
@@ -457,7 +457,8 @@ def _load_image_pipeline(model_ref, mode="txt2img", hw=None):
             cls = AutoPipelineForInpainting
         else:
             cls = AutoPipelineForText2Image
-        pipe = _load_with_multi_gpu(cls, model_ref, hw, torch_dtype=dtype, cache_dir=cache_dir)
+        loader_options = {"variant": None} if dtype == torch.float32 else {}
+        pipe = _load_with_multi_gpu(cls, model_ref, hw, torch_dtype=dtype, cache_dir=cache_dir, **loader_options)
 
     _optimize_pipe_memory(pipe, hw)
     _PIPE_CACHE[cache_key] = pipe
@@ -478,7 +479,7 @@ def _encode_pil_png_b64(img):
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def _step_callback(total_steps, validate_latents=False):
+def _step_callback(total_steps, validate_latents=False, stage="Diffusion"):
     def _cb(_pipe, step_index, _timestep, callback_kwargs):
         if _INTERRUPT_EVENT.is_set():
             _pipe._interrupt = True
@@ -487,7 +488,7 @@ def _step_callback(total_steps, validate_latents=False):
             torch = __import__("torch")
             if torch.is_tensor(latents) and not bool(torch.isfinite(latents).all().item()):
                 raise RuntimeError(
-                    f"AnimateDiff produced non-finite values during sampling at step {step_index + 1}/{total_steps}. "
+                    f"{stage} produced non-finite values during sampling at step {step_index + 1}/{total_steps}. "
                     "This model and local precision combination is unstable. Try a compatible SD 1.5 base model or another local runtime."
                 )
         pct = int(min(99, round(((step_index + 1) / max(1, total_steps)) * 100)))
@@ -580,14 +581,46 @@ def generate_image(payload):
                     call_kw["mask_image"] = _decode_b64_image(mask_b64).resize((width, height))
 
             try:
-                call_kw["callback_on_step_end"] = _step_callback(steps)
+                call_kw["callback_on_step_end"] = _step_callback(steps, validate_latents=True, stage="Image generation")
             except Exception:
                 pass
 
-            out = pipe(**call_kw)
+            try:
+                out = pipe(**call_kw)
+                img = out.images[0]
+                rgb = __import__("numpy").asarray(img.convert("RGB"))
+                if rgb.size == 0 or (int(rgb.max()) <= 8 and float(rgb.mean()) <= 1.0):
+                    raise RuntimeError("Image generation returned a blank or black image.")
+            except RuntimeError as first_error:
+                # Some SD 1.5 checkpoints produce invalid fp16 latents on
+                # consumer GPUs. Retry once in full precision and reject blank
+                # output so an unusable render can never be reported as success.
+                is_fp16_cuda = hw["device"] == "cuda" and next(pipe.unet.parameters()).dtype == torch.float16
+                recoverable = "non-finite values during sampling" in str(first_error) or "blank or black image" in str(first_error)
+                if not (is_fp16_cuda and recoverable):
+                    raise
+                if _INTERRUPT_EVENT.is_set():
+                    return {"success": False, "error": "Generation cancelled by user."}
+                pipe = _load_image_pipeline(model_ref, mode=mode, hw=hw, dtype=torch.float32)
+                _configure_scheduler(pipe, sampler, scheduler)
+                if lora_name:
+                    lora_path = _resolve_model_ref(lora_name, "lora")
+                    pipe.load_lora_weights(lora_path)
+                    if hasattr(pipe, "set_adapters"):
+                        try:
+                            pipe.set_adapters(["default"], adapter_weights=[lora_scale])
+                        except Exception:
+                            pass
+                call_kw["generator"] = torch.Generator(device="cpu").manual_seed(seed)
+                call_kw["callback_on_step_end"] = _step_callback(steps, validate_latents=True, stage="Image generation")
+                _set_progress(phase="sampling", step=0, total_steps=steps, percent=0, message="Retrying image generation in full precision…")
+                out = pipe(**call_kw)
+                img = out.images[0]
+                rgb = __import__("numpy").asarray(img.convert("RGB"))
+                if rgb.size == 0 or (int(rgb.max()) <= 8 and float(rgb.mean()) <= 1.0):
+                    raise RuntimeError("Full-precision image generation returned a blank or black image; no image was saved.")
             if _INTERRUPT_EVENT.is_set():
                 return {"success": False, "error": "Generation cancelled by user."}
-            img = out.images[0]
 
             up_w = payload.get("upscale_width")
             up_h = payload.get("upscale_height")
@@ -607,6 +640,7 @@ def generate_image(payload):
                 "height": img.height,
                 "model": os.path.basename(model_ref),
                 "device": hw["device"],
+                "precision": str(next(pipe.unet.parameters()).dtype).replace("torch.", ""),
                 "elapsed_ms": elapsed_ms,
             }
         finally:
@@ -678,7 +712,8 @@ def _resolve_animatediff_memory_plan(hw, width, height, num_frames, fps, steps, 
     if profile == "quality":
         return {"profile": profile, **requested, "requested": requested, "note": "Requested settings kept."}
 
-    max_side, frame_limit, step_limit = (448, 16, 12) if profile == "low-vram" else (512, 24, 16)
+    is_4gb_or_less = total_vram and total_vram <= 4 * gib
+    max_side, frame_limit, step_limit = (384, 8, 8) if profile == "low-vram" and is_4gb_or_less else ((448, 16, 12) if profile == "low-vram" else (512, 24, 16))
     scale = min(1.0, max_side / max(requested["width"], requested["height"]))
     safe_width = max(256, int((requested["width"] * scale) // 16) * 16)
     safe_height = max(256, int((requested["height"] * scale) // 16) * 16)
@@ -805,7 +840,16 @@ def generate_video(payload):
                     fps = memory_plan["fps"]
                     steps = memory_plan["steps"]
                     base_ref = _resolve_model_ref(payload.get("base_model") or payload.get("checkpoint") or "Lykon/dreamshaper-8", "image")
-                    cache_key = f"video:animatediff:{vid_ref}:{base_ref}:{dtype}:{memory_plan['profile']}"
+                    gib = 1024 ** 3
+                    total_vram = int(hw.get("primary_vram_total") or hw.get("vram_total") or 0)
+                    force_stable_fp32 = hw["device"] == "cuda" and total_vram and total_vram <= 4 * gib
+                    video_dtype = torch.float32 if force_stable_fp32 else dtype
+                    if force_stable_fp32:
+                        memory_plan["precision"] = "float32"
+                        memory_plan["scheduler"] = "DDIM linear"
+                        memory_plan["guidance_scale"] = min(cfg, 5.5)
+                        memory_plan["note"] += " Using full precision because fp16 AnimateDiff produced unstable latents on GPUs with 4 GB VRAM or less."
+                    cache_key = f"video:animatediff:{vid_ref}:{base_ref}:{video_dtype}:{memory_plan['profile']}"
                     pipe = _PIPE_CACHE.get(cache_key)
                     if pipe is None:
                         _clear_cache(keep_key=cache_key)
@@ -819,52 +863,133 @@ def generate_video(payload):
                         ) else None
                         adapter_options = {"variant": adapter_variant} if adapter_variant else {}
                         base_options = {"variant": base_variant} if base_variant else {}
+                        if force_stable_fp32:
+                            adapter_options = {"variant": None}
+                            base_options = {"variant": None}
                         adapter = MotionAdapter.from_pretrained(
                             vid_ref,
-                            torch_dtype=dtype,
+                            torch_dtype=video_dtype,
                             cache_dir=cache_dir,
                             **adapter_options,
                         )
                         if os.path.isfile(base_ref):
-                            pipe = AnimateDiffPipeline.from_single_file(base_ref, motion_adapter=adapter, torch_dtype=dtype)
+                            pipe = AnimateDiffPipeline.from_single_file(base_ref, motion_adapter=adapter, torch_dtype=video_dtype)
                         else:
                             pipe = AnimateDiffPipeline.from_pretrained(
                                 base_ref,
                                 motion_adapter=adapter,
-                                torch_dtype=dtype,
+                                torch_dtype=video_dtype,
                                 cache_dir=cache_dir,
                                 **base_options,
                             )
                         try:
-                            from diffusers import DPMSolverMultistepScheduler
-                            pipe.scheduler = DPMSolverMultistepScheduler.from_config(
-                                pipe.scheduler.config,
-                                algorithm_type="dpmsolver++",
-                                solver_order=2,
-                                solver_type="midpoint",
-                            )
-                            memory_plan["scheduler"] = "DPM++ 2M"
-                            memory_plan["note"] += " Using the 2nd-order DPM++ sampler for quality at fewer steps."
+                            if memory_plan["profile"] == "low-vram":
+                                # AnimateDiff is sensitive to the base model's
+                                # scheduler defaults. Use the documented linear
+                                # DDIM schedule on small GPUs so a known-unstable
+                                # DPM++ first pass does not waste minutes before
+                                # the stability retry can run.
+                                pipe.scheduler = DDIMScheduler.from_config(
+                                    pipe.scheduler.config,
+                                    beta_schedule="linear",
+                                    clip_sample=False,
+                                    timestep_spacing="linspace",
+                                    steps_offset=1,
+                                )
+                                memory_plan["scheduler"] = "DDIM stable low-VRAM"
+                                memory_plan["note"] += " Using the stable linear DDIM schedule for low-VRAM AnimateDiff."
+                            else:
+                                from diffusers import DPMSolverMultistepScheduler
+                                pipe.scheduler = DPMSolverMultistepScheduler.from_config(
+                                    pipe.scheduler.config,
+                                    algorithm_type="dpmsolver++",
+                                    solver_order=2,
+                                    solver_type="midpoint",
+                                )
+                                memory_plan["scheduler"] = "DPM++ 2M"
+                                memory_plan["note"] += " Using the 2nd-order DPM++ sampler for quality at fewer steps."
                         except Exception:
-                            pipe.scheduler = DDIMScheduler.from_config(pipe.scheduler.config, beta_schedule="linear")
+                            pipe.scheduler = DDIMScheduler.from_config(
+                                pipe.scheduler.config,
+                                beta_schedule="linear",
+                                clip_sample=False,
+                                timestep_spacing="linspace",
+                                steps_offset=1,
+                            )
                             memory_plan["scheduler"] = "DDIM fallback"
-                        _optimize_pipe_memory(pipe, hw, prefer_speed=True)
+                        # Full-precision AnimateDiff nearly fills a 4 GB card.
+                        # Sequential offload is slower but avoids the multi-minute
+                        # first-step stall observed with model-level offload.
+                        _optimize_pipe_memory(pipe, hw, prefer_speed=not force_stable_fp32)
                         _PIPE_CACHE[cache_key] = pipe
                     else:
                         memory_plan["scheduler"] = "DPM++ 2M" if pipe.scheduler.__class__.__name__.startswith("DPMSolver") else "DDIM fallback"
+                    if force_stable_fp32:
+                        # Keep the same well-behaved sampler settings on cache hits.
+                        pipe.scheduler = DDIMScheduler.from_config(
+                            pipe.scheduler.config,
+                            beta_schedule="linear",
+                            clip_sample=False,
+                            timestep_spacing="linspace",
+                            steps_offset=1,
+                        )
+                        memory_plan["scheduler"] = "DDIM linear"
                     generator = torch.Generator(device="cpu").manual_seed(seed)
                     _set_progress(phase="sampling_video", message=f"Generating {num_frames} video frames…")
-                    out = pipe(
-                        prompt=prompt,
-                        negative_prompt=negative,
-                        width=width,
-                        height=height,
-                        num_frames=num_frames,
-                        num_inference_steps=steps,
-                        guidance_scale=cfg,
-                        generator=generator,
-                        callback_on_step_end=_step_callback(steps, validate_latents=True),
-                    )
+                    call_args = {
+                        "prompt": prompt,
+                        "negative_prompt": negative,
+                        "width": width,
+                        "height": height,
+                        "num_frames": num_frames,
+                        "num_inference_steps": steps,
+                        "guidance_scale": min(cfg, 5.5) if force_stable_fp32 else cfg,
+                        "generator": generator,
+                        "callback_on_step_end": _step_callback(steps, validate_latents=True, stage="AnimateDiff"),
+                    }
+                    try:
+                        out = pipe(**call_args)
+                    except RuntimeError as first_error:
+                        # DPM++ can produce NaNs with some fp16 SD 1.5 checkpoints
+                        # on low-VRAM GPUs. A failed first attempt is cheap to
+                        # identify, so retry once with DDIM, a fresh seed stream,
+                        # and gentler classifier-free guidance rather than
+                        # returning a broken clip or silently swapping in stills.
+                        if "AnimateDiff produced non-finite values during sampling" not in str(first_error):
+                            raise
+                        if _INTERRUPT_EVENT.is_set():
+                            return {"success": False, "error": "Video generation cancelled by user."}
+
+                        pipe.scheduler = DDIMScheduler.from_config(
+                            pipe.scheduler.config,
+                            beta_schedule="linear",
+                            clip_sample=False,
+                            timestep_spacing="linspace",
+                            steps_offset=1,
+                        )
+                        safe_cfg = min(cfg, 5.5)
+                        memory_plan["scheduler"] = "DDIM stability retry"
+                        memory_plan["guidance_scale"] = safe_cfg
+                        memory_plan["note"] += " DPM++ produced non-finite latents; retried with DDIM and reduced guidance."
+                        _set_progress(
+                            phase="sampling_video",
+                            step=0,
+                            total_steps=steps,
+                            percent=0,
+                            message="Retrying with the stable DDIM video sampler…",
+                        )
+                        call_args["guidance_scale"] = safe_cfg
+                        call_args["generator"] = torch.Generator(device="cpu").manual_seed(seed)
+                        call_args["callback_on_step_end"] = _step_callback(steps, validate_latents=True, stage="AnimateDiff")
+                        try:
+                            out = pipe(**call_args)
+                        except RuntimeError as retry_error:
+                            if "AnimateDiff produced non-finite values during sampling" not in str(retry_error):
+                                raise
+                            raise RuntimeError(
+                                "AnimateDiff produced non-finite latents with both DPM++ and the DDIM stability retry. "
+                                "Try a different SD 1.5 base checkpoint or reduce the requested guidance scale."
+                            ) from retry_error
                     frames = out.frames[0]
 
             if _INTERRUPT_EVENT.is_set():

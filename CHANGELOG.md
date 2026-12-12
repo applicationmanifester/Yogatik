@@ -1,3 +1,10 @@
+## [60.0.0] — 2026-12-12: Video Stability & App Reliability
+
+- Restore the React state hooks used by usage, provider sync, model verification, model auto-pick, and fallback preference flows.
+- Use full-precision linear DDIM at 384×384 and 8 frames on GPUs with 4 GB VRAM or less; reject invalid and black video output.
+- Retry unstable fp16 image generation once in full precision and reject blank images.
+- Synchronize web, desktop, browser, Android, and iOS metadata at `60.0.0`.
+
 ## [59.1.0] — 2026-12-12: Chat & Workspace Improvements
 
 - Keep conversation titles readable by giving chat names the space previously occupied by duplicate folder badges.

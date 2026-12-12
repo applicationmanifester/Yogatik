@@ -715,11 +715,45 @@
     (function () {
       var RELEASES = [
   {
+    "version": "60.0.0",
+    "title": "Yogatik 60.0.0: Video Stability & App Reliability",
+    "date": "December 12, 2026",
+    "codename": "Video Stability & App Reliability",
+    "isLatest": true,
+    "highlights": [
+      ["App Shell Reliability", "Restore state used by usage, provider sync, model selection, and fallback preference flows."],
+      ["Small-GPU Video Stability", "Use full-precision DDIM at a tested 384x384, 8-frame profile on 4 GB GPUs; reject invalid or black output."],
+      ["Cross-Platform Release", "Synchronize web, desktop, browser, Android, and iOS metadata at 60.0.0."]
+    ],
+    "sections": [
+      {
+        "category": "Reliability",
+        "items": [
+          { "title": "Restore App State Hooks", "description": "Keep usage updates, provider syncing, model selection, verification, and fallback preferences connected to their React state." },
+          { "title": "Guard Image Media URLs", "description": "Accept only string URLs before checking schemes or rendering untrusted image and sticker results." }
+        ]
+      },
+      {
+        "category": "Video Generation",
+        "items": [
+          { "title": "Stable Local Video Profile", "description": "Use full precision, linear DDIM, and bounded render settings on GPUs with 4 GB VRAM or less; reject invalid or black frames." },
+          { "title": "Image Fallback and Validation", "description": "Retry unstable fp16 image renders in full precision and reject blank images instead of returning them as successful results." }
+        ]
+      },
+      {
+        "category": "Platform Release",
+        "items": [
+          { "title": "Version Synchronization", "description": "Update web, desktop, standalone browser, Android, and iOS metadata to 60.0.0." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "59.1.0",
     "title": "Yogatik 59.1.0: Chat & Workspace Improvements",
     "date": "December 12, 2026",
     "codename": "Chat & Workspace Improvements",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Clearer Chat Names", "Give conversation titles more room in the sidebar and remove the duplicate folder badge beside each chat."],
       ["Workspace Tabs", "Keep Explorer, Search, and Changes in dedicated tabs while preserving each view's state."],

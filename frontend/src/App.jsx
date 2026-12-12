@@ -1,9 +1,9 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, useDeferredValue, startTransition } from 'react'
 import ReactDOM from 'react-dom'
-import { Send, Plus, Sun, Moon, Upload, Menu, X, Trash2, Plug, LogIn, LogOut, User, UserRoundPlus, Square, Download, DownloadCloud, Share2, Sparkles, Mic, Wrench, Smartphone, AlertTriangle, Globe, FileText, Film, Search, Pencil, RefreshCw, ChevronDown, Key, Cloud, Zap, GitCompare, Radio, Sliders, Cpu, Folder, Star, Tag, Clock, Monitor, Activity, Bot, ListPlus, Edit2, PanelLeft, TerminalSquare, Compass, CheckCircle2, PlayCircle, ShieldCheck, Shield, ShieldAlert, ShieldOff, Play, ExternalLink, TrendingUp, Package, Lock, Archive, GitBranch, Workflow } from 'lucide-react'
+import { Send, Plus, Sun, Moon, Upload, Menu, X, Trash2, Plug, LogIn, LogOut, User, UserRoundPlus, Square, Download, DownloadCloud, Share2, Sparkles, Mic, Wrench, Smartphone, AlertTriangle, Globe, FileText, Film, Search, Pencil, RefreshCw, ChevronDown, ChevronUp, Key, Cloud, Zap, GitCompare, Radio, Sliders, Cpu, Folder, Star, Tag, Clock, Monitor, Activity, Bot, ListPlus, Edit2, PanelLeft, TerminalSquare, Compass, CheckCircle2, PlayCircle, ShieldCheck, Shield, ShieldAlert, ShieldOff, Play, ExternalLink, TrendingUp, Package, Lock, Archive, GitBranch, Workflow } from 'lucide-react'
 import { streamMessage, stopGeneration, stopGenerationMatching, enhancePromptText, uploadDocument, getModels, removeProvider, testProvider, saveProviderApiKey, logout, getMe, getConversations, getConversation, deleteConversation, getTemplates, requestTTS, stopTTS, listDocuments, removeDocument, createConversation, saveMessage, renameConversation, updateConversationFolder, updateConversationTags, updateConversationModel, trimConversationFrom, getActiveProvider, setActiveProvider, getActiveModel, setActiveModel, getAllProviderStatus, ensureTested, autoPickModel, getTools, setToolEnabled, setToolsEnabledBulk, getPrefs, setPref, getTodayUsage, getProjects, createProject, deleteProject, getActiveProject, setActiveProject, hasAcceptedTerms, acceptTerms, downloadBackup, restoreBackup, getMeasuredModels, isRetiredModelError, pruneRetiredModel, getAllKeyInfo, forgetApiKey, getLiveConfig, checkGoogleRedirect, authRedirectPending, hasAnyProviderKey, getStoredProvider, getVisionStatus, syncCloudKeys, createTemplate, updateTemplate, deleteTemplate, addCustomModelToProvider } from './api'
 import { isDesktop, addRoot, listRoots, listRootsByConversation, removeRoot, setPrimaryRoot, rebindChatRoots, unbindChatRoots, setWorkspaceContext } from './tools/localFs'
-import { getFavoriteLocations, addFavoriteLocation, removeFavoriteLocation, isFavoriteLocation, toggleFavoriteLocation, getRecentLocations, recordRecentLocation } from './tools/favoriteLocations'
+import { getFavoriteLocations, removeFavoriteLocation, isFavoriteLocation, toggleFavoriteLocation, getRecentLocations, recordRecentLocation } from './tools/favoriteLocations'
 import { setUserQuestionHandler } from './tools/askUser'
 import { setSecretRequestHandler } from './tools/requestSecret'
 import {
@@ -17,7 +17,7 @@ import {
 } from './portableHandoff'
 import { useToast } from './hooks/useToast'
 import { useKeyboard, useKeyboardBodyClass } from './hooks/useKeyboard.jsx'
-import { copyChatScope, rebindChatScope } from './chatScope'
+import { rebindChatScope } from './chatScope'
 import { playCue, configureSoundCues } from './soundCues'
 import { runMultiAgentDebate } from './multiAgent'
 import { startActivityTurn, publishStream, publishStep, endActivityTurn, setActivityConversation } from './activityStream'
@@ -31,7 +31,7 @@ import { forceSettleAll } from './toolStatus'
 import { announce, announceAssertive } from './components/A11yAnnouncer'
 import { SkipLink } from './a11y/A11yComponents'
 import { SafeBranch } from './safeRender'
-import { trackConversation, trackSlashCommand, trackLiveSession, getExpertiseLevelSync, subscribeExpertise, hiddenForLevel } from './expertiseTracker'
+import { trackConversation, trackSlashCommand, trackLiveSession, getExpertiseLevelSync, subscribeExpertise } from './expertiseTracker'
 import CrisisCard from './components/CrisisCard'
 import { getProactiveCheckin, markCheckinShown } from './proactive'
 import { recordTurn } from './adaptation'
@@ -54,14 +54,12 @@ import { getWorkflows } from './workflows' // ── [proactive-scheduler] ─�
 import { FloatingCompanion } from './components/FloatingCompanion'
 import { ActiveTimerIndicator } from './components/ActiveTimerIndicator'
 import { openDocumentPip, closeDocumentPip, isDocumentPipSupported, getPipMount } from './pipCompanion'
-import { getErrorLog, clearErrorLog, getDiagnosticsReport, diagnoseError, logWatchdogEvent } from './errorLog'
-import { assessResponse, isRetryableError, retryDelay, continuationPrompt, regenerationPrompt } from './responseWatchdog'
+import { getDiagnosticsReport, diagnoseError, logWatchdogEvent } from './errorLog'
+import { assessResponse, isRetryableError, retryDelay, continuationPrompt } from './responseWatchdog'
 import { isDbClosedError } from './db'
 import { resolveFeatures, isEnabled } from './features.jsx'
 import { registerPrefsApplier } from './prefsSync'
 // New chat UI components
-import { sanitise } from './security'
-import { useLiveSessionStore } from './liveSessionStore'
 import { setLocalVLMConsent } from './vision/localVLM'
 import { setSegmentConsent } from './vision/sam'
 import { setDetectorConsent } from './vision/detect'
@@ -72,8 +70,8 @@ import { DASHBOARD_KEYS, DASHBOARD_TITLES, dashboardPath, dashboardKeyFromPath, 
 import { prepareImage, isImageFile, imageFromClipboard, imageFromDrop } from './vision/attach'
 import { registerServiceWorker } from './pwa'
 import { enqueueOutbox, flushOutbox } from './offlineQueue'
-import { requestPersistence, storageReport, formatBytes } from './storage'
-import { DEFAULT_LOCAL_MODEL, webGpuDetails, loadLocalModel, LOCAL_MODELS, clearLocalModelCache, isLocalReady, isLocalModelCached } from './localLLM'
+import { requestPersistence, storageReport } from './storage'
+import { DEFAULT_LOCAL_MODEL, webGpuDetails, loadLocalModel, LOCAL_MODELS, isLocalReady, isLocalModelCached } from './localLLM'
 // Keep desktop-only diffusion setup and its local runtime dependencies out of
 // the browser's initial module graph. The wizard is loaded only on desktop.
 const VideoSetup = React.lazy(() => import('./video/videoSetup').then(module => ({ default: module.VideoSetup })))
@@ -111,7 +109,6 @@ import { initDeviceClass } from './deviceClass'
 import { formatLatency, getStatusIcon, formatDirectTimeAnswer, WINDOW_STEP, SUGGESTIONS } from './appHelpers'
 
 // Code-split heavy modals and auxiliary views on demand with auto-retry and cache-bust on new deploys
-const ArtifactPanel = safeLazy(() => import('./components/ArtifactPanel').then(m => ({ default: m.ArtifactPanel })))
 const BrowserPanel = safeLazy(() => import('./components/BrowserPanel').then(m => ({ default: m.BrowserPanel })))
 const ActivityPanel = safeLazy(() => import('./components/ActivityPanel').then(m => ({ default: m.ActivityPanel })))
 const DataDashboard = safeLazy(() => import('./components/DataDashboard'))
@@ -285,7 +282,6 @@ export default function App() {
   }, [])
   const [activeIdx, setActiveIdx] = useState(0)
   const [input, setInput] = useState('')
-  const intent = useMemo(() => classifyQueryIntent(input), [input])
   const [loadingMap, setLoadingMap] = useState({})
   // Streaming text is deliberately NOT React state. One setState per token
   // re-rendered the whole shell — sidebar, composer and every MessageBubble,
@@ -428,6 +424,7 @@ export default function App() {
   const [updateReady, setUpdateReady] = useState(null)   // () => apply
   const [storage, setStorage] = useState(null)
   const [docs, setDocs] = useState([])
+  const [autoRoute, setAutoRouteState] = useState(false)
   // These will be moved to centralized modal state
   const [showRagDocsModal, setShowRagDocsModal] = useState(false)
   const [showContextModal, setShowContextModal] = useState(false)
@@ -437,14 +434,13 @@ export default function App() {
   const [showAllTools, setShowAllTools] = useState(false)
   const [providerStatus, setProviderStatus] = useState({})
   const [verifying, setVerifying] = useState(false)
+  const [usage, setUsage] = useState({})
   const [keyInfo, setKeyInfo] = useState({})
   const [measuredModels, setMeasuredModels] = useState({})
-  const [usage, setUsage] = useState({})
   const [arena, setArena] = useState(null)
   const [comparing, setComparing] = useState(false)
   const [compareMode, setCompareMode] = useState(false)
   const [liveConfig, setLiveConfig] = useState(null)   // non-null = call in progress
-  const [liveDocked, setLiveDocked] = useState(false)  // true = minimised panel inside chat
   const liveConvRef = useRef(null)                     // transcript's own conversation
   const [compareModels, setCompareModels] = useState(['', ''])
   const [projects, setProjects] = useState([])
@@ -452,7 +448,6 @@ export default function App() {
   const [syncing, setSyncing] = useState(false)
   const [autoPicking, setAutoPicking] = useState(false)
   const [autoPickMsg, setAutoPickMsg] = useState('')
-  const [autoRoute, setAutoRouteState] = useState(false)
   const [fallback, setFallbackState] = useState(true)
   const [prefs, setPrefsState] = useState({})
   const [permissionMode, setPermissionModeState] = useState('review')
@@ -511,6 +506,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   const [chatRoots, setChatRoots] = useState([])
   const [rootsOpen, setRootsOpen] = useState(false)
   const rootsWrapRef = useRef(null)
+  const [headerActionsCollapsed, setHeaderActionsCollapsed] = useState(false)
   const [extensionsOpen, setExtensionsOpen] = useState(false)
   const extensionsWrapRef = useRef(null)
 
@@ -6517,7 +6513,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               {conv?.title || 'New Chat'}
             </h1>
           </div>
-          <div className="chat-header-actions header-actions">
+          <div className={`chat-header-actions header-actions${headerActionsCollapsed ? ' is-collapsed' : ''}`}>
             <div className="header-actions-row header-actions-row-quick">
             {/* Trial countdown / locked state. Silent while PRO: a paying user
                 does not need a permanent reminder that they are paying. */}
@@ -6734,6 +6730,16 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
               </button>
             </div>
+            <button
+              type="button"
+              className="icon-btn header-actions-toggle"
+              onClick={() => setHeaderActionsCollapsed(value => !value)}
+              title={headerActionsCollapsed ? 'Expand header tools' : 'Collapse header tools'}
+              aria-label={headerActionsCollapsed ? 'Expand header tools' : 'Collapse header tools'}
+              aria-expanded={!headerActionsCollapsed}
+            >
+              {headerActionsCollapsed ? <ChevronDown size={17} /> : <ChevronUp size={17} />}
+            </button>
             </div>
             <div className="header-actions-row header-actions-row-columns">
             {isDesktop() && (

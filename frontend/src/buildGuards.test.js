@@ -93,6 +93,7 @@ describe('reachability', () => {
       path.join('components', 'ChatComposer.jsx'),      // standalone chat composer
       path.join('components', 'ConversationHistory.jsx'), // standalone conversation history
       path.join('components', 'DarkModeToggle.jsx'),    // standalone theme toggle
+      path.join('components', 'ArtifactPanel.jsx'), // standalone artifact panel
       // McpModal.jsx, FileBrowser.jsx and FilePicker.jsx are gone (this sweep)
       // — the retired MCP wrapper and an unwired Next.js-styled duplicate of
       // the real workspace dock (WorkspacePanel.jsx hosts ExplorerPanel,
@@ -293,8 +294,11 @@ describe('reachability', () => {
       'src/components/ChatComposer.jsx',      // standalone chat composer — no consumer yet
       'src/components/ConversationHistory.jsx', // standalone conversation history — no consumer yet
       'src/components/DarkModeToggle.jsx',    // standalone theme toggle — no consumer yet
+      'src/components/ArtifactPanel.jsx',   // standalone artifact panel — no consumer yet
       'src/themeStore.js',                     // used only by the standalone theme toggle above
       'src/liveOrchestrator.js',            // standalone live orchestration — no importer
+      'src/liveSessionStore.js',            // transitively reachable via liveOrchestrator (also standalone)
+      'src/security.js',                    // transitively reachable via ExportImportPanel (also standalone)
       'src/videoMuxer.js',                  // standalone video muxer — no importer
     ])
 
