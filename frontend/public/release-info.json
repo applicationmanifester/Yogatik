@@ -41,85 +41,85 @@
     },
     {
       "name": "Yogatik-59.1.0-arm64-mac.zip",
-      "size": 279955626,
+      "size": 279957649,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/Yogatik-59.1.0-arm64-mac.zip",
       "content_type": "application/zip"
     },
     {
       "name": "Yogatik-59.1.0-arm64-mac.zip.blockmap",
-      "size": 292630,
+      "size": 292755,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/Yogatik-59.1.0-arm64-mac.zip.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "Yogatik-59.1.0-arm64.dmg",
-      "size": 290585033,
+      "size": 290586169,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/Yogatik-59.1.0-arm64.dmg",
       "content_type": "application/x-apple-diskimage"
     },
     {
       "name": "Yogatik-59.1.0-arm64.dmg.blockmap",
-      "size": 303035,
+      "size": 303295,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/Yogatik-59.1.0-arm64.dmg.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "Yogatik-59.1.0-mac.zip",
-      "size": 283950888,
+      "size": 283952911,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/Yogatik-59.1.0-mac.zip",
       "content_type": "application/zip"
     },
     {
       "name": "Yogatik-59.1.0-mac.zip.blockmap",
-      "size": 298837,
+      "size": 298843,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/Yogatik-59.1.0-mac.zip.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "Yogatik-59.1.0.dmg",
-      "size": 294607239,
+      "size": 294608771,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/Yogatik-59.1.0.dmg",
       "content_type": "application/x-apple-diskimage"
     },
     {
       "name": "Yogatik-59.1.0.dmg.blockmap",
-      "size": 307766,
+      "size": 307779,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/Yogatik-59.1.0.dmg.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "Yogatik-Setup.exe",
-      "size": 234195266,
+      "size": 234196161,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/Yogatik-Setup.exe",
       "content_type": "application/x-msdownload"
     },
     {
       "name": "Yogatik-Setup.exe.blockmap",
-      "size": 243340,
+      "size": 243466,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/Yogatik-Setup.exe.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "Yogatik-v59.1.0-android.apk",
-      "size": 10804641,
+      "size": 10804949,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/Yogatik-v59.1.0-android.apk",
       "content_type": "application/vnd.android.package-archive"
     },
     {
       "name": "Yogatik-v59.1.0-ios.ipa",
-      "size": 6320501,
+      "size": 6320863,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/Yogatik-v59.1.0-ios.ipa",
       "content_type": "application/octet-stream"
     },
     {
       "name": "Yogatik.AppImage",
-      "size": 300751656,
+      "size": 300751766,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/Yogatik.AppImage",
       "content_type": "application/vnd.appimage"
     },
     {
       "name": "Yogatik.deb",
-      "size": 214968912,
+      "size": 214970480,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/Yogatik.deb",
       "content_type": "application/x-debian-package"
     },
@@ -131,19 +131,19 @@
     },
     {
       "name": "YogatikBrowser-arm64.zip.blockmap",
-      "size": 129122,
+      "size": 129135,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/YogatikBrowser-arm64.zip.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "YogatikBrowser-Setup.exe",
-      "size": 105992096,
+      "size": 105992184,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/YogatikBrowser-Setup.exe",
       "content_type": "application/x-msdownload"
     },
     {
       "name": "YogatikBrowser-Setup.exe.blockmap",
-      "size": 110912,
+      "size": 110922,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/YogatikBrowser-Setup.exe.blockmap",
       "content_type": "application/octet-stream"
     },
@@ -155,19 +155,19 @@
     },
     {
       "name": "YogatikBrowser-x64.zip.blockmap",
-      "size": 134764,
+      "size": 134687,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/YogatikBrowser-x64.zip.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "YogatikBrowser.AppImage",
-      "size": 131184717,
+      "size": 131184716,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/YogatikBrowser.AppImage",
       "content_type": "application/vnd.appimage"
     },
     {
       "name": "YogatikBrowser.deb",
-      "size": 102686696,
+      "size": 102686948,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v59.1.0/YogatikBrowser.deb",
       "content_type": "application/x-debian-package"
     }
