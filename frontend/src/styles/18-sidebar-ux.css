@@ -98,10 +98,10 @@
 
 .conv-title-button {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 0%;
   align-items: center;
   min-width: 0;
-  padding: 4px 8px;
+  padding: 4px 4px;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -133,26 +133,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.conv-folder-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex: 0 1 auto;
-  max-width: 92px;
-  overflow: hidden;
-  padding: 2px 5px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-  color: var(--text-secondary);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.conv-folder-chip svg {
-  flex: 0 0 auto;
 }
 
 .conv-actions .icon-btn {

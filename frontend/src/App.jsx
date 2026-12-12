@@ -6291,11 +6291,6 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 >
                 <span className="conv-title">
                   <span className="conv-title-text">{c.title}</span>
-                  {(c.folder || c.workingFolder) && (
-                    <span className="conv-folder-chip">
-                      <Folder size={10} aria-hidden="true" /> {c.folder || c.workingFolder}
-                    </span>
-                  )}
                   {!!(c.clientId && loadingMap[c.clientId]) && <span className="conv-streaming-dot" title="Generating response…" />}
                 </span>
                 </button>
