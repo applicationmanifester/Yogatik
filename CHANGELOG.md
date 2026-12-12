@@ -1,3 +1,10 @@
+## [59.1.0] — 2026-12-12: Chat & Workspace Improvements
+
+- Keep conversation titles readable by giving chat names the space previously occupied by duplicate folder badges.
+- Keep Explorer, Search, and Changes in dedicated workspace tabs; improve filename and content search, result states, and line navigation.
+- Publish macOS Yogatik Browser ZIPs for both Apple Silicon and Intel.
+- Synchronize web, desktop, browser, Android, and iOS release metadata at `59.1.0`.
+
 ## [59.0.0] — 2026-12-11: Video Render Guardrails & Cross-Platform Stability
 
 - Reject non-finite AnimateDiff latents and completely black frames instead of saving broken clips as valid MP4s.

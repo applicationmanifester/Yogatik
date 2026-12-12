@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '59.0.0'
+export const APP_VERSION = '59.1.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 59.0.0 — Video Render Guardrails & Cross-Platform Stability'
+export const APP_CODENAME = 'Yogatik 59.1.0 — Chat & Workspace Improvements'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,42 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "59.1.0",
+    "title": "Yogatik 59.1.0: Chat & Workspace Improvements",
+    "date": "December 12, 2026",
+    "codename": "Chat & Workspace Improvements",
+    "isLatest": true,
+    "highlights": [
+      ["Clearer Chat Names", "Give conversation titles more room in the sidebar and remove the duplicate folder badge beside each chat."],
+      ["Workspace Tabs", "Keep Explorer, Search, and Changes in dedicated tabs while preserving each view's state."],
+      ["Better File Search", "Search filenames or file contents, see clear result states, and open matches at the relevant line."],
+      ["macOS Browser Builds", "Publish standalone Yogatik Browser ZIPs for both Apple Silicon and Intel Macs."],
+      ["Cross-Platform Release", "Synchronize web, desktop, browser, Android, and iOS release metadata at 59.1.0."]
+    ],
+    "sections": [
+      {
+        "category": "Workspace Navigation",
+        "items": [
+          { "title": "Readable Conversation Titles", "description": "Use sidebar space for the chat title instead of repeating folder information beside the chat." },
+          { "title": "Dedicated Workspace Tabs", "description": "Open Explorer, Search, and Changes in separate tabs and keep their state available." },
+          { "title": "Filename and Content Search", "description": "Filter by file name or search inside files, then navigate directly to the matching line." }
+        ]
+      },
+      {
+        "category": "Platform Release",
+        "items": [
+          { "title": "Apple Silicon Browser Archive", "description": "Build and publish both arm64 and x64 standalone browser ZIPs for macOS." },
+          { "title": "Version Synchronization", "description": "Update web, desktop, standalone browser, Android, and iOS metadata to 59.1.0." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "59.0.0",
     "title": "Yogatik 59.0.0: Video Render Guardrails & Cross-Platform Stability",
     "date": "December 11, 2026",
     "codename": "Video Render Guardrails & Cross-Platform Stability",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Video Render Validation", "Reject non-finite video output and completely black clips with an actionable error instead of saving an unusable MP4."],
       ["macOS Browser Packaging", "Build the standalone browser as a ZIP on hosted macOS runners to avoid the observed DMG detach failure."],
