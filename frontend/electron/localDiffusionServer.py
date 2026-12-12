@@ -1107,6 +1107,39 @@ def execute_workflow(workflow):
         return {"success": False, "error": str(exc), "trace": traceback.format_exc()[-1200:]}
 
 
+def _snapshot_download_with_http_fallback(snapshot_download, repo, kwargs):
+    """Retry a Hugging Face Xet CAS transfer over standard HTTPS when its stream is corrupt."""
+    try:
+        return snapshot_download(**kwargs)
+    except Exception as exc:
+        if "cas client error" not in str(exc).lower():
+            raise
+
+        # Xet's Rust client can fail while decoding a large transfer response.
+        # Disable it for this process and retry the same snapshot so the Hub's
+        # regular resumable HTTP downloader can continue from its cached files.
+        os.environ["HF_HUB_DISABLE_XET"] = "1"
+        for module_name in ("huggingface_hub.constants", "huggingface_hub.file_download"):
+            try:
+                module = __import__(module_name, fromlist=["HF_HUB_DISABLE_XET"])
+                module.HF_HUB_DISABLE_XET = True
+            except Exception:
+                pass
+        _set_progress(
+            busy=True,
+            phase="downloading",
+            percent=0,
+            message=f"Hugging Face's optimized transfer failed for {repo}; retrying over HTTPS…",
+            download={"repo": repo, "status": "retrying", "transport": "https"},
+        )
+        try:
+            return snapshot_download(**kwargs)
+        except Exception as retry_exc:
+            raise RuntimeError(
+                f"Hugging Face download failed using both optimized transfer and HTTPS retry: {retry_exc}"
+            ) from retry_exc
+
+
 def download_model(payload):
     repo = str(payload.get("repo") or "").strip()
     if not repo:
@@ -1163,7 +1196,7 @@ def download_model(payload):
             return changed
 
     try:
-        snapshot_download(
+        download_kwargs = dict(
             repo_id=repo,
             local_dir=dest_dir,
             cache_dir=os.path.join(MODELS_DIR, "diffusers"),
@@ -1171,6 +1204,7 @@ def download_model(payload):
             ignore_patterns=["*.bin", "*.msgpack", "*.h5", "*.ot"],
             tqdm_class=DownloadProgress,
         )
+        _snapshot_download_with_http_fallback(snapshot_download, repo, download_kwargs)
         with open(os.path.join(dest_dir, ".yogatik_repo"), "w", encoding="utf-8") as fh:
             fh.write(repo)
         _set_progress(busy=False, phase="idle", percent=100, message="", download={"repo": repo, "status": "completed"})
