@@ -95,6 +95,41 @@ describe('account key sync', () => {
     expect(await api.isCloudSyncOn()).toBe(true)
   })
 
+  it('stores the cloud backup preference and sync gate together', async () => {
+    await signIn({ cloudSync: false })
+    settings.apikey_groq = 'gsk-existing-key'
+    await api.setPref('cloudSync', true)
+    expect(settings.chat_prefs).toMatchObject({ cloudSync: true, cloud_sync: true })
+    expect(await api.cloudSyncEnabled()).toBe(true)
+    const sync = await api.syncCloudKeys()
+    expect(sync.pushed).toBe(1)
+    expect(cloud.groq).not.toContain('gsk-existing-key')
+
+    await api.setPref('cloudSync', false)
+    expect(settings.chat_prefs).toMatchObject({ cloudSync: false, cloud_sync: false })
+    expect(await api.cloudSyncEnabled()).toBe(false)
+  })
+
+  it('recognizes the prior camelCase opt-in when no snake_case gate exists', async () => {
+    settings.chat_prefs = { cloudSync: true }
+    expect(await api.cloudSyncEnabled()).toBe(true)
+  })
+
+  it('backs up a custom provider key when it is added with cloud sync enabled', async () => {
+    await signIn()
+    const result = await api.addProvider({
+      id: 'custom-sync-test',
+      name: 'Custom Sync Test',
+      base_url: 'https://example.test/v1',
+      api_key: 'custom-secret',
+      models: ['custom-model'],
+    })
+
+    expect(result.success).toBe(true)
+    expect(cloud['custom-sync-test']).toBeDefined()
+    expect(cloud['custom-sync-test']).not.toContain('custom-secret')
+  })
+
   it('round-trips both directions without duplicating work', async () => {
     await signIn()
     await api.saveProviderApiKey('groq', 'gsk-1')

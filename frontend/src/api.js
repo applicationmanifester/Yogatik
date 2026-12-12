@@ -155,7 +155,9 @@ function noteAudit(type, detail = {}) {
 }
 
 export function cloudSyncEnabled() {
-  return db.getSetting('chat_prefs', {}).then(p => p?.cloud_sync === true)
+  return db.getSetting('chat_prefs', {}).then(p =>
+    typeof p?.cloud_sync === 'boolean' ? p.cloud_sync : p?.cloudSync === true
+  )
 }
 
 /** Push the local snapshot (encrypted) to the cloud. */
@@ -975,6 +977,10 @@ export async function getPrefs() {
 export async function setPref(key, value) {
   const prefs = await db.getSetting('chat_prefs', {})
   prefs[key] = value
+  // Keep the legacy snake_case sync gate in the same IndexedDB write as the
+  // UI's camelCase preference. Two parallel setPref calls could race and
+  // persist only one spelling, leaving key backup silently disabled.
+  if (key === 'cloudSync') prefs.cloud_sync = value === true
   await db.setSetting('chat_prefs', prefs)
   return prefs
 }
@@ -1491,7 +1497,7 @@ export async function addProvider(data) {
     }
   }
 
-  if (data.api_key) await db.setSetting(`apikey_${id}`, data.api_key)
+  if (data.api_key) await saveProviderApiKey(id, data.api_key)
 
   // If it has a base_url, it's a custom or templated provider — save config
   if (data.base_url) {

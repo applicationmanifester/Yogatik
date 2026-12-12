@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import {
-  Plus, Trash2, Key, Zap, RefreshCw, Eye, EyeOff, ExternalLink,
+  Plus, Trash2, Key, Zap, RefreshCw, Eye, EyeOff, ExternalLink, Cloud,
   Download, AlertCircle, CheckCircle2, XCircle
 } from 'lucide-react'
 import { LocalModelPanel } from '../LocalModelPanel'
@@ -8,7 +8,7 @@ import { ChromeAIPanel } from '../ChromeAIPanel'
 import { KEY_STORAGE_DISCLOSURE } from '../../crypto'
 import { DEFAULT_LOCAL_MODEL } from '../../localLLM'
 import {
-  getModels, saveProviderApiKey, removeProvider, testProvider,
+  getModels, saveProviderApiKey, removeProvider, testProvider, syncCloudKeys,
   addProvider, benchmarkAllProviders
 } from '../../api'
 import {
@@ -93,12 +93,67 @@ export function ProvidersTab({
   onProviderSaved,
   temperature = 1.0,
   onTemperatureChange,
+  user = null,
+  onSignIn,
+  prefs = {},
+  onPrefChange,
 }) {
   const [keyInputs, setKeyInputs] = useState({})
   const [showKey, setShowKey] = useState({})
   const [testingId, setTestingId] = useState(null)
   const [testResults, setTestResults] = useState({})
   const [savingKeyId, setSavingKeyId] = useState(null)
+  const [syncingKeys, setSyncingKeys] = useState(false)
+  const [keySyncNotice, setKeySyncNotice] = useState(null)
+
+  const handleSyncSavedKeys = async () => {
+    if (!user) {
+      onSignIn?.()
+      return
+    }
+    setSyncingKeys(true)
+    setKeySyncNotice(null)
+    try {
+      const result = await syncCloudKeys({ force: true })
+      await onProviderSaved?.()
+      if (result?.reason) {
+        setKeySyncNotice({ ok: false, message: `Key sync did not fully finish: ${result.reason}` })
+      } else {
+        const pulled = result?.pulled || 0
+        const pushed = result?.pushed || 0
+        const message = pulled || pushed
+          ? `Key sync complete: ${pulled} brought to this device, ${pushed} backed up to your account.`
+          : 'Key sync complete. No newer saved keys were found.'
+        setKeySyncNotice({ ok: true, message })
+      }
+      const updated = await getModels()
+      setProviders?.(updated)
+    } catch (err) {
+      setKeySyncNotice({ ok: false, message: `Key sync failed: ${err?.message || 'check your sign-in and connection.'}` })
+    } finally {
+      setSyncingKeys(false)
+    }
+  }
+
+  const handleKeyBackupToggle = async (enabled) => {
+    if (!user) {
+      onSignIn?.()
+      return
+    }
+    try {
+      const result = await onPrefChange?.('cloudSync', enabled)
+      if (enabled) {
+        const message = result?.reason
+          ? `Automatic backup is on, but existing keys could not sync: ${result.reason}`
+          : `Automatic backup is on. ${result?.pulled || 0} keys restored and ${result?.pushed || 0} backed up.`
+        setKeySyncNotice({ ok: !result?.reason, message })
+      } else {
+        setKeySyncNotice({ ok: true, message: 'Automatic key backup is off. Existing cloud keys are unchanged.' })
+      }
+    } catch (err) {
+      setKeySyncNotice({ ok: false, message: `Could not update key backup: ${err?.message || 'try again.'}` })
+    }
+  }
 
   // Custom provider form
   const [showCustomForm, setShowCustomForm] = useState(false)
@@ -142,11 +197,18 @@ export function ProvidersTab({
     if (!rawKey) return
     setSavingKeyId(id)
     try {
-      await saveProviderApiKey(id, rawKey)
+      const syncResult = await saveProviderApiKey(id, rawKey)
       setKeyInputs(prev => ({ ...prev, [id]: '' }))
       const updated = await getModels()
       setProviders?.(updated)
       onProviderSaved?.()
+      if (syncResult?.synced) {
+        setKeySyncNotice({ ok: true, message: `${providers[id]?.name || id} key saved and backed up to your account.` })
+      } else if (syncResult?.reason === 'disabled') {
+        setKeySyncNotice({ ok: true, message: `${providers[id]?.name || id} key saved on this device. Automatic key backup is off.` })
+      } else {
+        setKeySyncNotice({ ok: false, message: `${providers[id]?.name || id} key saved on this device, but account backup did not finish${syncResult?.reason ? `: ${syncResult.reason}` : '.'}` })
+      }
       await handleTestProvider(id)
     } catch (e) {
       setTestResults(prev => ({ ...prev, [id]: { success: false, error: e.message } }))
@@ -235,6 +297,41 @@ export function ProvidersTab({
             <Plus size={13} /> Add Custom Provider
           </button>
         </div>
+      </div>
+
+      <div className="settings-section-card" style={{ marginBottom: 16 }}>
+        <h4 style={{ display: 'flex', alignItems: 'center', gap: 7 }}><Cloud size={15} /> API key sync</h4>
+        <div className="setting-row">
+          <div className="setting-info">
+            <span className="setting-name">{user ? `Signed in${user.email ? ` as ${user.email}` : ''}` : 'Sign in to sync keys'}</span>
+            <span className="setting-desc">Keys remain on this device unless you enable backup or press Sync now. They are encrypted before account upload.</span>
+          </div>
+          {user ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(prefs.cloudSync ?? prefs.cloud_sync)}
+                  disabled={syncingKeys}
+                  onChange={e => handleKeyBackupToggle(e.target.checked)}
+                />
+                Automatically back up saved keys
+              </label>
+              <button className="settings-btn primary sm" onClick={handleSyncSavedKeys} disabled={syncingKeys}>
+                <RefreshCw size={12} className={syncingKeys ? 'spinning' : ''} />
+                {syncingKeys ? 'Syncing…' : 'Sync now'}
+              </button>
+            </div>
+          ) : (
+            <button className="settings-btn primary sm" onClick={onSignIn}>Sign in to sync</button>
+          )}
+        </div>
+        {keySyncNotice && (
+          <p role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 7, margin: '10px 0 0', color: keySyncNotice.ok ? 'var(--success, #16845b)' : 'var(--danger, #b42318)' }}>
+            {keySyncNotice.ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+            <span>{keySyncNotice.message}</span>
+          </p>
+        )}
       </div>
 
       {/* Sampling Temperature Setting */}

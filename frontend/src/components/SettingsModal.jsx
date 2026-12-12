@@ -166,6 +166,10 @@ export function SettingsModal({
               onSelectProvider={onSelectProvider}
               onSelectModel={onSelectModel}
               onProviderSaved={onProviderSaved}
+              user={user}
+              onSignIn={onSignIn}
+              prefs={prefs}
+              onPrefChange={onPrefChange}
               temperature={temperature}
               onTemperatureChange={onTemperatureChange}
             />

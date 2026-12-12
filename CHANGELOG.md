@@ -1,8 +1,10 @@
-## [60.0.0] — 2026-12-12: Video Stability & App Reliability
+## [60.0.0] — 2026-12-12: Key Sync, Video Stability & App Reliability
 
 - Restore the React state hooks used by usage, provider sync, model verification, model auto-pick, and fallback preference flows.
 - Use full-precision linear DDIM at 384×384 and 8 frames on GPUs with 4 GB VRAM or less; reject invalid and black video output.
 - Retry unstable fp16 image generation once in full precision and reject blank images.
+- Fix provider-key backup gating, sync existing keys when backup is enabled, and show clear per-action sync status.
+- Include API keys from newly added custom providers in encrypted account sync.
 - Synchronize web, desktop, browser, Android, and iOS metadata at `60.0.0`.
 
 ## [59.1.0] — 2026-12-12: Chat & Workspace Improvements

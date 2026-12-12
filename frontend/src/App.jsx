@@ -1937,12 +1937,6 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       })
       for (const [k, v] of entries) {
         setPref(k, v).catch(() => {})
-        // cloudSyncEnabled() (api.js) reads the snake_case spelling; the
-        // toggle used to write only camelCase — chat_prefs.cloud_sync was
-        // never set, so the Encrypted Sync switch never actually keyed the
-        // sync gate. Persist BOTH: camelCase stays the state mirror the UI
-        // reads, snake_case is the gate the sync engine reads.
-        if (k === 'cloudSync') setPref('cloud_sync', !!v).catch(() => {})
       }
       return
     }
@@ -1959,9 +1953,28 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       }
       return next
     })
-    setPref(key, value).catch(() => {})
-    if (key === 'cloudSync') setPref('cloud_sync', !!value).catch(() => {})
-  }, [setTemperature])
+    const prefWrite = setPref(key, value)
+    prefWrite.catch(() => {})
+    if (key === 'cloudSync' && value === true) {
+      return prefWrite.then(async () => {
+        if (!user) {
+          showToast('Automatic key backup is on. Sign in to sync existing keys across devices.')
+          return { pulled: 0, pushed: 0, reason: 'signed-out' }
+        }
+        const result = await syncCloudKeys({ force: true })
+        setKeyInfo(await getAllKeyInfo())
+        setModels(await getModels())
+        if (result?.reason) showToast(`Key backup could not finish: ${result.reason}`)
+        else showToast(`Key sync complete: ${result?.pulled || 0} restored, ${result?.pushed || 0} backed up.`)
+        return result
+      }).catch(err => {
+        const reason = err?.message || 'try again.'
+        showToast(`Key backup could not finish: ${reason}`)
+        return { pulled: 0, pushed: 0, reason }
+      })
+    }
+    return prefWrite.catch(() => {})
+  }, [setTemperature, user, showToast])
 
   // Only the tail of a long conversation is mounted; older turns stay in state
   // (and IndexedDB) but are not rendered until asked for. Keeps a 500-message

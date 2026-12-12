@@ -68,8 +68,9 @@ export function AccountPage({ user, ent, isDesktopBuild, isPersonal, onSignIn, o
           <div className="account-signed-out">
             <p>
               You're not signed in. Yogatik works fully signed out — everything stays on this
-              device — but signing in syncs your API keys across devices and is how a Pro
-              subscription attaches to your account rather than just this browser.
+              device — sign in, then enable encrypted API key backup in Providers &amp; Keys
+              to sync keys across devices. Sign-in also attaches a Pro subscription to your
+              account rather than just this browser.
             </p>
             <button className="ws-primary-btn sm" onClick={onSignIn}>
               <LogIn size={13} /> Sign in with Google

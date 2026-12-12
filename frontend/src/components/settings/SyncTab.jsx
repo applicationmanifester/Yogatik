@@ -79,7 +79,7 @@ export function SyncTab({
           <div className="setting-info">
             <span className="setting-name">Encrypted Sync</span>
             <span className="setting-desc">
-              {user ? `Connected to ${user.email}. Keys and chats are client-side encrypted before syncing.` : 'Sign in to automatically sync keys and chats securely across your devices.'}
+              {user ? `Connected to ${user.email}. Use Sync Now to copy saved keys and chats to this account. Keys are encrypted before upload; automatic key backup follows the Providers & Keys setting.` : 'Sign in to sync keys across devices. Enable automatic key backup in Providers & Keys, or use Sync Now for a one-time sync.'}
             </span>
           </div>
           {user ? (

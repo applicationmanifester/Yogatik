@@ -5,7 +5,7 @@
 
 export const APP_VERSION = '60.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 60.0.0 — Video Stability & App Reliability'
+export const APP_CODENAME = 'Yogatik 60.0.0 — Key Sync, Video Stability & App Reliability'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -24,12 +24,13 @@ export function markCurrentVersionAsSeen() {
 export const APP_RELEASES = [
   {
     "version": "60.0.0",
-    "title": "Yogatik 60.0.0: Video Stability & App Reliability",
+    "title": "Yogatik 60.0.0: Key Sync, Video Stability & App Reliability",
     "date": "December 12, 2026",
-    "codename": "Video Stability & App Reliability",
+    "codename": "Key Sync, Video Stability & App Reliability",
     "isLatest": true,
     "highlights": [
       ["App Shell Reliability", "Restore state used by usage, provider sync, model selection, and fallback preference flows."],
+      ["Provider Key Sync", "Persist the cloud backup choice reliably, sync existing keys when enabled, and report when a key stays local."],
       ["Small-GPU Video Stability", "Use full-precision DDIM at a tested 384x384, 8-frame profile on 4 GB GPUs; reject invalid or black output."],
       ["Cross-Platform Release", "Synchronize web, desktop, browser, Android, and iOS metadata at 60.0.0."]
     ],
@@ -39,6 +40,13 @@ export const APP_RELEASES = [
         "items": [
           { "title": "Restore App State Hooks", "description": "Keep usage updates, provider syncing, model selection, verification, and fallback preferences connected to their React state." },
           { "title": "Guard Image Media URLs", "description": "Accept only string URLs before checking schemes or rendering untrusted image and sticker results." }
+        ]
+      },
+      {
+        "category": "Provider Sync",
+        "items": [
+          { "title": "Reliable Key Backup Toggle", "description": "Write the visible setting and sync gate together, then back up existing keys when the user enables automatic sync." },
+          { "title": "Visible Sync Results", "description": "Show whether keys were restored, backed up, or remain local, including custom providers." }
         ]
       },
       {
