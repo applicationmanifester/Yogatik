@@ -136,6 +136,8 @@ const isDomainHub = searchParams.get('domain_hub') === '1' || searchParams.get('
 const isAnimationStudio = searchParams.get('animation_studio') === '1' || hashParams.get('animation_studio') === '1' || winType === 'animation_studio'
 const isNodeWorkflowStudio = searchParams.get('node_workflow_studio') === '1' || hashParams.get('node_workflow_studio') === '1' || winType === 'node_workflow_studio'
 const isTerminal = searchParams.get('terminal') === '1' || hashParams.get('terminal') === '1' || winType === 'terminal'
+const isWorkspaceSearch = winType === 'workspace_search' || (!!window.__YOGATIK_ELECTRON__ && searchParams.get('workspace_search') === '1')
+const isWorkspaceChanges = winType === 'workspace_changes' || (!!window.__YOGATIK_ELECTRON__ && searchParams.get('workspace_changes') === '1')
 if (isCompanion) document.documentElement.setAttribute('data-companion', '1')
 if (isVideoStudio) document.documentElement.setAttribute('data-video-studio', '1')
 if (isMediaStudio) document.documentElement.setAttribute('data-media-studio', '1')
@@ -152,6 +154,7 @@ const DomainHubStandaloneView = React.lazy(() => import('./components/DomainHubS
 const AnimationStudioStandaloneView = React.lazy(() => import('./animation-studio/AnimationStudioStandaloneView'))
 const NodeWorkflowStudioStandaloneView = React.lazy(() => import('./components/NodeWorkflowStudioStandaloneView'))
 const TerminalStandaloneView = React.lazy(() => import('./components/TerminalStandaloneView'))
+const WorkspaceToolStandaloneView = React.lazy(() => import('./components/WorkspaceToolStandaloneView'))
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
@@ -184,6 +187,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <NodeWorkflowStudioStandaloneView />
           ) : isTerminal ? (
             <TerminalStandaloneView />
+          ) : isWorkspaceSearch || isWorkspaceChanges ? (
+            <WorkspaceToolStandaloneView />
           ) : (
             <App />
           )}

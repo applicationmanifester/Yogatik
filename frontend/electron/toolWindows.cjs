@@ -51,6 +51,18 @@ const TOOL_CONFIGS = {
     defaultSize: { width: 1100, height: 780, minWidth: 800, minHeight: 550 },
     boundsFile: 'terminal-window.json',
   },
+  workspace_search: {
+    title: 'Yogatik File Search',
+    queryKey: 'workspace_search',
+    defaultSize: { width: 1180, height: 820, minWidth: 760, minHeight: 520 },
+    boundsFile: 'workspace-search-window.json',
+  },
+  workspace_changes: {
+    title: 'Yogatik File Changes',
+    queryKey: 'workspace_changes',
+    defaultSize: { width: 1180, height: 820, minWidth: 760, minHeight: 520 },
+    boundsFile: 'workspace-changes-window.json',
+  },
 }
 
 function getBoundsFilePath(fileName) {

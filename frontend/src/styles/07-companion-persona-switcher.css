@@ -947,11 +947,102 @@ body.ws-resizing { cursor: col-resize; user-select: none; }
 .ws-view-tab-close { padding: 4px; opacity: .7; }
 .ws-view-tab-close:hover { opacity: 1; color: #f0a8a3; }
 .ws-view-tabs + code { flex: 0 1 auto; }
+.ws-view-popout {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.ws-view-popout:hover, .ws-view-popout:focus-visible {
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border-color: var(--border);
+  outline: none;
+}
 .ws-head code {
   margin-left: auto; font-size: 10.5px; text-transform: none; letter-spacing: 0;
   color: var(--text-secondary); max-width: 38%; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap;
 }
+.ws-standalone {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+}
+.ws-standalone-head {
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-primary);
+}
+.ws-standalone-title { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.ws-standalone-title > svg { flex: 0 0 auto; color: var(--accent); }
+.ws-standalone-title strong { font-size: 13px; }
+.ws-standalone-title span {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-standalone-close {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.ws-standalone-close:hover { color: var(--text-primary); background: var(--bg-tertiary); }
+.ws-standalone-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.ws-standalone-search, .ws-standalone-changes {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ws-standalone-search > .ws-search-view { flex: 1; min-height: 0; }
+.ws-standalone-editor {
+  flex: 0 1 56%;
+  min-width: 320px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--bg-primary);
+}
+.ws-standalone-editor-title {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+.ws-standalone-editor > .ws-editor { flex: 1; min-height: 0; }
 /* The side view and the editor split the dock vertically. The editor gets the
    smaller share by default because the tree is what you scan and the editor is
    what you glance at; drag the dock wider for real editing. */

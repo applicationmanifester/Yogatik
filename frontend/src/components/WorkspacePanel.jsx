@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Files, GitBranch, Search, PanelLeftClose, Sparkles, Lock, Map as MapIcon, X } from 'lucide-react'
+import { Files, GitBranch, Search, PanelLeftClose, Sparkles, Lock, Map as MapIcon, X, ExternalLink } from 'lucide-react'
 import ExplorerPanel from './ExplorerPanel'
 import ChangesPanel from './ChangesPanel'
 import CodeEditorPane from './CodeEditorPane'
@@ -64,6 +64,7 @@ export function WorkspacePanel({ open, onClose, onError, onAddFolder, projectId,
   const dragRef = useRef(null)
 
   const tree = useWorkspaceTree({ enabled: open, conversationId })
+  const primaryRoot = tree.state.roots.find(r => r.primary) || tree.state.roots[0]
 
   useEffect(() => {
     if (changesRequest == null) return
@@ -147,6 +148,25 @@ export function WorkspacePanel({ open, onClose, onError, onAddFolder, projectId,
     setView(id)
   }, [])
 
+  const popOutView = useCallback(async () => {
+    const desktop = window.__YOGATIK_DESKTOP__
+    const toolId = view === 'search' ? 'workspace_search' : view === 'scm' ? 'workspace_changes' : null
+    if (!toolId || !desktop?.openToolWindow) return
+    try {
+      const result = await desktop.openToolWindow(toolId, {
+        root: primaryRoot?.path || '',
+        conversationId: conversationId || '',
+        projectId: projectId || '',
+        changesTab: changesTab || 'git',
+      })
+      if (result?.success === false || result?.isOpened === false) {
+        onError?.(`Could not open ${view === 'search' ? 'Search' : 'Changes'} in a new window.`)
+      }
+    } catch (error) {
+      onError?.(error?.message || 'Could not open this workspace view in a new window.')
+    }
+  }, [changesTab, conversationId, onError, primaryRoot?.path, projectId, view])
+
   const closeView = useCallback((id) => {
     if (id === 'explorer') return
     setOpenViews(views => views.filter(viewId => viewId !== id))
@@ -182,10 +202,8 @@ export function WorkspacePanel({ open, onClose, onError, onAddFolder, projectId,
 
   if (!open) return null
 
-  const primaryRoot = tree.state.roots.find(r => r.primary) || tree.state.roots[0]
-
   const dock = (
-    <div className="ws-dock" style={{ width }} aria-label="Workspace">
+    <div className="ws-dock" style={{ width }} aria-label="Workspace" title={primaryRoot?.path || undefined}>
       <div className="ws-rail" role="tablist" aria-orientation="vertical">
         {VIEWS.map(({ id, label, Icon }) => (
           <button
@@ -238,7 +256,16 @@ export function WorkspacePanel({ open, onClose, onError, onAddFolder, projectId,
               )
             })}
           </div>
-          {primaryRoot && <code title={primaryRoot.path}>{primaryRoot.label}</code>}
+          {view === 'explorer' && primaryRoot && <code title={primaryRoot.path}>{primaryRoot.label}</code>}
+          {(view === 'search' || view === 'scm') && window.__YOGATIK_DESKTOP__?.openToolWindow && (
+            <button
+              type="button"
+              className="ws-view-popout"
+              onClick={popOutView}
+              title={`Open ${view === 'search' ? 'Search' : 'Changes'} in a new window`}
+              aria-label={`Open ${view === 'search' ? 'Search' : 'Changes'} in a new window`}
+            ><ExternalLink size={14} /></button>
+          )}
         </div>
 
         <div className="ws-side">
