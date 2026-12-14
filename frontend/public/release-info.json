@@ -1,7 +1,7 @@
 {
   "tag_name": "v64.1.0",
   "html_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/tag/v64.1.0",
-  "published_at": "2026-12-14T18:41:10Z",
+  "published_at": "2026-12-14T19:51:31Z",
   "assets": [
     {
       "name": "browser.yml",
@@ -17,37 +17,37 @@
     },
     {
       "name": "Yogatik-Setup.exe",
-      "size": 234198447,
+      "size": 234202166,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/Yogatik-Setup.exe",
       "content_type": "application/x-msdownload"
     },
     {
       "name": "Yogatik-Setup.exe.blockmap",
-      "size": 243675,
+      "size": 243351,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/Yogatik-Setup.exe.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "Yogatik-v64.1.0-android.apk",
-      "size": 10812429,
+      "size": 10816717,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/Yogatik-v64.1.0-android.apk",
       "content_type": "application/vnd.android.package-archive"
     },
     {
       "name": "Yogatik-v64.1.0-ios.ipa",
-      "size": 6327277,
+      "size": 6331205,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/Yogatik-v64.1.0-ios.ipa",
       "content_type": "application/octet-stream"
     },
     {
       "name": "YogatikBrowser-Setup.exe",
-      "size": 105992034,
+      "size": 105991793,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/YogatikBrowser-Setup.exe",
       "content_type": "application/x-msdownload"
     },
     {
       "name": "YogatikBrowser-Setup.exe.blockmap",
-      "size": 111014,
+      "size": 110955,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/YogatikBrowser-Setup.exe.blockmap",
       "content_type": "application/octet-stream"
     }
