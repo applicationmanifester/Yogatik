@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '63.4.0'
+export const APP_VERSION = '63.5.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 63.4.0 — Cross-Platform Release'
+export const APP_CODENAME = 'Yogatik 63.5.0 — Cross-Platform Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,33 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "63.5.0",
+    "title": "Yogatik 63.5.0: Cross-Platform Release",
+    "date": "December 14, 2026",
+    "codename": "Cross-Platform Release",
+    "isLatest": true,
+    "highlights": [
+      ["Release Version Sync", "Align current version metadata across the web app, desktop, standalone browser, Android, and iOS."],
+      ["Desktop and Browser Packages", "Build the current release for Windows, macOS, and Linux."],
+      ["Mobile Packages", "Build Android and iOS packages with matching release versions."]
+    ],
+    "sections": [
+      {
+        "category": "Cross-Platform Release",
+        "items": [
+          { "title": "Synchronize Current Versions", "description": "Align current version metadata across the web app, desktop, standalone browser, Android, and iOS at 63.5.0." },
+          { "title": "Publish Desktop and Browser Builds", "description": "Build release packages for Windows, macOS, and Linux." },
+          { "title": "Publish Mobile Builds", "description": "Build Android and iOS packages for the 63.5.0 release." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "63.4.0",
     "title": "Yogatik 63.4.0: Cross-Platform Release",
     "date": "December 14, 2026",
     "codename": "Cross-Platform Release",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Release Version Sync", "Align current version metadata across the web app, desktop, standalone browser, Android, and iOS."],
       ["Desktop and Browser Packages", "Build the current release for Windows, macOS, and Linux."],
