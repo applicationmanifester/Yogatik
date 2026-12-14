@@ -715,11 +715,41 @@
     (function () {
       var RELEASES = [
   {
+    "version": "63.1.0",
+    "title": "Yogatik 63.1.0: Video Pipeline Reliability",
+    "date": "December 14, 2026",
+    "codename": "Video Pipeline Reliability",
+    "isLatest": true,
+    "highlights": [
+      ["Low-VRAM Temporal Models", "Detect LTX, FramePack, SkyReels, Pyramid Flow, Matrix-Game, and MotionCtrl when choosing full-motion on small GPUs."],
+      ["Distributed Rendering", "Allow valid remote workers to render without local diffusion and document the worker API contract."],
+      ["Audio and Task Safety", "Clean non-finite PCM samples and reject invalid concurrency instead of silently dropping tasks."],
+      ["Cross-Platform Release", "Align web, desktop, browser, Android, and iOS metadata at 63.1.0."]
+    ],
+    "sections": [
+      {
+        "category": "Video Pipeline Reliability",
+        "items": [
+          { "title": "Recognize All Installed Temporal Models", "description": "Use full-motion mode when any supported temporal model is installed, including LTX, FramePack, SkyReels, Pyramid Flow, Matrix-Game, and MotionCtrl." },
+          { "title": "Enable Worker-Only Rendering", "description": "Permit distributed HTTP(S) workers when local diffusion is unavailable, with a documented request and response contract." },
+          { "title": "Validate Audio and Parallel Work", "description": "Replace invalid audio samples with silence and reject nonpositive task concurrency rather than returning incomplete results." },
+          { "title": "Fix Local Video Option Defaults", "description": "Pass performance defaults through the tool schema and handler so they are defined and configurable." }
+        ]
+      },
+      {
+        "category": "Platform Release",
+        "items": [
+          { "title": "Version Synchronization", "description": "Update web, desktop, standalone browser, Android, and iOS metadata to 63.1.0." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "63.0.0",
     "title": "Yogatik 63.0.0: Fast Local Video Pipeline",
     "date": "December 14, 2026",
     "codename": "Fast Local Video Pipeline",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Fast Local Diffusion", "Warm local diffusion automatically, use discrete GPUs when available, and apply faster generation defaults."],
       ["Multi-Model Video", "Add current temporal model presets, 4 GB full-motion support, distributed workers, and concise multi-shot scenes."],

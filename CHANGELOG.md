@@ -1,3 +1,10 @@
+## [63.1.0] — 2026-12-14: Video Pipeline Reliability
+
+- Detect LTX, FramePack, SkyReels, Pyramid Flow, Matrix-Game, and MotionCtrl as temporal models when selecting full-motion on low-VRAM GPUs.
+- Let configured distributed workers render when the local diffusion engine is unavailable, and document the worker request/response contract.
+- Validate PCM samples and task concurrency so audio stays finite and parallel work cannot silently return missing results.
+- Bind fast local-video options to their tool inputs and keep web, desktop, browser, Android, and iOS metadata aligned at 63.1.0.
+
 ## [63.0.0] — 2026-12-14: Fast Local Video Pipeline
 
 - Start local diffusion when the runtime is ready and prefer a high performance GPU in Electron.

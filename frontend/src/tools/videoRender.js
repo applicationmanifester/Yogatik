@@ -14,7 +14,8 @@ import { normalizeSpec, frameAt, splitLongVideoScenes, clipFrameAt, motionSegmen
 // VOICES labels are needed for the schema; speech.js's engine itself stays lazy.
 import { VOICES, DEFAULT_VOICE } from '../video/speech'
 import { acquireDiffusionBackend } from '../video/diffusionWarmPool'
-import { loadImage, decodeAudioBlob, base64AudioBlob, dispatchDistributedClip } from '../video/videoAssets'
+import { loadImage, decodeAudioBlob, base64AudioBlob, dispatchDistributedClip, isValidDistributedWorker } from '../video/videoAssets'
+import { isTextToVideoModel } from '../video/videoSetupHelpers'
 
 
 
@@ -874,57 +875,6 @@ function makeSpriteDrawFn(type, label, color, fontSize) {
   }
 }
 
-/**
- * Draw a single sprite onto ctx in canvas/world space.
- * Applies translate(position) -> rotate(rotation) -> scale(scale) then
- * delegates to makeSpriteDrawFn for body-local painting.
- */
-function drawSprite(ctx, sprite) {
-  if (!sprite || sprite.visible === false) return
-  const draw = makeSpriteDrawFn(sprite.drawType ?? 'circle', sprite.label, sprite.color, sprite.fontSize)
-  ctx.save()
-  ctx.translate(sprite.x ?? 0, sprite.y ?? 0)
-  if (sprite.rotation) ctx.rotate(sprite.rotation)
-  if (sprite.scale) ctx.scale(sprite.scale, sprite.scale)
-  if (sprite.alpha !== undefined) { ctx.globalAlpha = sprite.alpha }
-  draw(ctx, sprite)
-  ctx.restore()
-}
-
-/**
- * Draw many sprites in one pass, skipping hidden ones.
- */
-function drawSprites(ctx, sprites) {
-  if (!Array.isArray(sprites)) return
-  for (const sprite of sprites) {
-    if (!sprite || sprite.visible === false) continue
-    drawSprite(ctx, sprite)
-  }
-}
-
-/**
- * Factory for building a declarative sprite descriptor consumed by drawSprite/drawSprites.
- */
-function createSprite({ id, x = 0, y = 0, rotation = 0, scale = 1,
-                        alpha = 1, visible = true,
-                        drawType = 'circle', label,
-                        color = '#ff6b35', fontSize = 24,
-                        body = {} } = {}) {
-  return {
-    id: id ?? `sprite-${Math.random().toString(36).slice(2, 9)}`,
-    x, y, rotation, scale,
-    alpha,
-    visible: visible !== false,
-    drawType,
-    label,
-    color,
-    fontSize,
-    body: { radius: body.radius ?? 20,
-            width: body.width ?? 40,
-            height: body.height ?? 40 },
-  }
-}
-
 export const videoRenderTool = {
   schema: {
     description:
@@ -994,7 +944,7 @@ export const videoRenderTool = {
         render_speed_profile: { type: 'string', enum: ['auto', 'realtime', 'animatediff-fast', 'quality'], description: 'realtime skips diffusion and uses Canvas motion graphics. animatediff-fast uses one low-VRAM AnimateDiff clip per scene and loops it to cover the scene duration, reducing model calls with some repeated motion. quality generates chained temporal video for every motion scene and returns an error rather than substituting still images or Canvas if generation fails. It takes longer and requires a working video model. No local profile guarantees a hard deadline.' },
         video_memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], description: 'Local temporal-video memory profile. auto adapts built-in AnimateDiff sizing to detected hardware; quality keeps requested/default settings.' },
         video_motion_mode: { type: 'string', enum: ['auto', 'hybrid', 'full-motion'], description: 'auto selects full-motion whenever a local temporal video model (AnimateDiff, SVD, Wan, LTX, FramePack, SkyReels) is available, and hybrid only when no temporal model is installed. full-motion attempts temporal generation for every animation scene.' },
-        distributed_workers: { type: 'array', items: { type: 'string' }, description: 'Optional list of LAN/GPU diffusion worker base URLs (e.g. http://192.168.1.50:8188) to scatter scene clip generation in parallel.' },
+        distributed_workers: { type: 'array', items: { type: 'string' }, description: 'Optional HTTP(S) worker base URLs. Each worker must accept POST /api/video/generate with {prompt, frames, fps, steps} and return {success:true, video_url} or {success:true, bytes}. Valid workers can render without a local diffusion backend.' },
         scenes: {
           type: 'array',
           description:
@@ -1392,10 +1342,11 @@ export const videoRenderTool = {
       const { backend, wasWarmed } = await acquireDiffusionBackend()
       if (wasWarmed) onProgress?.(`Local diffusion backend ${backend.kind || 'none'} warmed${backend.model ? ` (${backend.model})` : ''}`)
       const hasBuiltInDiffusion = backend.kind === 'builtin' && backend.ready
-      if (motionProvider !== 'fal' && !hasBuiltInDiffusion && !args.allow_procedural_fallback) {
+      const hasDistributedWorkers = Array.isArray(args.distributed_workers) && args.distributed_workers.some(isValidDistributedWorker)
+      if (motionProvider !== 'fal' && !hasBuiltInDiffusion && !hasDistributedWorkers && !args.allow_procedural_fallback) {
         return {
           success: false,
-          error: 'Yogatik Local Diffusion is not running or has no video model ready. Start Local Diffusion in Settings → Providers & Keys (or set motion_provider="fal").',
+          error: 'No local diffusion or valid distributed worker is ready. Start Local Diffusion in Settings → Providers & Keys, configure a worker URL, or set motion_provider="fal".',
         }
       }
       const diffStatus = backend.kind === 'builtin' ? backend.status : null
@@ -1407,7 +1358,7 @@ export const videoRenderTool = {
         ? builtinVideoDetails
         : (Array.isArray(diffStatus?.videoModels) ? diffStatus.videoModels.filter(name => typeof name === 'string') : [])
       const builtinSvdModel = builtinVideoInventory.find(name => /svd|stable.video/i.test(name))
-      const hasDetectedTextVideoModel = builtinVideoInventory.some(name => /wan|animatediff/i.test(name) && !/svd|stable.video/i.test(name))
+      const hasDetectedTextVideoModel = builtinVideoInventory.some(isTextToVideoModel)
       const onlySvdTemporalModels = !localMotionModel && !!builtinSvdModel && !hasDetectedTextVideoModel
       const requestedMotionMode = ['auto', 'hybrid', 'full-motion'].includes(args.video_motion_mode) ? args.video_motion_mode : 'auto'
       const localVramBytes = Number(diffStatus?.vramTotal || diffStatus?.vram_total || 0)

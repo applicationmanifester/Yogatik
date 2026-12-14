@@ -143,6 +143,56 @@ describe('long-form character reference continuity', () => {
     vi.unstubAllGlobals()
   })
 
+  it('uses full-motion on 4 GB GPUs when LTX is installed', async () => {
+    class FakeImage {
+      width = 640
+      height = 640
+      set src(_value) { queueMicrotask(() => this.onload?.()) }
+    }
+    vi.stubGlobal('Image', FakeImage)
+    mocks.acquireDiffusionBackend.mockResolvedValue({
+      backend: {
+        kind: 'builtin', ready: true, model: 'Lightricks/LTX-Video',
+        status: { running: true, vramTotal: 4 * 1024 ** 3, videoModels: ['Lightricks/LTX-Video'], videoModelDetails: [], checkpoints: [], diffusersModels: [] },
+      },
+      wasWarmed: true,
+    })
+    const result = await videoRenderTool.execute({
+      motion_provider: 'builtin',
+      scenes: [{ type: 'animation', duration: 3, motion_prompt: 'A cyclist rides through a forest.' }],
+      width: 256, height: 256, fps: 12, narrate: false,
+    })
+    expect(result.success).toBe(true)
+    expect(result.video_motion_mode).toBe('full-motion')
+    expect(mocks.localTextVideoGenerate).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses a valid distributed worker when local diffusion is unavailable', async () => {
+    class FakeImage {
+      width = 640
+      height = 640
+      set src(_value) { queueMicrotask(() => this.onload?.()) }
+    }
+    vi.stubGlobal('Image', FakeImage)
+    mocks.acquireDiffusionBackend.mockResolvedValue({
+      backend: { kind: null, ready: false, model: null, status: null },
+      wasWarmed: true,
+    })
+    const worker = 'http://gpu-a:8188'
+    const fetchMock = vi.fn(async url => url === `${worker}/api/video/generate`
+      ? { ok: true, json: async () => ({ success: true, video_url: 'http://gpu-a:8188/output.mp4' }) }
+      : { ok: true, blob: async () => new Blob(['remote-motion'], { type: 'video/mp4' }) })
+    vi.stubGlobal('fetch', fetchMock)
+    const result = await videoRenderTool.execute({
+      motion_provider: 'builtin',
+      distributed_workers: [worker],
+      scenes: [{ type: 'animation', duration: 3, motion_prompt: 'A courier runs along a bridge.' }],
+      width: 256, height: 256, fps: 12, narrate: false,
+    })
+    expect(result.success).toBe(true)
+    expect(fetchMock).toHaveBeenCalledWith(`${worker}/api/video/generate`, expect.objectContaining({ method: 'POST' }))
+  })
+
   it('keeps cast and shot prompts when AnimateDiff spans rendered parts', async () => {
     class FakeImage {
       width = 640

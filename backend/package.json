@@ -1,6 +1,6 @@
 {
   "name": "yogatik-api",
-  "version": "63.0.0",
+  "version": "63.1.0",
   "description": "Yogatik AI ChatBot Public REST API Server",
   "main": "server.js",
   "type": "module",

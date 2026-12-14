@@ -1,7 +1,14 @@
 import { describe, it, expect, vi } from 'vitest'
-import { dispatchDistributedClip, normalizePcmLufs, runParallelTasks, shapeCharacterVoicePcm } from './videoAssets'
+import { dispatchDistributedClip, isValidDistributedWorker, normalizePcmLufs, runParallelTasks, shapeCharacterVoicePcm } from './videoAssets'
 
 describe('videoAssets distributed & performance helpers', () => {
+  it('accepts only absolute HTTP and HTTPS worker URLs', () => {
+    expect(isValidDistributedWorker('http://gpu-a:8188')).toBe(true)
+    expect(isValidDistributedWorker('https://gpu.example/video')).toBe(true)
+    expect(isValidDistributedWorker('http:///missing-host')).toBe(false)
+    expect(isValidDistributedWorker('file:///tmp/worker')).toBe(false)
+  })
+
   it('scatters scenes round-robin across distributed workers and falls back on failure', async () => {
     const fetchMock = vi.fn(async (url) => {
       if (url.startsWith('http://gpu-b:8188')) {
@@ -34,6 +41,13 @@ describe('videoAssets distributed & performance helpers', () => {
     expect(maxVal).toBeLessThanOrEqual(0.92)
   })
 
+  it('cleans non-finite PCM samples before normalization', () => {
+    const norm = normalizePcmLufs(new Float32Array([Number.NaN, 0.1, -0.1, Number.POSITIVE_INFINITY]))
+    expect(Array.from(norm).every(Number.isFinite)).toBe(true)
+    expect(norm[0]).toBe(0)
+    expect(norm[3]).toBe(0)
+  })
+
   it('runs parallel tasks with bounded concurrency', async () => {
     const order = []
     const res = await runParallelTasks([
@@ -43,6 +57,11 @@ describe('videoAssets distributed & performance helpers', () => {
     ], 2)
     expect(res).toEqual(['a', 'b', 'c'])
     expect(order).toHaveLength(3)
+  })
+
+  it('rejects a zero worker limit instead of silently returning missing results', async () => {
+    await expect(runParallelTasks([async () => 'done'], 0)).rejects.toThrow(/positive integer/i)
+    await expect(runParallelTasks([], 0)).resolves.toEqual([])
   })
 
   it('shapes character and animal voice profiles without clipping', () => {

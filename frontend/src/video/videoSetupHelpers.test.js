@@ -3,6 +3,7 @@ import {
   assertVideoSetupStepSucceeded,
   getVideoSetupProgressRatio,
   isVideoModelInstalled,
+  isTextToVideoModel,
   isVideoSetupComplete,
   estimateVideoStackSizeMB,
 } from './videoSetupHelpers.js'
@@ -41,6 +42,21 @@ describe('video setup model detection and download estimates', () => {
     expect(isVideoModelInstalled([{ name: 'guoyww--animatediff-motion-adapter-v1-5-3' }], animateDiff)).toBe(true)
     expect(isVideoModelInstalled(['animatediff-motion-adapter-v1-5-3'], animateDiff)).toBe(true)
     expect(isVideoModelInstalled(['some-other-model.safetensors'], animateDiff)).toBe(false)
+  })
+
+  it('recognizes all current temporal text-to-video model families', () => {
+    for (const model of [
+      'ByteDance/AnimateDiff-Lightning',
+      'Wan-AI/Wan2.2-T2V-A14B-Diffusers',
+      'Lightricks/LTX-Video',
+      'lllyasviel/FramePackI2V_HY',
+      'Skywork/SkyReels-V2-DF-1.3B-540P',
+      'rain1011/pyramid-flow-sd3',
+      'Skywork/Matrix-Game',
+      'TencentARC/MotionCtrl',
+    ]) expect(isTextToVideoModel(model)).toBe(true)
+    expect(isTextToVideoModel('stabilityai/stable-video-diffusion-img2vid')).toBe(false)
+    expect(isTextToVideoModel('some-image-checkpoint.safetensors')).toBe(false)
   })
 
   it('requires an AnimateDiff base checkpoint as well as its motion adapter', () => {

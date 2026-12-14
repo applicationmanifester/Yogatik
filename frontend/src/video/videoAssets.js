@@ -86,20 +86,36 @@ export function isWebGpuAvailable() {
  */
 export function normalizePcmLufs(pcm, targetRms = 0.18, maxPeak = 0.92) {
   if (!pcm || !pcm.length) return pcm
+  const requestedTarget = Number(targetRms)
+  const requestedCeiling = Number(maxPeak)
+  const safeTarget = Number.isFinite(requestedTarget) && requestedTarget > 0 ? requestedTarget : 0.18
+  const safeCeiling = Number.isFinite(requestedCeiling) && requestedCeiling > 0
+    ? Math.min(1, requestedCeiling)
+    : 0.92
   let sumSq = 0
   let peak = 0
+  let hasInvalidSamples = false
   for (let i = 0; i < pcm.length; i++) {
-    const v = pcm[i]
-    sumSq += v * v
-    const abs = Math.abs(v)
-    if (abs > peak) peak = abs
+    const value = pcm[i]
+    const sample = Number.isFinite(value) ? value : 0
+    if (sample !== value) hasInvalidSamples = true
+    sumSq += sample * sample
+    peak = Math.max(peak, Math.abs(sample))
   }
   const rms = Math.sqrt(sumSq / pcm.length)
-  if (rms < 1e-6 || peak < 1e-6) return pcm
-  const gain = Math.min(targetRms / rms, maxPeak / peak)
-  if (Math.abs(gain - 1) < 0.05) return pcm
+  if (rms < 1e-6 || peak < 1e-6) {
+    if (!hasInvalidSamples) return pcm
+    const cleaned = new Float32Array(pcm.length)
+    for (let i = 0; i < pcm.length; i++) cleaned[i] = Number.isFinite(pcm[i]) ? pcm[i] : 0
+    return cleaned
+  }
+  const gain = Math.min(safeTarget / rms, safeCeiling / peak)
+  if (!hasInvalidSamples && Math.abs(gain - 1) < 0.05) return pcm
   const out = new Float32Array(pcm.length)
-  for (let i = 0; i < pcm.length; i++) out[i] = Math.max(-maxPeak, Math.min(maxPeak, pcm[i] * gain))
+  for (let i = 0; i < pcm.length; i++) {
+    const sample = Number.isFinite(pcm[i]) ? pcm[i] : 0
+    out[i] = Math.max(-safeCeiling, Math.min(safeCeiling, sample * gain))
+  }
   return out
 }
 
@@ -121,6 +137,7 @@ export function shapeCharacterVoicePcm(pcm, { profile = 'natural', pitchRatio, s
   if (!pcm || !pcm.length) return pcm
   const preset = VOICE_PROFILES[profile] || VOICE_PROFILES.natural
   const pitch = Math.max(0.5, Math.min(2.0, Number(pitchRatio) || preset.pitch))
+  const safeSampleRate = Number.isFinite(Number(sampleRate)) && Number(sampleRate) > 0 ? Number(sampleRate) : 24000
 
   // Pitch shift via linear-interpolated resampling back to original length
   const outLen = Math.max(1, Math.round(pcm.length / pitch))
@@ -141,7 +158,7 @@ export function shapeCharacterVoicePcm(pcm, { profile = 'natural', pitchRatio, s
     prev = prev + (1 - alpha) * (resampled[i] - prev)
     let sample = prev
     if (preset.tremoloHz > 0 && preset.tremoloDepth > 0) {
-      const lfo = 1 - preset.tremoloDepth * (0.5 + 0.5 * Math.sin((2 * Math.PI * preset.tremoloHz * i) / sampleRate))
+      const lfo = 1 - preset.tremoloDepth * (0.5 + 0.5 * Math.sin((2 * Math.PI * preset.tremoloHz * i) / safeSampleRate))
       sample *= lfo
     }
     resampled[i] = sample
@@ -154,8 +171,23 @@ export function shapeCharacterVoicePcm(pcm, { profile = 'natural', pitchRatio, s
  * Scatter a scene clip generation request across distributed LAN/GPU worker URLs
  * in round-robin order, falling back to the next worker if one fails.
  */
+export function isValidDistributedWorker(worker) {
+  if (typeof worker !== 'string' || !worker.trim()) return false
+  const value = worker.trim()
+  // URL normalizes `http:///host` into `http://host`; reject the missing
+  // authority explicitly so malformed worker configuration is not accepted.
+  const authority = value.match(/^https?:\/\/([^/?#]+)/i)?.[1]
+  if (!authority) return false
+  try {
+    const url = new URL(value)
+    return (url.protocol === 'http:' || url.protocol === 'https:') && !!url.hostname
+  } catch {
+    return false
+  }
+}
+
 export async function dispatchDistributedClip(workers, sceneIndex, payload, fetchFn = fetch) {
-  const list = Array.isArray(workers) ? workers.filter(u => typeof u === 'string' && /^https?:\/\//i.test(u.trim())) : []
+  const list = Array.isArray(workers) ? workers.filter(isValidDistributedWorker) : []
   if (!list.length) return { success: false, error: 'No valid distributed worker URLs provided.' }
   const start = Math.abs(Number(sceneIndex) || 0) % list.length
   let lastErr = 'Worker request failed'
@@ -187,6 +219,11 @@ export async function dispatchDistributedClip(workers, sceneIndex, payload, fetc
  * Run async asset/TTS tasks with bounded concurrency to overlap I/O and CPU work.
  */
 export async function runParallelTasks(tasks, concurrency = 2) {
+  if (!Array.isArray(tasks)) throw new TypeError('tasks must be an array of functions.')
+  if (!tasks.length) return []
+  const limit = Math.floor(Number(concurrency))
+  if (!Number.isFinite(limit) || limit < 1) throw new RangeError('concurrency must be a positive integer.')
+  if (tasks.some(task => typeof task !== 'function')) throw new TypeError('tasks must be an array of functions.')
   const results = new Array(tasks.length)
   let next = 0
   async function worker() {
@@ -195,7 +232,7 @@ export async function runParallelTasks(tasks, concurrency = 2) {
       results[idx] = await tasks[idx]()
     }
   }
-  const workers = Array.from({ length: Math.min(concurrency, tasks.length) }, worker)
+  const workers = Array.from({ length: Math.min(limit, tasks.length) }, worker)
   await Promise.all(workers)
   return results
 }

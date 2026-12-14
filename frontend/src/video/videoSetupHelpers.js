@@ -28,6 +28,15 @@ export function isVideoModelInstalled(installedModels, model) {
   })
 }
 
+export function isTextToVideoModel(model) {
+  const value = typeof model === 'string'
+    ? model
+    : [model?.name, model?.repo, model?.path, model?.id].filter(Boolean).join(' ')
+  const name = String(value || '')
+  if (!name || /svd|stable[ ._-]?video/i.test(name)) return false
+  return /animatediff|motion[ ._-]?adapter|wan|ltx|framepack|skyreels|pyramid[ ._-]?flow|matrix[ ._-]?game|motion[ ._-]?ctrl/i.test(name)
+}
+
 export function isVideoSetupComplete(status, model) {
   const videoModels = [
     ...(Array.isArray(status?.videoModels) ? status.videoModels : []),
