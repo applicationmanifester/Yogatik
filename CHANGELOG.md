@@ -1,3 +1,10 @@
+## [63.0.0] — 2026-12-14: Fast Local Video Pipeline
+
+- Start local diffusion when the runtime is ready and prefer a high performance GPU in Electron.
+- Add fast local video defaults, temporal model presets, distributed clip workers, and 4 GB full-motion support.
+- Add offscreen rendering, bounded parallel tasks, -14 LUFS audio normalization, and character voice shaping.
+- Align current version metadata for the web app, desktop app, standalone browser, Android, and iOS at 63.0.0.
+
 ## [62.0.0] — 2026-12-14: Cross-Platform Release
 
 - Align current version metadata for the web app, desktop app, standalone browser, Android, and iOS at 62.0.0.

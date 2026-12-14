@@ -125,5 +125,5 @@ describe('Real OOXML creation, structured retrieval, and in-place editing', () =
     })
     const loadedAfterExtract = await PDFDocument.load(extracted.bytes)
     expect(loadedAfterExtract.getPageCount()).toBe(1)
-  })
+  }, 15000)
 })

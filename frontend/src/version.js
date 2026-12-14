@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '62.0.0'
+export const APP_VERSION = '63.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 62.0.0 — Cross-Platform Release'
+export const APP_CODENAME = 'Yogatik 63.0.0 — Fast Local Video Pipeline'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,41 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "63.0.0",
+    "title": "Yogatik 63.0.0: Fast Local Video Pipeline",
+    "date": "December 14, 2026",
+    "codename": "Fast Local Video Pipeline",
+    "isLatest": true,
+    "highlights": [
+      ["Fast Local Diffusion", "Warm local diffusion automatically, use discrete GPUs when available, and apply faster generation defaults."],
+      ["Multi-Model Video", "Add current temporal model presets, 4 GB full-motion support, distributed workers, and concise multi-shot scenes."],
+      ["Audio and Render Pipeline", "Add offscreen rendering, bounded parallel tasks, -14 LUFS normalization, and character voice shaping."],
+      ["Cross-Platform Release", "Align web, desktop, browser, Android, and iOS metadata at 63.0.0."]
+    ],
+    "sections": [
+      {
+        "category": "Local Video Generation",
+        "items": [
+          { "title": "Warm Diffusion and Use the Best GPU", "description": "Start local diffusion when the runtime is ready and ask Electron to prefer a high performance GPU." },
+          { "title": "Generate Full-Motion Clips on Small GPUs", "description": "Allow temporal models to use full-motion mode on 4 GB GPUs, use prompt fallbacks, and avoid silent Canvas2D substitution when diffusion is unavailable." },
+          { "title": "Add Temporal Model Presets and Distributed Workers", "description": "Expose AnimateDiff-Lightning, LTX, Wan 2.2, FramePack, SkyReels, Pyramid Flow, Matrix-Game, and MotionCtrl presets with round-robin clip dispatch." },
+          { "title": "Improve Video Speed and Audio", "description": "Use fast-step, LCM, attention, cache, interpolation, and precision options; add offscreen canvas rendering, task concurrency, LUFS normalization, and voice shaping." }
+        ]
+      },
+      {
+        "category": "Platform Release",
+        "items": [
+          { "title": "Version Synchronization", "description": "Update web, desktop, standalone browser, Android, and iOS metadata to 63.0.0." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "62.0.0",
     "title": "Yogatik 62.0.0: Cross-Platform Release",
     "date": "December 14, 2026",
     "codename": "Cross-Platform Release",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Version Alignment", "Synchronize the web, desktop, standalone browser, Android, and iOS releases at 62.0.0."]
     ],

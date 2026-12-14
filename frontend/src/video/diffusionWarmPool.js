@@ -41,6 +41,12 @@ async function probeBestBackend() {
   let builtinStatus = null
   if (hasBuiltin) {
     try { builtinStatus = await localDiffusionStatus() } catch { builtinStatus = null }
+    if (builtinStatus && !builtinStatus.running && builtinStatus.runtimeReady) {
+      try {
+        await startLocalDiffusion()
+        builtinStatus = await localDiffusionStatus()
+      } catch { /* ignore auto-start failure; caller will handle */ }
+    }
   }
 
   // Prefer builtin (Yogatik Local Diffusion / AnimateDiff) because it

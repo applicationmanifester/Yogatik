@@ -281,6 +281,7 @@ if (process.platform === 'win32') {
 }
 
 // ── Smooth Performance & GPU Hardware Acceleration ─────────────────────────
+app.commandLine.appendSwitch('force_high_performance_gpu')
 app.commandLine.appendSwitch('enable-gpu-rasterization')
 app.commandLine.appendSwitch('enable-webgl2-compute-context')
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')

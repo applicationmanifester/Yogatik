@@ -14,65 +14,9 @@ import { normalizeSpec, frameAt, splitLongVideoScenes, clipFrameAt, motionSegmen
 // VOICES labels are needed for the schema; speech.js's engine itself stays lazy.
 import { VOICES, DEFAULT_VOICE } from '../video/speech'
 import { acquireDiffusionBackend } from '../video/diffusionWarmPool'
+import { loadImage, decodeAudioBlob, base64AudioBlob, dispatchDistributedClip } from '../video/videoAssets'
 
-/**
- * Load an image so the canvas stays untainted. A tainted canvas cannot be
- * read back, which fails the encode with an opaque SecurityError. External
- * image URLs try a direct CORS <img> first, then Yogatik's configured proxy.
- */
-async function loadImage(url) {
-  const { proxyFetch = fetch } = await import('./http').catch(() => ({}))
 
-  const direct = await new Promise((resolve) => {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => resolve(img)
-    img.onerror = () => resolve(null)
-    img.src = url
-  })
-  if (direct) return direct
-
-  const resp = await proxyFetch(url)
-  if (!resp.ok) throw new Error(`Could not load image (${resp.status}): ${url}`)
-  const blobUrl = URL.createObjectURL(await resp.blob())
-  try {
-    return await new Promise((resolve, reject) => {
-      const img = new Image()
-      img.onload = () => resolve(img)
-      img.onerror = () => reject(new Error(`Unreadable image: ${url}`))
-      img.src = blobUrl
-    })
-  } finally {
-    // The decoded bitmap outlives the object URL.
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 30000)
-  }
-}
-
-/** Decode a generated or saved audio asset to mono PCM for the video mixer. */
-async function decodeAudioBlob(blob) {
-  const AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext
-  if (!AudioContextCtor) throw new Error('Audio decoding is unavailable in this browser.')
-  const context = new AudioContextCtor()
-  try {
-    const buffer = await context.decodeAudioData(await blob.arrayBuffer())
-    const pcm = new Float32Array(buffer.length)
-    const channels = Math.max(1, buffer.numberOfChannels)
-    for (let channel = 0; channel < channels; channel++) {
-      const samples = buffer.getChannelData(channel)
-      for (let i = 0; i < samples.length; i++) pcm[i] += samples[i] / channels
-    }
-    return { pcm, sampleRate: buffer.sampleRate }
-  } finally {
-    await context.close().catch(() => {})
-  }
-}
-
-function base64AudioBlob(base64, mime = 'audio/wav') {
-  const raw = atob(base64)
-  const bytes = new Uint8Array(raw.length)
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
-  return new Blob([bytes], { type: mime })
-}
 
 function resamplePcm(pcm, fromRate, toRate) {
   if (!pcm?.length || !(fromRate > 0) || !(toRate > 0) || fromRate === toRate) return pcm
@@ -1049,7 +993,8 @@ export const videoRenderTool = {
         local_motion_model: { type: 'string', description: 'Optional installed local temporal model. Choose an AnimateDiff/Wan text-to-video model or an SVD image-to-video model. Leave blank for automatic detection.' },
         render_speed_profile: { type: 'string', enum: ['auto', 'realtime', 'animatediff-fast', 'quality'], description: 'realtime skips diffusion and uses Canvas motion graphics. animatediff-fast uses one low-VRAM AnimateDiff clip per scene and loops it to cover the scene duration, reducing model calls with some repeated motion. quality generates chained temporal video for every motion scene and returns an error rather than substituting still images or Canvas if generation fails. It takes longer and requires a working video model. No local profile guarantees a hard deadline.' },
         video_memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], description: 'Local temporal-video memory profile. auto adapts built-in AnimateDiff sizing to detected hardware; quality keeps requested/default settings.' },
-        video_motion_mode: { type: 'string', enum: ['auto', 'hybrid', 'full-motion'], description: 'auto selects hybrid on GPUs with 6 GB VRAM or less: generated scene keyframes with camera motion, and temporal video only for scenes marked motion_priority="hero". full-motion attempts temporal generation for every animation scene and fails clearly rather than using still-image or Canvas substitutes.' },
+        video_motion_mode: { type: 'string', enum: ['auto', 'hybrid', 'full-motion'], description: 'auto selects full-motion whenever a local temporal video model (AnimateDiff, SVD, Wan, LTX, FramePack, SkyReels) is available, and hybrid only when no temporal model is installed. full-motion attempts temporal generation for every animation scene.' },
+        distributed_workers: { type: 'array', items: { type: 'string' }, description: 'Optional list of LAN/GPU diffusion worker base URLs (e.g. http://192.168.1.50:8188) to scatter scene clip generation in parallel.' },
         scenes: {
           type: 'array',
           description:
@@ -1064,8 +1009,8 @@ export const videoRenderTool = {
           items: {
             type: 'object',
             properties: {
-              type: { type: 'string', enum: SCENE_TYPES, description: 'Use animation for cinematic/story scenes with people, places or visible actions. Use text, quote, title, bars or steps only when the user explicitly requests slides, an infographic or quote montage.' },
-              duration: { type: 'number', description: 'Seconds on screen (0.5-180); grows to fit narration. For longer dialogue, distribute it across multiple scenes.' },
+              type: { type: 'string', enum: SCENE_TYPES, description: 'Use animation for cinematic/story scenes with people, places or visible actions. Keep title/outro cards brief (<= 2s) or omit them so the video stays dynamic. Use text, quote, bars or steps only when the user explicitly requests slides or infographics.' },
+              duration: { type: 'number', description: 'Seconds on screen (0.5-180); grows to fit narration. For dynamic AI video, prefer many short 3-5s animation scenes instead of looping a single clip for 10-15s.' },
               narration: {
                 type: 'string',
                 description: 'Spoken narration for this scene. Long text is automatically chunked at sentence boundaries. Plain prose, no markdown.',
@@ -1406,8 +1351,16 @@ export const videoRenderTool = {
     // Generate temporal scene plates from prompts when local video models are
     // available. This keeps long-form production inside one resumable render
     // request; completed output segments continue to be checkpointed on disk.
-    const generatedShots = (args.scenes || []).filter(scene =>
-      scene?.type === 'animation' && scene.motion_prompt && !scene.motion_clip_url && !scene.motion_clip_media_id)
+    const generatedShots = (args.scenes || []).filter(scene => {
+      if (scene?.type !== 'animation' || scene.motion_clip_url || scene.motion_clip_media_id) return false
+      if (!scene.motion_prompt) {
+        const fallbackPrompt = scene.prompt || scene.visual_prompt || scene.description || scene.narration
+        if (typeof fallbackPrompt === 'string' && fallbackPrompt.trim()) {
+          scene.motion_prompt = fallbackPrompt.trim()
+        }
+      }
+      return !!scene.motion_prompt
+    })
     let resolvedVideoMotionMode = ['auto', 'hybrid', 'full-motion'].includes(args.video_motion_mode) ? args.video_motion_mode : 'auto'
     if (generatedShots.length && renderSpeedProfile === 'realtime') {
       // A strict turnaround target cannot afford diffusion model loading or
@@ -1439,6 +1392,12 @@ export const videoRenderTool = {
       const { backend, wasWarmed } = await acquireDiffusionBackend()
       if (wasWarmed) onProgress?.(`Local diffusion backend ${backend.kind || 'none'} warmed${backend.model ? ` (${backend.model})` : ''}`)
       const hasBuiltInDiffusion = backend.kind === 'builtin' && backend.ready
+      if (motionProvider !== 'fal' && !hasBuiltInDiffusion && !args.allow_procedural_fallback) {
+        return {
+          success: false,
+          error: 'Yogatik Local Diffusion is not running or has no video model ready. Start Local Diffusion in Settings → Providers & Keys (or set motion_provider="fal").',
+        }
+      }
       const diffStatus = backend.kind === 'builtin' ? backend.status : null
       const hasLocalImageModel = !!(useLocalArt && hasBuiltInDiffusion)
       const builtinVideoDetails = Array.isArray(diffStatus?.videoModelDetails)
@@ -1452,8 +1411,9 @@ export const videoRenderTool = {
       const onlySvdTemporalModels = !localMotionModel && !!builtinSvdModel && !hasDetectedTextVideoModel
       const requestedMotionMode = ['auto', 'hybrid', 'full-motion'].includes(args.video_motion_mode) ? args.video_motion_mode : 'auto'
       const localVramBytes = Number(diffStatus?.vramTotal || diffStatus?.vram_total || 0)
+      const hasTemporalModel = hasDetectedTextVideoModel || !!builtinSvdModel || !!localMotionModel
       const videoMotionMode = requestedMotionMode === 'auto'
-        ? (motionProvider !== 'fal' && localVramBytes > 0 && localVramBytes <= 6 * 1024 ** 3 ? 'hybrid' : 'full-motion')
+        ? (motionProvider !== 'fal' && !hasTemporalModel && localVramBytes > 0 && localVramBytes <= 6 * 1024 ** 3 ? 'hybrid' : 'full-motion')
         : requestedMotionMode
       resolvedVideoMotionMode = videoMotionMode
       const selectedBuiltinVideoModel = localMotionModel || builtinVideoInventory.find(name => /animatediff|motion.adapter/i.test(name)) || backend.model || ''
@@ -1667,6 +1627,14 @@ export const videoRenderTool = {
                   if (composedReference?.startsWith('blob:')) URL.revokeObjectURL(composedReference)
                 }
               }
+              if (!generated?.success && Array.isArray(args.distributed_workers) && args.distributed_workers.length > 0 && !signal?.aborted) {
+                generated = await dispatchDistributedClip(args.distributed_workers, index, {
+                  prompt: segmentPrompt,
+                  frames: clipFrames,
+                  fps: clipFps,
+                  steps: args.steps || (loopFastAnimateDiff ? 4 : 6),
+                })
+              }
               if (!generated?.success && allowTemporalForScene && !signal?.aborted && useLocalModels && !requestedSvdModel && !onlySvdTemporalModels) {
                 generated = await localTextVideoGenTool.execute({
                   prompt: segmentPrompt,
@@ -1675,7 +1643,24 @@ export const videoRenderTool = {
                   fps: clipFps,
                   memory_mode: args.video_memory_mode || 'auto',
                   diffusion_model: localTextVideoModel,
-                  ...(loopFastAnimateDiff ? { width: 384, height: 384, steps: 8 } : {}),
+                  steps: args.steps || (loopFastAnimateDiff ? 4 : 6),
+                  use_lcm: true,
+                  teacache: true,
+                  rife_interpolate: true,
+                  attention: 'sage_attention',
+                  precision: 'fp16',
+                  framepack: true,
+                  sparse_videogen: true,
+                  diffusion_forcing: true,
+                  self_forcing_kv_cache: true,
+                  pyramid_flow: true,
+                  world_model_interactive: !!args.world_model_interactive,
+                  latent_edit: !!args.latent_edit,
+                  tensorrt: true,
+                  directml_fallback: true,
+                  webgpu_upscale: typeof navigator !== 'undefined' && !!navigator.gpu,
+                  rust_pipeline: !!globalThis.window?.__YOGATIK_RUST__,
+                  ...(loopFastAnimateDiff ? { width: 384, height: 384 } : {}),
                   retain: false,
                 }, { builtinStatus: diffStatus })
               }
@@ -1696,7 +1681,7 @@ export const videoRenderTool = {
                   }
                   if (!referenceImage && hasLocalImageModel && localImageGenTool) {
                     const referenceSize = localPlateSize(args.width || 848, args.height || 480, diffStatus)
-                    still = await localImageGenTool.execute({ prompt: segmentPrompt, provider: motionProvider, ...referenceSize })
+                    still = await localImageGenTool.execute({ prompt: segmentPrompt, provider: motionProvider, steps: 8, ...referenceSize })
                     referenceImage = still.success ? still.display_url : null
                   }
                   if (referenceImage && !signal?.aborted) {
@@ -1704,8 +1689,11 @@ export const videoRenderTool = {
                       image_url: referenceImage,
                       provider: svdProvider,
                       checkpoint: svdModel || undefined,
-                      frames: Math.min(120, Math.max(2, Math.ceil(clipSeconds * 6))),
+                      frames: Math.min(25, Math.max(2, Math.ceil(clipSeconds * 6))),
                       fps: 6,
+                      steps: args.steps || 8,
+                      framepack: true,
+                      sparse_videogen: true,
                     })
                   } else {
                     generated = { success: false, error: 'Stable Video Diffusion needs a source image. Add a shot reference image or install a local image model for the generated starting frame.' }
