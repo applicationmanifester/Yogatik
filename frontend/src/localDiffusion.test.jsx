@@ -30,6 +30,9 @@ describe('localDiffusionCore (local graph compiler & VRAM planner)', () => {
     expect(presets.find(preset => preset.id === 'animatediff-sd15').name)
       .toBe(LOCAL_DIFFUSION_PRESETS.find(preset => preset.id === 'animatediff-sd15').name)
     expect(new Set(ids).size).toBe(ids.length)
+    const ltx2Presets = presets.filter(preset => preset.repo?.toLowerCase() === 'lightricks/ltx-2')
+    expect(ltx2Presets).toHaveLength(1)
+    expect(ltx2Presets[0].id).toBe('ltx-2')
   })
 
   it('exposes the current Electron-only video presets and workflow', () => {

@@ -815,7 +815,7 @@ def generate_video(payload):
                     import diffusers
                     ltx_cls = getattr(diffusers, "LTX2Pipeline", None) or getattr(diffusers, "LTXPipeline", None)
                     if ltx_cls is None:
-                        raise RuntimeError("Installed diffusers version does not include LTXPipeline / LTX2Pipeline. Upgrade diffusers to >=0.32.")
+                        raise RuntimeError("The installed Diffusers runtime does not provide LTXPipeline or LTX2Pipeline. Update the managed Diffusers runtime and try again.")
                     cache_key = f"video:ltx:{vid_ref}:{dtype}"
                     pipe = _PIPE_CACHE.get(cache_key)
                     if pipe is None:
@@ -832,6 +832,7 @@ def generate_video(payload):
                         width=width,
                         height=height,
                         num_frames=ltx_frames,
+                        frame_rate=float(fps),
                         num_inference_steps=steps,
                         guidance_scale=min(cfg, 4.0),
                         generator=generator,
@@ -1048,6 +1049,7 @@ def generate_video(payload):
                 "elapsed_ms": elapsed_ms,
                 "memory_mode": memory_plan["profile"] if memory_plan else None,
                 "memory_plan": memory_plan,
+                "moe_plan": payload.get("moe_plan") if isinstance(payload.get("moe_plan"), dict) else None,
             }
         finally:
             if payload.get("dormant_unload"):

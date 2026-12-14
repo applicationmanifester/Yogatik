@@ -1,6 +1,6 @@
 # Yogatik Studio
 
-**Standalone unrestricted AI agentic assistant & desktop environment** - Electron desktop app + CLI + bot integrations. Monorepo: `yogatik-monorepo` v64.0.0 (see root `package.json`).
+**Standalone unrestricted AI agentic assistant & desktop environment** - Electron desktop app + CLI + bot integrations. Monorepo: `yogatik-monorepo` v64.1.0 (see root `package.json`).
 
 ## Repository layout
 

@@ -1,5 +1,5 @@
 /**
- * Warm pool for Yogatik's built-in local diffusion backend (AnimateDiff/SVD).
+ * Warm pool for Yogatik's built-in local diffusion backend (AnimateDiff/Wan/LTX-2/SVD).
  *
  * Problem: every video_render call re-probed the local engine
  * (localDiffusionStatus), which reloads model inventory and can take
@@ -53,7 +53,7 @@ async function probeBestBackend() {
   // ships with the app and needs no separate install.
   if (hasBuiltin && builtinStatus && (builtinStatus.runtimeReady || builtinStatus.running)) {
     const model = (builtinStatus.diffusersModels || []).find(m =>
-      /animate|svd|wan/i.test(m)
+      /animate|svd|wan|ltx/i.test(m)
     ) || (builtinStatus.videoModels || []).find(Boolean) || null
     return new DiffusionBackend({
       kind: 'builtin',

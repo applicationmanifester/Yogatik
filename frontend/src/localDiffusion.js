@@ -158,7 +158,7 @@ export const LOCAL_DIFFUSION_PRESETS = [
   },
   {
     id: 'ltx-2',
-    name: 'LTX-2 (Native Audio + Long-Form Video)',
+    name: 'LTX-2 (Experimental Text → Video)',
     repo: 'Lightricks/LTX-2',
     kind: 'text2vid',
     family: 'ltx2',
@@ -169,8 +169,8 @@ export const LOCAL_DIFFUSION_PRESETS = [
     defaultHeight: 512,
     defaultFrames: 121,
     defaultFps: 24,
-    sizeHint: '~8 GB',
-    description: 'Generates long-form 15-20s video with native synchronized audio in a single pass.',
+    sizeHint: 'Full model; substantial disk, RAM, and GPU resources required',
+    description: 'Experimental Diffusers LTX-2 video generation. Yogatik currently exports generated video frames; native LTX-2 audio is not included.',
   },
   {
     id: 'wan2.2-moe',
@@ -276,7 +276,9 @@ export const LOCAL_DIFFUSION_PRESETS = [
  * overwrite current metadata.
  */
 export function mergeLocalDiffusionPresets(runtimePresets, rendererPresets = LOCAL_DIFFUSION_PRESETS) {
-  const presetsById = new Map()
+  const mergedPresets = []
+  const indexById = new Map()
+  const indexByRepo = new Map()
   const candidates = [
     ...(Array.isArray(runtimePresets) ? runtimePresets : []),
     ...(Array.isArray(rendererPresets) ? rendererPresets : []),
@@ -284,10 +286,17 @@ export function mergeLocalDiffusionPresets(runtimePresets, rendererPresets = LOC
 
   for (const preset of candidates) {
     if (!preset || typeof preset.id !== 'string' || !preset.id.trim()) continue
-    presetsById.set(preset.id, { ...(presetsById.get(preset.id) || {}), ...preset })
+    const repo = typeof preset.repo === 'string'
+      ? preset.repo.trim().split('\\').join('/').replace(/\.git$/i, '').replace(/\/+$/, '').toLowerCase()
+      : ''
+    const index = indexById.get(preset.id) ?? (repo ? indexByRepo.get(repo) : undefined)
+    const targetIndex = index ?? mergedPresets.length
+    mergedPresets[targetIndex] = { ...(mergedPresets[targetIndex] || {}), ...preset }
+    indexById.set(preset.id, targetIndex)
+    if (repo) indexByRepo.set(repo, targetIndex)
   }
 
-  return [...presetsById.values()]
+  return mergedPresets
 }
 
 export const NODE_CATALOG = {

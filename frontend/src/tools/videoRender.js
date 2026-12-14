@@ -14,7 +14,7 @@ import { normalizeSpec, frameAt, splitLongVideoScenes, clipFrameAt, motionSegmen
 // VOICES labels are needed for the schema; speech.js's engine itself stays lazy.
 import { VOICES, DEFAULT_VOICE } from '../video/speech'
 import { acquireDiffusionBackend } from '../video/diffusionWarmPool'
-import { loadImage, decodeAudioBlob, base64AudioBlob, dispatchDistributedClip, isValidDistributedWorker } from '../video/videoAssets'
+import { loadImage, decodeAudioBlob, base64AudioBlob, dispatchDistributedClip, isValidDistributedWorker, shapeCharacterVoicePcm, VOICE_PROFILES } from '../video/videoAssets'
 import { isTextToVideoModel } from '../video/videoSetupHelpers'
 import { planVideoMoeSchedule } from '../video/moeResourceScheduler'
 
@@ -927,6 +927,7 @@ export const videoRenderTool = {
               },
               reference_image_url: { type: 'string', description: 'Optional character reference image. Hunyuan Video 1.5 can use it to anchor the first shot for this character.' },
               voice: { type: 'string', enum: Object.keys(VOICES), description: 'Stable Kokoro voice assigned to this character; give the cast distinct voices unless the story intentionally shares one.' },
+              voice_profile: { type: 'string', enum: Object.keys(VOICE_PROFILES), description: 'Optional character voice shaping profile.' },
               voice_speed: { type: 'number', description: 'Character-specific delivery rate, 0.6–1.5.' },
               shape: { type: 'string', enum: ['character', 'stickFigure'], description: 'Use character for a detailed illustrated person.' },
               skinColor: { type: 'string' }, eyeColor: { type: 'string' }, blushColor: { type: 'string' }, hairColor: { type: 'string' }, hairStyle: { type: 'string', enum: ['short', 'long', 'curly'] },
@@ -975,6 +976,7 @@ export const videoRenderTool = {
                     character_id: { type: 'string', description: 'Must match a character in the top-level characters array.' },
                     text: { type: 'string', description: 'One concise spoken line. Avoid embedding the speaker name in the text.' },
                     voice: { type: 'string', enum: Object.keys(VOICES), description: 'Optional line-level voice override; otherwise use the character’s voice.' },
+                    voice_profile: { type: 'string', enum: Object.keys(VOICE_PROFILES), description: 'Optional line-level voice shaping override.' },
                     speed: { type: 'number', description: 'Optional line-level speed override, 0.6–1.5.' },
                     pause_after: { type: 'number', description: 'Silence after this line in seconds (default 0.24).' },
                   },
@@ -988,6 +990,7 @@ export const videoRenderTool = {
               transition: { type: 'string', enum: TRANSITION_TYPES, description: 'Optional transition into this scene; overrides the project-wide transition for this seam.' },
               transition_duration: { type: 'number', description: 'Optional transition duration in seconds (0–1); otherwise use the project-wide fade.' },
               voice: { type: 'string', enum: Object.keys(VOICES), description: 'Optional per-scene voice override for multi-speaker videos' },
+              voice_profile: { type: 'string', enum: Object.keys(VOICE_PROFILES), description: 'Optional per-scene voice shaping profile.' },
               speed: { type: 'number', description: 'Optional per-scene speaking speed (0.6-1.5)' },
               reveal: { type: 'string', enum: ['fade', 'typewriter', 'word', 'word-flight'], description: 'Text reveal animation: fade, typewriter, word-by-word, or word-flight (words rise and settle one at a time).' },
               shake: { type: 'object', description: 'Camera shake, e.g. {amp:0.012, freq:28, decay:7, at:0}. Punch a physics impact or hard cut.', properties: { amp: { type: 'number' }, freq: { type: 'number' }, decay: { type: 'number' }, at: { type: 'number' } } },
@@ -1213,6 +1216,7 @@ export const videoRenderTool = {
           type: 'string', enum: Object.keys(VOICES),
           description: `Narrator voice. ${Object.entries(VOICES).map(([k, v]) => `${k}: ${v}`).join('; ')}`,
         },
+        voice_profile: { type: 'string', enum: Object.keys(VOICE_PROFILES), description: 'Optional PCM voice shaping profile: natural, child, elder, deep_hero, creature, or animal.' },
         speed: { type: 'number', description: 'Speaking speed 0.6-1.5, default 1' },
         narrate: { type: 'boolean', description: 'Set false to render silent even if scenes have narration' },
         music_prompt: { type: 'string', description: 'Optional prompt for a locally generated original soundtrack (for example, cinematic orchestral adventure with warm strings, 95 BPM). Uses the configured local MusicGen/Stable Audio service when available and is ducked under narration.' },
@@ -1618,6 +1622,9 @@ export const videoRenderTool = {
                   webgpu_upscale: typeof navigator !== 'undefined' && !!navigator.gpu,
                   rust_pipeline: !!globalThis.window?.__YOGATIK_RUST__,
                   moe_plan: moeSchedule[index] || null,
+                  dormant_unload: (!localVramBytes || localVramBytes <= 6 * 1024 ** 3)
+                    && endProgress >= 1 - 1e-3
+                    && !!moeSchedule[index]?.dormantAfterStage,
                   ...(loopFastAnimateDiff ? fastSize : {}),
                   retain: false,
                 }, { builtinStatus: diffStatus })
@@ -1650,6 +1657,9 @@ export const videoRenderTool = {
                       frames: Math.min(25, Math.max(2, Math.ceil(clipSeconds * 6))),
                       fps: 6,
                       steps: args.steps || 8,
+                      dormant_unload: (!localVramBytes || localVramBytes <= 6 * 1024 ** 3)
+                        && endProgress >= 1 - 1e-3
+                        && !!moeSchedule[index]?.dormantAfterStage,
                       framepack: true,
                       sparse_videogen: true,
                     })
@@ -1826,7 +1836,7 @@ export const videoRenderTool = {
           let sampleRate = SAMPLE_RATE
           const lines = []
           if (cleanForSpeech(scene?.narration)) {
-            lines.push({ text: scene.narration, voice: scene.voice || args.voice, speed: scene.speed ?? args.speed })
+            lines.push({ text: scene.narration, voice: scene.voice || args.voice, speed: scene.speed ?? args.speed, voiceProfile: scene.voice_profile || args.voice_profile || 'natural' })
           }
           for (const line of scene?.dialogue || []) {
             if (!cleanForSpeech(line?.text)) continue
@@ -1838,6 +1848,7 @@ export const videoRenderTool = {
               speakerName: character.name || character.id,
               voice: line.voice || character.voice || scene.voice || args.voice,
               speed: line.speed ?? character.voice_speed ?? scene.speed ?? args.speed,
+              voiceProfile: line.voice_profile || character.voice_profile || scene.voice_profile || args.voice_profile || 'natural',
               pauseAfter: line.pause_after,
             })
           }
@@ -1855,13 +1866,18 @@ export const videoRenderTool = {
               continue
             }
             if (!result?.pcm?.length) continue
-            const pcm = resamplePcm(result.pcm, result.sampleRate || SAMPLE_RATE, sampleRate)
+            const sourcePcm = resamplePcm(result.pcm, result.sampleRate || SAMPLE_RATE, sampleRate)
+            const profile = VOICE_PROFILES[line.voiceProfile] ? line.voiceProfile : 'natural'
+            const pcm = shapeCharacterVoicePcm(sourcePcm, { profile, sampleRate })
+            const cueScale = sourcePcm.length ? pcm.length / sourcePcm.length : 1
             speechParts.push(pcm)
             for (const cue of result.cues || captionCues(line.text, result.seconds)) {
               const cueText = line.speakerName ? `${line.speakerName}: ${cue.text}` : cue.text
-              const absoluteCue = { text: cueText, start: cursorSec + cue.start, end: cursorSec + cue.end, ...(line.speakerId ? { speaker_id: line.speakerId } : {}) }
+              const cueStart = (Number(cue.start) || 0) * cueScale
+              const cueEnd = (Number(cue.end) || 0) * cueScale
+              const absoluteCue = { text: cueText, start: cursorSec + cueStart, end: cursorSec + cueEnd, ...(line.speakerId ? { speaker_id: line.speakerId } : {}) }
               cues.push(absoluteCue)
-              if (line.speakerId) (speakerCues[line.speakerId] ||= []).push({ ...cue, start: cursorSec + cue.start, end: cursorSec + cue.end })
+              if (line.speakerId) (speakerCues[line.speakerId] ||= []).push({ ...cue, start: cursorSec + cueStart, end: cursorSec + cueEnd })
             }
             cursorSec += pcm.length / sampleRate
             if (lineIndex < lines.length - 1) {

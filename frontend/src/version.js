@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '64.0.0'
+export const APP_VERSION = '64.1.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 64.0.0 — Cross-Platform Release'
+export const APP_CODENAME = 'Yogatik 64.1.0 — Video Generation & Stability'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,23 +23,23 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
-    "version": "64.0.0",
-    "title": "Yogatik 64.0.0: Cross-Platform Release",
+    "version": "64.1.0",
+    "title": "Yogatik 64.1.0: Video Generation & Stability",
     "date": "December 15, 2026",
-    "codename": "Cross-Platform Release",
+    "codename": "Video Generation & Stability",
     "isLatest": true,
     "highlights": [
-      ["Release Version Sync", "Align current version metadata across the web app, desktop, standalone browser, Android, and iOS."],
-      ["Desktop and Browser Packages", "Build the current release for Windows, macOS, and Linux."],
-      ["Mobile Packages", "Build Android and iOS packages with matching release versions."]
+      ["Local Video Generation", "Add LTX-2 inference, VRAM-aware rendering, and model cleanup."],
+      ["Audio and Tool Reliability", "Add voice profiles and repair schema and missing-file recovery."],
+      ["Cross-Platform Release", "Align web, desktop, browser, Android, and iOS at 64.1.0."]
     ],
     "sections": [
       {
-        "category": "Cross-Platform Release",
+        "category": "Video Generation & Stability",
         "items": [
-          { "title": "Synchronize Current Versions", "description": "Align current version metadata across the web app, desktop, standalone browser, Android, and iOS at 64.0.0." },
-          { "title": "Publish Desktop and Browser Builds", "description": "Build release packages for Windows, macOS, and Linux." },
-          { "title": "Publish Mobile Builds", "description": "Build Android and iOS packages for the 64.0.0 release." }
+          { "title": "Improve Local Video Generation", "description": "Add the experimental LTX-2 pipeline and VRAM-aware rendering defaults." },
+          { "title": "Improve Audio and Tool Recovery", "description": "Add character voice shaping and repair schema and missing-file recovery." },
+          { "title": "Publish Cross-Platform Builds", "description": "Align release metadata and build desktop, browser, Android, and iOS packages at 64.1.0." }
         ]
       }
     ]

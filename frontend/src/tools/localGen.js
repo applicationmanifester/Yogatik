@@ -7,7 +7,7 @@
  * works everywhere) and video_render is the WebCodecs slideshow/narration
  * renderer (also free, works everywhere) — both keyless and universal. Local
  * generation trades that away for locally-controlled diffusion models the
- * user has installed themselves (AnimateDiff, Wan, SVD; no cloud call),
+ * user has installed themselves (AnimateDiff, Wan, LTX-2, SVD; no cloud call),
  * which only exists in the desktop app. Folding it into the existing tools
  * would make their schemas lie about what always works.
  */
@@ -41,7 +41,7 @@ function base64ToBlob(base64, mime) {
 
 export const localRuntimeSetupTool = {
   schema: {
-    description: 'Install or start Yogatik’s built-in local PyTorch/Diffusers runtime (.venv) and download local image/video models (e.g. Wan 2.1, AnimateDiff, Animagine XL) on Desktop.',
+    description: 'Install or start Yogatik’s built-in local PyTorch/Diffusers runtime (.venv) and download local image/video models (e.g. Wan 2.1, LTX-2, AnimateDiff, Animagine XL) on Desktop.',
     parameters: {
       type: 'object',
       properties: {
@@ -52,7 +52,7 @@ export const localRuntimeSetupTool = {
         },
         model_repo: {
           type: 'string',
-          description: 'HuggingFace model repo ID to download when action is "download_model" (e.g. "Wan-AI/Wan2.1-T2V-1.3B-Diffusers" or "cagliostrolab/animagine-xl-3.1").',
+          description: 'HuggingFace model repo ID to download when action is "download_model" (e.g. "Wan-AI/Wan2.1-T2V-1.3B-Diffusers", "Lightricks/LTX-2", or "cagliostrolab/animagine-xl-3.1").',
         },
       },
       required: ['action'],
@@ -243,13 +243,14 @@ export const localVideoGenTool = {
       properties: {
         image_url: { type: 'string', description: 'URL of the source image (from a prior image_generate/local_image_generate result, or any reachable image URL).' },
         checkpoint: { type: 'string', description: 'SVD checkpoint filename (default: the first one Yogatik Local Diffusion reports installed).' },
-        width: { type: 'number', description: 'Default 576.' },
-        height: { type: 'number', description: 'Default 320.' },
+        width: { type: 'number', description: 'Frame width (default 1024; reduced automatically for low-VRAM systems).' },
+        height: { type: 'number', description: 'Frame height (default 576; reduced automatically for low-VRAM systems).' },
         frames: { type: 'number', description: 'Frame count, 2-120 (default 25).' },
         fps: { type: 'number', description: 'Playback fps, 1-30 (default 6).' },
 
         target_fps: { type: 'number', description: 'Output frame rate (default 24).' },
-        steps: { type: 'number', description: 'Diffusion steps (default 4).' },
+        steps: { type: 'number', description: 'Diffusion steps (default 16; reduced automatically for low-VRAM systems).' },
+        memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], description: 'auto adapts resolution and frame count to GPU VRAM; quality keeps requested dimensions.' },
         use_lcm: { type: 'boolean', description: 'Use LCM acceleration (default true).' },
         rife_interpolate: { type: 'boolean', description: 'Interpolate frames with RIFE when available (default true).' },
         upscale: { type: 'number', description: 'Output upscale factor (default 2).' },
@@ -272,7 +273,7 @@ export const localVideoGenTool = {
   },
   async execute({
     image_url, checkpoint, width, height, frames, fps, motion, seed, provider = 'auto',
-    target_fps = 24, steps, use_lcm, rife_interpolate = true, upscale = 2,
+    target_fps = 24, steps, use_lcm, memory_mode = 'auto', dormant_unload = false, rife_interpolate = true, upscale = 2,
     precision = 'fp16', quantization = 'fp8', attention = 'sage_attention', compile = true,
     teacache = true, causvid = true, multi_gpu = true, gpu_strategy = 'clip_parallel',
     hw_encode = true, pin_vram = true,
@@ -307,17 +308,29 @@ export const localVideoGenTool = {
       return { success: false, error: 'No Stable Video Diffusion model is installed in Yogatik Local Diffusion. Install an SVD checkpoint.' }
     }
     const isDistilled = /lightning|lcm|turbo|ltx|causvid/i.test(selectedCheckpoint || '')
-    const res = await generateBuiltInDiffusionVideo({
-      mode: 'img2vid',
-      image_base64: imageBytes,
-      checkpoint: selectedCheckpoint,
+    const requestedSteps = steps || (isDistilled ? 6 : 16)
+    const memoryPlan = resolveVideoMemoryPlan({
+      runtime: builtinStatus,
+      mode: memory_mode,
       width: width || 1024,
       height: height || 576,
       frames: frames || 25,
       fps: fps || 6,
+      steps: requestedSteps,
+    })
+    const res = await generateBuiltInDiffusionVideo({
+      mode: 'img2vid',
+      image_base64: imageBytes,
+      checkpoint: selectedCheckpoint,
+      width: memoryPlan.width,
+      height: memoryPlan.height,
+      frames: memoryPlan.frames,
+      fps: memoryPlan.fps,
       target_fps,
-      steps: steps || (isDistilled ? 6 : 16),
+      steps: memoryPlan.steps,
+      memory_mode: memoryPlan.profile,
       use_lcm: use_lcm ?? isDistilled,
+      dormant_unload: Boolean(dormant_unload),
       rife_interpolate,
       upscale,
       precision,
@@ -352,6 +365,8 @@ export const localVideoGenTool = {
       bytes: blob.size,
       mime,
       provider: 'builtin',
+      memory_mode: res.memory_mode || memoryPlan.profile,
+      memory_plan: res.memory_plan || memoryPlan,
       note: `Generated locally with Yogatik Local Diffusion (${selectedCheckpoint}).`,
     }
   },
@@ -365,21 +380,28 @@ const GIB = 1024 ** 3
  * encoders on CPU and reducing latent area/frame count lowers the peak working
  * set without changing the complete storyboard or final edit resolution.
  */
-function resolveVideoMemoryPlan({ runtime, mode = 'auto', width, height, frames, fps, steps, isWan = false } = {}) {
+function resolveVideoMemoryPlan({ runtime, mode = 'auto', width, height, frames, fps, steps, isWan = false, isLtx = false } = {}) {
   const vram = Number(runtime?.vramTotal)
   const freeRam = Number(runtime?.ramFree)
   const requestedMode = ['auto', 'balanced', 'low-vram', 'quality'].includes(mode) ? mode : 'auto'
   const profile = requestedMode === 'auto'
     ? (Number.isFinite(vram) && vram > 0 && vram <= 6 * GIB ? 'low-vram'
-      : Number.isFinite(vram) && vram <= 10 * GIB ? 'balanced' : 'quality')
+      : Number.isFinite(vram) && vram > 0 && vram <= 10 * GIB ? 'balanced' : 'low-vram')
     : requestedMode
+  const minFrames = isWan ? 5 : 9
+  const requestedFrameCount = Math.max(minFrames, Number(frames) || 33)
+  const normalizeFrames = count => isWan
+    ? Math.max(5, Math.floor((count - 1) / 4) * 4 + 1)
+    : isLtx
+      ? Math.max(9, Math.floor((count - 1) / 8) * 8 + 1)
+      : Math.max(9, count)
 
   if (profile === 'quality') {
     return {
       profile,
       width: width || (isWan ? 832 : 848),
       height: height || 480,
-      frames,
+      frames: normalizeFrames(requestedFrameCount),
       fps,
       steps,
       textEncoderDevice: 'default',
@@ -396,11 +418,9 @@ function resolveVideoMemoryPlan({ runtime, mode = 'auto', width, height, frames,
   const scale = Math.min(1, limits.width / sourceWidth, limits.height / sourceHeight)
   const safeWidth = Math.max(256, Math.floor(sourceWidth * scale / 16) * 16)
   const safeHeight = Math.max(256, Math.floor(sourceHeight * scale / 16) * 16)
-  const requestedFrames = Math.max(isWan ? 5 : 9, Number(frames) || limits.frames)
+  const requestedFrames = Math.max(minFrames, Number(frames) || limits.frames)
   const frameLimit = Math.min(requestedFrames, limits.frames)
-  const normalizedFrames = isWan
-    ? Math.max(5, Math.round((frameLimit - 1) / 4) * 4 + 1)
-    : Math.max(9, frameLimit)
+  const normalizedFrames = normalizeFrames(frameLimit)
   const requestedFps = Math.max(1, Number(fps) || limits.fps)
   const requestedSteps = Math.max(1, Number(steps) || limits.steps)
   const lowRam = Number.isFinite(freeRam) && freeRam > 0 && freeRam < 8 * GIB
@@ -422,19 +442,19 @@ function resolveVideoMemoryPlan({ runtime, mode = 'auto', width, height, frames,
 export const localTextVideoGenTool = {
   schema: {
     description:
-      'Generate a native temporal video clip locally inside Yogatik from installed temporal weights (built-in PyTorch/Diffusers AnimateDiff, Wan, or SVD), not a batch of still images. Use local_runtime_setup action=status to inspect Yogatik Local Diffusion models. Save its media_id and compose it with video_render.',
+      'Generate a native temporal video clip locally inside Yogatik from installed temporal weights (built-in PyTorch/Diffusers AnimateDiff, Wan, experimental LTX-2, or SVD), not a batch of still images. Use local_runtime_setup action=status to inspect Yogatik Local Diffusion models. Save its media_id and compose it with video_render.',
     parameters: {
       type: 'object',
       properties: {
         prompt: { type: 'string', description: 'Shot prompt describing character, action, setting, camera and lighting.' },
-        diffusion_model: { type: 'string', description: 'Optional exact installed temporal model name or Hugging Face repo. The built-in engine supports AnimateDiff and Wan for text-to-video; SVD is image-to-video.' },
+        diffusion_model: { type: 'string', description: 'Optional exact installed temporal model name or Hugging Face repo. The built-in engine supports AnimateDiff, Wan, and experimental LTX-2 for text-to-video; SVD is image-to-video.' },
         base_model: { type: 'string', description: 'Optional installed Stable Diffusion 1.5 base checkpoint for AnimateDiff. If omitted, Yogatik chooses a compatible installed model.' },
         negative_prompt: { type: 'string', description: 'Optional negative prompt for video generation.' },
         reference_image_url: { type: 'string', description: 'Optional starting image. The built-in engine uses it with SVD image-to-video.' },
         width: { type: 'number', description: 'Frame width (default 848).' },
         height: { type: 'number', description: 'Frame height (default 480).' },
         frames: { type: 'number', description: 'Generated frames (default 81 for Wan 2.1; AnimateDiff normalizes to 16).' },
-        fps: { type: 'number', description: 'Output frame rate (built-in AnimateDiff defaults to 8 fps; Wan defaults to 16 fps).' },
+        fps: { type: 'number', description: 'Output frame rate (AnimateDiff defaults to 8 fps, Wan to 16 fps, and LTX-2 to 24 fps).' },
         steps: { type: 'number', description: 'Sampling steps (default 20).' },
         memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], description: 'auto adapts to detected GPU VRAM; balanced and low-vram use CPU text-encoder loading with smaller latent clips; quality keeps requested/default settings.' },
         provider: { type: 'string', enum: ['auto', 'builtin'], description: 'Video engine. auto prefers a compatible Yogatik Local Diffusion temporal model.' },
@@ -446,7 +466,7 @@ export const localTextVideoGenTool = {
   async execute({
     prompt, diffusion_model, base_model, negative_prompt, reference_image_url,
     width, height, frames, fps, steps, memory_mode = 'auto', provider = 'auto', seed, retain = true,
-    use_lcm, rife_interpolate = true, teacache = true, attention = 'sage_attention',
+    use_lcm, moe_plan, dormant_unload = false, rife_interpolate = true, teacache = true, attention = 'sage_attention',
     precision = 'fp16', framepack = true, sparse_videogen = true, tensorrt = true,
   } = {}, runtime = {}) {
     if (typeof prompt !== 'string' || !prompt.trim()) return { success: false, error: 'prompt is required' }
@@ -469,6 +489,7 @@ export const localTextVideoGenTool = {
       || (requestedLooksBuiltin && !builtinTextModels.length ? requestedModel : '')
       || builtinTextModels.find(name => /animatediff|motion.adapter/i.test(name))
       || builtinTextModels.find(name => /wan/i.test(name))
+      || builtinTextModels.find(name => /ltx/i.test(name))
     const useBuiltin = builtinReady && !reference_image_url
       && (provider === 'builtin' || !!selectedBuiltinModel)
     if (provider === 'builtin' && !builtinReady) {
@@ -476,9 +497,11 @@ export const localTextVideoGenTool = {
     }
     if (useBuiltin) {
       if (!selectedBuiltinModel) {
-        return { success: false, error: 'No local AnimateDiff or Wan model is installed in Yogatik Local Diffusion. Install a temporal video model first.' }
+        return { success: false, error: 'No local AnimateDiff, Wan, or LTX model is installed in Yogatik Local Diffusion. Install a temporal video model first.' }
       }
       const modelIsAnimateDiff = /animatediff|motion.adapter/i.test(selectedBuiltinModel)
+      const modelIsWan = /wan/i.test(selectedBuiltinModel)
+      const modelIsLtx = /ltx/i.test(selectedBuiltinModel)
       const installedImageModels = [...(builtinStatus?.checkpoints || []), ...(builtinStatus?.diffusersModels || [])]
       let baseModel
       const isSd15Base = name => /dreamshaper.?8|(?:sd|stable[-_. ]?diffusion)[-_. ]?1[._-]?5|v1[-_. ]?5/i.test(String(name))
@@ -500,13 +523,30 @@ export const localTextVideoGenTool = {
       // 16 frames / 8 fps so the renderer stitches real two-second clips
       // instead of stretching 16 frames across a long request (which looked
       // like stop-motion and made continuation prompts drift).
-      const detectedVram = Number(builtinStatus?.vramTotal || 0)
-      const lowVram = memory_mode !== 'quality' && (!detectedVram || detectedVram <= 6 * GIB)
-      const builtinWidth = width || (modelIsAnimateDiff ? 512 : 832)
-      const builtinHeight = height || (modelIsAnimateDiff ? 512 : 480)
-      const builtinFrames = lowVram && modelIsAnimateDiff ? 16 : (frames || (modelIsAnimateDiff ? 16 : 73))
-      const builtinFps = lowVram && modelIsAnimateDiff ? 8 : (fps || (modelIsAnimateDiff ? 8 : 16))
-      const builtinSteps = lowVram && modelIsAnimateDiff ? Math.min(Number(steps) || 12, 12) : (steps || 20)
+      const requestedWidth = width || (modelIsAnimateDiff ? 512 : modelIsLtx ? 768 : modelIsWan ? 832 : 848)
+      const requestedHeight = height || (modelIsAnimateDiff ? 512 : modelIsLtx ? 512 : 480)
+      const requestedFrames = frames || (modelIsAnimateDiff ? 16 : 73)
+      const requestedFps = fps || (modelIsAnimateDiff ? 8 : modelIsWan ? 16 : 24)
+      const requestedSteps = steps || (modelIsAnimateDiff ? 16 : modelIsWan ? 25 : modelIsLtx ? 8 : 20)
+      const memoryPlan = resolveVideoMemoryPlan({
+        runtime: builtinStatus,
+        mode: memory_mode,
+        width: requestedWidth,
+        height: requestedHeight,
+        frames: requestedFrames,
+        fps: requestedFps,
+        steps: requestedSteps,
+        isWan: modelIsWan,
+        isLtx: modelIsLtx,
+      })
+      const lowVram = memoryPlan.profile === 'low-vram'
+      const builtinWidth = memoryPlan.width
+      const builtinHeight = memoryPlan.height
+      const builtinFrames = memoryPlan.frames
+      const builtinFps = memoryPlan.fps
+      const builtinSteps = modelIsAnimateDiff && lowVram
+        ? Math.min(requestedSteps, 12)
+        : memoryPlan.steps
       const res = await generateBuiltInDiffusionVideo({
         mode: 'text2vid',
         prompt,
@@ -518,7 +558,7 @@ export const localTextVideoGenTool = {
         frames: builtinFrames,
         fps: builtinFps,
         steps: builtinSteps,
-        memory_mode,
+        memory_mode: memoryPlan.profile,
         use_lcm: use_lcm ?? /lightning|lcm|turbo|ltx|causvid/i.test(selectedBuiltinModel || ''),
         rife_interpolate,
         teacache,
@@ -527,6 +567,8 @@ export const localTextVideoGenTool = {
         framepack,
         sparse_videogen,
         tensorrt,
+        moe_plan: moe_plan && typeof moe_plan === 'object' ? moe_plan : null,
+        dormant_unload: Boolean(dormant_unload),
         seed,
       })
       if (res?.success && res.bytes) {
@@ -553,11 +595,12 @@ export const localTextVideoGenTool = {
           resolution: `${res.width}x${res.height}`,
           bytes: blob.size,
           reference_conditioned: false,
-          model_family: modelIsAnimateDiff ? 'AnimateDiff v1.5' : 'Wan',
+          model_family: modelIsAnimateDiff ? 'AnimateDiff v1.5' : modelIsLtx ? 'LTX-2' : 'Wan',
+          moe_plan: res.moe_plan || moe_plan || null,
           provider: 'builtin',
           memory_mode: res.memory_mode || memory_mode,
-          memory_plan: res.memory_plan || null,
-          note: `Generated a ${duration}s ${modelIsAnimateDiff ? 'AnimateDiff v1.5' : 'Wan'} MP4 clip locally${baseModel ? ` with ${baseModel}` : ''}.`,
+      memory_plan: res.memory_plan || memoryPlan,
+          note: `Generated a ${duration}s ${modelIsAnimateDiff ? 'AnimateDiff v1.5' : modelIsLtx ? 'experimental LTX-2' : 'Wan'} MP4 clip locally${baseModel ? ` with ${baseModel}` : ''}.`,
         }
       }
       return { success: false, error: res?.error || 'Yogatik Local Diffusion video generation failed.' }
@@ -567,10 +610,10 @@ export const localTextVideoGenTool = {
       return { success: false, error: 'The built-in AnimateDiff text-to-video pipeline does not accept a reference frame. Use local_video_generate (SVD image-to-video) instead.' }
     }
     if (provider === 'builtin' && !selectedBuiltinModel) {
-      return { success: false, error: 'No local AnimateDiff or Wan model is installed in Yogatik Local Diffusion. Install a temporal video model first.' }
+      return { success: false, error: 'No local AnimateDiff, Wan, or LTX model is installed in Yogatik Local Diffusion. Install a temporal video model first.' }
     }
     if (builtinReady && !selectedBuiltinModel && !reference_image_url) {
-      return { success: false, error: 'Yogatik Local Diffusion is running, but no AnimateDiff or Wan model is installed. Download an AnimateDiff motion adapter before requesting local temporal video.' }
+      return { success: false, error: 'Yogatik Local Diffusion is running, but no AnimateDiff, Wan, or LTX model is installed. Download a supported temporal video model before requesting local temporal video.' }
     }
     return DESKTOP_ONLY
   },

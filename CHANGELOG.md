@@ -1,3 +1,10 @@
+## [64.1.0] — 2026-12-15: Video Generation & Stability
+
+- Port LTX-2 video inference, VRAM-aware frame sizing, model-specific sampling defaults, and dormant model unloading into the v64 release line.
+- Add per-character voice shaping and repair schema recovery, file-missing resilience, GPU selection, screen capture retry, and drag controls.
+- Deduplicate desktop/renderer model catalogs and clarify that current LTX-2 exports do not include native audio.
+- Align web, desktop, browser, Android, and iOS metadata at 64.1.0; advance Android and iOS build numbers.
+
 ## [64.0.0] — 2026-12-15: Cross-Platform Release
 
 - Align current version metadata across the web app, desktop, standalone browser, Android, and iOS at 64.0.0.
