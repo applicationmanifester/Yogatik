@@ -1,3 +1,9 @@
+## [63.4.0] — 2026-12-14: Cross-Platform Release
+
+- Align current version metadata across the web app, desktop, standalone browser, Android, and iOS at 63.4.0.
+- Build desktop and browser packages for Windows, macOS, and Linux, plus Android and iOS packages.
+- Refresh platform, browser, and mobile release metadata for v63.4.0.
+
 ## [63.3.0] — 2026-12-14: Cross-Platform Refresh
 
 - Align current version metadata across the web app, desktop, standalone browser, Android, and iOS at 63.3.0.
