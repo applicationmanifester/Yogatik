@@ -542,8 +542,27 @@ export const WORKFLOW_PRESETS = {
       { id: '1', type: 'CheckpointLoaderSimple', x: 30, y: 60, values: { ckpt_name: 'Lykon/dreamshaper-8' } },
       { id: '2', type: 'CLIPTextEncode', x: 290, y: 40, values: { text: 'a serene fox walking across mossy stones in a misty bamboo forest, soft morning sunbeams, camera dolly forward' } },
       { id: '3', type: 'CLIPTextEncode', x: 290, y: 220, values: { text: 'static, flicker, blurry, deformed, watermark' } },
-      { id: '10', type: 'WanVideoGenerator', x: 580, y: 80, values: { video_model: 'guoyww/animatediff-motion-adapter-v1-5-3', width: 448, height: 448, video_frames: 16, fps: 8, steps: 12, cfg: 7.5, seed: 42 } },
+      { id: '10', type: 'WanVideoGenerator', x: 580, y: 80, values: { video_model: 'guoyww/animatediff-motion-adapter-v1-5-3', width: 512, height: 512, video_frames: 16, fps: 8, steps: 16, cfg: 7.5, seed: 42 } },
       { id: '11', type: 'SaveVideo', x: 890, y: 110, values: { filename_prefix: 'yogatik_txt2vid', fps: 30 } },
+    ],
+    links: [
+      { id: 'l1', fromNode: '1', fromSlot: 1, toNode: '2', toSlot: 0 },
+      { id: 'l2', fromNode: '1', fromSlot: 1, toNode: '3', toSlot: 0 },
+      { id: 'l3', fromNode: '2', fromSlot: 0, toNode: '10', toSlot: 0 },
+      { id: 'l4', fromNode: '3', fromSlot: 0, toNode: '10', toSlot: 1 },
+      { id: 'l5', fromNode: '10', fromSlot: 0, toNode: '11', toSlot: 0 },
+    ],
+  },
+  yogatik_ltx2_moe: {
+    id: 'yogatik_ltx2_moe',
+    name: 'Yogatik-LTX2-MoE (24 FPS Native Audio-Video)',
+    description: 'Dormant-first Mixture-of-Experts LTX-2 video pipeline across CPU and GPU0..GPUn.',
+    nodes: [
+      { id: '1', type: 'CheckpointLoaderSimple', x: 30, y: 60, values: { ckpt_name: 'Lightricks/LTX-2' } },
+      { id: '2', type: 'CLIPTextEncode', x: 290, y: 40, values: { text: 'cinematic wide drone shot gliding through bioluminescent mountain mist at dawn, volumetric sunbeams, natural ambient wind' } },
+      { id: '3', type: 'CLIPTextEncode', x: 290, y: 220, values: { text: 'static, flicker, blurry, deformed, watermark' } },
+      { id: '10', type: 'WanVideoGenerator', x: 580, y: 80, values: { video_model: 'Lightricks/LTX-2', width: 896, height: 512, video_frames: 97, fps: 24, steps: 6, cfg: 3.0, seed: 42 } },
+      { id: '11', type: 'SaveVideo', x: 890, y: 110, values: { filename_prefix: 'yogatik_ltx2_moe', fps: 24 } },
     ],
     links: [
       { id: 'l1', fromNode: '1', fromSlot: 1, toNode: '2', toSlot: 0 },

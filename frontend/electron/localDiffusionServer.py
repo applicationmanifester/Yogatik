@@ -242,8 +242,9 @@ def _resolve_model_ref(model_ref, kind="image"):
             return (preferred or (svd_models[0] if svd_models else None) or {}).get("path") or "stabilityai/stable-video-diffusion-img2vid-xt"
         if kind in ("video", "text2vid"):
             video_repos = [item for item in inv["video_models"] if item.get("source") == "local_hf" and not re.search(r"svd|stable.video", item["name"], re.I)]
-            preferred = next((item for item in video_repos if re.search(r"wan.*t2v|t2v.*wan", item["name"], re.I)), None)
-            preferred = preferred or next((item for item in video_repos if re.search(r"animatediff|motion.adapter", item["name"], re.I)), None)
+            preferred = next((item for item in video_repos if re.search(r"ltx|yogatik.*ltx2", item["name"], re.I)), None)
+            preferred = preferred or next((item for item in video_repos if re.search(r"wan.*t2v|t2v.*wan", item["name"], re.I)), None)
+            preferred = preferred or next((item for item in video_repos if re.search(r"lightning|animatediff|motion.adapter", item["name"], re.I)), None)
             return (preferred or (video_repos[0] if video_repos else None) or {}).get("path") or "guoyww/animatediff-motion-adapter-v1-5-3"
         if inv["checkpoints"]:
             return inv["checkpoints"][0]["path"]
@@ -644,6 +645,8 @@ def generate_image(payload):
                 "elapsed_ms": elapsed_ms,
             }
         finally:
+            if payload.get("dormant_unload"):
+                _clear_cache()
             _set_progress(busy=False, phase="idle", percent=100, message="")
 
 
@@ -713,7 +716,7 @@ def _resolve_animatediff_memory_plan(hw, width, height, num_frames, fps, steps, 
         return {"profile": profile, **requested, "requested": requested, "note": "Requested settings kept."}
 
     is_4gb_or_less = total_vram and total_vram <= 4 * gib
-    max_side, frame_limit, step_limit = (384, 8, 8) if profile == "low-vram" and is_4gb_or_less else ((448, 16, 12) if profile == "low-vram" else (512, 24, 16))
+    max_side, frame_limit, step_limit = (512, 16, 12) if profile == "low-vram" and is_4gb_or_less else ((640, 16, 16) if profile == "low-vram" else (768, 24, 18))
     scale = min(1.0, max_side / max(requested["width"], requested["height"]))
     safe_width = max(256, int((requested["width"] * scale) // 16) * 16)
     safe_height = max(256, int((requested["height"] * scale) // 16) * 16)
@@ -808,7 +811,34 @@ def generate_video(payload):
                 if not prompt:
                     return {"success": False, "error": "prompt is required for text2vid"}
                 vid_ref = _resolve_model_ref(payload.get("model") or payload.get("video_model"), "text2vid")
-                if "wan" in str(vid_ref).lower():
+                if "ltx" in str(vid_ref).lower():
+                    import diffusers
+                    ltx_cls = getattr(diffusers, "LTX2Pipeline", None) or getattr(diffusers, "LTXPipeline", None)
+                    if ltx_cls is None:
+                        raise RuntimeError("Installed diffusers version does not include LTXPipeline / LTX2Pipeline. Upgrade diffusers to >=0.32.")
+                    cache_key = f"video:ltx:{vid_ref}:{dtype}"
+                    pipe = _PIPE_CACHE.get(cache_key)
+                    if pipe is None:
+                        _clear_cache(keep_key=cache_key)
+                        pipe = _load_with_multi_gpu(ltx_cls, vid_ref, hw, torch_dtype=dtype, cache_dir=cache_dir)
+                        _optimize_pipe_memory(pipe, hw, prefer_speed=True)
+                        _PIPE_CACHE[cache_key] = pipe
+                    generator = torch.Generator(device="cpu").manual_seed(seed)
+                    ltx_frames = max(9, ((num_frames - 1) // 8) * 8 + 1)
+                    _set_progress(phase="sampling_video", message=f"LTX MoE generating {ltx_frames} frames ({width}x{height})…")
+                    out = pipe(
+                        prompt=prompt,
+                        negative_prompt=negative,
+                        width=width,
+                        height=height,
+                        num_frames=ltx_frames,
+                        num_inference_steps=steps,
+                        guidance_scale=min(cfg, 4.0),
+                        generator=generator,
+                        callback_on_step_end=_step_callback(steps, stage="LTX-MoE"),
+                    )
+                    frames = out.frames[0]
+                elif "wan" in str(vid_ref).lower():
                     from diffusers import WanPipeline
                     cache_key = f"video:wan:{vid_ref}:{dtype}"
                     pipe = _PIPE_CACHE.get(cache_key)
@@ -1020,6 +1050,8 @@ def generate_video(payload):
                 "memory_plan": memory_plan,
             }
         finally:
+            if payload.get("dormant_unload"):
+                _clear_cache()
             _set_progress(busy=False, phase="idle", percent=100, message="")
 
 

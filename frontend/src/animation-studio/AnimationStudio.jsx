@@ -371,13 +371,14 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   }, [refreshBuiltinReadiness])
 
   const ensureMotionEngineReady = useCallback(async () => {
+    if (motionProvider === 'fal') return true
     if (builtinDiffusion?.running) return true
     if (builtinDiffusion?.runtimeReady) {
       if (await startBuiltinDiffusion()) return true
     }
     setError('No local video engine is ready. Install Yogatik Local Diffusion from Settings → Providers & Keys.')
     return false
-  }, [builtinDiffusion?.running, builtinDiffusion?.runtimeReady, startBuiltinDiffusion])
+  }, [motionProvider, builtinDiffusion?.running, builtinDiffusion?.runtimeReady, startBuiltinDiffusion])
 
   useEffect(() => { refreshBuiltinReadiness() }, [refreshBuiltinReadiness])
 

@@ -94,10 +94,12 @@ function coerceValue(val, prop, key, warnings) {
 
   if (targetType === 'number' || targetType === 'integer') {
     if (typeof val === 'string') {
-      const parsed = Number(val)
-      if (!Number.isNaN(parsed)) {
-        warnings.push(`Type coerced: "${key}" string -> number`)
-        return parsed
+      const trimmed = val.trim()
+      const unitMatch = /^(-?\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds|ms|px|fps|%|p|mb|gb)?$/i.exec(trimmed)
+      const parsed = unitMatch ? Number(unitMatch[1]) : Number(trimmed)
+      if (trimmed !== '' && Number.isFinite(parsed)) {
+        warnings.push(`Type coerced: "${key}" string -> ${targetType}`)
+        return targetType === 'integer' ? Math.round(parsed) : parsed
       }
     }
   } else if (targetType === 'boolean') {
@@ -145,6 +147,42 @@ function coerceValue(val, prop, key, warnings) {
       if (val !== undefined && val !== null) {
         warnings.push(`Type coerced: "${key}" scalar -> single-element array`)
         return [val]
+      }
+    } else if (prop?.items?.type === 'object') {
+      return val.map((item) => {
+        if (typeof item === 'string') {
+          const trimmed = item.trim()
+          if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+            try {
+              const parsed = JSON.parse(trimmed)
+              if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                warnings.push(`Type coerced: "${key}[]" JSON string -> object`)
+                return parsed
+              }
+            } catch { /* keep original */ }
+          }
+        }
+        return item
+      })
+    }
+  } else if (targetType === 'object') {
+    if (typeof val === 'string') {
+      const trimmed = val.trim()
+      if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+        try {
+          const parsed = JSON.parse(trimmed)
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            warnings.push(`Type coerced: "${key}" JSON string -> object`)
+            return parsed
+          }
+        } catch { /* fall through to property wrapping */ }
+      }
+      const propKeys = prop?.properties ? Object.keys(prop.properties) : []
+      const preferredKey = propKeys.find(k => ['premise', 'text', 'description', 'summary', 'prompt', 'value'].includes(k))
+        || propKeys.find(k => prop.properties[k]?.type === 'string')
+      if (preferredKey) {
+        warnings.push(`Type coerced: "${key}" string -> { ${preferredKey} }`)
+        return { [preferredKey]: val }
       }
     }
   }

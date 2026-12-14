@@ -205,7 +205,7 @@ function registerCompanionInput() {
   ipcMain.handle('companion:clickRef', async (_e, ref) => {
     if (!isWin) return { success: false, error: 'Accessible control actions are Windows-only in this build.' }
     const target = controlRefs.get(String(ref || ''))
-    if (!target || Date.now() - target.createdAt > 30000) {
+    if (!target || Date.now() - target.createdAt > 60000) {
       invalidateControlRefs()
       return { success: false, stale: true, error: 'Unknown, expired, or stale control reference. Inspect the screen again.' }
     }
@@ -221,7 +221,7 @@ function registerCompanionInput() {
     if (!isWin) return { success: false, error: 'Accessible control actions are Windows-only in this build.' }
     if (typeof text !== 'string') return { success: false, error: 'text is required for type_ref.' }
     const target = controlRefs.get(String(ref || ''))
-    if (!target || Date.now() - target.createdAt > 30000) {
+    if (!target || Date.now() - target.createdAt > 60000) {
       invalidateControlRefs()
       return { success: false, stale: true, error: 'Unknown, expired, or stale control reference. Inspect the screen again.' }
     }
@@ -239,6 +239,14 @@ function registerCompanionInput() {
     const ok = await psUser32(`[W.U]::SetCursorPos(${int(x)}, ${int(y)})`)
     invalidateControlRefs()
     return { success: ok, x: int(x), y: int(y) }
+  })
+
+  ipcMain.handle('companion:drag', async (_e, { x, y, toX, toY } = {}) => {
+    if (!isWin) return { success: false, error: 'Mouse drag is Windows-only in this build.' }
+    const script = `[W.U]::SetCursorPos(${int(x)}, ${int(y)}); Start-Sleep -Milliseconds 40; [W.U]::mouse_event(0x02,0,0,0,0); Start-Sleep -Milliseconds 60; [W.U]::SetCursorPos(${int(toX)}, ${int(toY)}); Start-Sleep -Milliseconds 60; [W.U]::mouse_event(0x04,0,0,0,0)`
+    const ok = await psUser32(script)
+    invalidateControlRefs()
+    return { success: ok, x: int(x), y: int(y), toX: int(toX), toY: int(toY) }
   })
 
   ipcMain.handle('companion:click', async (_e, { x, y, button = 'left', double = false } = {}) => {

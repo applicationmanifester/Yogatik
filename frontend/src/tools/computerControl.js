@@ -33,11 +33,13 @@ export const computerControlTool = {
       properties: {
         action: {
           type: 'string',
-          enum: ['click', 'click_ref', 'type_ref', 'double_click', 'right_click', 'move', 'scroll', 'key'],
+          enum: ['click', 'click_ref', 'type_ref', 'double_click', 'right_click', 'move', 'drag', 'scroll', 'key'],
           description: 'What to do.',
         },
-        x: { type: 'number', description: 'X coordinate in pixels from the top-left of the latest screen_inspect screenshot (click / move / optional scroll target).' },
-        y: { type: 'number', description: 'Y coordinate in pixels from the top-left of the latest screen_inspect screenshot (click / move / optional scroll target).' },
+        x: { type: 'number', description: 'X coordinate in pixels from the top-left of the latest screen_inspect screenshot (click / move / drag start / optional scroll target).' },
+        y: { type: 'number', description: 'Y coordinate in pixels from the top-left of the latest screen_inspect screenshot (click / move / drag start / optional scroll target).' },
+        to_x: { type: 'number', description: 'Destination X coordinate in pixels for action "drag".' },
+        to_y: { type: 'number', description: 'Destination Y coordinate in pixels for action "drag".' },
         ref: { type: 'string', description: 'Fresh accessibility reference from the latest screen_inspect result. For click_ref or type_ref.' },
         text: { type: 'string', description: 'Text to set or replace in the UI Automation value field for action type_ref. For password fields, focus it and use desktop_action type.' },
         amount: { type: 'number', description: 'Scroll notches: negative scrolls down, positive up (default -3). Optional x/y move the pointer to the scroll target first.' },
@@ -48,7 +50,7 @@ export const computerControlTool = {
   },
   async execute(args = {}) {
     return runComputerAction(async () => {
-      const { action, x, y, amount = -3, keys, ref, text } = args
+      const { action, x, y, to_x, to_y, amount = -3, keys, ref, text } = args
       const b = bridge()
       if (!b) return DESKTOP_ONLY
       try {
@@ -81,6 +83,14 @@ export const computerControlTool = {
             return { success: false, error: 'x and y are required to move the pointer; use screenshot-pixel coordinates from screen_inspect.' }
           }
           return { tool: 'computer_control', action, ...(await b.move(Number(x), Number(y))) }
+        }
+        case 'drag': {
+          const validCoords = [x, y, to_x, to_y].every(v => v != null && String(v).trim() !== '' && Number.isFinite(Number(v)))
+          if (!validCoords) {
+            return { success: false, error: 'x, y, to_x, and to_y are required to drag; use screenshot-pixel coordinates from screen_inspect.' }
+          }
+          if (!b.drag) return { success: false, error: 'Mouse drag is unavailable in this Yogatik build.' }
+          return { tool: 'computer_control', action, ...(await b.drag(Number(x), Number(y), Number(to_x), Number(to_y))) }
         }
         case 'scroll': {
           const hasTarget = x != null || y != null

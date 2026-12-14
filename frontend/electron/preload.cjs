@@ -189,6 +189,15 @@ contextBridge.exposeInMainWorld('__YOGATIK_COMPANION_INPUT__', {
     computerScreenFrame = null
     return result
   },
+  drag: async (x, y, toX, toY) => {
+    const from = toDisplayPoint(x, y)
+    if (from.error) return { success: false, error: from.error }
+    const to = toDisplayPoint(toX, toY)
+    if (to.error) return { success: false, error: to.error }
+    const result = await ipcRenderer.invoke('companion:drag', { x: from.x, y: from.y, toX: to.x, toY: to.y })
+    computerScreenFrame = null
+    return result
+  },
   click: async (opts = {}) => {
     const point = toDisplayPoint(opts.x, opts.y)
     if (point.error) return { success: false, error: point.error }

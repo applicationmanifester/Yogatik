@@ -16,6 +16,7 @@ import { VOICES, DEFAULT_VOICE } from '../video/speech'
 import { acquireDiffusionBackend } from '../video/diffusionWarmPool'
 import { loadImage, decodeAudioBlob, base64AudioBlob, dispatchDistributedClip, isValidDistributedWorker } from '../video/videoAssets'
 import { isTextToVideoModel } from '../video/videoSetupHelpers'
+import { planVideoMoeSchedule } from '../video/moeResourceScheduler'
 
 
 
@@ -267,7 +268,7 @@ function localPlateSize(width, height, runtime) {
   const requestedWidth = Math.max(64, Number(width) || 1280)
   const requestedHeight = Math.max(64, Number(height) || 720)
   const vramBytes = Number(runtime?.vramTotal || runtime?.vram_total || runtime?.primary_vram_total)
-  const maxSide = Number.isFinite(vramBytes) && vramBytes > 0 && vramBytes < 6 * 1024 ** 3 ? 512 : 768
+  const maxSide = Number.isFinite(vramBytes) && vramBytes > 0 && vramBytes < 6 * 1024 ** 3 ? 768 : 1280
   const scale = Math.min(1, maxSide / Math.max(requestedWidth, requestedHeight))
   return {
     width: Math.max(64, Math.floor((requestedWidth * scale) / 8) * 8),
@@ -1395,6 +1396,9 @@ export const videoRenderTool = {
         }
       }
       const continuityImages = sharedContinuityImages || new Map()
+      const moeSchedule = planVideoMoeSchedule(generatedShots, {
+        vramMb: localVramBytes > 0 ? Math.round(localVramBytes / (1024 * 1024)) : 4096,
+      })
       let fatalMotionError = ''
       for (const [index, scene] of generatedShots.entries()) {
         if (signal?.aborted) break
@@ -1587,6 +1591,8 @@ export const videoRenderTool = {
                 })
               }
               if (!generated?.success && allowTemporalForScene && !signal?.aborted && useLocalModels && !requestedSvdModel && !onlySvdTemporalModels) {
+                const isDistilledModel = /lightning|lcm|turbo|ltx|causvid/i.test(selectedBuiltinVideoModel || '')
+                const fastSize = (args.width && args.height && args.width > args.height) ? { width: 896, height: 512 } : { width: 768, height: 768 }
                 generated = await localTextVideoGenTool.execute({
                   prompt: segmentPrompt,
                   provider: motionProvider,
@@ -1594,8 +1600,8 @@ export const videoRenderTool = {
                   fps: clipFps,
                   memory_mode: args.video_memory_mode || 'auto',
                   diffusion_model: localTextVideoModel,
-                  steps: args.steps || (loopFastAnimateDiff ? 4 : 6),
-                  use_lcm: true,
+                  steps: args.steps || (isDistilledModel ? 6 : 16),
+                  use_lcm: isDistilledModel,
                   teacache: true,
                   rife_interpolate: true,
                   attention: 'sage_attention',
@@ -1611,7 +1617,8 @@ export const videoRenderTool = {
                   directml_fallback: true,
                   webgpu_upscale: typeof navigator !== 'undefined' && !!navigator.gpu,
                   rust_pipeline: !!globalThis.window?.__YOGATIK_RUST__,
-                  ...(loopFastAnimateDiff ? { width: 384, height: 384 } : {}),
+                  moe_plan: moeSchedule[index] || null,
+                  ...(loopFastAnimateDiff ? fastSize : {}),
                   retain: false,
                 }, { builtinStatus: diffStatus })
               }
@@ -1632,7 +1639,7 @@ export const videoRenderTool = {
                   }
                   if (!referenceImage && hasLocalImageModel && localImageGenTool) {
                     const referenceSize = localPlateSize(args.width || 848, args.height || 480, diffStatus)
-                    still = await localImageGenTool.execute({ prompt: segmentPrompt, provider: motionProvider, steps: 8, ...referenceSize })
+                    still = await localImageGenTool.execute({ prompt: segmentPrompt, provider: motionProvider, ...referenceSize })
                     referenceImage = still.success ? still.display_url : null
                   }
                   if (referenceImage && !signal?.aborted) {

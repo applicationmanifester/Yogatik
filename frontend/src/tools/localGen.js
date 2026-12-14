@@ -191,13 +191,14 @@ export const localImageGenTool = {
         try { selectedCheckpoint = animeCheckpoint || await pickCheckpoint(undefined, builtinImageModels, 'image') }
         catch (error) { return { success: false, error: error.message } }
       }
+      const isDistilledImageModel = /lightning|lcm|turbo|schnell/i.test(selectedCheckpoint || '')
       const res = await generateBuiltInDiffusionImage({
         prompt: finalPrompt,
         negative: finalNegative,
         width: width || 768,
         height: height || 768,
-        steps: steps || 24,
-        cfg: cfg ?? 7,
+        steps: steps || (isDistilledImageModel ? 6 : 18),
+        cfg: cfg ?? (isDistilledImageModel ? 1.5 : 7),
         seed,
         checkpoint: selectedCheckpoint,
         sampler: sampler || 'dpmpp_2m',
@@ -271,7 +272,7 @@ export const localVideoGenTool = {
   },
   async execute({
     image_url, checkpoint, width, height, frames, fps, motion, seed, provider = 'auto',
-    target_fps = 24, steps = 4, use_lcm = true, rife_interpolate = true, upscale = 2,
+    target_fps = 24, steps, use_lcm, rife_interpolate = true, upscale = 2,
     precision = 'fp16', quantization = 'fp8', attention = 'sage_attention', compile = true,
     teacache = true, causvid = true, multi_gpu = true, gpu_strategy = 'clip_parallel',
     hw_encode = true, pin_vram = true,
@@ -305,17 +306,18 @@ export const localVideoGenTool = {
     if (!selectedCheckpoint) {
       return { success: false, error: 'No Stable Video Diffusion model is installed in Yogatik Local Diffusion. Install an SVD checkpoint.' }
     }
+    const isDistilled = /lightning|lcm|turbo|ltx|causvid/i.test(selectedCheckpoint || '')
     const res = await generateBuiltInDiffusionVideo({
       mode: 'img2vid',
       image_base64: imageBytes,
       checkpoint: selectedCheckpoint,
-      width: width || 576,
-      height: height || 320,
+      width: width || 1024,
+      height: height || 576,
       frames: frames || 25,
       fps: fps || 6,
       target_fps,
-      steps,
-      use_lcm,
+      steps: steps || (isDistilled ? 6 : 16),
+      use_lcm: use_lcm ?? isDistilled,
       rife_interpolate,
       upscale,
       precision,
@@ -387,8 +389,8 @@ function resolveVideoMemoryPlan({ runtime, mode = 'auto', width, height, frames,
   }
 
   const limits = profile === 'low-vram'
-    ? { width: 384, height: 256, frames: 17, fps: 8, steps: 12 }
-    : { width: 512, height: 288, frames: 33, fps: 12, steps: 16 }
+    ? { width: 768, height: 432, frames: 17, fps: 8, steps: 16 }
+    : { width: 1280, height: 720, frames: 33, fps: 12, steps: 18 }
   const sourceWidth = Math.max(256, Number(width) || (isWan ? 832 : 848))
   const sourceHeight = Math.max(256, Number(height) || 480)
   const scale = Math.min(1, limits.width / sourceWidth, limits.height / sourceHeight)
@@ -441,7 +443,12 @@ export const localTextVideoGenTool = {
       required: ['prompt'],
     },
   },
-  async execute({ prompt, diffusion_model, base_model, negative_prompt, reference_image_url, width, height, frames, fps, steps, memory_mode = 'auto', provider = 'auto', seed, retain = true } = {}, runtime = {}) {
+  async execute({
+    prompt, diffusion_model, base_model, negative_prompt, reference_image_url,
+    width, height, frames, fps, steps, memory_mode = 'auto', provider = 'auto', seed, retain = true,
+    use_lcm, rife_interpolate = true, teacache = true, attention = 'sage_attention',
+    precision = 'fp16', framepack = true, sparse_videogen = true, tensorrt = true,
+  } = {}, runtime = {}) {
     if (typeof prompt !== 'string' || !prompt.trim()) return { success: false, error: 'prompt is required' }
 
     const builtinStatus = await getBuiltinStatus(provider)
@@ -451,10 +458,10 @@ export const localTextVideoGenTool = {
     const builtinTextModels = (builtinDetails.length
       ? builtinDetails.filter(model => model?.source === 'local_hf' && typeof model.name === 'string').map(model => model.name)
       : builtinInventory.filter(name => typeof name === 'string'))
-      .filter(name => /wan|animatediff|motion.adapter/i.test(name) && !/svd|stable.video/i.test(name))
+      .filter(name => /ltx|wan|animatediff|motion.adapter|skyreels|pyramid|lightning/i.test(name) && !/svd|stable.video/i.test(name))
     const requestedModel = String(diffusion_model || '')
-    const requestedLooksBuiltin = /wan|animatediff|motion.adapter/i.test(requestedModel) && !/\.safetensors|\.gguf/i.test(requestedModel)
-    const requestedFamilyPattern = /wan/i.test(requestedModel) ? /wan/i : /animatediff|motion.adapter/i.test(requestedModel) ? /animatediff|motion.adapter/i : null
+    const requestedLooksBuiltin = /ltx|wan|animatediff|motion.adapter|skyreels|pyramid|lightning/i.test(requestedModel) && !/\.safetensors|\.gguf/i.test(requestedModel)
+    const requestedFamilyPattern = /ltx/i.test(requestedModel) ? /ltx/i : /wan/i.test(requestedModel) ? /wan/i : /animatediff|motion.adapter/i.test(requestedModel) ? /animatediff|motion.adapter/i : null
     const installedRequestedModel = builtinTextModels.find(name =>
       name === requestedModel || name.split(/[\\/]/).at(-1) === requestedModel.split(/[\\/]/).at(-1),
     ) || (requestedFamilyPattern && builtinTextModels.find(name => requestedFamilyPattern.test(name)))
@@ -512,6 +519,14 @@ export const localTextVideoGenTool = {
         fps: builtinFps,
         steps: builtinSteps,
         memory_mode,
+        use_lcm: use_lcm ?? /lightning|lcm|turbo|ltx|causvid/i.test(selectedBuiltinModel || ''),
+        rife_interpolate,
+        teacache,
+        attention,
+        precision,
+        framepack,
+        sparse_videogen,
+        tensorrt,
         seed,
       })
       if (res?.success && res.bytes) {

@@ -126,6 +126,12 @@ function backoffDelay(attempt, baseDelayMs, maxDelayMs) {
   return capped + jitter;
 }
 
+function isInputOrPathError(result) {
+  if (!result || typeof result !== 'object') return false
+  const msg = String(result.error || '')
+  return /ENOENT|no such file|not found|does not exist|invalid path|is a directory|required|outside.*workspace/i.test(msg)
+}
+
 function isTransientToolFailure(result) {
   if (!result || typeof result !== 'object') return false
   if (result.retryable === true) return true
@@ -176,7 +182,9 @@ export function wrapExecuteWithResilience(execute, toolName, config = {}) {
         const result = await execute.call(this, args, ctx);
         const failed = result?.success === false || Boolean(result?.error)
         if (failed) {
-          state.recordFailure()
+          if (!isInputOrPathError(result)) {
+            state.recordFailure()
+          }
           if (attempt < cfg.maxRetries && isTransientToolFailure(result)) {
             await _sleep(backoffDelay(attempt, cfg.baseDelayMs, cfg.maxDelayMs))
             continue

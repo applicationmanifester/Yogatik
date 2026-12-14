@@ -54,4 +54,50 @@ describe('repairToolArguments', () => {
     expect(Array.isArray(repaired.args.tasks)).toBe(true)
     expect(repaired.args.tasks[0].agent).toBe('coder')
   })
+
+  it('coerces JSON string or plain string to object when schema expects object', () => {
+    const schema = {
+      properties: {
+        story_bible: {
+          type: 'object',
+          properties: {
+            premise: { type: 'string' },
+            tone: { type: 'string' },
+          },
+        },
+      },
+    }
+    const jsonRepaired = repairToolArguments('video_render', {
+      story_bible: JSON.stringify({ premise: 'A neon quest', tone: 'epic' }),
+    }, schema)
+    expect(jsonRepaired.valid).toBe(true)
+    expect(jsonRepaired.args.story_bible).toEqual({ premise: 'A neon quest', tone: 'epic' })
+
+    const plainRepaired = repairToolArguments('video_render', {
+      story_bible: 'A lone traveler crosses a cybernetic desert.',
+    }, schema)
+    expect(plainRepaired.valid).toBe(true)
+    expect(plainRepaired.args.story_bible).toEqual({
+      premise: 'A lone traveler crosses a cybernetic desert.',
+    })
+  })
+
+  it('strips common unit suffixes for numbers and parses stringified objects in arrays', () => {
+    const schema = {
+      properties: {
+        duration: { type: 'number' },
+        fps: { type: 'integer' },
+        scenes: { type: 'array', items: { type: 'object' } },
+      },
+    }
+    const repaired = repairToolArguments('video_render', {
+      duration: '5s',
+      fps: '24fps',
+      scenes: [JSON.stringify({ type: 'animation', duration: 4 })],
+    }, schema)
+    expect(repaired.valid).toBe(true)
+    expect(repaired.args.duration).toBe(5)
+    expect(repaired.args.fps).toBe(24)
+    expect(repaired.args.scenes[0]).toEqual({ type: 'animation', duration: 4 })
+  })
 })

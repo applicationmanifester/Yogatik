@@ -160,7 +160,7 @@ const CHANNELS = {
   'desktop:executeAction': P(CAP.CONTROL),
   'desktop:eval-js': P(CAP.CONTROL),
   'desktop:openVlc': P(CAP.CONTROL),
-  'companion:move': P(CAP.CONTROL), 'companion:click': P(CAP.CONTROL),
+  'companion:move': P(CAP.CONTROL), 'companion:drag': P(CAP.CONTROL), 'companion:click': P(CAP.CONTROL),
   'companion:scroll': P(CAP.CONTROL), 'companion:key': P(CAP.CONTROL),
   'companion:inspectControls': P(CAP.CONTROL), 'companion:clickRef': P(CAP.CONTROL),
   'companion:typeRef': P(CAP.CONTROL), 'companion:invalidateControls': P(CAP.CONTROL),

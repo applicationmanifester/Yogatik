@@ -973,10 +973,21 @@ if (!gotLock) {
         })
         const primaryDisplay = screen.getPrimaryDisplay()
         const primaryPrefix = `screen:${primaryDisplay?.id}`
-        const primary = sources.find(s => s.id === primaryPrefix || s.id.startsWith(`${primaryPrefix}:`))
+        let primary = sources.find(s => s.id === primaryPrefix || s.id.startsWith(`${primaryPrefix}:`))
           || sources.find(s => s.id.startsWith('screen:'))
           || sources[0]
         if (!primary) return { success: false, error: 'No screen source found' }
+        if (primary.thumbnail.isEmpty()) {
+          await new Promise(r => setTimeout(r, 250))
+          const retrySources = await desktopCapturer.getSources({
+            types: ['screen', 'window'],
+            thumbnailSize: { width: 1920, height: 1080 },
+          })
+          primary = retrySources.find(s => s.id === primaryPrefix || s.id.startsWith(`${primaryPrefix}:`))
+            || retrySources.find(s => s.id.startsWith('screen:'))
+            || retrySources[0]
+            || primary
+        }
         const sourceDisplayId = /^screen:(\d+)(?::|$)/.exec(primary.id)?.[1]
         const display = screen.getAllDisplays().find(d => String(d.id) === sourceDisplayId) || primaryDisplay
         const scaleFactor = display?.scaleFactor || 1

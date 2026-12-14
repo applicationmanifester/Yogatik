@@ -79,12 +79,16 @@ async function probeBestBackend() {
  */
 export async function acquireDiffusionBackend() {
   const now = Date.now()
-  if (_warm && now - _warm.probedAt < _warm.ttlMs) {
+  if (_warm && _warm.backend?.ready && now - _warm.probedAt < _warm.ttlMs) {
     return { backend: _warm.backend, wasWarmed: false }
   }
 
   const backend = await probeBestBackend()
-  _warm = { backend, probedAt: now, ttlMs: WARM_POOL_TTL_MS }
+  if (backend.ready) {
+    _warm = { backend, probedAt: now, ttlMs: WARM_POOL_TTL_MS }
+  } else {
+    _warm = null
+  }
   return { backend, wasWarmed: true }
 }
 
