@@ -1,3 +1,9 @@
+## [63.2.0] — 2026-12-14: Cross-Platform Release
+
+- Align web, desktop, standalone browser, Android, and iOS release metadata at 63.2.0.
+- Publish refreshed desktop, browser, Android, and iOS packages through the release workflows.
+- Refresh the platforms, browser, and mobile download manifests for the 63.2.0 release.
+
 ## [63.1.0] — 2026-12-14: Video Pipeline Reliability
 
 - Detect LTX, FramePack, SkyReels, Pyramid Flow, Matrix-Game, and MotionCtrl as temporal models when selecting full-motion on low-VRAM GPUs.

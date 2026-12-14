@@ -361,7 +361,7 @@ async function handleHttpMcp(msg) {
       result: {
         protocolVersion: params?.protocolVersion || '2024-11-05',
         capabilities: { tools: {} },
-        serverInfo: { name: 'yogatik-remote', version: app?.getVersion?.() || '63.1.0' },
+        serverInfo: { name: 'yogatik-remote', version: app?.getVersion?.() || '63.2.0' },
       },
     }
   }

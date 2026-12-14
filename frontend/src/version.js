@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '63.1.0'
+export const APP_VERSION = '63.2.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 63.1.0 — Video Pipeline Reliability'
+export const APP_CODENAME = 'Yogatik 63.2.0 — Cross-Platform Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,33 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "63.2.0",
+    "title": "Yogatik 63.2.0: Cross-Platform Release",
+    "date": "December 14, 2026",
+    "codename": "Cross-Platform Release",
+    "isLatest": true,
+    "highlights": [
+      ["Desktop and Browser Builds", "Publish refreshed Yogatik desktop and standalone browser apps for Windows, macOS, and Linux."],
+      ["Mobile Builds", "Publish refreshed Android and iOS packages."],
+      ["Platform Version Sync", "Align the web app, desktop, browser, Android, and iOS versions at 63.2.0."]
+    ],
+    "sections": [
+      {
+        "category": "Cross-Platform Release",
+        "items": [
+          { "title": "Build Desktop and Browser Apps", "description": "Publish Yogatik and Yogatik Browser packages for Windows, macOS, and Linux." },
+          { "title": "Build Mobile Apps", "description": "Publish Android and iOS packages with synchronized version metadata." },
+          { "title": "Refresh Download Pages", "description": "Sync release manifests and platform download pages with the 63.2.0 assets." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "63.1.0",
     "title": "Yogatik 63.1.0: Video Pipeline Reliability",
     "date": "December 14, 2026",
     "codename": "Video Pipeline Reliability",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Low-VRAM Temporal Models", "Detect LTX, FramePack, SkyReels, Pyramid Flow, Matrix-Game, and MotionCtrl when choosing full-motion on small GPUs."],
       ["Distributed Rendering", "Allow valid remote workers to render without local diffusion and document the worker API contract."],
