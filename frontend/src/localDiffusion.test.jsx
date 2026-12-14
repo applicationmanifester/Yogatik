@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client'
 import core from '../electron/localDiffusionCore.cjs'
 import {
   WORKFLOW_PRESETS,
+  LOCAL_DIFFUSION_PRESETS,
+  mergeLocalDiffusionPresets,
   canvasToLocalGraph,
   stepWorkflowSeeds,
   executeNodeWorkflow,
@@ -15,6 +17,33 @@ import { NodeWorkflowStudio } from './components/NodeWorkflowStudio'
 import { LocalDiffusionPanel } from './components/LocalDiffusionPanel'
 
 describe('localDiffusionCore (local graph compiler & VRAM planner)', () => {
+  it('merges newer renderer presets into an older Electron catalog without duplicates', () => {
+    const presets = mergeLocalDiffusionPresets([
+      { id: 'animatediff-sd15', name: 'Old packaged preset' },
+      { id: 'legacy-electron-only', name: 'Legacy preset' },
+    ])
+    const ids = presets.map(preset => preset.id)
+
+    expect(ids).toContain('animatediff-lightning')
+    expect(ids).toContain('ltx-video')
+    expect(ids).toContain('legacy-electron-only')
+    expect(presets.find(preset => preset.id === 'animatediff-sd15').name)
+      .toBe(LOCAL_DIFFUSION_PRESETS.find(preset => preset.id === 'animatediff-sd15').name)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('exposes the current Electron-only video presets and workflow', () => {
+    const presetIds = core.LOCAL_DIFFUSION_PRESETS.map(preset => preset.id)
+    expect(presetIds).toEqual(expect.arrayContaining([
+      'animatediff-lightning',
+      'yogatik-ltx2-moe',
+      'ltx-video',
+      'framepack-i2v',
+      'skyreels-v2-df',
+    ]))
+    expect(core.WORKFLOW_PRESETS.yogatik_ltx2_moe.nodes.length).toBeGreaterThan(0)
+  })
+
   it('selects CPU offload and VAE tiling for 4 GB GPUs like GTX 1650', () => {
     const prof = core.resolveVramProfile(4 * 1024 ** 3, 'video')
     expect(prof.profile).toBe('low-vram')

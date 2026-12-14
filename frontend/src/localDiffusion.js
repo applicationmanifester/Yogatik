@@ -270,6 +270,26 @@ export const LOCAL_DIFFUSION_PRESETS = [
   },
 ]
 
+/**
+ * Keep Electron runtime presets while exposing any newer renderer presets.
+ * Renderer definitions win for duplicate IDs so stale packaged catalogs do not
+ * overwrite current metadata.
+ */
+export function mergeLocalDiffusionPresets(runtimePresets, rendererPresets = LOCAL_DIFFUSION_PRESETS) {
+  const presetsById = new Map()
+  const candidates = [
+    ...(Array.isArray(runtimePresets) ? runtimePresets : []),
+    ...(Array.isArray(rendererPresets) ? rendererPresets : []),
+  ]
+
+  for (const preset of candidates) {
+    if (!preset || typeof preset.id !== 'string' || !preset.id.trim()) continue
+    presetsById.set(preset.id, { ...(presetsById.get(preset.id) || {}), ...preset })
+  }
+
+  return [...presetsById.values()]
+}
+
 export const NODE_CATALOG = {
   CheckpointLoaderSimple: {
     type: 'CheckpointLoaderSimple',

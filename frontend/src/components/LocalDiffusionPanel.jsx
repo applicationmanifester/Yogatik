@@ -13,6 +13,7 @@ import {
   removeLocalModelsDir,
   onLocalDiffusionProgress,
   LOCAL_DIFFUSION_PRESETS,
+  mergeLocalDiffusionPresets,
 } from '../localDiffusion'
 
 /**
@@ -127,7 +128,7 @@ export function LocalDiffusionPanel({ onOpenNodeStudio }) {
   const d = diffStatus
   const vramGb = d?.vramTotal ? (d.vramTotal / 1024 ** 3).toFixed(1) : null
   const installedCount = (d?.checkpoints?.length || 0) + (d?.diffusersModels?.length || 0) + (d?.videoModels?.length || 0)
-  const presets = d?.presets?.length ? d.presets : LOCAL_DIFFUSION_PRESETS
+  const presets = mergeLocalDiffusionPresets(d?.presets, LOCAL_DIFFUSION_PRESETS)
 
   return (
     <div className="local-panel">
