@@ -1,3 +1,8 @@
+## [61.0.0] — 2026-12-14: Cross-Platform Release Validation
+
+- Validate the Android and iOS app versions against a release tag before building mobile packages.
+- Synchronize web, desktop, standalone browser, Android, and iOS metadata at 61.0.0.
+
 ## [60.0.0] — 2026-12-12: Key Sync, Video Stability & App Reliability
 
 - Restore the React state hooks used by usage, provider sync, model verification, model auto-pick, and fallback preference flows.

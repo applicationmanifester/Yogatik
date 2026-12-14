@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Optional release tag to publish into, e.g. v60.0.0'
+        description: 'Optional release tag to publish into, e.g. v61.0.0'
         required: false
         default: ''
 
@@ -43,6 +43,24 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
+
+      - name: Verify Android and iOS versions match the release tag
+        if: env.RELEASE_TAG != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="${RELEASE_TAG#v}"
+          package_version=$(node -p "require('./frontend/package.json').version")
+          android_version=$(grep -m1 'versionName "' frontend/android/app/build.gradle | sed -E 's/.*versionName "([^"]+)".*/\1/')
+          ios_version=$(grep -m1 'MARKETING_VERSION =' frontend/ios/App/App.xcodeproj/project.pbxproj | sed -E 's/.*MARKETING_VERSION = ([^;]+);.*/\1/')
+          for pair in "frontend/package.json:$package_version" "Android:$android_version" "iOS:$ios_version"; do
+            name="${pair%%:*}"
+            actual="${pair#*:}"
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::$name builds $actual, but release tag $RELEASE_TAG requires $expected."
+              exit 1
+            fi
+          done
 
       - name: Install dependencies
         working-directory: frontend
@@ -125,6 +143,24 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
+
+      - name: Verify Android and iOS versions match the release tag
+        if: env.RELEASE_TAG != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="${RELEASE_TAG#v}"
+          package_version=$(node -p "require('./frontend/package.json').version")
+          android_version=$(grep -m1 'versionName "' frontend/android/app/build.gradle | sed -E 's/.*versionName "([^"]+)".*/\1/')
+          ios_version=$(grep -m1 'MARKETING_VERSION =' frontend/ios/App/App.xcodeproj/project.pbxproj | sed -E 's/.*MARKETING_VERSION = ([^;]+);.*/\1/')
+          for pair in "frontend/package.json:$package_version" "Android:$android_version" "iOS:$ios_version"; do
+            name="${pair%%:*}"
+            actual="${pair#*:}"
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::$name builds $actual, but release tag $RELEASE_TAG requires $expected."
+              exit 1
+            fi
+          done
 
       - name: Install dependencies
         working-directory: frontend

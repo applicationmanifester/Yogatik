@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '60.0.0'
+export const APP_VERSION = '61.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 60.0.0 — Key Sync, Video Stability & App Reliability'
+export const APP_CODENAME = 'Yogatik 61.0.0 — Cross-Platform Release Validation'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,36 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "61.0.0",
+    "title": "Yogatik 61.0.0: Cross-Platform Release Validation",
+    "date": "December 14, 2026",
+    "codename": "Cross-Platform Release Validation",
+    "isLatest": true,
+    "highlights": [
+      ["Mobile Release Validation", "Check Android and iOS app versions against the release tag before building."],
+      ["Cross-Platform Version", "Synchronize web, desktop, browser, Android, and iOS metadata at 61.0.0."]
+    ],
+    "sections": [
+      {
+        "category": "Release Reliability",
+        "items": [
+          { "title": "Validate Mobile App Versions", "description": "Stop Android and iOS release jobs before packaging if the embedded app version does not match the release tag." }
+        ]
+      },
+      {
+        "category": "Platform Release",
+        "items": [
+          { "title": "Version Synchronization", "description": "Update web, desktop, standalone browser, Android, and iOS metadata to 61.0.0." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "60.0.0",
     "title": "Yogatik 60.0.0: Key Sync, Video Stability & App Reliability",
     "date": "December 12, 2026",
     "codename": "Key Sync, Video Stability & App Reliability",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["App Shell Reliability", "Restore state used by usage, provider sync, model selection, and fallback preference flows."],
       ["Provider Key Sync", "Persist the cloud backup choice reliably, sync existing keys when enabled, and report when a key stays local."],
