@@ -4,6 +4,12 @@
   "published_at": "2026-12-14T19:51:31Z",
   "assets": [
     {
+      "name": "browser-linux.yml",
+      "size": 518,
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/browser-linux.yml",
+      "content_type": "application/x-yaml"
+    },
+    {
       "name": "browser-mac.yml",
       "size": 497,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/browser-mac.yml",
@@ -14,6 +20,12 @@
       "size": 346,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/browser.yml",
       "content_type": "application/octet-stream"
+    },
+    {
+      "name": "latest-linux.yml",
+      "size": 497,
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/latest-linux.yml",
+      "content_type": "application/x-yaml"
     },
     {
       "name": "latest-mac.yml",
@@ -100,6 +112,18 @@
       "content_type": "application/octet-stream"
     },
     {
+      "name": "Yogatik.AppImage",
+      "size": 300771924,
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/Yogatik.AppImage",
+      "content_type": "application/vnd.appimage"
+    },
+    {
+      "name": "Yogatik.deb",
+      "size": 214977936,
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/Yogatik.deb",
+      "content_type": "application/x-debian-package"
+    },
+    {
       "name": "YogatikBrowser-arm64.zip",
       "size": 123266014,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/YogatikBrowser-arm64.zip",
@@ -134,6 +158,18 @@
       "size": 134698,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/YogatikBrowser-x64.zip.blockmap",
       "content_type": "application/octet-stream"
+    },
+    {
+      "name": "YogatikBrowser.AppImage",
+      "size": 131184718,
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/YogatikBrowser.AppImage",
+      "content_type": "application/vnd.appimage"
+    },
+    {
+      "name": "YogatikBrowser.deb",
+      "size": 102686684,
+      "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v64.1.0/YogatikBrowser.deb",
+      "content_type": "application/x-debian-package"
     }
   ]
 }
