@@ -1,3 +1,8 @@
+## [62.0.0] — 2026-12-14: Cross-Platform Release
+
+- Align current version metadata for the web app, desktop app, standalone browser, Android, and iOS at 62.0.0.
+- Refresh the download and release pages for the 62.0.0 build.
+
 ## [61.0.0] — 2026-12-14: Cross-Platform Release Validation
 
 - Validate the Android and iOS app versions against a release tag before building mobile packages.

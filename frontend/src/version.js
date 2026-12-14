@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '61.0.0'
+export const APP_VERSION = '62.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 61.0.0 — Cross-Platform Release Validation'
+export const APP_CODENAME = 'Yogatik 62.0.0 — Cross-Platform Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,29 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "62.0.0",
+    "title": "Yogatik 62.0.0: Cross-Platform Release",
+    "date": "December 14, 2026",
+    "codename": "Cross-Platform Release",
+    "isLatest": true,
+    "highlights": [
+      ["Version Alignment", "Synchronize the web, desktop, standalone browser, Android, and iOS releases at 62.0.0."]
+    ],
+    "sections": [
+      {
+        "category": "Platform Release",
+        "items": [
+          { "title": "Cross-Platform Version", "description": "Align desktop, browser, Android, iOS, and web release metadata at 62.0.0." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "61.0.0",
     "title": "Yogatik 61.0.0: Cross-Platform Release Validation",
     "date": "December 14, 2026",
     "codename": "Cross-Platform Release Validation",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Mobile Release Validation", "Check Android and iOS app versions against the release tag before building."],
       ["Cross-Platform Version", "Synchronize web, desktop, browser, Android, and iOS metadata at 61.0.0."]
