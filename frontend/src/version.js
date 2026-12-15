@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '64.1.0'
+export const APP_VERSION = '65.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 64.1.0 — Video Generation & Stability'
+export const APP_CODENAME = 'Yogatik 65.0.0 — Cross-Platform Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,30 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "65.0.0",
+    "title": "Yogatik 65.0.0: Cross-Platform Release",
+    "date": "December 15, 2026",
+    "codename": "Cross-Platform Release",
+    "isLatest": true,
+    "highlights": [
+      ["Unified Release Version", "Align web, desktop, standalone browser, Android, and iOS metadata at 65.0.0."],
+      ["Desktop and Mobile Builds", "Publish the Windows, macOS, Linux, Android, and iOS builds from the 65.0.0 release."]
+    ],
+    "sections": [
+      {
+        "category": "Platform Release",
+        "items": [
+          { "title": "Version Synchronization", "description": "Update web, desktop, standalone browser, Android, and iOS metadata to 65.0.0." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "64.1.0",
     "title": "Yogatik 64.1.0: Video Generation & Stability",
     "date": "December 15, 2026",
     "codename": "Video Generation & Stability",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Local Video Generation", "Add LTX-2 inference, VRAM-aware rendering, and model cleanup."],
       ["Audio and Tool Reliability", "Add voice profiles and repair schema and missing-file recovery."],

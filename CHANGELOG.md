@@ -1,3 +1,8 @@
+## [65.0.0] — 2026-12-15: Cross-Platform Release
+
+- Align web, desktop, standalone browser, Android, and iOS version metadata at `65.0.0`.
+- Build and publish desktop, browser, and mobile installers from the same release tag.
+
 ## [64.1.0] — 2026-12-15: Video Generation & Stability
 
 - Port LTX-2 video inference, VRAM-aware frame sizing, model-specific sampling defaults, and dormant model unloading into the v64 release line.
