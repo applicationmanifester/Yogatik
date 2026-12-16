@@ -1,144 +1,173 @@
 {
   "tag_name": "v66.0.0",
   "html_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/tag/v66.0.0",
+  "published_at": "2026-12-16T05:47:14Z",
   "assets": [
     {
       "name": "browser-linux.yml",
+      "size": 518,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/browser-linux.yml",
       "content_type": "application/x-yaml"
     },
     {
       "name": "browser-mac.yml",
+      "size": 497,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/browser-mac.yml",
       "content_type": "application/octet-stream"
     },
     {
       "name": "browser.yml",
+      "size": 346,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/browser.yml",
       "content_type": "application/octet-stream"
     },
     {
       "name": "latest-linux.yml",
+      "size": 497,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/latest-linux.yml",
       "content_type": "application/x-yaml"
     },
     {
       "name": "latest-mac.yml",
+      "size": 805,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/latest-mac.yml",
       "content_type": "application/octet-stream"
     },
     {
       "name": "latest.yml",
+      "size": 332,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/latest.yml",
       "content_type": "application/octet-stream"
     },
     {
       "name": "Yogatik-66.0.0-arm64-mac.zip",
+      "size": 279972058,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/Yogatik-66.0.0-arm64-mac.zip",
       "content_type": "application/zip"
     },
     {
       "name": "Yogatik-66.0.0-arm64-mac.zip.blockmap",
+      "size": 291981,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/Yogatik-66.0.0-arm64-mac.zip.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "Yogatik-66.0.0-arm64.dmg",
+      "size": 290600573,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/Yogatik-66.0.0-arm64.dmg",
       "content_type": "application/x-apple-diskimage"
     },
     {
       "name": "Yogatik-66.0.0-arm64.dmg.blockmap",
+      "size": 301944,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/Yogatik-66.0.0-arm64.dmg.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "Yogatik-66.0.0-mac.zip",
+      "size": 283967320,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/Yogatik-66.0.0-mac.zip",
       "content_type": "application/zip"
     },
     {
       "name": "Yogatik-66.0.0-mac.zip.blockmap",
+      "size": 298191,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/Yogatik-66.0.0-mac.zip.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "Yogatik-66.0.0.dmg",
+      "size": 294603674,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/Yogatik-66.0.0.dmg",
       "content_type": "application/x-apple-diskimage"
     },
     {
       "name": "Yogatik-66.0.0.dmg.blockmap",
+      "size": 306916,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/Yogatik-66.0.0.dmg.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "Yogatik-Setup.exe",
+      "size": 234204495,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/Yogatik-Setup.exe",
       "content_type": "application/x-msdownload"
     },
     {
       "name": "Yogatik-Setup.exe.blockmap",
+      "size": 243509,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/Yogatik-Setup.exe.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "Yogatik-v66.0.0-android.apk",
+      "size": 10821057,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/Yogatik-v66.0.0-android.apk",
       "content_type": "application/vnd.android.package-archive"
     },
     {
       "name": "Yogatik-v66.0.0-ios.ipa",
+      "size": 6334620,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/Yogatik-v66.0.0-ios.ipa",
       "content_type": "application/octet-stream"
     },
     {
       "name": "Yogatik.AppImage",
+      "size": 300775786,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/Yogatik.AppImage",
       "content_type": "application/vnd.appimage"
     },
     {
       "name": "Yogatik.deb",
+      "size": 214981144,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/Yogatik.deb",
       "content_type": "application/x-debian-package"
     },
     {
       "name": "YogatikBrowser-arm64.zip",
+      "size": 123266018,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/YogatikBrowser-arm64.zip",
       "content_type": "application/zip"
     },
     {
       "name": "YogatikBrowser-arm64.zip.blockmap",
+      "size": 129212,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/YogatikBrowser-arm64.zip.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "YogatikBrowser-Setup.exe",
+      "size": 105991960,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/YogatikBrowser-Setup.exe",
       "content_type": "application/x-msdownload"
     },
     {
       "name": "YogatikBrowser-Setup.exe.blockmap",
+      "size": 110990,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/YogatikBrowser-Setup.exe.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "YogatikBrowser-x64.zip",
+      "size": 127219674,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/YogatikBrowser-x64.zip",
       "content_type": "application/zip"
     },
     {
       "name": "YogatikBrowser-x64.zip.blockmap",
+      "size": 134784,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/YogatikBrowser-x64.zip.blockmap",
       "content_type": "application/octet-stream"
     },
     {
       "name": "YogatikBrowser.AppImage",
+      "size": 131184733,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/YogatikBrowser.AppImage",
       "content_type": "application/vnd.appimage"
     },
     {
       "name": "YogatikBrowser.deb",
+      "size": 102686216,
       "browser_download_url": "https://github.com/applicationmanifester/Yogatik-releases/releases/download/v66.0.0/YogatikBrowser.deb",
       "content_type": "application/x-debian-package"
     }
