@@ -715,11 +715,44 @@
     (function () {
       var RELEASES = [
   {
+    "version": "66.1.0",
+    "title": "Yogatik 66.1.0: Model Catalog Reliability",
+    "date": "December 16, 2026",
+    "codename": "Model Catalog Reliability",
+    "isLatest": true,
+    "highlights": [
+      ["Retired Model Visibility", "Restore known retired IDs from saved provider status so the Hide retired toggle and shown count work with older caches."],
+      ["NVIDIA Parameter Compatibility", "Retry Kimi requests without penalty parameters fixed to zero by the model provider."],
+      ["Cross-Platform Release", "Align web, desktop, browser, Android, and iOS at 66.1.0."]
+    ],
+    "sections": [
+      {
+        "category": "Model Catalog",
+        "items": [
+          { "title": "Restore Retired Models", "description": "Keep explicitly retired models in the local provider catalog so users can show or hide them and see accurate counts." },
+          { "title": "Organize Picker Controls", "description": "Keep model filters, retired controls, catalog actions, and counts visible in a compact responsive picker." }
+        ]
+      },
+      {
+        "category": "Provider Compatibility",
+        "items": [
+          { "title": "Retry Fixed Penalty Parameters", "description": "Automatically retry Kimi requests after removing presence and frequency penalties rejected as fixed at zero." }
+        ]
+      },
+      {
+        "category": "Platform Release",
+        "items": [
+          { "title": "Synchronize Version 66.1.0", "description": "Build the web app, desktop, standalone browser, Android, and iOS packages from one release." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "66.0.0",
     "title": "Yogatik 66.0.0: Adaptive Model Controls",
     "date": "December 16, 2026",
     "codename": "Adaptive Model Controls",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Responsive Context Meter", "Fit context and live token estimates to the composer window."],
       ["Model and Reasoning Controls", "Choose reasoning depth, browse all model modalities, and show or hide retired models."],

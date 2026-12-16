@@ -1300,6 +1300,17 @@ async function loadCustomProviders() {
 const MODEL_TTL = 6 * 60 * 60 * 1000 // 6h for cloud providers
 const OLLAMA_TTL = 30 * 1000          // 30s — re-check daemon quickly after start
 
+// Keep explicitly retired model IDs in the local catalog so the picker can
+// hide them by default while still letting users reveal and select them.
+export function retainRetiredModels(providerId, fetched, settings = {}) {
+  const ids = Array.isArray(fetched) ? fetched.filter(id => typeof id === 'string' && id) : []
+  const prefix = `status_${providerId}::`
+  const retired = Object.entries(settings)
+    .filter(([key, status]) => key.startsWith(prefix) && status?.retired)
+    .map(([key]) => key.slice(prefix.length))
+  return [...new Set([...ids, ...retired])]
+}
+
 /** Cached live-model lookup: serves cache instantly, refreshes in background. Merges any user-saved custom models. */
 async function cachedModels(id, key, fallback, allSettings = null, { force = false, onCatalogSource } = {}) {
   const providers = getLLMProviders()
@@ -1315,13 +1326,12 @@ async function cachedModels(id, key, fallback, allSettings = null, { force = fal
       // Pass null key for keyless providers — fetchLiveModels now handles that correctly
       const fetched = await fetchLiveModels(id, key || null)
       if (fetched?.length) {
-        await db.setSetting(`models_${id}`, { ts: Date.now(), list: fetched })
-        const statusPrefix = `status_${id}::`
-        for (const [settingKey, status] of Object.entries(allSettings || {})) {
-          if (settingKey.startsWith(statusPrefix) && status?.retired && fetched.includes(settingKey.slice(statusPrefix.length))) {
-            await db.setSetting(settingKey, null)
-          }
-        }
+        // Use current status records; a model can be marked retired while a
+        // background catalog refresh is still waiting on the provider.
+        const settings = await db.getAllSettings()
+        const catalog = retainRetiredModels(id, fetched, settings)
+        await db.setSetting(`models_${id}`, { ts: Date.now(), list: catalog })
+        return catalog
       }
       return fetched
     } catch { return [] }
@@ -1330,12 +1340,18 @@ async function cachedModels(id, key, fallback, allSettings = null, { force = fal
   if (!force && fresh) {
     onCatalogSource?.("cached")
     // Cache is fresh — use it
-    baseList = cache.list
+    baseList = retainRetiredModels(id, cache.list, allSettings || await db.getAllSettings())
+    if (baseList.length !== cache.list.length) {
+      await db.setSetting(`models_${id}`, { ...cache, list: baseList })
+    }
   } else if (!force && cache?.list?.length) {
     onCatalogSource?.("cached")
     // Stale cache — use it immediately and revalidate in background
     refresh()
-    baseList = cache.list
+    baseList = retainRetiredModels(id, cache.list, allSettings || await db.getAllSettings())
+    if (baseList.length !== cache.list.length) {
+      await db.setSetting(`models_${id}`, { ...cache, list: baseList })
+    }
   } else {
     // No models yet: fetch live models from provider
     const fetched = await refresh()
@@ -2084,7 +2100,9 @@ export function isRetiredModelError(msg = '') {
 export async function pruneRetiredModel(providerId, model) {
   const cache = await db.getSetting(`models_${providerId}`)
   if (cache?.list?.length) {
-    await db.setSetting(`models_${providerId}`, { ts: 0, list: cache.list.filter(m => m !== model) })
+    // Preserve the ID in the catalog. The UI hides it by default, and the
+    // user's Hide retired toggle must be able to reveal it again.
+    await db.setSetting(`models_${providerId}`, { ...cache, ts: 0 })
   }
   if (await db.getSetting(`model_${providerId}`) === model) {
     await db.setSetting(`model_${providerId}`, '')

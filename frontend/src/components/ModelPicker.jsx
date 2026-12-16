@@ -70,7 +70,6 @@ export function ModelPicker({ providerId, models = [], value, measured = {}, onC
       (/\b404\b/.test(status?.error || '') && /not found|does not serve/i.test(status?.error || '')) ||
       (/model/i.test(status?.error || '') && /does not exist|no such model|unknown model|invalid model/i.test(status?.error || '')))
     .map(([id]) => id)), [measured])
-
   // Fastest measured first, then everything else alphabetically.
   const ordered = useMemo(() => {
     const withTime = []
@@ -84,6 +83,11 @@ export function ModelPicker({ providerId, models = [], value, measured = {}, onC
     rest.sort((a, b) => a.localeCompare(b))
     return [...withTime.map(x => x.m), ...rest]
   }, [modelIds, measured])
+
+  const retiredInCatalog = useMemo(
+    () => ordered.reduce((count, model) => count + Number(retiredIds.has(model)), 0),
+    [ordered, retiredIds],
+  )
 
   const filtered = useMemo(() => {
     let list = ordered
@@ -160,7 +164,7 @@ export function ModelPicker({ providerId, models = [], value, measured = {}, onC
       </button>
 
       {open && (
-        <div className="model-panel" role="listbox" id={panelId} aria-label="Available models" style={{ minWidth: '320px' }}>
+        <div className="model-panel" role="listbox" id={panelId} aria-label="Available models">
           <div className="model-search">
             <Search size={12} />
             <input ref={inputRef} value={q} onChange={e => { setQ(e.target.value); setSel(0) }}
@@ -169,17 +173,7 @@ export function ModelPicker({ providerId, models = [], value, measured = {}, onC
             {q && <button className="icon-btn" onClick={() => setQ('')} aria-label="Clear filter"><X size={11} /></button>}
           </div>
 
-          <div
-            className="model-categories"
-            style={{
-              display: 'flex',
-              gap: '4px',
-              padding: '6px 8px',
-              overflowX: 'auto',
-              borderBottom: '1px solid rgba(255,255,255,0.06)',
-              scrollbarWidth: 'none',
-            }}
-          >
+          <div className="model-categories" aria-label="Filter models by category">
             {CATEGORIES.map(cat => (
               <button
                 key={cat.id}
@@ -187,18 +181,6 @@ export function ModelPicker({ providerId, models = [], value, measured = {}, onC
                 aria-pressed={category === cat.id}
                 className={`category-pill ${category === cat.id ? 'active' : ''}`}
                 onClick={() => { setCategory(cat.id); setSel(0) }}
-                style={{
-                  fontSize: '11px',
-                  padding: '3px 8px',
-                  borderRadius: '999px',
-                  border: category === cat.id ? '1px solid rgba(59, 130, 246, 0.6)' : '1px solid rgba(255, 255, 255, 0.08)',
-                  background: category === cat.id ? 'rgba(59, 130, 246, 0.2)' : 'rgba(255, 255, 255, 0.03)',
-                  color: category === cat.id ? '#60a5fa' : 'inherit',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  fontWeight: category === cat.id ? 600 : 400,
-                  transition: 'all 0.15s ease',
-                }}
               >
                 {cat.label}
               </button>
@@ -247,46 +229,56 @@ export function ModelPicker({ providerId, models = [], value, measured = {}, onC
           </div>
 
           <div className="model-foot">
-            <label className="model-retired-toggle" title="Hide models confirmed retired by the provider">
-              <input
-                type="checkbox"
-                checked={hideRetired}
-                onChange={e => {
-                  const enabled = e.target.checked
-                  setHideRetired(enabled)
-                  try { localStorage.setItem('yogatik.hideRetiredModels', String(enabled)) } catch {}
-                }}
-              />
-              Hide retired
-              {retiredIds.size > 0 && <span>({retiredIds.size})</span>}
-            </label>
-            <span className="model-foot-count">{filtered.length} shown · {ordered.length} returned by provider</span>
-            {onRefresh && (
-              <button
-                type="button"
-                className="model-refresh-button"
-                onClick={async () => {
-                  if (refreshing) return
-                  setRefreshing(true)
-                  setRefreshError('')
-                  try { await onRefresh() }
-                  catch { setRefreshError('Refresh failed; cached models are still shown.') }
-                  finally { setRefreshing(false) }
-                }}
-                disabled={refreshing}
-                title={refreshError || 'Refresh available chat models from this provider'}
-                aria-label="Refresh model list"
-              >
-                <RefreshCw size={11} className={refreshing ? 'spin' : ''} />
-                Refresh
-              </button>
-            )}
-            {providerId === 'nvidia' && (
-              <a className="model-catalog-link" href="https://build.nvidia.com/models" target="_blank" rel="noreferrer"
-                title="Browse NVIDIA's full catalog, including models with dedicated non-chat APIs">
-                <ExternalLink size={10} /> Full catalog
-              </a>
-            )}
+            <div className="model-foot-top">
+              <label className="model-retired-toggle" title="Hide models confirmed retired by the provider">
+                <input
+                  type="checkbox"
+                  checked={hideRetired}
+                  onChange={e => {
+                    const enabled = e.target.checked
+                    setHideRetired(enabled)
+                    setSel(0)
+                    try { localStorage.setItem('yogatik.hideRetiredModels', String(enabled)) } catch {}
+                  }}
+                />
+                Hide retired
+                {retiredInCatalog > 0 && <span className="model-retired-count">{retiredInCatalog}</span>}
+              </label>
+              <div className="model-foot-actions">
+                {onRefresh && (
+                  <button
+                    type="button"
+                    className="model-refresh-button"
+                    onClick={async () => {
+                      if (refreshing) return
+                      setRefreshing(true)
+                      setRefreshError('')
+                      try { await onRefresh() }
+                      catch { setRefreshError('Refresh failed; cached models are still shown.') }
+                      finally { setRefreshing(false) }
+                    }}
+                    disabled={refreshing}
+                    title={refreshError || 'Refresh available chat models from this provider'}
+                    aria-label="Refresh model list"
+                  >
+                    <RefreshCw size={11} className={refreshing ? 'spin' : ''} />
+                    Refresh
+                  </button>
+                )}
+                {providerId === 'nvidia' && (
+                  <a className="model-catalog-link" href="https://build.nvidia.com/models" target="_blank" rel="noreferrer"
+                    title="Browse NVIDIA's full catalog, including models with dedicated non-chat APIs">
+                    <ExternalLink size={10} /> Full catalog
+                  </a>
+                )}
+              </div>
+            </div>
+            <div className="model-foot-count" aria-live="polite">
+              <span><strong>{filtered.length}</strong> shown</span>
+              <span>{ordered.length} in catalog</span>
+              {hideRetired && retiredInCatalog > 0 && <span>{retiredInCatalog} retired hidden</span>}
+              {refreshError && <span role="status">{refreshError}</span>}
+            </div>
           </div>
         </div>
       )}

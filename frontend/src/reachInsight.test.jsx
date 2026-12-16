@@ -80,4 +80,27 @@ describe('Sprint 3 — Reach & Insight accessibility', () => {
     })
     expect(host.querySelector('[role="listbox"]')).not.toBeNull()
   })
+
+  it('shows the restored retired models when Hide retired is unchecked', () => {
+    localStorage.removeItem('yogatik.hideRetiredModels')
+    mount(<ModelPicker
+      models={['live/a', 'retired/b', 'live/c']}
+      measured={{ 'retired/b': { retired: true, success: false } }}
+      value="live/a"
+      onChange={() => {}}
+    />)
+    act(() => host.querySelector('button.model-trigger').click())
+
+    const count = () => host.querySelector('.model-foot-count strong')?.textContent
+    const toggle = host.querySelector('.model-retired-toggle input')
+    expect(toggle.checked).toBe(true)
+    expect(count()).toBe('2')
+
+    act(() => toggle.click())
+
+    expect(count()).toBe('3')
+    const visibleModels = [...host.querySelectorAll('.model-option[role="option"] .model-name')]
+      .map(node => node.textContent)
+    expect(visibleModels).toContain('retired/b')
+  })
 })

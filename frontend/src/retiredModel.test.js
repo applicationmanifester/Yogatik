@@ -1,5 +1,26 @@
 import { describe, it, expect } from 'vitest'
-import { isRetiredModelError } from './api'
+import { isRetiredModelError, retainRetiredModels } from './api'
+
+describe('retainRetiredModels', () => {
+  it('restores explicitly retired IDs removed from an older provider cache', () => {
+    const settings = {
+      'status_nvidia::gone/model': { retired: true },
+      'status_nvidia::active/model': { success: true },
+      'status_groq::other/model': { retired: true },
+    }
+    expect(retainRetiredModels('nvidia', ['live/model'], settings)).toEqual([
+      'live/model', 'gone/model',
+    ])
+  })
+
+  it('does not add transient failures or duplicate IDs', () => {
+    const settings = {
+      'status_nvidia::offline/model': { success: false, error: '503' },
+      'status_nvidia::live/model': { retired: true },
+    }
+    expect(retainRetiredModels('nvidia', ['live/model', 'live/model'], settings)).toEqual(['live/model'])
+  })
+})
 
 describe('isRetiredModelError', () => {
   it('detects an explicit 410', () => {
