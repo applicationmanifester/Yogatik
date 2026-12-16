@@ -798,7 +798,7 @@ export async function streamChat({
   provider, apiKey, model, messages, tools = null,
   temperature = 1.0, maxTokens = null, signal, onToken, onToolCall, onDone, onError, onStatus,
   retriedWithoutTools = false, onToolsRejected = null, retriedFixedTemp = false, retriedOmitTemp = false,
-  retriedContextTrim = false,
+  retriedContextTrim = false, retriedUnsupportedPenalties = false,
   providerOptions = null, responseFormat = null,
   streamRetryCount = 0, transportRetries,
   dedupe = false,   // Set true to enable in-flight deduplication for identical requests
@@ -960,7 +960,7 @@ export async function streamChat({
 
   // Add mild anti-repetition penalty for standard OpenAI/NVIDIA endpoints to prevent N-gram degeneration loops
   // (Skip for reasoning models or routes that reject sampling parameters)
-  if (!prov.isAnthropic && !prov.baseUrl.includes('anthropic') && !isFixedTemp && !shouldOmitTemp) {
+  if (!retriedUnsupportedPenalties && !prov.isAnthropic && !prov.baseUrl.includes('anthropic') && !isFixedTemp && !shouldOmitTemp) {
     body.presence_penalty = 0.05
     body.frequency_penalty = 0.05
   }
@@ -1033,6 +1033,14 @@ export async function streamChat({
     Object.assign(body, restOpts)
   }
 
+  // Some OpenAI-compatible model routes accept penalty fields only at zero.
+  // When a provider identifies that constraint, retry once without either
+  // optional penalty rather than failing the user's turn.
+  if (retriedUnsupportedPenalties) {
+    delete body.presence_penalty
+    delete body.frequency_penalty
+  }
+
   // Structured output (JSON mode) — only for OpenAI-compatible providers
   if (responseFormat && typeof responseFormat === 'object' && !prov.isAnthropic) {
     body.response_format = responseFormat
@@ -1057,7 +1065,7 @@ export async function streamChat({
       provider, apiKey, model: cleanModel, messages, tools,
       temperature, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
       retriedWithoutTools, onToolsRejected, retriedFixedTemp, retriedOmitTemp,
-      retriedContextTrim, providerOptions, responseFormat, transportRetries, streamRetryCount,
+      retriedContextTrim, retriedUnsupportedPenalties, providerOptions, responseFormat, transportRetries, streamRetryCount,
       dedupe: false, // prevent infinite dedup loop
     })
     _INFLIGHT_STREAMS.set(dedupeKey, streamPromise)
@@ -1091,6 +1099,18 @@ export async function streamChat({
         return
       }
 
+      const isFixedZeroPenaltyError = /\b(?:presence|frequency)_penalty\b[\s\S]{0,200}\b(?:fixed\s+at\s+0|must\s+be\s+0|set\s+it\s+to\s+0)\b/i.test(err)
+      if (resp.status === 400 && isFixedZeroPenaltyError && !retriedUnsupportedPenalties
+        && (body.presence_penalty !== undefined || body.frequency_penalty !== undefined)) {
+        return streamChat({
+          provider, apiKey, model: cleanModel, messages, tools,
+          temperature, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
+          retriedWithoutTools, onToolsRejected, retriedFixedTemp, retriedOmitTemp,
+          retriedContextTrim, retriedUnsupportedPenalties: true,
+          providerOptions, responseFormat, transportRetries, streamRetryCount,
+        })
+      }
+
       // Many models simply do not accept a `tools` array and answer 400.
       // Tell the caller so it can fall back to prompted tool calling, which
       // keeps the tools working instead of dropping them.
@@ -1101,7 +1121,7 @@ export async function streamChat({
           provider, apiKey, model: cleanModel, messages, tools: null,
           temperature, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
           retriedWithoutTools: true,
-          retriedFixedTemp, retriedOmitTemp, retriedContextTrim,
+          retriedFixedTemp, retriedOmitTemp, retriedContextTrim, retriedUnsupportedPenalties,
           providerOptions, responseFormat, transportRetries,
         })
       }
@@ -1115,7 +1135,7 @@ export async function streamChat({
           retriedWithoutTools, onToolsRejected,
           retriedFixedTemp,
           retriedOmitTemp: true,
-          retriedContextTrim, providerOptions, responseFormat, transportRetries,
+          retriedContextTrim, retriedUnsupportedPenalties, providerOptions, responseFormat, transportRetries,
         })
       }
 
@@ -1127,7 +1147,7 @@ export async function streamChat({
           temperature: 1.0, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
           retriedWithoutTools, onToolsRejected,
           retriedFixedTemp: true,
-          retriedOmitTemp, retriedContextTrim, providerOptions, responseFormat, transportRetries,
+          retriedOmitTemp, retriedContextTrim, retriedUnsupportedPenalties, providerOptions, responseFormat, transportRetries,
         })
       }
 
@@ -1156,6 +1176,7 @@ export async function streamChat({
           retriedFixedTemp,
           retriedOmitTemp,
           retriedContextTrim: true,
+          retriedUnsupportedPenalties,
           maxTokens: reducedMaxTokens,
           providerOptions, responseFormat, transportRetries,
         })
@@ -1422,7 +1443,7 @@ export async function streamChat({
         provider, apiKey, model: cleanModel, messages, tools,
         temperature, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
         retriedWithoutTools, onToolsRejected, retriedFixedTemp, retriedOmitTemp,
-        retriedContextTrim, providerOptions, responseFormat, transportRetries,
+        retriedContextTrim, retriedUnsupportedPenalties, providerOptions, responseFormat, transportRetries,
         streamRetryCount: nextRetry,
       })
     }

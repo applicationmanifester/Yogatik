@@ -247,6 +247,29 @@ describe('request shaping', () => {
     expect(b.frequency_penalty).toBeUndefined()
   })
 
+  it('retries without repetition penalties when a model fixes them at zero', async () => {
+    fetchMock
+      .mockResolvedValueOnce(errorResponse(400, 'Validation: `presence_penalty` is fixed at 0 for this model; received 0.05. Omit `presence_penalty` or set it to 0.'))
+      .mockResolvedValueOnce(sseResponse([delta({ content: 'Works now.' }), 'data: [DONE]\n\n']))
+    const tokens = []
+    const onError = vi.fn()
+
+    await streamChat({
+      provider: 'nvidia', apiKey: 'k', model: 'moonshotai/kimi-k3.1-pro',
+      messages: [{ role: 'user', content: 'hi' }],
+      onToken: token => tokens.push(token), onDone: () => {}, onError,
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const initialBody = JSON.parse(fetchMock.mock.calls[0][1].body)
+    const retryBody = JSON.parse(fetchMock.mock.calls[1][1].body)
+    expect(initialBody.presence_penalty).toBe(0.05)
+    expect(retryBody.presence_penalty).toBeUndefined()
+    expect(retryBody.frequency_penalty).toBeUndefined()
+    expect(tokens.join('')).toBe('Works now.')
+    expect(onError).not.toHaveBeenCalled()
+  })
+
   it('extracts Anthropic thinking_delta events into reasoning tags', async () => {
     fetchMock.mockResolvedValue(sseResponse([
       `data: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Let me analyze this.' } })}\n\n`,
