@@ -1,3 +1,11 @@
+## [66.0.0] — 2026-12-16: Adaptive Model Controls & Cross-Platform Release
+
+- Make the context meter fit the composer and show compact token estimates; add selectable reasoning depth and retired-model visibility.
+- Show the full model catalog, including image, video, and audio models, with modality-aware selection.
+- Use hybrid video rendering by default on unknown and low-VRAM GPUs; reduce 4 GB clip settings and report black output with recovery guidance.
+- Align web, desktop, standalone browser, Android, and iOS version metadata at `66.0.0`.
+- Build desktop, browser, Android, and iOS packages from the `v66.0.0` release tag.
+
 ## [65.0.0] — 2026-12-15: Cross-Platform Release
 
 - Align web, desktop, standalone browser, Android, and iOS version metadata at `65.0.0`.

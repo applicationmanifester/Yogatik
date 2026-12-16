@@ -9,23 +9,31 @@
  */
 
 export const EFFORT_LEVELS = [
-  { id: 'light', name: 'Light', ceiling: 2048 },
-  { id: 'balanced', name: 'Balanced', ceiling: 8192 },
-  { id: 'deep', name: 'Deep', ceiling: undefined },
+  { id: 'low', name: 'Low', ceiling: 2048 },
+  { id: 'medium', name: 'Medium', ceiling: 8192 },
+  { id: 'high', name: 'High', ceiling: 16384 },
+  { id: 'xhigh', name: 'Extra high', ceiling: undefined },
 ]
 
-export const DEFAULT_EFFORT_LEVEL = 'balanced'
+export const DEFAULT_EFFORT_LEVEL = 'medium'
 export const ALWAYS_THINKING_FACTOR = 2
 export const MIN_EFFORT_BUDGET = 512
 
 const LEVEL_ALIASES = new Map(Object.entries({
-  light: 'light', minimal: 'light', low: 'light', none: 'light', off: 'light', disabled: 'light',
-  balanced: 'balanced', medium: 'balanced',
-  deep: 'deep', high: 'deep', xhigh: 'deep', max: 'deep',
+  light: 'low', minimal: 'low', low: 'low', none: 'low', off: 'low', disabled: 'low',
+  balanced: 'medium', medium: 'medium',
+  deep: 'xhigh', high: 'high', xhigh: 'xhigh', 'extra-high': 'xhigh', 'extra high': 'xhigh', max: 'xhigh',
 }))
 
 export function normalizeEffortLevel(level) {
   return typeof level === 'string' ? LEVEL_ALIASES.get(level.trim().toLowerCase()) : undefined
+}
+
+/** Known model families that accept a reasoning/output-effort budget. */
+export function isReasoningModelId(model = '') {
+  const id = typeof model === 'string' ? model : ''
+  return /(^|\/)(?:o[1-4](?:-mini|-preview)?|gpt-[56](?:[.-][a-z0-9]+)*|nemotron-.*(?:ultra|super|reason)|deepseek-r1|deepseek-reasoner|claude-3-7|claude-(?:sonnet|opus)-4)(?:$|[-/])/i.test(id) ||
+    /(?:^|[\/-])(?:r1|reasoner|thinking)(?:$|[\/-])/i.test(id)
 }
 
 export function hasDeclaredEffortMenu(model) {

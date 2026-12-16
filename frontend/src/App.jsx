@@ -27,6 +27,7 @@ import { ToolResultCard, TOOL_ICONS } from './components/ToolResultCard'
 import { ToolCatalog } from './components/ToolCatalog'
 import { LocalDiffusionPanel } from './components/LocalDiffusionPanel'
 import { ContextMeter } from './components/ContextMeter'
+import { isReasoningModelId, normalizeEffortLevel } from './effort'
 import { forceSettleAll } from './toolStatus'
 import { announce, announceAssertive } from './components/A11yAnnouncer'
 import { SkipLink } from './a11y/A11yComponents'
@@ -2733,6 +2734,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   const refreshProviderCatalog = useCallback(async providerId => {
     const catalog = await getModels({ providerId, force: true })
     if (catalog[providerId]) setModels(previous => ({ ...previous, ...catalog }))
+    setMeasuredModels(await getMeasuredModels(providerId).catch(() => ({})))
   }, [])
 
   const refreshTemplates = useCallback(() => {
@@ -3995,6 +3997,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     const useTemp = targetConv.temperature !== undefined ? targetConv.temperature : chatDefaultsRef.current.temperature
     const useWeb = targetConv.webSearch !== undefined ? targetConv.webSearch : chatDefaultsRef.current.webSearch
     const useTools = targetConv.tools !== undefined ? targetConv.tools : chatDefaultsRef.current.tools
+    const providerOptions = { effort: normalizeEffortLevel(prefs.reasoning_effort) || 'medium' }
 
     // Auto-switch to a vision model ONLY if user explicitly enabled it in Settings
     if (!turnLlms.length && isForeground() && (attachedImage || overrideImage) && features.autoVision === true && modelSees === false) {
@@ -4552,9 +4555,10 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
         delete toolRunMapRef.current[targetClientId]
         delete traceMapRef.current[targetClientId]
         if (isRetiredModelError(err)) {
-          pruneRetiredModel(useProvider, useModel).then(() => {
+          pruneRetiredModel(useProvider, useModel).then(async () => {
             setModel('')
             refreshModels()
+            setMeasuredModels(await getMeasuredModels(useProvider).catch(() => ({})))
             getAllProviderStatus().then(setProviderStatus)
           })
         }
@@ -4675,6 +4679,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             chatId: targetClientId,
             systemPrompt: getSystemPrompt(finalText, targetConv.systemPrompt, usePersona, roots),
             temperature: useTemp,
+            providerOptions,
             activeProvider: useProvider,
             activeModel: useModel,
             tools: useTools,
@@ -4712,6 +4717,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
           use_web_search: useWeb,
           system_prompt: [getSystemPrompt(finalText, targetConv.systemPrompt, usePersona, roots), getImpeccableSystemPrompt(finalText)].filter(Boolean).join('\n\n'),
           temperature: useTemp,
+          providerOptions,
           provider: useProvider,
           model: useModel || undefined,
           channel: targetClientId,
@@ -7494,7 +7500,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               onChangeAdaptiveSimplePrompts={value => updateChatOrchestration(conv?.clientId, { adaptiveSimplePrompts: value })}
               disabled={isStreamingHere}
             />
-            <div className="composer-context-row" style={{ width: 'auto', minWidth: 0, maxWidth: '100%', margin: '0 0 0 auto', boxSizing: 'border-box', flex: '0 1 auto' }}>
+            <div className="composer-context-row">
               <ContextMeter
                 messages={conv?.messages || []}
                 systemPrompt={activeSystemPrompt}
@@ -7523,12 +7529,39 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 to the message — not buried in the settings drawer. */}
             <ModelPicker
               compact
+              providerId={conv?.provider || provider}
               models={models[conv?.provider || provider]?.models || []}
               value={conv?.model !== undefined ? conv.model : model}
               measured={measuredModels}
               formatLatency={formatLatency}
               disabled={!models[conv?.provider || provider]?.available}
+              onRefresh={() => refreshProviderCatalog(conv?.provider || provider)}
               onChange={(m) => chooseModel(m, conv?.provider || provider)} />
+
+            {(() => {
+              const effortProvider = conv?.provider || provider
+              const effortModel = (conv?.model !== undefined ? conv.model : model) || models[effortProvider]?.default_model || ''
+              const effortSupported = isReasoningModelId(effortModel)
+              return (
+                <label className="reasoning-effort-picker" title={effortSupported
+                  ? 'Reasoning effort is sent with this reasoning model.'
+                  : 'Choose a reasoning-capable model to adjust its reasoning effort.'}>
+                  <Sliders size={12} aria-hidden="true" />
+                  <span>Depth</span>
+                  <select
+                    aria-label="Reasoning depth"
+                    value={normalizeEffortLevel(prefs.reasoning_effort) || 'medium'}
+                    disabled={!effortSupported || isStreamingHere}
+                    onChange={event => updatePref('reasoning_effort', event.target.value)}
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="xhigh">Extra high</option>
+                  </select>
+                </label>
+              )
+            })()}
 
             {/* On-device WebLLM model status and 1-click Load button */}
             {(conv?.provider || provider) === 'local' && (

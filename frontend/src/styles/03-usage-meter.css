@@ -77,7 +77,28 @@
 .model-foot {
   padding: 5px 9px; border-top: 1px solid var(--border, #333);
   font-size: 9.5px; color: var(--text-muted, #888);
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
 }
+.model-retired-toggle {
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  color: var(--text-secondary, #aaa); cursor: pointer;
+}
+.model-retired-toggle input { margin: 0; accent-color: var(--accent, #ff6b35); }
+.model-foot-count { flex: 1 1 auto; min-width: max-content; }
+.model-refresh-button,
+.model-catalog-link {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px;
+  border: 0; background: transparent; color: var(--text-secondary, #aaa);
+  font: inherit; white-space: nowrap; text-decoration: none; cursor: pointer;
+}
+.model-refresh-button:hover:not(:disabled),
+.model-catalog-link:hover { color: var(--accent, #ff6b35); }
+.model-refresh-button:disabled { opacity: .55; cursor: wait; }
+.model-refresh-button .spin { animation: spin .8s linear infinite; }
+.model-retired-toggle input:focus-visible,
+.model-refresh-button:focus-visible,
+.model-catalog-link:focus-visible { outline: 2px solid var(--accent, #ff6b35); outline-offset: 2px; }
+.model-option.retired { opacity: .55; }
 .arena-wrap { position: relative; }
 .arena-close { position: absolute; top: 6px; right: 6px; z-index: 2; }
 

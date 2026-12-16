@@ -31,7 +31,7 @@ describe('effort', () => {
   it('enforces MIN_EFFORT_BUDGET floor and builds ladder', () => {
     const model = { reasoning: true, maxOutput: 256 }
     expect(budgetFor('light', model)).toBe(MIN_EFFORT_BUDGET)
-    expect(budgetLadder({ reasoning: true, maxOutput: 16384 })).toHaveLength(3)
+    expect(budgetLadder({ reasoning: true, maxOutput: 16384 })).toHaveLength(4)
   })
 })
 

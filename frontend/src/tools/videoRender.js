@@ -940,12 +940,12 @@ export const videoRenderTool = {
             required: ['id'],
           },
         },
-        motion_provider: { type: 'string', enum: ['auto', 'builtin', 'fal'], description: 'Per-render animation backend. Defaults to auto, which prefers an available local temporal model (Yogatik Local Diffusion / AnimateDiff) and falls back to still/Canvas motion if builtin is unavailable; builtin forces Yogatik Local Diffusion only; fal selects paid cloud video only when explicitly requested and requires a saved Fal API key. If local temporal generation is unavailable, Yogatik reports that and uses its documented still/Canvas fallback. Honor an explicit user-selected provider.' },
+        motion_provider: { type: 'string', enum: ['auto', 'builtin', 'fal'], description: 'Per-render animation backend. auto and builtin use Yogatik Local Diffusion; auto chooses hybrid on unknown or 6 GB-and-under GPUs. If local temporal and still-image generation both fail, the render returns an actionable error. fal selects paid cloud video only when explicitly requested and requires a saved Fal API key. Honor an explicit user-selected provider.' },
         motion_model: { type: 'string', enum: ['kling-3-pro', 'kling-3-std', 'kling-3-standard', 'seedance-2.5', 'wan-2.7'], description: 'Cloud video model for this render. Used only with motion_provider="fal"; supports Kling 3 Pro/Standard, Seedance 2.5, and Wan 2.7. Fal usage may be billed; do not select it unless the user chooses a cloud model.' },
         local_motion_model: { type: 'string', description: 'Optional installed local temporal model. Choose an AnimateDiff/Wan text-to-video model or an SVD image-to-video model. Leave blank for automatic detection.' },
         render_speed_profile: { type: 'string', enum: ['auto', 'realtime', 'animatediff-fast', 'quality'], description: 'realtime skips diffusion and uses Canvas motion graphics. animatediff-fast uses one low-VRAM AnimateDiff clip per scene and loops it to cover the scene duration, reducing model calls with some repeated motion. quality generates chained temporal video for every motion scene and returns an error rather than substituting still images or Canvas if generation fails. It takes longer and requires a working video model. No local profile guarantees a hard deadline.' },
         video_memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], description: 'Local temporal-video memory profile. auto adapts built-in AnimateDiff sizing to detected hardware; quality keeps requested/default settings.' },
-        video_motion_mode: { type: 'string', enum: ['auto', 'hybrid', 'full-motion'], description: 'auto selects full-motion whenever a local temporal video model (AnimateDiff, SVD, Wan, LTX, FramePack, SkyReels) is available, and hybrid only when no temporal model is installed. full-motion attempts temporal generation for every animation scene.' },
+        video_motion_mode: { type: 'string', enum: ['auto', 'hybrid', 'full-motion'], description: 'auto selects hybrid on unknown or 6 GB-and-under GPUs, even when Wan or another temporal model is installed; standard scenes use generated scene images with camera movement and hero scenes may use temporal video. On larger GPUs, auto prefers an installed temporal model. full-motion requires temporal generation in every animation scene and returns an error if it fails.' },
         distributed_workers: { type: 'array', items: { type: 'string' }, description: 'Optional HTTP(S) worker base URLs. Each worker must accept POST /api/video/generate with {prompt, frames, fps, steps} and return {success:true, video_url} or {success:true, bytes}. Valid workers can render without a local diffusion backend.' },
         scenes: {
           type: 'array',
@@ -1001,7 +1001,7 @@ export const videoRenderTool = {
               steps: { type: 'array', items: { type: 'string' } },
               image_url: { type: 'string' },
               motion_clip_url: { type: 'string', description: 'Optional animated footage plate in WebP/GIF, MP4, or WebM. Use local_video_generate output; video files use browser decoding and animated images use ImageDecoder.' },
-              motion_prompt: { type: 'string', description: 'Detailed visual direction for the scene: subjects, action, setting, camera, lighting, and continuity. Yogatik tries the selected temporal model, then its local image engine; if neither is ready, its built-in Canvas renderer animates the environment and actors.' },
+              motion_prompt: { type: 'string', description: 'Detailed visual direction for the scene: subjects, action, setting, camera, lighting, and continuity. Yogatik tries temporal generation when the selected mode allows it, then its local image engine for a full-scene keyframe. If both generation paths fail, it returns an error instead of substituting Canvas animation.' },
               motion_priority: { type: 'string', enum: ['standard', 'hero'], description: 'In auto/hybrid mode, standard scenes use a generated scene image with camera motion; hero scenes request a short independently animated temporal clip. Use hero sparingly on low-VRAM GPUs.' },
               motion_clip_media_id: { type: 'string', description: 'Use the media_id returned by a local video tool when reusing a saved clip after its temporary video_url has expired.' },
               motion_clip_fps: { type: 'number', description: 'Source playback rate for the motion clip; use the returned fps when available.' },
@@ -1369,7 +1369,9 @@ export const videoRenderTool = {
       const localVramBytes = Number(diffStatus?.vramTotal || diffStatus?.vram_total || 0)
       const hasTemporalModel = hasDetectedTextVideoModel || !!builtinSvdModel || !!localMotionModel
       const videoMotionMode = requestedMotionMode === 'auto'
-        ? (motionProvider !== 'fal' && !hasTemporalModel && localVramBytes > 0 && localVramBytes <= 6 * 1024 ** 3 ? 'hybrid' : 'full-motion')
+        ? (motionProvider === 'fal'
+          ? 'full-motion'
+          : (!hasTemporalModel || !localVramBytes || localVramBytes <= 6 * 1024 ** 3 ? 'hybrid' : 'full-motion'))
         : requestedMotionMode
       resolvedVideoMotionMode = videoMotionMode
       const selectedBuiltinVideoModel = localMotionModel || builtinVideoInventory.find(name => /animatediff|motion.adapter/i.test(name)) || backend.model || ''
@@ -1805,8 +1807,7 @@ export const videoRenderTool = {
           } else if (scene.image_url || scene.url) {
             warnings.push(`Scene ${scene.startFrame ?? index + 1}: no temporal video model was available (${generationError || 'no compatible video model'}); using the supplied still image with Canvas motion.`)
           } else {
-            scene._canvasFallbackOnly = true
-            warnings.push(`Scene ${scene.startFrame ?? index + 1}: motion or local scene-image generation unavailable (${generationError || 'no compatible local video or image model'}); using Yogatik's procedural Canvas environment${scene.actors?.length ? ' and illustrated character actors' : ''}.`)
+            fatalMotionError = `Scene ${scene.startFrame ?? index + 1} could not render: temporal video and a generated scene image are unavailable (${generationError || 'no compatible local video or image model'}). No Canvas animation substitute was rendered.`
           }
         }
         if (fatalMotionError) break

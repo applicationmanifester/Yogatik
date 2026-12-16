@@ -715,11 +715,47 @@
     (function () {
       var RELEASES = [
   {
+    "version": "66.0.0",
+    "title": "Yogatik 66.0.0: Adaptive Model Controls",
+    "date": "December 16, 2026",
+    "codename": "Adaptive Model Controls",
+    "isLatest": true,
+    "highlights": [
+      ["Responsive Context Meter", "Fit context and live token estimates to the composer window."],
+      ["Model and Reasoning Controls", "Choose reasoning depth, browse all model modalities, and show or hide retired models."],
+      ["Low-VRAM Video Rendering", "Select hybrid rendering on small GPUs, lower 4 GB clip settings, and explain rejected black output."],
+      ["Cross-Platform Release", "Align web, desktop, browser, Android, and iOS at 66.0.0."]
+    ],
+    "sections": [
+      {
+        "category": "Model Controls",
+        "items": [
+          { "title": "Fit Context Usage to the Window", "description": "Keep token estimates compact and responsive in the chat composer." },
+          { "title": "Choose Reasoning Depth", "description": "Expose model-supported reasoning effort levels in the composer." },
+          { "title": "Browse the Complete Model Catalog", "description": "Include non-chat modalities and provide a retired-model visibility toggle." }
+        ]
+      },
+      {
+        "category": "Local Video Reliability",
+        "items": [
+          { "title": "Adapt Video Mode to GPU Memory", "description": "Use hybrid motion on unknown and 6 GB-and-under GPUs, with smaller settings on 4 GB hardware." },
+          { "title": "Explain Invalid Video Output", "description": "Reject black clips and suggest recovery options without saving unusable footage." }
+        ]
+      },
+      {
+        "category": "Platform Release",
+        "items": [
+          { "title": "Synchronize Version 66.0.0", "description": "Build the web app, desktop, standalone browser, Android, and iOS packages from one release." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "65.0.0",
     "title": "Yogatik 65.0.0: Cross-Platform Release",
     "date": "December 15, 2026",
     "codename": "Cross-Platform Release",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       ["Unified Release Version", "Align web, desktop, standalone browser, Android, and iOS metadata at 65.0.0."],
       ["Desktop and Mobile Builds", "Publish the Windows, macOS, Linux, Android, and iOS builds from the 65.0.0 release."]

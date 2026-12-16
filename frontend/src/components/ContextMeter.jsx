@@ -94,6 +94,12 @@ export const ContextMeter = memo(function ContextMeter({
 
   const color = getUsageColor(percent)
   const formatTokens = formatTokenCount
+  const formatCompactTokens = value => formatTokenCount(value).replace(/\.0(?=(?:k|M)$)/, '')
+  const compactUsageLabel = isStreaming
+    ? `${formatCompactTokens(inputTokens)} in · ${formatCompactTokens(liveOutputTokens)} out`
+    : latestUsage
+    ? `${formatCompactTokens(latestUsage.promptTokens)} in · ${formatCompactTokens(latestUsage.completionTokens)} out`
+    : `${formatCompactTokens(inputTokens)} in · ${formatCompactTokens(outputTokens)} out`
 
   return (
     <div
@@ -110,48 +116,33 @@ export const ContextMeter = memo(function ContextMeter({
       data-usage-source={isStreaming ? 'live-estimated' : latestUsage?.usageSource || 'unavailable'}
       title={`Estimated Context Window: approximately ${estimatedTokens.toLocaleString()} / ${limit.toLocaleString()} tokens (${percent}% used). ${isStreaming ? `Live request estimate: ${formatTokens(inputTokens)} input · ${formatTokens(liveOutputTokens)} output so far; exact provider usage is reported when the request completes.` : latestUsage ? `Latest completed request: ${formatTokens(latestUsage.promptTokens)} input · ${formatTokens(latestUsage.completionTokens)} output (${latestUsage.usageSource === 'provider' ? `reported by ${latestUsage.usageProvider || latestUsageMessage.provider || 'provider'}` : latestUsage.usageSource === 'partial' ? `provider-reported for ${latestUsage.providerReportedCalls || 0} of ${latestUsage.usageCallCount || 0} model calls; remaining calls estimated` : 'estimated; provider usage was unavailable'}).` : `No completed request usage is saved yet. Current conversation input/output estimates: ${formatTokens(inputTokens)} in / ${formatTokens(outputTokens)} out.`}${handleClick ? ' Click to view context usage & token details.' : ''}`}
       style={{
-        display: 'inline-flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        rowGap: '2px',
-        gap: '6px',
-        fontSize: '11px',
-        fontWeight: 600,
-        color: 'var(--text-secondary, #a6adc8)',
-        background: 'var(--bg-secondary, rgba(255,255,255,0.04))',
-        padding: '2px 8px',
-        borderRadius: '6px',
-        border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
+        '--context-meter-color': color,
         userSelect: 'none',
-        minHeight: '24px',
-        maxWidth: '100%',
         cursor: handleClick ? 'pointer' : 'default',
-        transition: 'all 0.15s ease'
+        transition: 'background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease',
       }}
     >
-      <Activity size={12} style={{ color: color }} />
-      <span style={{ whiteSpace: 'nowrap' }}>Context est. {formatTokens(estimatedTokens)} / {formatTokens(limit)}</span>
-      <div style={{
-        width: '28px',
-        height: '4px',
-        background: 'rgba(255,255,255,0.1)',
-        borderRadius: '2px',
-        overflow: 'hidden',
-        marginLeft: '2px'
-      }}>
+      <Activity className="context-meter-icon" aria-hidden="true" size={12} style={{ color }} />
+      <span className="context-meter-context">
+        <span className="context-meter-context-full">Context est. {formatTokens(estimatedTokens)} / {formatTokens(limit)}</span>
+        <span className="context-meter-context-compact">Ctx {formatCompactTokens(estimatedTokens)}/{formatCompactTokens(limit)}</span>
+      </span>
+      <span className="context-meter-progress" aria-hidden="true">
         <div style={{
           width: `${Math.max(4, percent)}%`,
           height: '100%',
-          background: color,
+          backgroundColor: color,
           transition: 'width 0.3s ease'
         }} />
-      </div>
-      <span aria-label={isStreaming ? 'Live estimated token usage' : latestUsage ? 'Latest request token usage' : 'Estimated token usage'} style={{
-        borderLeft: '1px solid var(--border-color, rgba(255,255,255,0.16))',
-        paddingLeft: '6px',
-        whiteSpace: 'nowrap',
-        color: !isStreaming && latestUsage?.usageSource === 'provider' ? 'var(--text-secondary, #a6adc8)' : 'var(--text-muted, #8892a6)',
-      }}>{usageLabel}</span>
+      </span>
+      <span
+        className={`context-meter-usage${!isStreaming && latestUsage?.usageSource === 'provider' ? ' provider-reported' : ''}`}
+        aria-label={isStreaming ? 'Live estimated token usage' : latestUsage ? 'Latest request token usage' : 'Estimated token usage'}
+        title={usageLabel}
+      >
+        <span className="context-meter-usage-full">{usageLabel}</span>
+        <span className="context-meter-usage-compact">{compactUsageLabel}</span>
+      </span>
       {percent >= 50 && onQuickCompact && (
         <button
           type="button"
@@ -160,21 +151,7 @@ export const ContextMeter = memo(function ContextMeter({
             onQuickCompact()
           }}
           title="⚡ Quick Compact: Summarize older turns to free up tokens"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '3px',
-            background: 'rgba(251, 191, 36, 0.15)',
-            border: '1px solid rgba(251, 191, 36, 0.3)',
-            borderRadius: '4px',
-            color: '#fbbf24',
-            fontSize: '10px',
-            fontWeight: 700,
-            padding: '1px 5px',
-            cursor: 'pointer',
-            marginLeft: '4px',
-            transition: 'all 0.15s ease',
-          }}
+          className="context-meter-quick-compact"
         >
           <Zap size={10} /> Compact
         </button>

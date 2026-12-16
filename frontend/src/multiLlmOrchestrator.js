@@ -241,8 +241,8 @@ function cloneMessages(messages) {
 const RESPONSE_CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24h
 const responseCache = new Map() // key: '${provider}:${model}:${hash}' → { text, ts }
 
-function cacheKey(provider, model, prompt) {
-  const h = hashString(`${provider}|${model}|${prompt}`)
+function cacheKey(provider, model, prompt, effort = 'default') {
+  const h = hashString(`${provider}|${model}|${effort}|${prompt}`)
   return `${provider}:${model}:${h}`
 }
 
@@ -254,18 +254,18 @@ function hashString(s) {
   return Math.abs(h).toString(36)
 }
 
-function cacheGet(provider, model, prompt) {
-  const entry = responseCache.get(cacheKey(provider, model, prompt))
+function cacheGet(provider, model, prompt, effort) {
+  const entry = responseCache.get(cacheKey(provider, model, prompt, effort))
   if (!entry) return null
   if (Date.now() - entry.ts > RESPONSE_CACHE_TTL_MS) {
-    responseCache.delete(cacheKey(provider, model, prompt))
+    responseCache.delete(cacheKey(provider, model, prompt, effort))
     return null
   }
   return entry.text
 }
 
-function cacheSet(provider, model, prompt, text) {
-  responseCache.set(cacheKey(provider, model, prompt), { text, ts: Date.now() })
+function cacheSet(provider, model, prompt, text, effort) {
+  responseCache.set(cacheKey(provider, model, prompt, effort), { text, ts: Date.now() })
 }
 
 /** Clear the response cache (useful for tests / logout). */
@@ -297,6 +297,7 @@ async function runSingleModel({
   messages,
   systemPrompt,
   temperature,
+  providerOptions = null,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   hardTimeoutMs,
   onToken,
@@ -343,7 +344,8 @@ async function runSingleModel({
   let result = null
 
   // Cache hit — skip the LLM call entirely for identical prompt+model.
-  const cached = !tools && !useWebSearch && !image && !visualContext && !messages?.length && cacheGet(provider, model, JSON.stringify([systemPrompt, temperature, prompt]))
+  const effort = providerOptions?.effort || 'default'
+  const cached = !tools && !useWebSearch && !image && !visualContext && !messages?.length && cacheGet(provider, model, JSON.stringify([systemPrompt, temperature, prompt]), effort)
   if (cached) {
     telemetry.ok = true
     telemetry.text = cached
@@ -437,7 +439,7 @@ async function runSingleModel({
 
           // Cache successful completions so identical prompt+model skips the LLM call next time.
           if (ok && telemetry.text && !tools && !useWebSearch && !image && !visualContext && !messages?.length) {
-            cacheSet(provider, model, JSON.stringify([systemPrompt, temperature, prompt]), telemetry.text)
+            cacheSet(provider, model, JSON.stringify([systemPrompt, temperature, prompt]), telemetry.text, effort)
           }
 
           resolve({ ...telemetry })
@@ -458,6 +460,7 @@ async function runSingleModel({
             use_web_search: useWebSearch,
             system_prompt: systemPrompt,
             temperature,
+            providerOptions,
             provider,
             model: model || undefined,
             channel,
@@ -652,6 +655,7 @@ async function runOrchestration({
   maxParallelModels = DEFAULT_MAX_PARALLEL_MODELS,
   systemPrompt,
   temperature,
+  providerOptions = null,
   activeProvider,
   activeModel,
   onToken,
@@ -773,6 +777,7 @@ async function runOrchestration({
       messages: cloneMessages(messages),
       systemPrompt,
       temperature,
+      providerOptions,
       timeoutMs,
       onToken,
       onStatus,
@@ -908,6 +913,7 @@ async function runOrchestration({
         messages: cloneMessages(messages),
         systemPrompt: candidateSystemPrompt,
         temperature,
+        providerOptions,
         timeoutMs,
         onToken: streamPartials ? token => token && onToken?.(`[${m.provider}/${m.model}] ${token}`) : undefined,
         onStatus: index === 0 ? onStatus : undefined,
@@ -1018,6 +1024,7 @@ async function runOrchestration({
     image,
     visualContext,
     temperature, timeoutMs, hardTimeoutMs: Math.min(30000, timeoutMs * 2), onStatus, conversationId, projectId, signal: new AbortController(), runSignal,
+    providerOptions,
     channel: `orchestrate:${chatId || "default"}:${orchestrationRunId}:synthesis`,
   })
   if (runSignal?.aborted) return

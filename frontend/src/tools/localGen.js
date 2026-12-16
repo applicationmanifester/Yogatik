@@ -381,8 +381,8 @@ const GIB = 1024 ** 3
  * set without changing the complete storyboard or final edit resolution.
  */
 function resolveVideoMemoryPlan({ runtime, mode = 'auto', width, height, frames, fps, steps, isWan = false, isLtx = false } = {}) {
-  const vram = Number(runtime?.vramTotal)
-  const freeRam = Number(runtime?.ramFree)
+  const vram = Number(runtime?.vramTotal || runtime?.vram_total || runtime?.primary_vram_total)
+  const freeRam = Number(runtime?.ramFree || runtime?.ram_free)
   const requestedMode = ['auto', 'balanced', 'low-vram', 'quality'].includes(mode) ? mode : 'auto'
   const profile = requestedMode === 'auto'
     ? (Number.isFinite(vram) && vram > 0 && vram <= 6 * GIB ? 'low-vram'
@@ -410,8 +410,16 @@ function resolveVideoMemoryPlan({ runtime, mode = 'auto', width, height, frames,
     }
   }
 
+  const knownVram = Number.isFinite(vram) && vram > 0
+  const lowVramTier = !knownVram || vram <= 4 * GIB
+    ? 'very-low'
+    : vram <= 6 * GIB ? 'low' : 'standard'
   const limits = profile === 'low-vram'
-    ? { width: 768, height: 432, frames: 17, fps: 8, steps: 16 }
+    ? lowVramTier === 'very-low'
+      ? { width: 384, height: 384, frames: 9, fps: 8, steps: 8 }
+      : lowVramTier === 'low'
+        ? { width: 512, height: 320, frames: 13, fps: 8, steps: 12 }
+        : { width: 768, height: 432, frames: 17, fps: 8, steps: 16 }
     : { width: 1280, height: 720, frames: 33, fps: 12, steps: 18 }
   const sourceWidth = Math.max(256, Number(width) || (isWan ? 832 : 848))
   const sourceHeight = Math.max(256, Number(height) || 480)
@@ -456,7 +464,7 @@ export const localTextVideoGenTool = {
         frames: { type: 'number', description: 'Generated frames (default 81 for Wan 2.1; AnimateDiff normalizes to 16).' },
         fps: { type: 'number', description: 'Output frame rate (AnimateDiff defaults to 8 fps, Wan to 16 fps, and LTX-2 to 24 fps).' },
         steps: { type: 'number', description: 'Sampling steps (default 20).' },
-        memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], description: 'auto adapts to detected GPU VRAM; balanced and low-vram use CPU text-encoder loading with smaller latent clips; quality keeps requested/default settings.' },
+        memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], description: 'auto adapts to detected GPU VRAM; on unknown or 4 GB-and-under GPUs it limits clips to at most 384 px, 9 frames and 8 steps. balanced and low-vram use CPU text-encoder loading; quality keeps requested/default settings.' },
         provider: { type: 'string', enum: ['auto', 'builtin'], description: 'Video engine. auto prefers a compatible Yogatik Local Diffusion temporal model.' },
         seed: { type: 'number', description: 'Optional reproducible seed.' },
       },
@@ -464,7 +472,7 @@ export const localTextVideoGenTool = {
     },
   },
   async execute({
-    prompt, diffusion_model, base_model, negative_prompt, reference_image_url,
+    prompt, diffusion_model, base_model, negative_prompt, reference_image_url, cfg,
     width, height, frames, fps, steps, memory_mode = 'auto', provider = 'auto', seed, retain = true,
     use_lcm, moe_plan, dormant_unload = false, rife_interpolate = true, teacache = true, attention = 'sage_attention',
     precision = 'fp16', framepack = true, sparse_videogen = true, tensorrt = true,
@@ -540,6 +548,9 @@ export const localTextVideoGenTool = {
         isLtx: modelIsLtx,
       })
       const lowVram = memoryPlan.profile === 'low-vram'
+      const detectedVram = Number(builtinStatus?.vramTotal || builtinStatus?.vram_total || builtinStatus?.primary_vram_total)
+      const constrainedWan = modelIsWan && lowVram
+        && (!Number.isFinite(detectedVram) || detectedVram <= 6 * GIB)
       const builtinWidth = memoryPlan.width
       const builtinHeight = memoryPlan.height
       const builtinFrames = memoryPlan.frames
@@ -553,6 +564,7 @@ export const localTextVideoGenTool = {
         negative_prompt: negative_prompt || 'blurry, low detail, low contrast, muddy colors, flicker, deformed anatomy, malformed hands, duplicate subjects, text, watermark, logo',
         video_model: selectedBuiltinModel,
         checkpoint: baseModel,
+        ...(constrainedWan ? { cfg: Math.max(1, Math.min(Number(cfg) || 5, 5)) } : cfg != null ? { cfg } : {}),
         width: builtinWidth,
         height: builtinHeight,
         frames: builtinFrames,

@@ -6,7 +6,7 @@
 
 import { createReasoningTagger } from './reasoning.js'
 import { isTransientError } from './resilientTransport.js'
-import { budgetFor, effortPatchFor } from './effort.js'
+import { budgetFor, effortPatchFor, isReasoningModelId, resolveEffortLevel } from './effort.js'
 import { extractUsageFromResponse, extractUsageFromStreamChunk } from './tokenTracker.js'
 
 export const PROVIDERS = {
@@ -836,23 +836,31 @@ export async function streamChat({
   // and the main HTTP path use them. Declaring them only after the IPC block
   // caused a ReferenceError for every Electron + Ollama user (bug fix).
   const isNoTempModel = /(^|\/)(o[134](-mini|-preview)?|deepseek-r1|gpt-4o-realtime)/i.test(cleanModel)
-  const isReasoningModel = /(^|\/)(o[134](-mini|-preview)?|nemotron-.*ultra|deepseek-r1|deepseek-reasoner|claude-3-7|claude-(?:sonnet|opus)-4)/i.test(cleanModel)
+  const isReasoningModel = isReasoningModelId(cleanModel) || /r1|reasoner|thinking/i.test(cleanModel)
     || /r1|reasoner|thinking/i.test(cleanModel)
   const shouldOmitTemp = retriedOmitTemp || isNoTempModel
   const isFixedTemp = (isReasoningModel && !shouldOmitTemp) || retriedFixedTemp
 
   if (isOllamaProvider && typeof window !== 'undefined' && window.__YOGATIK_OLLAMA__?.chatStream) {
     const reasoningTagger = createReasoningTagger()
+    const localOptions = { ...(providerOptions?.options || providerOptions || {}) }
+    delete localOptions.effort
+    const localEffortLimit = isReasoningModel
+      ? getModelMaxTokens(cleanModel, 32768)
+      : resolvedMaxTokens
+    const localEffortTokens = providerOptions?.effort
+      ? budgetFor(providerOptions.effort, { reasoning: isReasoningModel, maxOutput: localEffortLimit }, maxTokens, localEffortLimit)
+      : resolvedMaxTokens
     return new Promise((resolve) => {
       window.__YOGATIK_OLLAMA__.chatStream({
         model: cleanModel,
         messages: sanitizeMessagesForToolCalling(messages),
         temperature: shouldOmitTemp ? undefined : (isFixedTemp ? 1.0 : Math.max(0.2, temperature)),
-        maxTokens: resolvedMaxTokens,
+        maxTokens: localEffortTokens,
         tools: tools && tools.length ? tools : null,
         options: {
-          num_ctx: Math.min(resolvedMaxTokens ? resolvedMaxTokens * 4 : 8192, 16384),
-          ...(providerOptions?.options || providerOptions || {}),
+          num_ctx: Math.min(localEffortTokens ? localEffortTokens * 4 : 8192, 16384),
+          ...localOptions,
         },
         signal,
         onChunk: ({ content, reasoning }) => {
@@ -1005,11 +1013,21 @@ export async function streamChat({
 
   // Provider-specific options (e.g., Anthropic thinking, OpenAI reasoning, effort ladder)
   if (providerOptions && typeof providerOptions === 'object') {
-    if (providerOptions.effort && !prov.isAnthropic) {
-      const modelMeta = { reasoning: isReasoningModel, maxOutput: resolvedMaxTokens || 32768 }
+    if (providerOptions.effort && prov.isAnthropic && body.thinking?.type === 'enabled') {
+      const chosen = resolveEffortLevel(providerOptions.effort, { reasoning: true })
+      const thinkingBudget = Math.min(16384, chosen?.ceiling ?? 16384)
+      body.thinking.budget_tokens = thinkingBudget
+      body.max_tokens = Math.max(body.max_tokens || 4096, thinkingBudget + 2048)
+    } else if (providerOptions.effort && !prov.isAnthropic) {
+      const outputLimit = isReasoningModel ? getModelMaxTokens(cleanModel, 32768) : (resolvedMaxTokens || 32768)
+      const modelMeta = { reasoning: isReasoningModel, maxOutput: outputLimit }
       const patch = effortPatchFor(providerOptions.effort, modelMeta)
       if (patch) Object.assign(body, patch)
-      else body.max_tokens = budgetFor(providerOptions.effort, modelMeta, maxTokens, resolvedMaxTokens)
+      else {
+        const effortTokens = budgetFor(providerOptions.effort, modelMeta, maxTokens, outputLimit)
+        body.max_tokens = effortTokens
+        if (provider === 'openai' || isReasoningModel) body.max_completion_tokens = effortTokens
+      }
     }
     const { effort: _ignoredEffort, ...restOpts } = providerOptions
     Object.assign(body, restOpts)

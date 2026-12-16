@@ -1031,7 +1031,9 @@ def generate_video(payload):
             if all(not np.asarray(frame.convert("RGB")).any() for frame in frames):
                 raise RuntimeError(
                     "The video model returned completely black frames. "
-                    "The render was rejected instead of saving an unusable clip."
+                    "The render was rejected instead of saving an unusable clip. "
+                    "On a low-VRAM GPU, retry with video_motion_mode=auto or hybrid, "
+                    "or choose a smaller compatible temporal model; low-VRAM settings do not guarantee Wan 2.2 compatibility."
                 )
 
             b64, mime, ext = _frames_to_mp4_b64(frames, fps=fps)

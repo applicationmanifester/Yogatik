@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react'
-import { ChevronDown, Search, Check, Zap, X, Plus } from 'lucide-react'
+import { ChevronDown, Search, Check, Zap, X, Plus, RefreshCw, ExternalLink } from 'lucide-react'
 
 // Provider catalogs persisted by older desktop builds may contain model objects
 // ({ id, name }) rather than the string IDs used by the picker.  Normalize at
@@ -44,11 +44,16 @@ const CATEGORIES = [
   { id: 'local', label: '🔒 Local / Free', test: (m) => /(local|free|ollama|gemma)/i.test(m) },
 ]
 
-export function ModelPicker({ models = [], value, measured = {}, onChange, formatLatency, disabled, compact = false, prefix = null }) {
+export function ModelPicker({ providerId, models = [], value, measured = {}, onChange, onRefresh, formatLatency, disabled, compact = false, prefix = null }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [category, setCategory] = useState('all')
   const [sel, setSel] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshError, setRefreshError] = useState('')
+  const [hideRetired, setHideRetired] = useState(() => {
+    try { return localStorage.getItem('yogatik.hideRetiredModels') !== 'false' } catch { return true }
+  })
   const boxRef = useRef(null)
   const inputRef = useRef(null)
   const listRef = useRef(null)
@@ -60,6 +65,11 @@ export function ModelPicker({ models = [], value, measured = {}, onChange, forma
     [models],
   )
   const selectedValue = modelId(value)
+  const retiredIds = useMemo(() => new Set(Object.entries(measured)
+    .filter(([, status]) => status?.retired || /\b410\b|end of life|no longer available/i.test(status?.error || '') ||
+      (/\b404\b/.test(status?.error || '') && /not found|does not serve/i.test(status?.error || '')) ||
+      (/model/i.test(status?.error || '') && /does not exist|no such model|unknown model|invalid model/i.test(status?.error || '')))
+    .map(([id]) => id)), [measured])
 
   // Fastest measured first, then everything else alphabetically.
   const ordered = useMemo(() => {
@@ -77,6 +87,7 @@ export function ModelPicker({ models = [], value, measured = {}, onChange, forma
 
   const filtered = useMemo(() => {
     let list = ordered
+    if (hideRetired) list = list.filter(m => !retiredIds.has(m))
     if (category !== 'all') {
       const catObj = CATEGORIES.find(c => c.id === category)
       if (catObj?.test) {
@@ -86,7 +97,7 @@ export function ModelPicker({ models = [], value, measured = {}, onChange, forma
     const needle = q.trim().toLowerCase()
     if (!needle) return list
     return list.filter(m => needle.split(/\s+/).every(part => m.toLowerCase().includes(part)))
-  }, [ordered, q, category])
+  }, [ordered, q, category, hideRetired, retiredIds])
 
   const activeId = filtered[sel] ? `model-opt-${panelId}-${sel}` : ''
 
@@ -153,7 +164,7 @@ export function ModelPicker({ models = [], value, measured = {}, onChange, forma
           <div className="model-search">
             <Search size={12} />
             <input ref={inputRef} value={q} onChange={e => { setQ(e.target.value); setSel(0) }}
-              onKeyDown={onKeyDown} placeholder={`Filter or enter custom model…`} aria-label="Filter models"
+              onKeyDown={onKeyDown} placeholder="Filter or enter any model ID…" aria-label="Filter models"
               aria-activedescendant={activeId || undefined} aria-controls={panelId} role="combobox" aria-expanded="true" aria-autocomplete="list" />
             {q && <button className="icon-btn" onClick={() => setQ('')} aria-label="Clear filter"><X size={11} /></button>}
           </div>
@@ -222,7 +233,8 @@ export function ModelPicker({ models = [], value, measured = {}, onChange, forma
                       {formatLatency ? formatLatency(st.latencyMs) : `${st.latencyMs}ms`}
                     </span>
                   )}
-                  {st && !st.success && <span className="model-ms failed">failed</span>}
+                  {retiredIds.has(m) && <span className="model-ms failed">retired</span>}
+                  {st && !st.success && !retiredIds.has(m) && <span className="model-ms failed">failed</span>}
                 </button>
               )
             })}
@@ -235,7 +247,46 @@ export function ModelPicker({ models = [], value, measured = {}, onChange, forma
           </div>
 
           <div className="model-foot">
-            {filtered.length} of {ordered.length} · measured models first
+            <label className="model-retired-toggle" title="Hide models confirmed retired by the provider">
+              <input
+                type="checkbox"
+                checked={hideRetired}
+                onChange={e => {
+                  const enabled = e.target.checked
+                  setHideRetired(enabled)
+                  try { localStorage.setItem('yogatik.hideRetiredModels', String(enabled)) } catch {}
+                }}
+              />
+              Hide retired
+              {retiredIds.size > 0 && <span>({retiredIds.size})</span>}
+            </label>
+            <span className="model-foot-count">{filtered.length} shown · {ordered.length} returned by provider</span>
+            {onRefresh && (
+              <button
+                type="button"
+                className="model-refresh-button"
+                onClick={async () => {
+                  if (refreshing) return
+                  setRefreshing(true)
+                  setRefreshError('')
+                  try { await onRefresh() }
+                  catch { setRefreshError('Refresh failed; cached models are still shown.') }
+                  finally { setRefreshing(false) }
+                }}
+                disabled={refreshing}
+                title={refreshError || 'Refresh available chat models from this provider'}
+                aria-label="Refresh model list"
+              >
+                <RefreshCw size={11} className={refreshing ? 'spin' : ''} />
+                Refresh
+              </button>
+            )}
+            {providerId === 'nvidia' && (
+              <a className="model-catalog-link" href="https://build.nvidia.com/models" target="_blank" rel="noreferrer"
+                title="Browse NVIDIA's full catalog, including models with dedicated non-chat APIs">
+                <ExternalLink size={10} /> Full catalog
+              </a>
+            )}
           </div>
         </div>
       )}

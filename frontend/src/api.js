@@ -533,7 +533,7 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
         temperature: qualityParams.temperature ?? body.temperature ?? 0.7,
         maxTokens: body.maxTokens ?? body.max_tokens ?? null,
         // Provider-specific options
-        providerOptions: qualityParams.providerOptions,
+        providerOptions: { ...(qualityParams.providerOptions || {}), ...(body.providerOptions || {}) },
         transportRetries: body.transportRetries,
         // JSON mode if requested
         responseFormat: qualityParams.responseFormat,
@@ -597,7 +597,7 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
               onToolModeChange: (mode) => { setToolMode(pid, fallbackMdl, mode).catch(() => {}) },
               temperature: qualityParams.temperature ?? body.temperature ?? 0.7,
               maxTokens: body.maxTokens ?? body.max_tokens ?? null,
-              providerOptions: qualityParams.providerOptions,
+              providerOptions: { ...(qualityParams.providerOptions || {}), ...(body.providerOptions || {}) },
               responseFormat: qualityParams.responseFormat,
               signal,
               onToken: (t) => { produced = true; onToken?.(t) },
@@ -1314,7 +1314,15 @@ async function cachedModels(id, key, fallback, allSettings = null, { force = fal
     try {
       // Pass null key for keyless providers — fetchLiveModels now handles that correctly
       const fetched = await fetchLiveModels(id, key || null)
-      if (fetched?.length) await db.setSetting(`models_${id}`, { ts: Date.now(), list: fetched })
+      if (fetched?.length) {
+        await db.setSetting(`models_${id}`, { ts: Date.now(), list: fetched })
+        const statusPrefix = `status_${id}::`
+        for (const [settingKey, status] of Object.entries(allSettings || {})) {
+          if (settingKey.startsWith(statusPrefix) && status?.retired && fetched.includes(settingKey.slice(statusPrefix.length))) {
+            await db.setSetting(settingKey, null)
+          }
+        }
+      }
       return fetched
     } catch { return [] }
   }
@@ -2081,7 +2089,13 @@ export async function pruneRetiredModel(providerId, model) {
   if (await db.getSetting(`model_${providerId}`) === model) {
     await db.setSetting(`model_${providerId}`, '')
   }
-  await db.setSetting(statusKey(providerId, model), null)
+  await db.setSetting(statusKey(providerId, model), {
+    success: false,
+    retired: true,
+    model,
+    error: 'This model has been retired by the provider.',
+    at: Date.now(),
+  })
 }
 
 /** Turn raw provider HTTP errors into something a user can act on. */
