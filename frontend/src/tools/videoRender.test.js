@@ -143,7 +143,7 @@ describe('long-form character reference continuity', () => {
     vi.unstubAllGlobals()
   })
 
-  it('uses full-motion on 4 GB GPUs when LTX is installed', async () => {
+  it('selects hybrid mode on 4 GB GPUs when LTX is installed', async () => {
     class FakeImage {
       width = 640
       height = 640
@@ -163,8 +163,9 @@ describe('long-form character reference continuity', () => {
       width: 256, height: 256, fps: 12, narrate: false,
     })
     expect(result.success).toBe(true)
-    expect(result.video_motion_mode).toBe('full-motion')
-    expect(mocks.localTextVideoGenerate).toHaveBeenCalledTimes(1)
+    expect(result.video_motion_mode).toBe('hybrid')
+    expect(mocks.localTextVideoGenerate).not.toHaveBeenCalled()
+    expect(mocks.localImageGenerate).toHaveBeenCalled()
   })
 
   it('uses a valid distributed worker when local diffusion is unavailable', async () => {
@@ -270,6 +271,7 @@ describe('long-form character reference continuity', () => {
 
     const result = await videoRenderTool.execute({
       motion_provider: 'builtin',
+      video_motion_mode: 'full-motion',
       characters: [
         { id: 'hero', visual_description: 'short curly hair, green jacket' },
         { id: 'companion', visual_description: 'red scarf, round glasses' },
@@ -305,6 +307,7 @@ describe('long-form character reference continuity', () => {
 
     const result = await videoRenderTool.execute({
       motion_provider: 'builtin',
+      video_motion_mode: 'full-motion',
       characters: [
         { id: 'hero', visual_description: 'short curly hair, green jacket' },
         { id: 'companion', visual_description: 'red scarf, round glasses' },
@@ -320,7 +323,7 @@ describe('long-form character reference continuity', () => {
     expect(mocks.localTextVideoGenerate.mock.calls[0][0].prompt).toContain('Shot 9')
   })
 
-  it('uses a generated location plate under Canvas actors when temporal models are absent', async () => {
+  it('uses generated scene art in hybrid mode when temporal models are absent', async () => {
     class FakeImage {
       width = 1280
       height = 720
@@ -346,21 +349,18 @@ describe('long-form character reference continuity', () => {
 
     const result = await videoRenderTool.execute({
       motion_provider: 'builtin',
-      plate_mode: 'background_only',
       scenes: [{
         type: 'animation', duration: 3, environment: 'city',
         motion_prompt: 'A traveler enters a rain-soaked market at dusk',
-        actors: [{ id: 'traveler', shape: 'character', x: 0.5, y: 0.76, pose: 'walk' }],
       }],
       width: 256, height: 256, fps: 12, narrate: false,
     })
 
     expect(result.success).toBe(true)
-    expect(result.warnings[0]).toMatch(/generated detailed environment plate with animated Canvas characters/i)
-    expect(result.visual_quality_note).toMatch(/generated environment plates with illustrated(?:, animated)? Canvas characters/i)
-    const platePrompt = mocks.localImageGenerate.mock.calls[0][0].prompt
-    expect(platePrompt).toContain('background plate only')
-    expect(platePrompt).toContain('do not depict its characters or actions')
+    expect(result.video_motion_mode).toBe('hybrid')
+    expect(result.warnings[0]).toMatch(/hybrid motion mode: standard scenes use generated scene art with camera movement/i)
+    expect(mocks.localImageGenerate.mock.calls[0][0].prompt).toContain('complete, polished cinematic scene still')
+    expect(mocks.localTextVideoGenerate).not.toHaveBeenCalled()
     expect(mocks.localVideoGenerate).not.toHaveBeenCalled()
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:generated-environment')
   })
@@ -397,6 +397,7 @@ describe('long-form character reference continuity', () => {
       scenes: [{
         type: 'animation', duration: 3, environment: 'rainy neon street',
         motion_prompt: 'A courier crosses the street under an umbrella',
+        motion_priority: 'hero',
         actors: [{ id: 'courier', shape: 'character', x: 0.5, y: 0.76, pose: 'walk' }],
       }],
       width: 256, height: 256, fps: 12, narrate: false,
@@ -414,7 +415,7 @@ describe('long-form character reference continuity', () => {
         builtinStatus: expect.objectContaining({ running: true }),
       }),
     )
-    expect(result.warnings[0]).toMatch(/using a full-scene cinematic image with smooth camera movement/i)
+    expect(result.warnings[0]).toMatch(/hybrid motion mode: standard scenes use generated scene art with camera movement/i)
     expect(result.visual_quality_note).toMatch(/generated still keyframes with camera movement/i)
   })
 
@@ -462,6 +463,7 @@ describe('long-form character reference continuity', () => {
 
     const result = await videoRenderTool.execute({
       motion_provider: 'builtin',
+      video_motion_mode: 'full-motion',
       scenes,
       width: 256, height: 256, fps: 12, narrate: false,
     })
