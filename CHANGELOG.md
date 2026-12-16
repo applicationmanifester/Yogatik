@@ -1,7 +1,7 @@
 ## [66.1.0] — 2026-12-16: Model Catalog Reliability
 
 - Restore explicitly retired model IDs from saved provider status so the Hide retired toggle works with catalogs pruned by older builds, and show the updated visible count.
-- Organize the model picker controls and keep its list scrollable and usable on narrow windows.
+- Reduce the empty composer height, align context usage with the top controls on wide panes, and keep reasoning depth compact; model picker lists scroll and reflow on narrow windows.
 - Retry Kimi requests without presence or frequency penalties when the provider fixes those parameters at zero.
 - Align web, desktop, standalone browser, Android, and iOS at `66.1.0` and publish platform builds from the `v66.1.0` tag.
 

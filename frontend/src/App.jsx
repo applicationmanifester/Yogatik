@@ -3127,7 +3127,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
           ta.style.height = ''
         } else {
           ta.style.height = 'auto'
-          ta.style.height = Math.min(ta.scrollHeight, 224) + 'px'
+          ta.style.height = Math.min(ta.scrollHeight, 200) + 'px'
         }
       }
     })
@@ -7559,6 +7559,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                     <option value="high">High</option>
                     <option value="xhigh">Extra high</option>
                   </select>
+                  <ChevronDown size={10} className="reasoning-effort-chevron" aria-hidden="true" />
                 </label>
               )
             })()}

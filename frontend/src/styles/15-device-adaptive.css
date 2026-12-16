@@ -491,13 +491,13 @@
   flex: 0 1 auto;
   width: 100%;
   min-width: 0;
-  min-height: 88px;
-  max-height: 224px;
+  min-height: 64px;
+  max-height: min(36vh, 200px);
   box-sizing: border-box;
-  padding: 13px 18px;
-  font-size: 16px;
-  line-height: 1.5;
-  border-radius: 16px;
+  padding: 10px 16px;
+  font-size: 15px;
+  line-height: 1.45;
+  border-radius: 14px;
   resize: none;
 }
 
@@ -557,11 +557,11 @@
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 5px;
-  height: 28px;
+  gap: 4px;
+  height: 32px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--bg-tertiary);
   color: var(--text-secondary);
   font-size: 11px;
@@ -569,16 +569,27 @@
 }
 
 .reasoning-effort-picker select {
-  max-width: 90px;
+  flex: 0 0 82px;
+  width: 82px;
+  min-width: 0;
+  max-width: 82px;
+  height: 24px;
+  min-height: 0;
   padding: 0;
   border: 0;
   outline: 0;
   background: transparent;
+  background-image: none;
+  box-shadow: none;
   color: var(--text-primary);
   font: inherit;
+  line-height: 1;
+  appearance: none;
+  -webkit-appearance: none;
   cursor: pointer;
 }
 
+.reasoning-effort-chevron { flex: 0 0 auto; margin-left: -2px; color: var(--text-muted); pointer-events: none; }
 .reasoning-effort-picker select:disabled { opacity: .6; cursor: not-allowed; }
 .reasoning-effort-picker select option { background: var(--bg-secondary, #1a1a1a); color: var(--text-primary, #eee); }
 .reasoning-effort-picker:focus-within { outline: 2px solid var(--accent, #ff6b35); outline-offset: 2px; }
@@ -614,10 +625,10 @@
    wrapping cleanly onto its own row on narrow 3-pane layouts instead of
    clipping off the right edge. */
 .input-area.composer > .composer-top-bar > .composer-context-row {
-  flex: 1 1 100%;
+  flex: 0 1 auto;
   display: flex;
   justify-content: flex-end;
-  width: 100%;
+  width: auto;
   min-width: 0;
   max-width: 100%;
   margin-left: auto !important;
@@ -625,6 +636,13 @@
 
 .input-area.composer > .composer-top-bar > .composer-context-row .context-meter-badge {
   max-width: 100%;
+}
+
+@container composer-toolbar (max-width: 620px) {
+  .input-area.composer > .composer-top-bar > .composer-context-row {
+    flex: 1 1 100%;
+    width: 100%;
+  }
 }
 
 /* Keep the context meter slim and let its contents yield before the toolbar
@@ -986,11 +1004,15 @@
   }
 
   .input-area.composer > .input-wrapper > .composer-textarea {
-    min-height: 84px;
+    min-height: 68px;
     min-width: 100%;
-    padding: 12px 14px;
+    max-height: min(34vh, 180px);
+    padding: 10px 14px;
     border-radius: 14px;
+    font-size: 16px;
   }
+
+  .input-area.composer > .upload-area > .reasoning-effort-picker { height: 32px; }
 
   .input-area.composer .composer-actions-row {
     gap: 6px;
