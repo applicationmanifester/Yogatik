@@ -7526,7 +7526,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 <Sliders size={14} aria-hidden="true" />
                 <span>More settings</span>
                 <span className="composer-advanced-status">
-                  {docs.length > 0 ? `${docs.length} docs` : selectedLlms.length > 0 ? `${selectedLlms.length} models` : `${thinkingEffort.charAt(0).toUpperCase()}${thinkingEffort.slice(1)} depth`}
+                  {docs.length > 0 ? `${docs.length} docs` : selectedLlms.length > 0 ? `${selectedLlms.length} models` : `Depth: ${thinkingEffort === 'medium' ? 'Med' : thinkingEffort.charAt(0).toUpperCase() + thinkingEffort.slice(1)}`}
                 </span>
               </summary>
               <div className="composer-advanced-panel">
