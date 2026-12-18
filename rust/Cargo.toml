@@ -1,36 +1,37 @@
 [workspace]
 resolver = "2"
 members = [
+    "yogatik-video-core",
+    "yogatik-video-pipeline",
+    "yogatik-video-cli",
+    "yogatik-pybridge",
+    "yogatik-video-codec",
+    "yogatik-video-render",
+    "yogatik-video-analyzer",
+    "yogatik-video-compositor",
+    "yogatik-video-muxer",
+    "yogatik-canvas-draw",
+    "yogatik-image-proc",
+    "yogatik-lip-sync",
+    "yogatik-physics",
     "yogatik-accel",
     "yogatik-audio-wasm",
-    "yogatik-video-core",
-    "yogatik-canvas-draw",
-    "yogatik-physics",
-    "yogatik-image-proc",
     "yogatik-bm25",
-    "yogatik-quant",
     "yogatik-data-convert",
-    "yogatik-lip-sync",
+    "yogatik-quant",
 ]
 
-[workspace.dependencies]
-image = "0.25"
-imageproc = "0.25"
-rayon = "1.10"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-thiserror = "1.0"
-wasm-bindgen = "0.2"
-console_error_panic_hook = "0.1"
-
 [profile.release]
+opt-level = 3
 lto = true
 codegen-units = 1
-opt-level = 3
-strip = true
 panic = "abort"
 
-[profile.release.wasm]
-lto = true
-opt-level = "z"
-strip = true
+[profile.dev]
+opt-level = 2
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["Yogatik AI"]
+description = "Yogatik high-performance Rust video pipeline"

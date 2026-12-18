@@ -140,7 +140,7 @@ export const ASPECT_FORMATS = {
   cinema: { width: 1344, height: 576 },
 }
 
-export const ANIMATION_STYLES = ['cinematic', 'flat', 'anime', 'neon', 'cartoon', 'blueprint', 'retro', 'sketch']
+export const ANIMATION_STYLES = ['cinematic', 'anime', 'neon', 'blueprint', 'retro']
 export const TRANSITION_TYPES = ['fade', 'cut', 'slide-left', 'slide-up', 'wipe', 'zoom', 'circle-wipe', 'glitch']
 
 /**
@@ -278,11 +278,10 @@ const even = (n) => Math.round(n / 2) * 2
 // the shape, and naming it back is far more useful than ignoring it.
 const KNOWN_SCENE_FIELDS = new Set([
   'type', 'duration', 'narration', 'voice', 'speed', 'text', 'subtitle', 'heading',
-  'bullets', 'steps', 'image_url', 'motion_prompt', 'motion_clip_url', 'motion_clip_media_id', 'motion_clip_fps', 'motion_clip_loop', 'motion_clip_overlay', 'camera', 'lighting', 'url', 'caption', 'motion', 'align', 'data',
+  'bullets', 'steps', 'image_url', 'motion_prompt', 'motion_clip_url', 'motion_clip_media_id', 'motion_clip_fps', 'motion_clip_loop', 'camera', 'lighting', 'url', 'caption', 'motion', 'align', 'data',
   'quote', 'author', 'metric', 'label',
-  'environment', 'actors', 'particles', 'gravity', 'style', 'bodies', 'objects', 'sprites', 'events', 'gravityX', 'subSteps',
-  'template', 'animationType', 'formula', 'primaryColor', 'secondaryColor',
-  'reveal', 'shake', 'lipsync', 'transition', 'transition_duration', 'story_beat', 'emotional_turn', 'continuity_notes', 'plate_mode',
+  'actors', 'style',
+  'reveal', 'shake', 'transition', 'transition_duration', 'story_beat', 'emotional_turn', 'continuity_notes',
   'shot_recipe', 'shot_effect',
   // Cinematic post-FX / camera moves
   'vignette', 'vignetteStrength', 'vignetteInner', 'vignetteOuter',
@@ -291,13 +290,34 @@ const KNOWN_SCENE_FIELDS = new Set([
   'chromaAberration', 'chromaAberrationStrength',
   'motionBlur', 'motionBlurStrength',
   'letterbox',
-  // Camera moves (per-scene / per-actor)
+  // Camera moves
   'pan', 'tilt', 'truck', 'dolly', 'dutchAngle',
 ])
 const CONTENT_FIELDS = [
-  'text', 'subtitle', 'heading', 'bullets', 'steps', 'image_url', 'motion_clip_url', 'motion_clip_media_id', 'url', 'caption', 'data',
-  'quote', 'author', 'metric', 'label', 'actors', 'particles', 'environment', 'bodies', 'objects', 'sprites',
+  'text', 'subtitle', 'heading', 'bullets', 'steps', 'image_url', 'motion_prompt', 'motion_clip_url', 'motion_clip_media_id', 'url', 'caption', 'data',
+  'quote', 'author', 'metric', 'label', 'actors',
 ]
+const REMOVED_2D_SCENE_FIELDS = new Set([
+  'bodies', 'objects', 'sprites', 'events', 'particles', 'gravity', 'gravityX', 'gravityY', 'subSteps',
+  'plate_mode', 'motion_clip_overlay', 'motion_priority',
+])
+const SUPPORTED_ACTOR_FIELDS = new Set(['id', 'name', 'character_id', 'action', 'arc_stage'])
+
+export function validateAnimationSceneFields(scenes = []) {
+  for (const [i, scene] of (Array.isArray(scenes) ? scenes : []).entries()) {
+    const removedFields = Object.keys(scene || {}).filter(field => REMOVED_2D_SCENE_FIELDS.has(field))
+    if (removedFields.length) {
+      throw new Error(`Scene ${i + 1}: Canvas 2D actor and physics fields are no longer supported (${removedFields.join(', ')}). Use motion_prompt or supply temporal video footage.`)
+    }
+    if (!Array.isArray(scene?.actors)) continue
+    for (const [actorIndex, actor] of scene.actors.entries()) {
+      const unsupported = Object.keys(actor || {}).filter(field => !SUPPORTED_ACTOR_FIELDS.has(field))
+      if (unsupported.length) {
+        throw new Error(`Scene ${i + 1}, actor ${actorIndex + 1}: Canvas actor geometry, poses, keyframes, and physics are no longer supported (${unsupported.join(', ')}). Keep only character_id, action, and arc_stage as motion-prompt guidance.`)
+      }
+    }
+  }
+}
 
 export function normalizeSpec(spec = {}) {
   const scenes = Array.isArray(spec.scenes) ? spec.scenes : []
@@ -317,6 +337,7 @@ export function normalizeSpec(spec = {}) {
 
   let cursor = 0
   const out = []
+  validateAnimationSceneFields(scenes)
   for (const [i, raw] of scenes.entries()) {
     // A scene with neither a type nor any content used to default to an empty
     // "text" scene: it rendered BLANK, reported success, and taught a guessing
@@ -373,10 +394,13 @@ export function normalizeSpec(spec = {}) {
       if (!character) {
         throw new Error(`Scene ${i + 1}: actor references unknown character_id "${characterId}". Define it once in characters[].`)
       }
-      // Character definitions hold stable visual identity; shot actors only
-      // override pose, position and other deliberate per-scene changes.
+      // Keep cast identity available to consumers as textual guidance; the
+      // renderer no longer turns this metadata into Canvas actors.
       return { ...character, ...actor, id: actor.id || character.id, character_id: characterId }
     }) : raw.actors
+    if (type === 'animation' && !raw.motion_prompt && !raw.motion_clip_url && !raw.motion_clip_media_id) {
+      throw new Error(`Scene ${i + 1}: an animation scene needs motion_prompt or supplied temporal video footage.`)
+    }
 
     out.push({
       ...raw,
@@ -397,7 +421,7 @@ export function normalizeSpec(spec = {}) {
     : { ...THEME, ...(spec.theme || {}) }
 
   const transition = TRANSITION_TYPES.includes(spec.transition) ? spec.transition : 'fade'
-  const style = ANIMATION_STYLES.includes(spec.style) ? spec.style : 'flat'
+  const style = ANIMATION_STYLES.includes(spec.style) ? spec.style : 'cinematic'
 
   return {
     width, height, fps,
@@ -425,7 +449,7 @@ export function normalizeSpec(spec = {}) {
     motionBlur: !!spec.motionBlur,
     motionBlurStrength: spec.motionBlurStrength ?? 0.35,
     letterbox: !!spec.letterbox,
-    // Camera moves (per-scene defaults — actors override individually).
+    // Camera moves supplied as scene-level direction.
     pan: spec.pan ?? 0,
     tilt: spec.tilt ?? 0,
     truck: spec.truck ?? 0,
@@ -476,8 +500,8 @@ export function frameAt(spec, frame) {
 
 // ─── Easing ───
 // `linear/out/inOut` are the originals; the rest add anticipation (back),
-// overshoot (elastic), a physical settle (bounce) and a snappy expo ramp so
-// keyframed motion reads as authored rather than mechanical.
+// overshoot (elastic), a physical settle (bounce) and a snappy expo ramp for
+// timeline transitions and text reveals.
 // Constants are inlined inside each curve so they close over their own value
 // (defensive against module-dedup quirks in test runners).
 export const ease = {
@@ -510,8 +534,8 @@ export function resolveEase(name) {
 
 /**
  * Camera-shake offset at scene progress `t` (0..1), as a fraction of the frame
- * size. A decaying oscillation that starts at `at` (default 0) — used to punch
- * a physics impact or a hard cut. Returns {dx, dy} in roughly [-amp, amp].
+ * size. A decaying oscillation that starts at `at` (default 0), for an impact
+ * or a hard cut. Returns {dx, dy} in roughly [-amp, amp].
  */
 export function shakeOffset(t, { amp = 0.012, freq = 28, decay = 7, at = 0 } = {}) {
   const lt = t - at

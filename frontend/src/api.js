@@ -532,6 +532,7 @@ export async function streamMessage(body, onToken, onSources, onDone, onError, o
         // Smart routing quality parameters
         temperature: qualityParams.temperature ?? body.temperature ?? 0.7,
         maxTokens: body.maxTokens ?? body.max_tokens ?? null,
+        thinkingEffort: body.thinkingEffort ?? body.thinking_effort ?? null,
         // Provider-specific options
         providerOptions: { ...(qualityParams.providerOptions || {}), ...(body.providerOptions || {}) },
         transportRetries: body.transportRetries,
@@ -2539,7 +2540,7 @@ export async function getTTSVoices() {
 }
 
 /* ──────────────────────────────────────────────────────────────────────
-   YOGATIK GENERATION API — image & video pipeline (native backend)
+   YOGATIK GENERATION API — image pipeline (native backend)
    ────────────────────────────────────────────────────────────────────── */
 const BASE = '/v1/generate'
 
@@ -2553,15 +2554,6 @@ export async function generateImageApi({ prompt, model = 'sd15', width = 512, he
   return res.json()
 }
 
-export async function generateVideoApi({ prompt, model = 'svd_xt', image_path, frames = 25, fps = 8, steps = 25, seed } = {}) {
-  const res = await fetch(`${BASE}/video`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt, model, image_path, frames, fps, steps, seed }),
-  })
-  if (!res.ok) throw new Error(`Video generation failed: ${res.status}`)
-  return res.json()
-}
 
 export async function getGenerationStatus(jobId) {
   const res = await fetch(`${BASE}/status/${jobId}`)

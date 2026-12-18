@@ -90,7 +90,7 @@ export const ContextMeter = memo(function ContextMeter({
     ? `Live est. ${formatTokenCount(inputTokens)} in · ${formatTokenCount(liveOutputTokens)} out`
     : latestUsage
     ? `${latestUsage.usageProvider || latestUsageMessage?.provider || 'Usage'} ${formatTokenCount(latestUsage.promptTokens)} in · ${formatTokenCount(latestUsage.completionTokens)} out${latestUsage.usageSource === 'partial' ? ` · partial ${latestUsage.providerReportedCalls || 0}/${latestUsage.usageCallCount || 0}` : latestUsage.usageSource === 'provider' ? ' · provider' : ' · est.'}`
-    : `Usage pending · est. ${formatTokenCount(inputTokens)} in / ${formatTokenCount(outputTokens)} out`
+    : `Estimated usage ${formatTokenCount(inputTokens)} in · ${formatTokenCount(outputTokens)} out`
 
   const color = getUsageColor(percent)
   const formatTokens = formatTokenCount
@@ -114,7 +114,7 @@ export const ContextMeter = memo(function ContextMeter({
         }
       } : undefined}
       data-usage-source={isStreaming ? 'live-estimated' : latestUsage?.usageSource || 'unavailable'}
-      title={`Estimated Context Window: approximately ${estimatedTokens.toLocaleString()} / ${limit.toLocaleString()} tokens (${percent}% used). ${isStreaming ? `Live request estimate: ${formatTokens(inputTokens)} input · ${formatTokens(liveOutputTokens)} output so far; exact provider usage is reported when the request completes.` : latestUsage ? `Latest completed request: ${formatTokens(latestUsage.promptTokens)} input · ${formatTokens(latestUsage.completionTokens)} output (${latestUsage.usageSource === 'provider' ? `reported by ${latestUsage.usageProvider || latestUsageMessage.provider || 'provider'}` : latestUsage.usageSource === 'partial' ? `provider-reported for ${latestUsage.providerReportedCalls || 0} of ${latestUsage.usageCallCount || 0} model calls; remaining calls estimated` : 'estimated; provider usage was unavailable'}).` : `No completed request usage is saved yet. Current conversation input/output estimates: ${formatTokens(inputTokens)} in / ${formatTokens(outputTokens)} out.`}${handleClick ? ' Click to view context usage & token details.' : ''}`}
+      title={`Estimated Context Window: approximately ${estimatedTokens.toLocaleString()} / ${limit.toLocaleString()} tokens (${percent}% used). ${isStreaming ? `Live request estimate: ${formatTokens(inputTokens)} input · ${formatTokens(liveOutputTokens)} output so far; exact provider usage is reported when the request completes.` : latestUsage ? `Latest completed request: ${formatTokens(latestUsage.promptTokens)} input · ${formatTokens(latestUsage.completionTokens)} output (${latestUsage.usageSource === 'provider' ? `reported by ${latestUsage.usageProvider || latestUsageMessage.provider || 'provider'}` : latestUsage.usageSource === 'partial' ? `provider-reported for ${latestUsage.providerReportedCalls || 0} of ${latestUsage.usageCallCount || 0} model calls; remaining calls estimated` : 'estimated; provider usage was unavailable'}).` : `No completed provider usage is saved yet. The input/output numbers here are estimates; provider-reported usage appears after a reply completes, if available.`}${handleClick ? ' Click to view context usage & token details.' : ''}`}
       style={{
         '--context-meter-color': color,
         userSelect: 'none',

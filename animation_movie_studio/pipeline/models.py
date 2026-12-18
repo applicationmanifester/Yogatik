@@ -98,6 +98,11 @@ class Shot:
     negative_addition: str = ""
     lora_override: str | None = None
 
+    # Optional cinematic directing hints (used by Wan engine prompt enrichment)
+    shot_type: str = ""          # e.g. "wide establishing shot", "close-up", "over-the-shoulder"
+    lighting: str = ""           # e.g. "golden hour", "moonlit", "studio", "soft window light"
+    motion_style: str = ""       # e.g. "slow motion", "dynamic action", "gentle sway", "handheld"
+
     # Audio cues tied to this shot (dialogue lines per character present)
     dialogue_cues: list[AudioCue] = field(default_factory=list)
 
@@ -122,6 +127,9 @@ class Shot:
             "prompt_addition": self.prompt_addition,
             "negative_addition": self.negative_addition,
             "lora_override": self.lora_override,
+            "shot_type": self.shot_type,
+            "lighting": self.lighting,
+            "motion_style": self.motion_style,
             "dialogue_cues": [asdict(c) for c in self.dialogue_cues],
             "video_path": self.video_path,
             "audio_path": self.audio_path,

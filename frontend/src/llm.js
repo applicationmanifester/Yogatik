@@ -29,8 +29,8 @@ export const PROVIDERS = {
   },
   local: {
     name: 'On-device (no key)',
-    baseUrl: '',            // never leaves the browser
-    models: [],             // filled from localLLM at runtime
+    baseUrl: '',
+    models: [],
     default: '',
     keyUrl: '',
     isLocal: true,
@@ -39,23 +39,12 @@ export const PROVIDERS = {
   },
   ollama: {
     name: 'Ollama (local)',
-    // OpenAI-compatible endpoint of a locally-running Ollama daemon.
-    // Override host via VITE_OLLAMA_HOST or chat_prefs.ollama_host.
     baseUrl: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_HOST
       ? import.meta.env.VITE_OLLAMA_HOST.replace(/\/+$/, '')
-      // 127.0.0.1, NOT localhost.
-      //
-      // `ollama serve` binds 127.0.0.1 — IPv4 only, as its own startup line
-      // says: "listen tcp 127.0.0.1:11434". On Windows 11 `localhost` resolves
-      // to ::1 (IPv6) FIRST, so the browser stack tries the v6 loopback,
-      // nothing is listening there, and the connection is refused. The failure
-      // surfaces as a plain network error, which the app then reported as
-      // "network or CORS proxy issue" — so a perfectly healthy daemon with
-      // four models pulled looked like an unreachable provider.
       : 'http://127.0.0.1:11434') + '/v1',
-    models: [],             // filled live from /v1/models (Ollama serves it keyless)
+    models: [],
     default: '',
-    publicModels: true,     // no API key — the daemon is on the user's machine
+    publicModels: true,
     noKey: true,
     isOllama: true,
     isLocal: true,
@@ -271,7 +260,7 @@ const MODEL_MAX_TOKENS = [
   { match: /gemma-[23]/i,                    max: 8192  },
   { match: /phi-4/i,                         max: 8192  },
   { match: /nemotron-.*70b/i,                max: 8192  },
-  { match: /nemotron-.*super/i,              max: 16384 },
+  { match: /nemotron-.*super/i,              max: 32768 },
   { match: /mistral-large/i,                 max: 16384 },
   { match: /mistral-small/i,                 max: 8192  },
   { match: /codestral/i,                     max: 16384 },
@@ -288,6 +277,24 @@ export function getModelMaxTokens(modelId, fallback = 8192) {
     if (match.test(modelId)) return max
   }
   return fallback
+}
+
+export const THINKING_EFFORTS = {
+  low: { id: 'low', label: 'Low', shortLabel: 'Low', description: 'Fast · light reasoning', reasoningEffort: 'low', anthropicBudget: 1024, minMaxTokens: 8192 },
+  medium: { id: 'medium', label: 'Medium', shortLabel: 'Med', description: 'Balanced speed & depth', reasoningEffort: 'medium', anthropicBudget: 4096, minMaxTokens: 16384 },
+  high: { id: 'high', label: 'High', shortLabel: 'High', description: 'Deep multi-step reasoning', reasoningEffort: 'high', anthropicBudget: 8192, minMaxTokens: 24576 },
+  extra_high: { id: 'extra_high', label: 'Extra High', shortLabel: 'Max', description: 'Maximum reasoning depth', reasoningEffort: 'high', anthropicBudget: 16384, minMaxTokens: 32768 },
+}
+
+export function resolveThinkingConfig(effort, modelId = '') {
+  const key = THINKING_EFFORTS[effort] ? effort : null
+  if (!key) return null
+  const cfg = THINKING_EFFORTS[key]
+  const modelCap = getModelMaxTokens(modelId, 32768)
+  return {
+    ...cfg,
+    maxTokens: Math.min(modelCap, cfg.minMaxTokens),
+  }
 }
 
 /**
@@ -333,13 +340,7 @@ export function getProviders() {
     merged[id] = {
       ...(isOllamaLike && builtin ? builtin : {}),
       ...custom,
-      ...(isOllamaLike ? {
-        isOllama: true,
-        isLocal: true,
-        noKey: true,
-        publicModels: true,
-        offlineReady: true,
-      } : {}),
+      ...(isOllamaLike ? { isOllama: true, isLocal: true, noKey: true, publicModels: true, offlineReady: true } : {}),
     }
   }
   return merged
@@ -384,8 +385,10 @@ export function normalizeModelName(m) {
 // imports it (moretools' thesaurus/country_info via tools/http.js) down
 // with it. Same guard style already used a few lines up for the Ollama
 // baseUrl.
-const PROXY_BASE = ((typeof import.meta !== 'undefined' && import.meta.env?.VITE_LLM_PROXY_BASE) || '').replace(/\/+$/, '')
+const FIRST_PARTY_WEB_PROXY = 'https://yogatik-llm-proxy.yogatik.workers.dev'
+const PROXY_BASE = ((typeof import.meta !== 'undefined' && (import.meta.env?.VITE_LLM_PROXY_BASE || import.meta.env?.VITE_CORS_PROXY)) || '').replace(/\/+$/, '')
 const isLocalhost = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
+const isFirstPartyWebOrigin = typeof location !== 'undefined' && /^(?:yogatik\.web\.app|yogatik\.firebaseapp\.com)$/i.test(location.hostname)
 
 /** Extract clean, human-readable message from JSON API errors */
 export function parseProviderError(status, rawText) {
@@ -400,10 +403,11 @@ export function parseProviderError(status, rawText) {
 /** Private proxy we control: Vite dev plugin on localhost, Worker in prod. */
 export function getProxyEndpoint() {
   if (isLocalhost) return '/api/llm-proxy'
-  return PROXY_BASE || null
+  if (PROXY_BASE) return PROXY_BASE
+  return isFirstPartyWebOrigin ? FIRST_PARTY_WEB_PROXY : null
 }
 
-export function proxyAvailable() { return true }
+export function proxyAvailable() { return Boolean(isElectron || getProxyEndpoint()) }
 
 // In the Electron desktop app the main process strips CORS for provider hosts,
 // so the renderer calls providers DIRECTLY (no Cloudflare worker needed) — the
@@ -794,11 +798,146 @@ async function fetchWithRetry(url, options, prov, { retries = 5, onStatus, timeo
 // (e.g. React StrictMode double-mount, rapid submit clicks, chat switch race).
 const _INFLIGHT_STREAMS = new Map()
 
+// Per-model cache of optional/default request parameters rejected by a provider
+// with HTTP 400 (e.g. `presence_penalty` fixed at 0 on moonshotai/kimi-k3.1-pro),
+// so subsequent turns omit them proactively without paying an extra 400 round-trip.
+const UNSUPPORTED_MODEL_PARAMS = new Map()
+
+export function _resetUnsupportedModelParams() {
+  UNSUPPORTED_MODEL_PARAMS.clear()
+}
+
+const OPTIONAL_SAMPLING_PARAMS = ['presence_penalty', 'frequency_penalty', 'top_p', 'stream_options']
+
+function getOmittedModelParams(provider, model, retriedOmitParams = []) {
+  const key = `${provider}:${model}`
+  return new Set([...(UNSUPPORTED_MODEL_PARAMS.get(key) || []), ...(Array.isArray(retriedOmitParams) ? retriedOmitParams : [])])
+}
+
+function rememberUnsupportedModelParams(provider, model, params = []) {
+  if (!provider || !model || !params.length) return
+  const key = `${provider}:${model}`
+  const existing = UNSUPPORTED_MODEL_PARAMS.get(key) || new Set()
+  for (const param of params) existing.add(param)
+  UNSUPPORTED_MODEL_PARAMS.set(key, existing)
+}
+
+function detectRejectedOptionalParams(errText, body, alreadyOmitted = new Set()) {
+  if (!errText || !body || typeof body !== 'object') return []
+  const text = String(errText)
+  const constraintRe = /(?:fixed at|not supported|unsupported|invalid|not allowed|not permitted|extra inputs?|remove the field|omit|unknown|extra_forbidden|unrecognized|cannot be|must be 0|must be 1)/i
+  const rejected = new Set()
+
+  if (/sampling parameters?.*(?:not supported|unsupported|not allowed|invalid)|(?:not supported|unsupported).*sampling parameters?/i.test(text)) {
+    for (const field of ['top_p', 'presence_penalty', 'frequency_penalty']) {
+      if (body[field] !== undefined && !alreadyOmitted.has(field)) rejected.add(field)
+    }
+  }
+
+  for (const field of OPTIONAL_SAMPLING_PARAMS) {
+    if (body[field] === undefined || alreadyOmitted.has(field)) continue
+    const fieldPattern = new RegExp(`\\b${field.replace('_', '[_\\s]')}\\b`, 'i')
+    if (fieldPattern.test(text) && constraintRe.test(text)) {
+      rejected.add(field)
+    }
+  }
+
+  // When a model rejects one auto-injected penalty (0.05), strip its sibling
+  // default penalty too so we don't pay a second 400 round-trip on the next field.
+  if (rejected.has('presence_penalty') && body.frequency_penalty === 0.05 && !alreadyOmitted.has('frequency_penalty')) {
+    rejected.add('frequency_penalty')
+  }
+  if (rejected.has('frequency_penalty') && body.presence_penalty === 0.05 && !alreadyOmitted.has('presence_penalty')) {
+    rejected.add('presence_penalty')
+  }
+
+  return [...rejected]
+}
+
+const DEFAULT_PAYLOAD_LIMIT_BYTES = 24 * 1024 * 1024
+const NVIDIA_LARGE_PAYLOAD_LIMIT_BYTES = 60 * 1024 * 1024
+
+function isPayloadLimitError(status, errText) {
+  return status === 413
+    || /payload.*(?:below\s+\d+\s*bytes|too large|exceed|size)|entity too large|request too large|67108864|26214400/i.test(String(errText || ''))
+}
+
+function serializedByteLength(value) {
+  const json = typeof value === 'string' ? value : JSON.stringify(value)
+  return typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(json).length : json.length
+}
+
+function stripInlineDataUrlsFromContent(content, placeholder = '[inline image omitted to fit payload size limit]') {
+  if (typeof content === 'string') {
+    return content.replace(/data:(?:image|audio|video)\/[a-zA-Z0-9+.-]+;base64,[A-Za-z0-9+/=]{256,}/g, placeholder)
+  }
+  if (!Array.isArray(content)) return content
+  return content.map((part) => {
+    if (part?.type === 'image_url' && typeof part.image_url?.url === 'string' && part.image_url.url.startsWith('data:')) {
+      return { type: 'text', text: placeholder }
+    }
+    if (part?.type === 'text' && typeof part.text === 'string') {
+      return { ...part, text: stripInlineDataUrlsFromContent(part.text, placeholder) }
+    }
+    return part
+  })
+}
+
+export function trimMessagesForPayloadLimit(messages = [], maxBytes = DEFAULT_PAYLOAD_LIMIT_BYTES, overheadBytes = 0) {
+  if (!Array.isArray(messages) || !messages.length) return messages
+  const budget = Math.max(512 * 1024, maxBytes - overheadBytes)
+  if (serializedByteLength(messages) <= budget) return messages
+
+  // Pass 1: strip inline data URLs from older turns while preserving the latest user turn's media.
+  let lastImageMsgIdx = -1
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const content = messages[i]?.content
+    const hasInline = typeof content === 'string'
+      ? /data:(?:image|audio|video)\/[a-zA-Z0-9+.-]+;base64,[A-Za-z0-9+/=]{256,}/.test(content)
+      : Array.isArray(content) && content.some(p => p?.type === 'image_url' && typeof p.image_url?.url === 'string' && p.image_url.url.startsWith('data:'))
+    if (hasInline) { lastImageMsgIdx = i; break }
+  }
+
+  let candidate = messages.map((m, idx) => (idx < lastImageMsgIdx
+    ? { ...m, content: stripInlineDataUrlsFromContent(m.content, '[earlier inline media omitted to fit payload limit]') }
+    : m))
+  if (serializedByteLength(candidate) <= budget) return candidate
+
+  // Pass 2: drop older non-system messages, keeping system messages + most recent turns.
+  const systemMsgs = candidate.filter(m => m.role === 'system')
+  let nonSystem = candidate.filter(m => m.role !== 'system')
+  while (nonSystem.length > 2 && serializedByteLength([...systemMsgs, ...nonSystem]) > budget) {
+    nonSystem = nonSystem.slice(1)
+  }
+  candidate = [...systemMsgs, ...nonSystem]
+  if (serializedByteLength(candidate) <= budget) return candidate
+
+  // Pass 3: strip inline media even from remaining turns and truncate oversized text blobs.
+  candidate = candidate.map(m => ({ ...m, content: stripInlineDataUrlsFromContent(m.content) }))
+  if (serializedByteLength(candidate) <= budget) return candidate
+
+  const perMsgCap = Math.max(4096, Math.floor(budget / Math.max(1, candidate.length * 2)))
+  return candidate.map((m) => {
+    if (typeof m.content === 'string' && m.content.length > perMsgCap) {
+      return { ...m, content: `${m.content.slice(0, perMsgCap)}\n…[truncated to fit payload limit]` }
+    }
+    if (Array.isArray(m.content)) {
+      return {
+        ...m,
+        content: m.content.map(part => (part?.type === 'text' && typeof part.text === 'string' && part.text.length > perMsgCap)
+          ? { ...part, text: `${part.text.slice(0, perMsgCap)}\n…[truncated to fit payload limit]` }
+          : part),
+      }
+    }
+    return m
+  })
+}
+
 export async function streamChat({
   provider, apiKey, model, messages, tools = null,
-  temperature = 1.0, maxTokens = null, signal, onToken, onToolCall, onDone, onError, onStatus,
+  temperature = 1.0, maxTokens = null, thinkingEffort = null, signal, onToken, onToolCall, onDone, onError, onStatus,
   retriedWithoutTools = false, onToolsRejected = null, retriedFixedTemp = false, retriedOmitTemp = false,
-  retriedContextTrim = false, retriedUnsupportedPenalties = false,
+  retriedContextTrim = false, retriedUnsupportedPenalties = false, retriedWithoutEffort = false, retriedOmitParams = [], retriedPayloadTrim = false,
   providerOptions = null, responseFormat = null,
   streamRetryCount = 0, transportRetries,
   dedupe = false,   // Set true to enable in-flight deduplication for identical requests
@@ -807,24 +946,39 @@ export async function streamChat({
   if (!prov) throw new Error(`Unknown provider: ${provider}`)
 
   const cleanModel = normalizeModelName(model) || normalizeModelName(prov.default) || normalizeModelName(prov.preferred?.[0]) || (typeof prov.models?.[0] === 'string' ? prov.models[0] : '')
+  const omittedModelParams = getOmittedModelParams(provider, cleanModel, retriedOmitParams)
+  const thinkingCfg = retriedWithoutEffort ? null : resolveThinkingConfig(thinkingEffort, cleanModel)
+  let requestProviderOptions = providerOptions
+  if (retriedWithoutEffort && providerOptions && typeof providerOptions === 'object') {
+    requestProviderOptions = { ...providerOptions }
+    delete requestProviderOptions.effort
+    delete requestProviderOptions.reasoning_effort
+    delete requestProviderOptions.reasoningEffort
+    if (requestProviderOptions.options && typeof requestProviderOptions.options === 'object') {
+      requestProviderOptions.options = { ...requestProviderOptions.options }
+      delete requestProviderOptions.options.effort
+      delete requestProviderOptions.options.reasoning_effort
+      delete requestProviderOptions.options.reasoningEffort
+    }
+  }
 
   // ── Adaptive maxTokens: if not explicitly provided, use per-model sensible defaults
-  const resolvedMaxTokens = maxTokens || getModelMaxTokens(cleanModel, prov.isAnthropic ? 4096 : null)
+  const baseMaxTokens = maxTokens || getModelMaxTokens(cleanModel, prov.isAnthropic ? 4096 : null)
+  const resolvedMaxTokens = thinkingCfg
+    ? Math.max(baseMaxTokens || 0, thinkingCfg.maxTokens) || thinkingCfg.maxTokens
+    : baseMaxTokens
 
-  // On-device WebGPU inference never touches the network or a key.
   if (provider === 'local') {
     const { streamLocal } = await import('./localLLM')
     return streamLocal({ model: cleanModel, messages, temperature, tools, signal, onToken, onToolCall, onDone, onError, onStatus })
   }
 
-  // Chrome's built-in Gemini Nano — also never touches the network or a key,
-  // and unlike `local` costs this app zero download bytes.
+  // Chrome's built-in Gemini Nano — browser built-in
   if (provider === 'chromeai') {
     const { streamChromeAI } = await import('./chromeAI')
     return streamChromeAI({ model: cleanModel, messages, temperature, tools, signal, onToken, onToolCall, onDone, onError, onStatus })
   }
 
-  // Desktop native Ollama daemon — direct IPC to Node main process (zero browser CORS/CSP issues)
   const isOllamaProvider = provider === 'ollama' || prov?.isOllama || /:11434/i.test(prov?.baseUrl || '')
 
   if (!apiKey && !prov.noKey && !isOllamaProvider) {
@@ -922,26 +1076,27 @@ export async function streamChat({
   // Temperature and reasoning flags hoisted above for Ollama IPC & standard chat completion
 
   let endpoint = `${prov.baseUrl}/chat/completions`
+  // Place `model` and `stream` first so both sit well inside the first 65,536
+  // bytes of JSON (NVIDIA NIM accepts up to 64 MiB instead of 25 MiB when present early).
   const body = {
     model: cleanModel,
-    messages: sanitizeMessagesForToolCalling(messages),
     stream: true,
   }
 
   if (isOllamaProvider) {
     body.options = {
       num_ctx: Math.min(resolvedMaxTokens ? resolvedMaxTokens * 4 : 8192, 16384),
-      ...(providerOptions?.options || {}),
+      ...(requestProviderOptions?.options || {}),
     }
   }
 
-  if (shouldOmitTemp) {
+  if (shouldOmitTemp || omittedModelParams.has('temperature')) {
     // Model route rejects the temperature parameter completely
   } else if (isFixedTemp) {
     body.temperature = 1.0
   } else {
     body.temperature = Math.max(0.2, temperature)
-    body.top_p = 0.95
+    if (!omittedModelParams.has('top_p')) body.top_p = 0.95
   }
 
   if (resolvedMaxTokens && Number.isFinite(resolvedMaxTokens)) {
@@ -958,24 +1113,37 @@ export async function streamChat({
     body.include_reasoning = true
   }
 
+  if (thinkingCfg && !retriedWithoutEffort && !prov.isAnthropic && !prov.baseUrl.includes('anthropic')) {
+    const supportsReasoningEffort = isReasoningModel || (provider === 'openai' && /(^|\/)(o[134]|gpt-5)/i.test(cleanModel))
+    if (supportsReasoningEffort) {
+      body.reasoning_effort = thinkingCfg.reasoningEffort
+    }
+  }
+
   // Add mild anti-repetition penalty for standard OpenAI/NVIDIA endpoints to prevent N-gram degeneration loops
   // (Skip for reasoning models or routes that reject sampling parameters)
   if (!retriedUnsupportedPenalties && !prov.isAnthropic && !prov.baseUrl.includes('anthropic') && !isFixedTemp && !shouldOmitTemp) {
-    body.presence_penalty = 0.05
-    body.frequency_penalty = 0.05
+    if (!omittedModelParams.has('presence_penalty')) body.presence_penalty = 0.05
+    if (!omittedModelParams.has('frequency_penalty')) body.frequency_penalty = 0.05
   }
+
+  const maxPayloadBytes = provider === 'nvidia' ? NVIDIA_LARGE_PAYLOAD_LIMIT_BYTES : DEFAULT_PAYLOAD_LIMIT_BYTES
+  let requestMessages = sanitizeMessagesForToolCalling(messages)
+  const caps = getProviderCapabilities(provider, cleanModel)
 
   if (prov.isAnthropic) {
     endpoint = `${prov.baseUrl}/messages`
     body.max_tokens = resolvedMaxTokens || 4096
 
-    // Enable Anthropic thinking for Claude 3.7 / Claude 4 or reasoning models
-    const isClaudeThinking = /claude-(?:3-7|(?:sonnet|opus)-4)/i.test(cleanModel)
-    if (isClaudeThinking || isReasoningModel) {
-      const budget = Math.min(16384, Math.max(1024, Math.floor((body.max_tokens || 4096) / 2)))
+    // Enable Anthropic thinking only for Claude 3.7 / Claude 4+ models that support extended thinking
+    const isClaudeThinking = /claude-(?:3-7|4|(?:sonnet|opus|haiku)-4)/i.test(cleanModel)
+    if (!retriedWithoutEffort && (isClaudeThinking || isReasoningModel)) {
+      const budget = thinkingCfg
+        ? thinkingCfg.anthropicBudget
+        : Math.min(16384, Math.max(1024, Math.floor((body.max_tokens || 4096) / 2)))
       body.thinking = { type: 'enabled', budget_tokens: budget }
       if (body.max_tokens <= budget) {
-        body.max_tokens = budget + 2048
+        body.max_tokens = budget + 4096
       }
       body.temperature = 1.0 // Anthropic strictly requires temperature=1.0 when thinking is enabled
     }
@@ -992,13 +1160,13 @@ export async function streamChat({
       ]
     }
     // Convert full OpenAI-format history → Anthropic native format.
-    // This handles: tool_calls on assistant, role:"tool" results, empty content, consecutive same-role turns.
     const anthropicMessages = toAnthropicMessages(messages)
     body.messages = anthropicMessages.length ? anthropicMessages : [{ role: 'user', content: 'hello' }]
+  } else {
+    body.messages = requestMessages
   }
 
-  const caps = getProviderCapabilities(provider, cleanModel)
-  if (tools && tools.length > 0) {
+  if (tools && tools.length > 0 && caps.tools) {
     body.tools = tools
     // NVIDIA NIM has mixed per-model tool support; use native tool choice only
     // for the model endpoints whose NIM schema advertises it.
@@ -1012,24 +1180,24 @@ export async function streamChat({
   }
 
   // Provider-specific options (e.g., Anthropic thinking, OpenAI reasoning, effort ladder)
-  if (providerOptions && typeof providerOptions === 'object') {
-    if (providerOptions.effort && prov.isAnthropic && body.thinking?.type === 'enabled') {
-      const chosen = resolveEffortLevel(providerOptions.effort, { reasoning: true })
+  if (requestProviderOptions && typeof requestProviderOptions === 'object') {
+    if (requestProviderOptions.effort && prov.isAnthropic && body.thinking?.type === 'enabled') {
+      const chosen = resolveEffortLevel(requestProviderOptions.effort, { reasoning: true })
       const thinkingBudget = Math.min(16384, chosen?.ceiling ?? 16384)
       body.thinking.budget_tokens = thinkingBudget
       body.max_tokens = Math.max(body.max_tokens || 4096, thinkingBudget + 2048)
-    } else if (providerOptions.effort && !prov.isAnthropic) {
+    } else if (requestProviderOptions.effort && !prov.isAnthropic) {
       const outputLimit = isReasoningModel ? getModelMaxTokens(cleanModel, 32768) : (resolvedMaxTokens || 32768)
       const modelMeta = { reasoning: isReasoningModel, maxOutput: outputLimit }
-      const patch = effortPatchFor(providerOptions.effort, modelMeta)
+      const patch = effortPatchFor(requestProviderOptions.effort, modelMeta)
       if (patch) Object.assign(body, patch)
       else {
-        const effortTokens = budgetFor(providerOptions.effort, modelMeta, maxTokens, outputLimit)
+        const effortTokens = budgetFor(requestProviderOptions.effort, modelMeta, maxTokens, outputLimit)
         body.max_tokens = effortTokens
         if (provider === 'openai' || isReasoningModel) body.max_completion_tokens = effortTokens
       }
     }
-    const { effort: _ignoredEffort, ...restOpts } = providerOptions
+    const { effort: _ignoredEffort, ...restOpts } = requestProviderOptions
     Object.assign(body, restOpts)
   }
 
@@ -1050,9 +1218,16 @@ export async function streamChat({
   // NIM accepts the OpenAI-compatible stream_options field; OpenRouter uses
   // its own usage.include flag.
   if (provider === 'nvidia' || provider === 'openai') {
-    body.stream_options = { ...(body.stream_options || {}), include_usage: true }
+    if (!omittedModelParams.has('stream_options')) body.stream_options = { ...(body.stream_options || {}), include_usage: true }
   } else if (provider === 'openrouter') {
     body.usage = { ...(body.usage || {}), include: true }
+  }
+
+  let bodyJson = JSON.stringify(body)
+  if (!prov.isAnthropic && serializedByteLength(bodyJson) > maxPayloadBytes) {
+    const overhead = Math.max(0, serializedByteLength(JSON.stringify({ ...body, messages: [] })))
+    body.messages = trimMessagesForPayloadLimit(requestMessages, maxPayloadBytes, overhead)
+    bodyJson = JSON.stringify(body)
   }
 
   // ── In-flight deduplication: return the same promise for identical concurrent requests
@@ -1063,9 +1238,9 @@ export async function streamChat({
     }
     const streamPromise = streamChat({
       provider, apiKey, model: cleanModel, messages, tools,
-      temperature, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
+      temperature, maxTokens, thinkingEffort, signal, onToken, onToolCall, onDone, onError, onStatus,
       retriedWithoutTools, onToolsRejected, retriedFixedTemp, retriedOmitTemp,
-      retriedContextTrim, retriedUnsupportedPenalties, providerOptions, responseFormat, transportRetries, streamRetryCount,
+      retriedContextTrim, retriedUnsupportedPenalties, retriedWithoutEffort, retriedOmitParams, retriedPayloadTrim, providerOptions, responseFormat, transportRetries, streamRetryCount,
       dedupe: false, // prevent infinite dedup loop
     })
     _INFLIGHT_STREAMS.set(dedupeKey, streamPromise)
@@ -1079,7 +1254,7 @@ export async function streamChat({
 
   try {
     const resp = await fetchWithRetry(endpoint, {
-      method: 'POST', headers, body: JSON.stringify(body), signal,
+      method: 'POST', headers, body: bodyJson, signal,
     }, prov, { onStatus, retries: transportRetries })
 
     if (!resp.ok) {
@@ -1102,11 +1277,25 @@ export async function streamChat({
       const isFixedZeroPenaltyError = /\b(?:presence|frequency)_penalty\b[\s\S]{0,200}\b(?:fixed\s+at\s+0|must\s+be\s+0|set\s+it\s+to\s+0)\b/i.test(err)
       if (resp.status === 400 && isFixedZeroPenaltyError && !retriedUnsupportedPenalties
         && (body.presence_penalty !== undefined || body.frequency_penalty !== undefined)) {
+        rememberUnsupportedModelParams(provider, cleanModel, ['presence_penalty', 'frequency_penalty'])
         return streamChat({
           provider, apiKey, model: cleanModel, messages, tools,
           temperature, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
           retriedWithoutTools, onToolsRejected, retriedFixedTemp, retriedOmitTemp,
-          retriedContextTrim, retriedUnsupportedPenalties: true,
+          retriedContextTrim, retriedUnsupportedPenalties: true, retriedWithoutEffort, retriedOmitParams, retriedPayloadTrim,
+          providerOptions, responseFormat, transportRetries, streamRetryCount,
+        })
+      }
+
+      const rejectedParams = resp.status === 400 ? detectRejectedOptionalParams(err, body, omittedModelParams) : []
+      if (rejectedParams.length) {
+        rememberUnsupportedModelParams(provider, cleanModel, rejectedParams)
+        return streamChat({
+          provider, apiKey, model: cleanModel, messages, tools,
+          temperature, maxTokens, thinkingEffort, signal, onToken, onToolCall, onDone, onError, onStatus,
+          retriedWithoutTools, onToolsRejected, retriedFixedTemp, retriedOmitTemp, retriedContextTrim,
+          retriedUnsupportedPenalties, retriedWithoutEffort, retriedPayloadTrim,
+          retriedOmitParams: [...omittedModelParams, ...rejectedParams],
           providerOptions, responseFormat, transportRetries, streamRetryCount,
         })
       }
@@ -1119,7 +1308,7 @@ export async function streamChat({
         if (onToolsRejected) { onToolsRejected(); onDone?.(); return }
         return streamChat({
           provider, apiKey, model: cleanModel, messages, tools: null,
-          temperature, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
+          temperature, maxTokens, thinkingEffort, signal, onToken, onToolCall, onDone, onError, onStatus,
           retriedWithoutTools: true,
           retriedFixedTemp, retriedOmitTemp, retriedContextTrim, retriedUnsupportedPenalties,
           providerOptions, responseFormat, transportRetries,
@@ -1129,25 +1318,53 @@ export async function streamChat({
       // (e.g. "The parameter 'temperature' is not supported by this model route. Remove the field...")
       const isOmitTempError = /temperature.*(not supported|remove the field)|(not supported|remove the field).*temperature/i.test(err)
       if (resp.status === 400 && isOmitTempError && !retriedOmitTemp) {
+        rememberUnsupportedModelParams(provider, cleanModel, ['temperature', 'top_p', 'presence_penalty', 'frequency_penalty'])
         return streamChat({
           provider, apiKey, model: cleanModel, messages, tools,
-          temperature, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
+          temperature, maxTokens, thinkingEffort, signal, onToken, onToolCall, onDone, onError, onStatus,
           retriedWithoutTools, onToolsRejected,
           retriedFixedTemp,
           retriedOmitTemp: true,
-          retriedContextTrim, retriedUnsupportedPenalties, providerOptions, responseFormat, transportRetries,
+          retriedContextTrim, retriedUnsupportedPenalties, retriedWithoutEffort, retriedOmitParams, retriedPayloadTrim, providerOptions, responseFormat, transportRetries,
         })
       }
 
       // 2. Certain reasoning models/routes strictly enforce temperature: 1.0 (between 1.0 and 1.0)
       const isFixedTempError = /temperature.*(supported.*between 1|only supports 1\.0)|unsupported.*value.*temperature/i.test(err)
       if (resp.status === 400 && isFixedTempError && !retriedFixedTemp) {
+        rememberUnsupportedModelParams(provider, cleanModel, ['top_p', 'presence_penalty', 'frequency_penalty'])
         return streamChat({
           provider, apiKey, model: cleanModel, messages, tools,
-          temperature: 1.0, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
+          temperature: 1.0, maxTokens, thinkingEffort, signal, onToken, onToolCall, onDone, onError, onStatus,
           retriedWithoutTools, onToolsRejected,
           retriedFixedTemp: true,
-          retriedOmitTemp, retriedContextTrim, retriedUnsupportedPenalties, providerOptions, responseFormat, transportRetries,
+          retriedOmitTemp, retriedContextTrim, retriedUnsupportedPenalties, retriedWithoutEffort, retriedOmitParams, retriedPayloadTrim, providerOptions, responseFormat, transportRetries,
+        })
+      }
+
+      const isEffortError = /reasoning_effort|thinking.*(?:not supported|unsupported|not allowed|invalid)|(?:not supported|unsupported).*thinking/i.test(err)
+      if (resp.status === 400 && isEffortError && !retriedWithoutEffort) {
+        return streamChat({
+          provider, apiKey, model: cleanModel, messages, tools,
+          temperature, maxTokens, thinkingEffort, signal, onToken, onToolCall, onDone, onError, onStatus,
+          retriedWithoutTools, onToolsRejected, retriedFixedTemp, retriedOmitTemp, retriedContextTrim,
+          retriedUnsupportedPenalties, retriedWithoutEffort: true, retriedOmitParams, retriedPayloadTrim,
+          providerOptions, responseFormat, transportRetries, streamRetryCount,
+        })
+      }
+
+      if (isPayloadLimitError(resp.status, err) && !retriedPayloadTrim) {
+        const matchLimit = err.match(/below\s+(\d+)\s*bytes/i)
+        const targetBytes = matchLimit ? Math.max(512 * 1024, Math.floor(Number(matchLimit[1]) * 0.9)) : DEFAULT_PAYLOAD_LIMIT_BYTES
+        const overhead = Math.max(0, serializedByteLength(JSON.stringify({ ...body, messages: [] })))
+        const trimmed = trimMessagesForPayloadLimit(messages, targetBytes, overhead)
+        onStatus?.('⚠️ Request payload exceeded provider byte limit — trimming older media/history & retrying…')
+        return streamChat({
+          provider, apiKey, model: cleanModel, messages: trimmed, tools,
+          temperature, maxTokens, thinkingEffort, signal, onToken, onToolCall, onDone, onError, onStatus,
+          retriedWithoutTools, onToolsRejected, retriedFixedTemp, retriedOmitTemp, retriedContextTrim,
+          retriedUnsupportedPenalties, retriedWithoutEffort, retriedOmitParams, retriedPayloadTrim: true,
+          providerOptions, responseFormat, transportRetries, streamRetryCount,
         })
       }
 
@@ -1171,12 +1388,12 @@ export async function streamChat({
         const reducedMaxTokens = resolvedMaxTokens ? Math.max(1024, Math.floor(resolvedMaxTokens / 2)) : (maxTokens || null)
         return streamChat({
           provider, apiKey, model: cleanModel, messages: trimmed, tools,
-          temperature, signal, onToken, onToolCall, onDone, onError, onStatus,
+          temperature, thinkingEffort, signal, onToken, onToolCall, onDone, onError, onStatus,
           retriedWithoutTools, onToolsRejected,
           retriedFixedTemp,
           retriedOmitTemp,
           retriedContextTrim: true,
-          retriedUnsupportedPenalties,
+          retriedUnsupportedPenalties, retriedWithoutEffort, retriedOmitParams, retriedPayloadTrim,
           maxTokens: reducedMaxTokens,
           providerOptions, responseFormat, transportRetries,
         })
@@ -1441,9 +1658,9 @@ export async function streamChat({
       onStatus?.(`⏳ Model stream delayed (timeout) — auto-reconnecting and retrying (${nextRetry}/2)…`)
       return streamChat({
         provider, apiKey, model: cleanModel, messages, tools,
-        temperature, maxTokens, signal, onToken, onToolCall, onDone, onError, onStatus,
+        temperature, maxTokens, thinkingEffort, signal, onToken, onToolCall, onDone, onError, onStatus,
         retriedWithoutTools, onToolsRejected, retriedFixedTemp, retriedOmitTemp,
-        retriedContextTrim, retriedUnsupportedPenalties, providerOptions, responseFormat, transportRetries,
+        retriedContextTrim, retriedUnsupportedPenalties, retriedWithoutEffort, retriedOmitParams, retriedPayloadTrim, providerOptions, responseFormat, transportRetries,
         streamRetryCount: nextRetry,
       })
     }
@@ -1495,6 +1712,20 @@ export async function chatComplete({ provider, apiKey, model, messages, tools, t
   }
   const cleanModel = normalizeModelName(model) || normalizeModelName(prov?.default) || normalizeModelName(prov?.preferred?.[0]) || (typeof prov?.models?.[0] === 'string' ? prov.models[0] : '')
   const resolvedMax = maxTokens || getModelMaxTokens(cleanModel, 2048)
+  if (provider === 'local') {
+    const { streamLocal } = await import('./localLLM')
+    let content = ''
+    let streamError = null
+    await streamLocal({
+      model: cleanModel,
+      messages,
+      temperature,
+      onToken: (token) => { content += token },
+      onError: (error) => { streamError = error },
+    })
+    if (streamError) throw streamError
+    return { choices: [{ message: { content } }], model: cleanModel }
+  }
   const headers = { 'Content-Type': 'application/json' }
   if (prov?.isAnthropic) {
     if (apiKey) headers['x-api-key'] = apiKey
@@ -1510,9 +1741,13 @@ export async function chatComplete({ provider, apiKey, model, messages, tools, t
   }
   const isNoTempModel = /(^|\/)(o[13](-mini|-preview)?|deepseek-r1|gpt-4o-realtime)/i.test(cleanModel)
   const isReasoningModel = /(^|\/)(o[13](-mini|-preview)?|nemotron-.*ultra|deepseek-r1)/i.test(cleanModel)
+  const omittedModelParams = getOmittedModelParams(provider, cleanModel)
   let endpoint = `${prov.baseUrl}/chat/completions`
-  const body = { model: cleanModel, messages: sanitizeMessagesForToolCalling(messages) }
-  if (isNoTempModel) {
+  const body = {
+    model: cleanModel,
+    ...(prov?.isAnthropic ? {} : { stream: false }),
+  }
+  if (isNoTempModel || omittedModelParams.has('temperature')) {
     // Model route rejects the temperature parameter completely
   } else if (isReasoningModel) {
     body.temperature = 1.0
@@ -1523,9 +1758,7 @@ export async function chatComplete({ provider, apiKey, model, messages, tools, t
     body.max_tokens = resolvedMax
     if (provider === 'openai' || isReasoningModel) body.max_completion_tokens = resolvedMax
   }
-  // Suppress tools for providers that don't support them natively
   const caps2 = getProviderCapabilities(provider, cleanModel)
-  if (caps2.tools && tools?.length) { body.tools = tools; body.tool_choice = 'auto' }
 
   if (prov?.isAnthropic) {
     endpoint = `${prov.baseUrl}/messages`
@@ -1540,19 +1773,41 @@ export async function chatComplete({ provider, apiKey, model, messages, tools, t
         },
       ]
     }
-    // Convert OpenAI-format message history to Anthropic native format.
     const anthropicMessages = toAnthropicMessages(messages)
     body.messages = anthropicMessages.length ? anthropicMessages : [{ role: 'user', content: 'hello' }]
+  } else {
+    body.messages = sanitizeMessagesForToolCalling(messages)
+  }
+
+  if (caps2.tools && tools?.length) { body.tools = tools; body.tool_choice = 'auto' }
+
+  const maxPayloadBytes2 = provider === 'nvidia' ? NVIDIA_LARGE_PAYLOAD_LIMIT_BYTES : DEFAULT_PAYLOAD_LIMIT_BYTES
+  let bodyJson2 = JSON.stringify(body)
+  if (!prov?.isAnthropic && serializedByteLength(bodyJson2) > maxPayloadBytes2) {
+    const overhead = Math.max(0, serializedByteLength(JSON.stringify({ ...body, messages: [] })))
+    body.messages = trimMessagesForPayloadLimit(body.messages, maxPayloadBytes2, overhead)
+    bodyJson2 = JSON.stringify(body)
   }
 
   const resp = await fetchWithRetry(endpoint, {
-    method: 'POST', headers, body: JSON.stringify(body),
+    method: 'POST', headers, body: bodyJson2,
   }, prov, { timeoutMs, retries })
   if (!resp.ok) {
     const raw = await resp.text()
     const isOmitTempError = /temperature.*(not supported|remove the field)|(not supported|remove the field).*temperature/i.test(raw)
     const isFixedTempError = /temperature.*(supported.*between 1|only supports 1\.0)|unsupported.*value.*temperature/i.test(raw)
-    if (resp.status === 400 && isOmitTempError && body.temperature !== undefined) {
+    const rejectedParams = resp.status === 400 ? detectRejectedOptionalParams(raw, body, omittedModelParams) : []
+    if (isPayloadLimitError(resp.status, raw) && !prov?.isAnthropic) {
+      const matchLimit = raw.match(/below\s+(\d+)\s*bytes/i)
+      const targetBytes = matchLimit ? Math.max(512 * 1024, Math.floor(Number(matchLimit[1]) * 0.9)) : DEFAULT_PAYLOAD_LIMIT_BYTES
+      const overhead = Math.max(0, serializedByteLength(JSON.stringify({ ...body, messages: [] })))
+      body.messages = trimMessagesForPayloadLimit(body.messages, targetBytes, overhead)
+      const retryResp = await fetchWithRetry(endpoint, {
+        method: 'POST', headers, body: JSON.stringify(body),
+      }, prov, { timeoutMs, retries })
+      if (retryResp.ok) return retryResp.json()
+    } else if (resp.status === 400 && isOmitTempError && body.temperature !== undefined) {
+      rememberUnsupportedModelParams(provider, cleanModel, ['temperature', 'top_p', 'presence_penalty', 'frequency_penalty'])
       delete body.temperature
       delete body.top_p
       delete body.presence_penalty
@@ -1562,10 +1817,18 @@ export async function chatComplete({ provider, apiKey, model, messages, tools, t
       }, prov, { timeoutMs, retries })
       if (retryResp.ok) return retryResp.json()
     } else if (resp.status === 400 && isFixedTempError && body.temperature !== 1.0) {
+      rememberUnsupportedModelParams(provider, cleanModel, ['top_p', 'presence_penalty', 'frequency_penalty'])
       body.temperature = 1.0
       delete body.top_p
       delete body.presence_penalty
       delete body.frequency_penalty
+      const retryResp = await fetchWithRetry(endpoint, {
+        method: 'POST', headers, body: JSON.stringify(body),
+      }, prov, { timeoutMs, retries })
+      if (retryResp.ok) return retryResp.json()
+    } else if (rejectedParams.length) {
+      rememberUnsupportedModelParams(provider, cleanModel, rejectedParams)
+      for (const param of rejectedParams) delete body[param]
       const retryResp = await fetchWithRetry(endpoint, {
         method: 'POST', headers, body: JSON.stringify(body),
       }, prov, { timeoutMs, retries })

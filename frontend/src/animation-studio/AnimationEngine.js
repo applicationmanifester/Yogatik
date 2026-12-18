@@ -88,6 +88,7 @@ export function createProject({ width = 1280, height = 720, fps = 30, duration =
     // Production notes travel with the project so imported/exported work can
     // retain its shot intent and character design decisions.
     story: { logline: '', styleGuide: '', characters: [], shots: [] },
+    assets: [],
   };
 }
 
@@ -140,6 +141,7 @@ export function deserializeProject(input) {
         voicePitch: Math.max(0.5, Math.min(2, Number(item.voicePitch ?? item.voice_pitch) || 1)),
       })) : [],
       shots: Array.isArray(project.story.shots) ? project.story.shots.slice(0, 1000).filter(item => item && typeof item === 'object').map((item, index) => ({
+        ...item,
         id: typeof item.id === 'string' && item.id ? item.id.slice(0, 120) : `shot-${index + 1}`,
         title: String(item.title || `Shot ${String(index + 1).padStart(2, '0')}`).slice(0, 160),
         description: String(item.description || '').slice(0, 4000),
@@ -158,6 +160,21 @@ export function deserializeProject(input) {
         continuityNotes: String(item.continuityNotes || item.continuity_notes || '').slice(0, 2000),
         characterIds: Array.isArray(item.characterIds) ? item.characterIds.filter(id => typeof id === 'string').slice(0, 100) : [],
         referenceImage: String(item.referenceImage || item.reference_image || '').slice(0, 4 * 1024 * 1024),
+        motionClipMediaId: Number.isInteger(Number(item.motionClipMediaId ?? item.motion_clip_media_id)) ? Number(item.motionClipMediaId ?? item.motion_clip_media_id) : null,
+        motionClipName: String(item.motionClipName || item.motion_clip_name || '').slice(0, 200),
+        motionClipLoop: Boolean(item.motionClipLoop ?? item.motion_clip_loop),
+        selectedTakeId: String(item.selectedTakeId || item.selected_take_id || '').slice(0, 120),
+        takes: Array.isArray(item.takes) ? item.takes.slice(-30).filter(take => take && typeof take === 'object' && Number(take.mediaId ?? take.media_id) > 0).map(take => ({
+          ...take,
+          id: String(take.id || crypto.randomUUID()).slice(0, 120),
+          mediaId: Number(take.mediaId ?? take.media_id),
+          createdAt: Number(take.createdAt ?? take.created_at) || Date.now(),
+          provider: String(take.provider || '').slice(0, 120),
+          model: String(take.model || '').slice(0, 160),
+          prompt: String(take.prompt || '').slice(0, 2000),
+          warning: String(take.warning || '').slice(0, 2000),
+          durationSeconds: Math.max(0, Number(take.durationSeconds ?? take.duration_sec) || 0),
+        })) : [],
       })) : [],
     } : { logline: '', styleGuide: '', characters: [], shots: [] },
     updatedAt: Date.now(),
@@ -251,7 +268,14 @@ export class AnimationEngine {
     if (!this.ctx) return;
     const { ctx, project } = this;
     ctx.clearRect(0, 0, project.width, project.height);
-    ctx.fillStyle = project.backgroundColor;
+    if (Array.isArray(project.backgroundGradient) && project.backgroundGradient.length >= 2) {
+      const grad = ctx.createLinearGradient(0, 0, 0, project.height);
+      grad.addColorStop(0, project.backgroundGradient[0]);
+      grad.addColorStop(1, project.backgroundGradient[1]);
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = project.backgroundColor;
+    }
     ctx.fillRect(0, 0, project.width, project.height);
 
     const sortedLayers = [...project.layers].sort((a, b) => a.zIndex - b.zIndex);
@@ -293,12 +317,27 @@ export class AnimationEngine {
   drawShape(ctx, layer, state) {
     const size = state.size || 100;
     ctx.fillStyle = state.color || layer.color || '#ff6b35';
+    if (layer.shadowBlur) {
+      ctx.shadowColor = state.color || layer.color || '#ff6b35';
+      ctx.shadowBlur = layer.shadowBlur;
+    }
     ctx.beginPath();
     const shape = layer.shapeType || 'rect';
     const half = size / 2;
     if (shape === 'circle') ctx.arc(0, 0, half, 0, Math.PI * 2);
+    else if (shape === 'ellipse') ctx.ellipse(0, 0, half, half * 0.6, 0, 0, Math.PI * 2);
     else if (shape === 'triangle') { ctx.moveTo(0, -half); ctx.lineTo(half, half); ctx.lineTo(-half, half); ctx.closePath(); }
-    else ctx.rect(-half, -half, size, size);
+    else if (shape === 'star') {
+      const spikes = 5;
+      const inner = half * 0.45;
+      for (let i = 0; i < spikes * 2; i++) {
+        const r = i % 2 === 0 ? half : inner;
+        const angle = (i * Math.PI) / spikes - Math.PI / 2;
+        if (i === 0) ctx.moveTo(Math.cos(angle) * r, Math.sin(angle) * r);
+        else ctx.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
+      }
+      ctx.closePath();
+    } else ctx.rect(-half, -half, size, size);
     ctx.fill();
     if (state.strokeColor) { ctx.strokeStyle = state.strokeColor; ctx.lineWidth = state.strokeWidth || 4; ctx.stroke(); }
   }

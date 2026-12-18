@@ -33,6 +33,78 @@ function wait(ms, signal) {
   })
 }
 
+async function pollFalQueue({ receipt, apiKey, signal, onProgress, pollIntervalMs, timeoutMs, metadata = {} }) {
+  if (!receipt?.status_url || !receipt?.response_url) throw new Error('This Fal job does not have a recoverable queue receipt.')
+  const allowedOrigin = new URL(FAL_QUEUE).origin
+  for (const url of [receipt.status_url, receipt.response_url, receipt.cancel_url].filter(Boolean)) {
+    let parsed
+    try { parsed = new URL(url) } catch { throw new Error('This Fal job has an invalid queue link.') }
+    if (parsed.protocol !== 'https:' || parsed.origin !== allowedOrigin) throw new Error('This Fal job points outside the trusted Fal queue service.')
+  }
+  const { saveStoredStudioJob, deleteStoredStudioJob } = await import('../mediaStudioCatalog')
+  const job = {
+    id: String(receipt.jobId || receipt.request_id || receipt.status_url),
+    endpoint: receipt.endpoint || '',
+    requestId: receipt.request_id || '',
+    status_url: receipt.status_url,
+    response_url: receipt.response_url,
+    cancel_url: receipt.cancel_url || '',
+    metadata: receipt.metadata || metadata || {},
+    createdAt: Number(receipt.createdAt) || Date.now(),
+    status: 'IN_QUEUE',
+    lastError: '',
+  }
+  saveStoredStudioJob(job)
+
+  let cancelRequested = false
+  const cancel = () => {
+    if (cancelRequested || !job.cancel_url) return
+    cancelRequested = true
+    fetch(job.cancel_url, { method: 'PUT', headers: { Authorization: `Key ${apiKey}` } }).catch(() => {})
+    deleteStoredStudioJob(job.id)
+  }
+  signal?.addEventListener('abort', cancel, { once: true })
+
+  const startedAt = Date.now()
+  let progress = 10
+  try {
+    while (true) {
+      if (signal?.aborted) throw abortError()
+      if (Date.now() - startedAt > timeoutMs) throw new Error('Fal generation timed out while waiting for the model. Check your Fal queue and try again.')
+
+      const status = await falJson(job.status_url, apiKey, { signal })
+      const state = String(status.status || 'IN_QUEUE').toUpperCase()
+      job.status = state
+      job.lastCheckedAt = Date.now()
+      job.lastError = ''
+      saveStoredStudioJob(job)
+      if (state === 'COMPLETED') {
+        const result = await falJson(job.response_url, apiKey, { signal })
+        deleteStoredStudioJob(job.id)
+        return result
+      }
+      if (state === 'FAILED' || state === 'CANCELLED') {
+        deleteStoredStudioJob(job.id)
+        throw new Error(status.error || `Fal generation ${state.toLowerCase()}.`)
+      }
+
+      progress = Math.min(90, progress + (state === 'IN_PROGRESS' ? 4 : 2))
+      onProgress?.({ status: state, progress, message: `Fal generation ${state.toLowerCase().replaceAll('_', ' ')}…` })
+      await wait(pollIntervalMs, signal)
+    }
+  } catch (error) {
+    if (error?.name === 'AbortError' || signal?.aborted) deleteStoredStudioJob(job.id)
+    else {
+      job.lastError = String(error?.message || 'Could not check Fal job status.').slice(0, 300)
+      job.lastCheckedAt = Date.now()
+      saveStoredStudioJob(job)
+    }
+    throw error
+  } finally {
+    signal?.removeEventListener('abort', cancel)
+  }
+}
+
 /** Submit a Fal model request and wait for the real result instead of treating the queue receipt as media. */
 export async function runFalQueue({
   endpoint,
@@ -40,6 +112,7 @@ export async function runFalQueue({
   apiKey,
   signal,
   onProgress,
+  jobMetadata = {},
   pollIntervalMs = 1000,
   timeoutMs = 30 * 60 * 1000,
 }) {
@@ -61,38 +134,37 @@ export async function runFalQueue({
     throw new Error('Fal returned an incomplete queue receipt. No result was saved.')
   }
 
-  let cancelRequested = false
-  const cancel = () => {
-    if (cancelRequested || !submission.cancel_url) return
-    cancelRequested = true
-    fetch(submission.cancel_url, { method: 'PUT', headers: { Authorization: `Key ${apiKey}` } }).catch(() => {})
-  }
-  signal?.addEventListener('abort', cancel, { once: true })
+  const requestId = String(submission.request_id || submission.requestId || '')
+  return pollFalQueue({
+    receipt: {
+      ...submission,
+      request_id: requestId,
+      endpoint: normalizedEndpoint,
+      jobId: requestId || `${normalizedEndpoint}:${Date.now()}:${Math.random().toString(36).slice(2, 7)}`,
+      createdAt: Date.now(),
+      metadata: jobMetadata,
+    },
+    apiKey,
+    signal,
+    onProgress,
+    pollIntervalMs,
+    timeoutMs,
+    metadata: jobMetadata,
+  })
+}
 
-  const startedAt = Date.now()
-  let progress = 10
-  try {
-    while (true) {
-      if (signal?.aborted) throw abortError()
-      if (Date.now() - startedAt > timeoutMs) throw new Error('Fal generation timed out while waiting for the model. Check your Fal queue and try again.')
-
-      const status = await falJson(submission.status_url, apiKey, { signal })
-      const state = String(status.status || 'IN_QUEUE').toUpperCase()
-      if (state === 'COMPLETED') break
-      if (state === 'FAILED' || state === 'CANCELLED') {
-        throw new Error(status.error || `Fal generation ${state.toLowerCase()}.`)
-      }
-
-      progress = Math.min(90, progress + (state === 'IN_PROGRESS' ? 4 : 2))
-      onProgress?.({ status: state, progress, message: `Fal generation ${state.toLowerCase().replaceAll('_', ' ')}…` })
-      await wait(pollIntervalMs, signal)
-    }
-
-    if (signal?.aborted) throw abortError()
-    return await falJson(submission.response_url, apiKey, { signal })
-  } finally {
-    signal?.removeEventListener('abort', cancel)
-  }
+/** Reconnect to a previously submitted Fal job without submitting it twice. */
+export async function resumeFalQueue({ job, apiKey, signal, onProgress, pollIntervalMs = 1000, timeoutMs = 30 * 60 * 1000 } = {}) {
+  if (!apiKey) throw new Error('Connect a Fal API key before resuming media generation.')
+  if (!job?.status_url || !job?.response_url) throw new Error('This saved Fal job has no resumable queue links.')
+  return pollFalQueue({
+    receipt: { ...job, jobId: job.id },
+    apiKey,
+    signal,
+    onProgress,
+    pollIntervalMs,
+    timeoutMs,
+  })
 }
 
 /** Convert a browser-local reference to a Fal-supported data URI. */

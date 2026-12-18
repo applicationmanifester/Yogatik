@@ -1,22 +1,20 @@
 /**
  * `video_render` — compose an actual video file in the browser.
  *
- * Defaults to Yogatik's native Canvas2D/WebCodecs pipeline. Scene artwork uses
- * the built-in local diffusion engine when available.
- * motion_provider=fal explicitly opts into paid Fal video.
- * Encoding falls back to MediaRecorder (WebM).
+ * Composes video files via WebCodecs from generated or supplied motion clips,
+ * still-image scenes, slides, and narration. Animation scenes require temporal
+ * video; motion_provider=fal explicitly opts into paid Fal video. Encoding can
+ * fall back to MediaRecorder (WebM).
  */
 
-import { normalizeSpec, frameAt, splitLongVideoScenes, clipFrameAt, motionSegmentAt, LIMITS, SCENE_TYPES, THEMES, ASPECT_FORMATS, ANIMATION_STYLES, TRANSITION_TYPES } from '../video/timeline'
+import { directFilm } from '../video/director'
+import { normalizeSpec, validateAnimationSceneFields, frameAt, splitLongVideoScenes, clipFrameAt, motionSegmentAt, LIMITS, SCENE_TYPES, THEMES, ASPECT_FORMATS, ANIMATION_STYLES, TRANSITION_TYPES } from '../video/timeline'
 // NOTE: everything heavy (draw, encode, audio, speech/Kokoro-90MB, image
 // fetching, db) is dynamically imported INSIDE execute() so none of it rides
 // the initial bundle — first paint pays nothing for a video never rendered.
 // VOICES labels are needed for the schema; speech.js's engine itself stays lazy.
 import { VOICES, DEFAULT_VOICE } from '../video/speech'
-import { acquireDiffusionBackend } from '../video/diffusionWarmPool'
-import { loadImage, decodeAudioBlob, base64AudioBlob, dispatchDistributedClip, isValidDistributedWorker, shapeCharacterVoicePcm, VOICE_PROFILES } from '../video/videoAssets'
-import { isTextToVideoModel } from '../video/videoSetupHelpers'
-import { planVideoMoeSchedule } from '../video/moeResourceScheduler'
+import { loadImage, decodeAudioBlob, base64AudioBlob, shapeCharacterVoicePcm, VOICE_PROFILES } from '../video/videoAssets'
 
 
 
@@ -64,7 +62,7 @@ function placeAudioStem({ pcm, startSec, partStartSec = 0, durationSec, sampleRa
   return { pcm: output, startSec: localStart / sampleRate }
 }
 
-/** Combine multiple cast reference portraits into one Hunyuan I2V anchor. */
+/** Combine cast reference portraits into one cloud generation reference. */
 async function composeCharacterReferences(characters) {
   const referenced = [...new Map((characters || [])
     .filter(character => character?.reference_image_url)
@@ -110,42 +108,6 @@ async function composeCharacterReferences(characters) {
   return blob ? URL.createObjectURL(blob) : referenced[0].reference_image_url
 }
 
-function motionPerformanceDirection(scene, characters, startProgress, endProgress, includeEnd = false) {
-  return (scene.actors || []).map(actor => {
-    const character = (characters || []).find(item => item.id === actor.character_id)
-    const name = character?.name || actor.label || actor.character_id || actor.id || 'Actor'
-    const keyframes = [...(actor.keyframes || [])]
-      .filter(frame => frame.action || frame.pose || frame.expression || frame.facing || frame.arc_stage)
-      .sort((a, b) => (Number(a.t) || 0) - (Number(b.t) || 0))
-    const active = keyframes.reduce((result, frame) => (Number(frame.t) || 0) <= startProgress ? frame : result, null)
-    const arcStage = active?.arc_stage || actor.arc_stage
-    const arc = character?.arc
-    const arcDirection = typeof arc === 'string' ? arc : (arcStage && arc && typeof arc === 'object' ? arc[arcStage] : '')
-    const current = [
-      (active?.action || actor.action || active?.pose || actor.pose || character?.pose) && `action: ${active?.action || actor.action || active?.pose || actor.pose || character?.pose}`,
-      (active?.expression || actor.expression || character?.expression) && `emotion: ${active?.expression || actor.expression || character?.expression}`,
-      (active?.facing || actor.facing || character?.facing) && `facing ${active?.facing || actor.facing || character?.facing}`,
-      arcStage && `character arc stage: ${arcStage}${arcDirection ? ` (${arcDirection})` : ''}`,
-    ].filter(Boolean).join(', ')
-    const beats = keyframes.filter(frame => {
-      const progress = Math.max(0, Math.min(1, Number(frame.t) || 0))
-      return progress >= startProgress && (progress < endProgress || (includeEnd && progress <= endProgress))
-    }).map(frame => {
-      const direction = [
-        frame.action && `action: ${frame.action}`,
-        frame.pose && `pose: ${frame.pose}`,
-        frame.expression && `emotion: ${frame.expression}`,
-        frame.facing && `facing ${frame.facing}`,
-        frame.arc_stage && `character arc stage: ${frame.arc_stage}`,
-      ].filter(Boolean).join(', ')
-      const progress = Math.round(((Number(frame.t) - startProgress) / Math.max(1e-6, endProgress - startProgress)) * 100)
-      return `${progress}% through this clip: ${direction}`
-    })
-    return [current && `${name} — ${current}`, beats.length && `${name} performance beats: ${beats.join('; ')}`]
-      .filter(Boolean).join('. ')
-  }).filter(Boolean)
-}
-
 function characterDesignPrompt(character) {
   const name = character.name || character.id || 'Character'
   const look = [
@@ -154,14 +116,6 @@ function characterDesignPrompt(character) {
     character.silhouette && `silhouette: ${character.silhouette}`,
     character.palette && `palette: ${character.palette}`,
     character.costume && `costume: ${character.costume}`,
-    character.skinColor && `skin ${character.skinColor}`,
-    character.eyeColor && `${character.eyeColor} eyes`,
-    character.hairStyle && `${character.hairStyle} hair`,
-    character.hairColor && `${character.hairColor} hair color`,
-    character.clothingColor && `main clothing color ${character.clothingColor}`,
-    character.pantsColor && `trousers ${character.pantsColor}`,
-    character.shoeColor && `shoes ${character.shoeColor}`,
-    character.accessory && `signature accessory ${character.accessory}`,
   ].filter(Boolean).join('; ')
   const story = [
     character.role && `role: ${character.role}`,
@@ -188,33 +142,15 @@ function animationStylePrompt(style) {
     return 'Anime feature-film art direction: expressive, carefully modelled faces, consistent facial proportions and costume details, confident ink contours, controlled cel shading, atmospheric perspective, richly painted environments, cinematic composition, motivated camera movement and expressive silhouettes. Keep recurring characters on-model. No text, logos, collage panels or abrupt pose changes.'
   }
   if (style === 'cinematic') {
-    return 'Premium live-action feature-film still: natural human anatomy and believable expressions, tactile materials, nuanced production design, rich environmental detail, motivated practical lighting, atmospheric depth, a clear foreground/midground/background, intentional lens choice, cinematic color grade and a composed frame with visual focus. Depict the prompted subjects and action in the scene. Avoid flat vector art, clip-art, toy-like 3D, empty generic backdrops, text, logos and watermarks.'
+    return 'Premium live-action feature-film cinematography: natural human anatomy and believable expressions, tactile materials, nuanced production design, rich environmental detail, motivated practical lighting, atmospheric depth, a clear foreground/midground/background, intentional lens choice, cinematic color grade and a composed moving shot with visual focus. Depict the prompted subjects and action in the scene. Avoid flat vector art, clip-art, toy-like 3D, empty generic backdrops, text, logos and watermarks.'
   }
   return ''
 }
 
-function animationVisualQualityNote(scenes, selectedStyle) {
+function animationVisualQualityNote(scenes) {
   const sceneList = Array.isArray(scenes) ? scenes : []
-  const plateStyles = sceneList.map(scene => scene?._generatedPlateStyle || scene?.style)
-  const usesCinematicStyle = [selectedStyle, ...plateStyles]
-    .some(style => String(style || '').toLowerCase() === 'cinematic')
-  const usesAnimeStyle = [selectedStyle, ...plateStyles]
-    .some(style => String(style || '').toLowerCase() === 'anime')
-  const illustrationStyle = usesAnimeStyle ? 'stylized anime-inspired imagery' : usesCinematicStyle ? 'cinematic generated imagery' : 'stylized illustrated animation'
   const usesDecodedMotion = scene => Number(scene?._motionSegmentsDecoded || scene?._motionTracks?.length || 0) > 0
   const decodedMotionScenes = sceneList.filter(usesDecodedMotion)
-  const stillScenes = sceneList.filter(scene => scene?._generatedIllustrationPlate)
-  const environmentScenes = sceneList.filter(scene => scene?._generatedEnvironmentPlate)
-  const suppliedStillScenes = sceneList.filter(scene => (scene?.image_url || scene?.url) && !scene?._sceneImageLoadFailed && !scene?._generatedIllustrationPlate && !scene?._generatedEnvironmentPlate && !usesDecodedMotion(scene))
-  const canvasOnlyScenes = sceneList.filter(scene =>
-    scene?._canvasFallbackOnly && !scene?._generatedIllustrationPlate && !scene?._generatedEnvironmentPlate
-      && (!(scene?.image_url || scene?.url) || scene?._sceneImageLoadFailed) && !usesDecodedMotion(scene),
-  )
-  const imageFallbackScenes = sceneList.filter(scene => scene?._sceneImageLoadFailed && scene.type !== 'animation')
-  const failedMotionCount = sceneList.filter(scene =>
-    (scene?._motionSegments?.length || scene?.motion_clip_url || scene?.motion_clip_media_id)
-      && !usesDecodedMotion(scene),
-  ).length
   const descriptions = []
   if (decodedMotionScenes.length) {
     const segments = decodedMotionScenes.flatMap(scene => scene?._motionSegments || [])
@@ -222,76 +158,17 @@ function animationVisualQualityNote(scenes, selectedStyle) {
     const falModels = [...new Set(segments.filter(segment => segment.provider === 'fal').map(segment => segment.model).filter(Boolean))]
     const backend = providers.includes('fal')
       ? `Paid Fal cloud video generation${falModels.length ? ` (${falModels.join(', ')})` : ''}`
-      : providers.includes('yogatik-local-diffusers')
-        ? 'Yogatik built-in local motion generation'
-        : 'optional local motion generation'
+      : segments.length ? 'supplied temporal video footage' : 'supplied temporal video footage'
     descriptions.push(`${decodedMotionScenes.length} scene${decodedMotionScenes.length === 1 ? '' : 's'} use decoded motion footage from ${backend}`)
   }
-  if (stillScenes.length) {
-    descriptions.push(`${stillScenes.length} scene${stillScenes.length === 1 ? '' : 's'} use generated still keyframes with camera movement (${illustrationStyle}, not independently animated footage)`)
-  }
-  if (environmentScenes.length) {
-    const hasCanvasActors = environmentScenes.some(scene => scene.actors?.length)
-    descriptions.push(`${environmentScenes.length} scene${environmentScenes.length === 1 ? '' : 's'} use generated environment plates${hasCanvasActors ? ' with illustrated Canvas characters' : ' only, without character animation'}`)
-  }
-  if (suppliedStillScenes.length) {
-    descriptions.push(`${suppliedStillScenes.length} scene${suppliedStillScenes.length === 1 ? '' : 's'} use supplied still images with Canvas camera motion`)
-  }
-  if (canvasOnlyScenes.length) {
-    const illustratedPeople = canvasOnlyScenes.some(scene => scene?.actors?.some(actor => actor?.shape === 'character' || actor?.character_id))
-    descriptions.push(`${canvasOnlyScenes.length} scene${canvasOnlyScenes.length === 1 ? '' : 's'} use Yogatik's procedural Canvas environment${illustratedPeople ? ' and illustrated character actors' : ''}`)
-  }
-  if (imageFallbackScenes.length) {
-    descriptions.push(`${imageFallbackScenes.length} image scene${imageFallbackScenes.length === 1 ? '' : 's'} use the built-in placeholder because the supplied image could not be decoded`)
-  }
   if (!descriptions.length && sceneList.length && sceneList.every(scene => ['title', 'outro', 'text', 'quote', 'metric', 'bars', 'steps'].includes(scene?.type))) {
-    return 'This render is composed from text, quote, metric, or chart scenes. It does not contain cinematic character or environment footage; choose Animation scenes for a story or cinematic video.'
+    return 'This render is composed from titles, text, quotes, metrics, or charts; it does not contain generated motion footage.'
   }
-  if (!descriptions.length && sceneList.length) {
-    descriptions.push(`Canvas-rendered ${illustrationStyle}`)
-  }
-  const failedDetail = failedMotionCount
-    ? ` ${failedMotionCount} requested motion clip${failedMotionCount === 1 ? '' : 's'} could not be decoded; those scenes use their still or Canvas fallback.`
-    : ''
-  const motionDetail = decodedMotionScenes.length
-    ? ' Long generated scenes may chain short clips; short supplied clips hold their final frame unless looping is enabled.'
-    : ''
-  const canvasDetail = environmentScenes.length || canvasOnlyScenes.length
-    ? ' Canvas actor movement is stylized animation, not live-action footage.'
-    : ''
-  return `Visual breakdown: ${descriptions.join('; ')}.${failedDetail}${motionDetail}${canvasDetail} Character consistency and action fidelity depend on the selected model and references.`
+  if (!descriptions.length && sceneList.length) descriptions.push('No generated motion footage was used')
+  return `Visual breakdown: ${descriptions.join('; ')}. Animation scenes require decoded video footage. Character consistency and action fidelity depend on the supplied footage and references.`
 }
 
-// SD 1.5 image checkpoints can OOM on laptop GPUs when asked for HD frames.
-// Generate a modest plate and let the video compositor scale it to output.
-function localPlateSize(width, height, runtime) {
-  const requestedWidth = Math.max(64, Number(width) || 1280)
-  const requestedHeight = Math.max(64, Number(height) || 720)
-  const vramBytes = Number(runtime?.vramTotal || runtime?.vram_total || runtime?.primary_vram_total)
-  const maxSide = Number.isFinite(vramBytes) && vramBytes > 0 && vramBytes < 6 * 1024 ** 3 ? 768 : 1280
-  const scale = Math.min(1, maxSide / Math.max(requestedWidth, requestedHeight))
-  return {
-    width: Math.max(64, Math.floor((requestedWidth * scale) / 8) * 8),
-    height: Math.max(64, Math.floor((requestedHeight * scale) / 8) * 8),
-  }
-}
-
-const ROUND_OBJECT_PROMPT = /\b(?:ball|balls|sphere|spheres|planet|planets|moon|moons|orb|orbs|bubble|bubbles|marble|marbles)\b/i
 const SCENE_CUES = /\b(?:cinematic|scene|setting|street|shop|cafe|café|coffee|rain|neon|city|tokyo|forest|mountain|ocean|underwater|desert|spaceship|galaxy|interior|exterior|sunset|night|morning|person|people|man|woman|child|girl|boy|character|protagonist|walking|running|dancing|village|house|home|park|beach|river|garden|wind)\b/i
-const HUMAN_SUBJECT_CUES = /\b(?:person|people|man|woman|child|girl|boy|character|protagonist|hero|traveler|traveller|worker|scientist|astronaut|detective|friend|family|couple|king|queen|doctor|teacher|student|barista|passenger)\b/i
-
-function inferSceneEnvironment(prompt, existing) {
-  const text = String(prompt || '').toLowerCase()
-  if (/\b(?:galaxy|outer space|spaceship|astronaut|orbit|cosmic|planetary)\b/.test(text)) return 'space'
-  if (/\b(?:cafe|café|coffee shop|restaurant|diner|barista)\b/.test(text)) return 'cafe'
-  if (/\b(?:underwater|ocean|coral reef|sea floor)\b/.test(text)) return 'underwater'
-  if (/\b(?:forest|woodland|jungle|trees)\b/.test(text)) return 'forest'
-  if (/\b(?:mountain|alpine|cliff|peak)\b/.test(text)) return 'mountains'
-  if (/\b(?:sunset|sunrise|golden hour)\b/.test(text)) return 'sunset'
-  if (/\b(?:tokyo|cyberpunk|city|street|neon|rainy evening|downtown)\b/.test(text)) return 'city'
-  if (existing === 'space' && /\b(?:shop|cafe|café|street|city|tokyo|forest|ocean|mountain)\b/.test(text)) return 'city'
-  return existing || 'stage'
-}
 
 /** Best-effort JSON parser that repairs common LLM formatting quirks. */
 function tryParseRelaxedJson(raw) {
@@ -443,12 +320,12 @@ function prepareVideoScenePrompts(input = {}) {
     throw new Error('The scenes argument must be an array of scene objects or a JSON-encoded array.')
   }
   const creativeDirections = {
-    'neon-tubes': { canvasStyle: 'neon', prompt: 'Use luminous neon tubing, deep black negative space, saturated cyan and magenta highlights, and deliberate graphic compositions.' },
-    'ink-press': { canvasStyle: 'sketch', prompt: 'Use bold ink contours, tactile paper grain, limited spot colors, high-contrast printmaking, and purposeful editorial framing.' },
-    watercolor: { canvasStyle: 'retro', prompt: 'Use translucent watercolor washes, pigment blooms, visible paper texture, soft edges, and restrained warm colors.' },
-    'paper-cut': { canvasStyle: 'flat', prompt: 'Use layered cut-paper shapes, visible paper fibers, soft cast shadows, and clear dimensional parallax.' },
-    'product-launch': { canvasStyle: 'neon', prompt: 'Use premium product-film lighting, clean negative space, controlled reflections, precise macro details, and confident camera movement.' },
-    'pixel-art': { canvasStyle: 'retro', prompt: 'Use crisp low-resolution pixel art, a restrained palette, stepped motion, and nearest-neighbor edges; avoid blur and anti-aliasing.' },
+    'neon-tubes': { style: 'neon', prompt: 'Use luminous neon tubing, deep black negative space, saturated cyan and magenta highlights, and deliberate graphic compositions.' },
+    'ink-press': { prompt: 'Use bold ink contours, tactile paper grain, limited spot colors, high-contrast printmaking, and purposeful editorial framing.' },
+    watercolor: { style: 'retro', prompt: 'Use translucent watercolor washes, pigment blooms, visible paper texture, soft edges, and restrained warm colors.' },
+    'paper-cut': { prompt: 'Use layered cut-paper shapes, visible paper fibers, soft cast shadows, and clear dimensional parallax.' },
+    'product-launch': { style: 'neon', prompt: 'Use premium product-film lighting, clean negative space, controlled reflections, precise macro details, and confident camera movement.' },
+    'pixel-art': { style: 'retro', prompt: 'Use crisp low-resolution pixel art, a restrained palette, stepped motion, and nearest-neighbor edges; avoid blur and anti-aliasing.' },
   }
   const selectedDirection = creativeDirections[input.creative_style]
   const scenes = sourceScenes.map((source, index) => {
@@ -459,7 +336,7 @@ function prepareVideoScenePrompts(input = {}) {
     const declaredType = String(scene.type || '').trim().toLowerCase()
     const hasVisualDirection = Boolean(
       scene.motion_prompt || scene.visual_prompt || scene.description || scene.prompt ||
-      scene.environment || scene.camera || scene.lighting ||
+      scene.camera || scene.lighting ||
       (Array.isArray(scene.actors) && scene.actors.length) || SCENE_CUES.test(scene.narration || ''),
     )
     const sceneType = declaredType || (
@@ -488,51 +365,24 @@ function prepareVideoScenePrompts(input = {}) {
     }
     if (scene.type !== 'animation') return scene
     const narration = String(scene.narration || '').trim()
-    const sourceBrief = String(scene.motion_prompt || scene.visual_prompt || scene.description || scene.prompt || input.prompt || narration)
     if (!scene.actors?.length && input.characters?.length) {
       scene.actors = input.characters
         .filter(character => typeof character?.id === 'string' && character.id.trim())
-        .map(character => ({ character_id: character.id, shape: character.shape || 'character' }))
-    }
-    if (!scene.actors?.length && HUMAN_SUBJECT_CUES.test(sourceBrief)) {
-      const brief = sourceBrief.toLowerCase()
-      const pose = /\b(?:dance|dancing)\b/.test(brief) ? 'dance'
-        : /\b(?:run|running|sprint|sprinting)\b/.test(brief) ? 'run'
-          : /\b(?:walk|walking|stroll|strolling|explore|exploring|travel|travelling|traveling)\b/.test(brief) ? 'walk'
-            : /\b(?:jump|jumping|leap|leaping)\b/.test(brief) ? 'jump'
-              : /\b(?:wave|waving|greet|greeting)\b/.test(brief) ? 'wave'
-                : /\b(?:sit|sitting|seated)\b/.test(brief) ? 'sit' : 'stand'
-      const expression = /\b(?:happy|joy|joyful|celebrate|celebrating|smile|smiling)\b/.test(brief) ? 'smile'
-        : /\b(?:sad|grief|grieving|cry|crying)\b/.test(brief) ? 'sad'
-          : /\b(?:fear|afraid|worried|anxious)\b/.test(brief) ? 'worried' : 'neutral'
-      scene.actors = [{
-        id: 'yogatik-canvas-protagonist',
-        name: 'Illustrated protagonist',
-        shape: 'character',
-        x: 0.52,
-        y: 0.73,
-        size: 0.3,
-        color: '#3d6682',
-        clothingColor: '#3d6682',
-        pose,
-        expression,
-        facing: /\b(?:left|west|back)\b/.test(brief) ? 'left' : 'right',
-      }]
+        .map(character => ({ character_id: character.id }))
     }
     const actorDirections = (scene.actors || []).map(actor => {
       const character = (input.characters || []).find(item => item.id === actor?.character_id)
       const identity = character ? `${character.name || 'Character'}: ${character.visual_description || character.design_lock || 'preserve the established character design'}` : actor?.name || 'a visible character'
-      const action = actor?.action || actor?.pose || actor?.expression
+      const action = actor?.action
       return `${identity}${action ? `, ${action}` : ''}`
     }).filter(Boolean)
     const explicitPrompt = scene.motion_prompt || scene.visual_prompt || scene.description || scene.prompt || input.prompt
     const prompt = String(explicitPrompt || [
-      scene.environment && `Show a richly detailed ${scene.environment} environment`,
-      actorDirections.length && `featuring ${actorDirections.join('; ')}`,
+      actorDirections.length && `Featuring ${actorDirections.join('; ')}`,
       scene.camera && `Camera direction: ${scene.camera}`,
       scene.lighting && `Lighting: ${scene.lighting}`,
       narration && `Visualize this voice-over without displaying its words as text: ${narration}`,
-      (narration || actorDirections.length || scene.environment) && 'Use a clear foreground, midground and background, motivated light, purposeful framing, and one readable action.',
+      (narration || actorDirections.length) && 'Use a clear foreground, midground and background, motivated light, purposeful framing, and one readable action.',
     ].filter(Boolean).join('. ') || (narration
       ? `Create a cinematic, text-free scene that visualizes this voice-over: ${narration}. Show a protagonist performing a specific action in a richly detailed setting, with clear foreground, midground and background, motivated light and purposeful camera framing.`
       : '')).trim()
@@ -540,33 +390,22 @@ function prepareVideoScenePrompts(input = {}) {
 
     scene.motion_prompt ||= prompt
     if (selectedDirection) {
-      scene.style ||= selectedDirection.canvasStyle
+      if (selectedDirection.style) scene.style ||= selectedDirection.style
       if (scene.motion_prompt) scene.motion_prompt = `${scene.motion_prompt}. Visual treatment: ${selectedDirection.prompt}`
     }
     if (recipeName && scene.motion_prompt) {
       const direction = recipe?.prompt || `Use the ${recipeName.replace(/-/g, ' ')} shot recipe.`
       scene.motion_prompt = `${scene.motion_prompt}. Shot recipe (${recipeName}): ${direction}`
     }
-    const inferred = inferSceneEnvironment(prompt, scene.environment)
-    if (!scene.environment || (scene.environment === 'space' && inferred !== 'space')) scene.environment = inferred
     if (/\b(?:cyberpunk|neon|neon-lit)\b/i.test(prompt)) scene.style ||= 'neon'
-    if (/\b(?:rain|rainy|downpour|drizzle)\b/i.test(prompt)) {
-      scene.particles ||= { type: 'rain', count: 110, color: '#b9dcff' }
-    }
-    // Generic circle/ball defaults are useful for physics demos but are a
-    // misleading result for a place/story prompt. Let the setting carry the
-    // composition unless the prompt explicitly asks for round objects.
-    if (!ROUND_OBJECT_PROMPT.test(prompt) && Array.isArray(scene.actors)) {
-      scene.actors = scene.actors.filter(actor => !/^(?:circle|ball|planet)$/i.test(String(actor?.shape || '')))
-    }
     return scene
   })
   return { ...input, scenes }
 }
 
-function combinedPartQualityNote(parts, fallbackScenes, fallbackStyle) {
+function combinedPartQualityNote(parts, fallbackScenes) {
   const notes = [...new Set((parts || []).map(part => part?.visual_quality_note).filter(Boolean))]
-  return notes.length ? notes.join(' ') : animationVisualQualityNote(fallbackScenes, fallbackStyle)
+  return notes.length ? notes.join(' ') : animationVisualQualityNote(fallbackScenes)
 }
 
 function combinedPartWarnings(parts) {
@@ -664,7 +503,19 @@ async function decodeMotionFrame(scene, timeSec) {
   const tracks = scene?._motionTracks || []
   if (!tracks.length) return
   let selection
-  if (scene.motion_clip_pingpong) {
+  if (tracks[0].timelineFrames) {
+    // Use frame indices at cuts. Summing fractional seconds can otherwise
+    // select the preceding window twice at a 121/24 boundary.
+    let remaining = Math.round(timeSec * tracks[0].fps)
+    for (const [index, track] of tracks.entries()) {
+      if (remaining < track.timelineFrames || index === tracks.length - 1) {
+        const frame = Math.min(remaining, track.timelineFrames - 1) + track.skipFrames
+        selection = { index, local_time: (frame + 0.5) / track.fps }
+        break
+      }
+      remaining -= track.timelineFrames
+    }
+  } else if (scene.motion_clip_pingpong) {
     const duration = tracks.reduce((sum, track) => {
       const fps = Math.max(1, Number(track?.fps) || 24)
       const framesDuration = Number(track?.frameCount) > 0 ? Number(track.frameCount) / fps : 0
@@ -747,7 +598,7 @@ async function extractMotionReference(videoUrl, sourceFps = 24) {
     }
     if (!Number.isFinite(video.duration) || video.duration <= 0) return null
     const frameStep = 1 / Math.max(1, Number(sourceFps) || 24)
-    const end = Math.max(0, video.duration - frameStep)
+    const end = Math.max(0, video.duration - frameStep / 2)
     if (Math.abs(video.currentTime - end) > 1e-4) {
       await new Promise((resolve, reject) => {
         video.onseeked = resolve
@@ -785,18 +636,37 @@ async function ensureMotionClip(scene, warnings) {
   if (!sources.length) return
   scene._motionLoading = (async () => {
     const tracks = []
+    const failures = []
     for (const source of sources) {
       try {
         const motion = await loadMotionClip(source.video_url, source.media_id)
         const fps = Math.max(1, Number(source.fps || scene.motion_clip_fps) || (motion.kind === 'video' ? 30 : 6))
-        const duration = motion.duration || (motion.frameCount ? motion.frameCount / fps : 0)
-        tracks.push({ ...motion, fps, duration, duration_sec: duration, frames: motion.frameCount })
+        const skipFrames = source.skipFrames || 0
+        const duration = source.timelineFrames
+          ? source.timelineFrames / fps
+          : motion.duration || (motion.frameCount ? motion.frameCount / fps : 0)
+        tracks.push({ ...motion, fps, duration, duration_sec: duration, frames: motion.frameCount,
+          skipFrames, timelineFrames: source.timelineFrames })
+        if (source.timelineFrames && (Math.round(motion.duration * fps) !== Number(source.frames)
+            || motion.video?.videoWidth !== source.width || motion.video?.videoHeight !== source.height)) {
+          throw new Error('Decoded generated clip dimensions or duration differ from the requested window.')
+        }
       } catch (error) {
+        failures.push(error?.message || 'decode failed')
         warnings.push(`Scene ${scene.startFrame}: a motion segment was unavailable (${error?.message || 'decode failed'}).`)
         console.warn('[video_render] Could not load a motion segment:', error?.message || error)
       } finally {
         if (source.video_url?.startsWith('blob:')) URL.revokeObjectURL(source.video_url)
       }
+    }
+    if (failures.length) {
+      for (const track of tracks) {
+        track.decoder?.close?.()
+        track.video?.removeAttribute('src')
+        track.video?.load()
+        if (track.objectUrl) URL.revokeObjectURL(track.objectUrl)
+      }
+      throw new Error(failures.join('; '))
     }
     if (!tracks.length) throw new Error('No motion segments could be decoded.')
     scene._motionTracks = tracks
@@ -806,7 +676,7 @@ async function ensureMotionClip(scene, warnings) {
     scene._motionTracks = []
     scene._motionSegmentsDecoded = 0
     scene._motionLoadFailed = true
-    scene._canvasFallbackOnly = true
+    scene._motionLoadError = error?.message || String(error)
     warnings.push(`Scene ${scene.startFrame}: motion footage unavailable (${error?.message || 'decode failed'}).`)
     console.warn('[video_render] Could not load motion footage:', error?.message || error)
   })
@@ -817,7 +687,7 @@ async function ensureMotionClip(scene, warnings) {
 async function animationFingerprint(args) {
   // Runtime-generated motion tracks are cached only in this render's memory;
   // they must not change the stable storyboard key used to resume saved parts.
-  const payload = JSON.stringify(args, (key, value) => key.startsWith('_') ? undefined : value)
+  const payload = JSON.stringify(args, (key, value) => key.startsWith('_') || key === 'distributed_worker_token' ? undefined : value)
   try {
     if (globalThis.crypto?.subtle) {
       const bytes = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload))
@@ -836,55 +706,14 @@ async function animationFingerprint(args) {
   return `${a.toString(16).padStart(8, '0')}${b.toString(16).padStart(8, '0')}`
 }
 
-/**
- * Build a Canvas2D draw function for a sprite from its declarative draw type.
- * Painted in body-local space (translate already applied by Sprite.paint).
- */
-function makeSpriteDrawFn(type, label, color, fontSize) {
-  return (ctx, sprite) => {
-    const b = sprite.body
-    const r = (b?.radius ?? 20) * sprite.scale
-    ctx.fillStyle = color || '#ff6b35'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    switch (type) {
-      case 'circle':
-        ctx.beginPath()
-        ctx.arc(0, 0, r, 0, Math.PI * 2)
-        ctx.fill()
-        break
-      case 'rect': {
-        const w = (b?.width ?? 40) * sprite.scale
-        const h = (b?.height ?? 40) * sprite.scale
-        ctx.fillRect(-w / 2, -h / 2, w, h)
-        break
-      }
-      case 'text':
-        ctx.font = `${fontSize || 24}px sans-serif`
-        ctx.fillText(label || sprite.id, 0, 0)
-        break
-      case 'particle':
-        ctx.beginPath()
-        ctx.arc(0, 0, 4 * sprite.scale, 0, Math.PI * 2)
-        ctx.fill()
-        break
-      default:
-        ctx.beginPath()
-        ctx.arc(0, 0, r, 0, Math.PI * 2)
-        ctx.fill()
-    }
-  }
-}
-
 export const videoRenderTool = {
   schema: {
     description:
-      'Render a real video file (MP4) in the browser from a scene list — 2D animations (actors, keyframes, orbits, physics, particles), ' +
-      'titles, bullet slides, images with Ken Burns motion, split layouts, numbered steps, and animated bar charts, with cross-dissolves and spoken narration. ' +
-      'Select a provider and model per render: auto-detect local Wan/Hunyuan models, use Yogatik Local Diffusion still composition, or explicitly select paid Fal Kling 3, Seedance 2.5, or Wan 2.7. Chat models can set the same provider/model fields from the user request. Cloud usage requires a Fal key and is never selected automatically. IMPORTANT: When the user asks for a story, cinematic video, people/places/actions, animation, cartoon, motion scene, or physics simulation ' +
-      '(e.g. bouncing balls, rockets, planets, walking characters), use scene type "animation" with environment, actors, and particles — do NOT just make PPT bullet slides. ' +
-      'For cinematic/story videos, every scene should describe visible subjects, an observable action, a specific environment, camera framing, and lighting; put spoken copy in narration/dialogue, not as the only visual content. Use title/text/quote/steps/bars scenes only when the user explicitly requests slides, a lyric/quote montage, or an infographic. For character-led stories, build a compact story_bible, a recurring cast with locked designs and character arcs, then scene-by-scene dramatic beats, emotional turns, and continuity notes. Give characters dialogue lines with character_id so each character keeps their own on-device voice; narration can accompany dialogue. Use shot-appropriate per-scene transitions instead of repeating one effect. On low-VRAM GPUs, auto uses hybrid production: generate a polished scene image for each standard shot and animate it with smooth camera motion, reserving temporal video for scenes marked motion_priority="hero". When AnimateDiff speed is explicitly requested, use render_speed_profile="animatediff-fast" for one short local clip per scene with looping; use quality/full-motion for unique chained motion. Report procedural or repeated-motion compromises clearly. ' +
-      'Rust Blender MCP is a separate desktop connector for editable 3D scenes, Blender-native animation and engine renders. Use it for product turntables, architectural fly-throughs, exploded views, game cinematics, and multi-camera renders; use video_studio_open to open its local video output for editing in Video Studio. This tool handles Yogatik Canvas scenes, narration, and timeline composition.',
+      'Render an MP4 from generated or supplied video footage, still-image scenes, slides, narration, captions, transitions, and charts. Animation scenes require temporal video footage; the renderer returns an error when footage cannot be generated or decoded. ' +
+      'Animation scenes need supplied footage or an explicitly selected Fal cloud model. Fal generation requires a saved API key and may incur usage charges; it is never selected automatically. Chat models can set the same provider/model fields from the user request. IMPORTANT: When the user asks for a story, cinematic video, people/places/actions, or motion scene, ' +
+      'use scene type "animation" with descriptive motion_prompt/visual_prompt — do NOT just make PPT bullet slides. ' +
+      'For cinematic/story videos, every scene should describe visible subjects, an observable action, a specific setting, camera framing, and lighting; put spoken copy in narration/dialogue, not as the only visual content. Use title/text/quote/steps/bars scenes only when the user explicitly requests slides, a lyric/quote montage, or an infographic. For character-led stories, define a compact story bible and recurring cast, then provide scene-by-scene dramatic beats and continuity notes. Give characters dialogue lines with character_id so each character keeps their own on-device voice; narration can accompany dialogue. Use shot-appropriate per-scene transitions. Every animation scene must have a motion_prompt or supplied motion clip. If the selected temporal video provider is unavailable or fails, report the error without substituting stills or Canvas-drawn motion. ' +
+      'Rust Blender MCP is a separate desktop connector for editable 3D scenes, Blender-native animation and engine renders. Use it for product turntables, architectural fly-throughs, exploded views, game cinematics, and multi-camera renders; use video_studio_open to open its local video output for editing in Video Studio. This tool composes video footage, still-image scenes, slides, narration, and timelines.',
     parameters: {
       type: 'object',
       properties: {
@@ -925,33 +754,24 @@ export const videoRenderTool = {
                   resolution: { type: 'string' },
                 },
               },
-              reference_image_url: { type: 'string', description: 'Optional character reference image. Hunyuan Video 1.5 can use it to anchor the first shot for this character.' },
+              reference_image_url: { type: 'string', description: 'Optional character reference image for cloud video generation.' },
               voice: { type: 'string', enum: Object.keys(VOICES), description: 'Stable Kokoro voice assigned to this character; give the cast distinct voices unless the story intentionally shares one.' },
               voice_profile: { type: 'string', enum: Object.keys(VOICE_PROFILES), description: 'Optional character voice shaping profile.' },
               voice_speed: { type: 'number', description: 'Character-specific delivery rate, 0.6–1.5.' },
-              shape: { type: 'string', enum: ['character', 'stickFigure'], description: 'Use character for a detailed illustrated person.' },
-              skinColor: { type: 'string' }, eyeColor: { type: 'string' }, blushColor: { type: 'string' }, hairColor: { type: 'string' }, hairStyle: { type: 'string', enum: ['short', 'long', 'curly'] },
-              clothingColor: { type: 'string' }, pantsColor: { type: 'string' }, shoeColor: { type: 'string' }, accentColor: { type: 'string' },
-              accessory: { type: 'string', enum: ['glasses', 'hat'] }, size: { type: 'number' },
-              pose: { type: 'string', enum: ['stand', 'walk', 'run', 'wave', 'jump', 'crouch', 'sit', 'point', 'reach', 'think', 'cheer', 'fall', 'dance'], description: 'Default pose unless a scene actor overrides it.' },
-              facing: { type: 'string', enum: ['left', 'right'] },
-              expression: { type: 'string', enum: ['neutral', 'smile', 'talk', 'sad', 'worried', 'angry', 'surprised'], description: 'Default expression unless a scene actor overrides it.' },
             },
             required: ['id'],
           },
         },
-        motion_provider: { type: 'string', enum: ['auto', 'builtin', 'fal'], description: 'Per-render animation backend. auto and builtin use Yogatik Local Diffusion; auto chooses hybrid on unknown or 6 GB-and-under GPUs. If local temporal and still-image generation both fail, the render returns an actionable error. fal selects paid cloud video only when explicitly requested and requires a saved Fal API key. Honor an explicit user-selected provider.' },
+        motion_provider: { type: 'string', enum: ['fal'], description: 'Select Fal cloud generation explicitly for AI-generated motion. Requires a saved Fal API key and may incur usage charges.' },
         motion_model: { type: 'string', enum: ['kling-3-pro', 'kling-3-std', 'kling-3-standard', 'seedance-2.5', 'wan-2.7'], description: 'Cloud video model for this render. Used only with motion_provider="fal"; supports Kling 3 Pro/Standard, Seedance 2.5, and Wan 2.7. Fal usage may be billed; do not select it unless the user chooses a cloud model.' },
-        local_motion_model: { type: 'string', description: 'Optional installed local temporal model. Choose an AnimateDiff/Wan text-to-video model or an SVD image-to-video model. Leave blank for automatic detection.' },
-        render_speed_profile: { type: 'string', enum: ['auto', 'realtime', 'animatediff-fast', 'quality'], description: 'realtime skips diffusion and uses Canvas motion graphics. animatediff-fast uses one low-VRAM AnimateDiff clip per scene and loops it to cover the scene duration, reducing model calls with some repeated motion. quality generates chained temporal video for every motion scene and returns an error rather than substituting still images or Canvas if generation fails. It takes longer and requires a working video model. No local profile guarantees a hard deadline.' },
-        video_memory_mode: { type: 'string', enum: ['auto', 'balanced', 'low-vram', 'quality'], description: 'Local temporal-video memory profile. auto adapts built-in AnimateDiff sizing to detected hardware; quality keeps requested/default settings.' },
-        video_motion_mode: { type: 'string', enum: ['auto', 'hybrid', 'full-motion'], description: 'auto selects hybrid on unknown or 6 GB-and-under GPUs, even when Wan or another temporal model is installed; standard scenes use generated scene images with camera movement and hero scenes may use temporal video. On larger GPUs, auto prefers an installed temporal model. full-motion requires temporal generation in every animation scene and returns an error if it fails.' },
-        distributed_workers: { type: 'array', items: { type: 'string' }, description: 'Optional HTTP(S) worker base URLs. Each worker must accept POST /api/video/generate with {prompt, frames, fps, steps} and return {success:true, video_url} or {success:true, bytes}. Valid workers can render without a local diffusion backend.' },
+        director_mode: { type: 'boolean', description: 'Enable for cinematic animation with music. Plans unspecified camera angles, cuts, warm highlights and cool shadows, high quality 24 fps delivery and a cinematic score. Explicit settings override defaults. Use soundtrack none for silence.' },
+        render_speed_profile: { type: 'string', enum: ['auto', 'quality'], description: 'Quality generates chained cloud clips for each scene. No profile guarantees a hard deadline.' },
+        video_motion_mode: { type: 'string', enum: ['full-motion'], description: 'Every animation scene uses temporal video generation.' },
         scenes: {
           type: 'array',
           description:
           'Ordered scenes. Each: {type, duration (seconds)} plus its own fields. Long stories can use hundreds or thousands of short scenes. Yogatik renders them sequentially as recoverable parts and can assemble those parts into one MP4 on desktop. Generated footage is split into short model windows; reference-conditioned models continue from the prior final frame, while text-to-video-only models can drift between shots. If a model stops early, Yogatik reports the uncovered duration rather than claiming full motion. ' +
-            'animation: define a top-level characters[] cast bible with stable IDs, appearance, and optional reference_image_url, then reference the cast with actors[].character_id in every scene so appearance carries across shot boundaries and output parts. Override pose, expression, position and keyframes per scene. Add motion_prompt for generated temporal footage. Auto checks installed local temporal models first; if none are available it creates a detailed full-scene image and adds camera movement, rather than drawing simple Canvas characters over a generic background. Choose Canvas actors with flat/cartoon/neon/blueprint/retro/sketch styles or plate_mode="background_only". Choose builtin to skip local model discovery, or fal for explicitly paid cloud video generation. Long scenes chain short clips and reuse final-frame references; fallback stills are reported as still imagery rather than character animation. ' +
+          'animation: provide motion_prompt for temporal video generation or motion_clip_url/motion_clip_media_id for supplied footage. Define recurring characters in characters[] and reference them with actors[].character_id to guide visual continuity in generated clips. If no temporal video provider is available, rendering fails. Long scenes chain short clips and reuse final-frame references. ' +
             'title/outro: text, subtitle. text: heading, bullets[]. ' +
             'image: image_url, caption, motion (in|out|left|right|up|none). ' +
             'split: image_url, heading, bullets[], align (left|right). ' +
@@ -969,7 +789,7 @@ export const videoRenderTool = {
               },
               dialogue: {
                 type: 'array',
-                description: 'Ordered character dialogue. The character_id selects the character’s stable voice; narration, if present, plays first. Dialogue is subtitled and lip-synced to the matching Canvas actor.',
+                description: 'Ordered character dialogue. The character_id selects the character’s stable voice; narration, if present, plays first. Dialogue is subtitled on the video.',
                 items: {
                   type: 'object',
                   properties: {
@@ -993,22 +813,21 @@ export const videoRenderTool = {
               voice_profile: { type: 'string', enum: Object.keys(VOICE_PROFILES), description: 'Optional per-scene voice shaping profile.' },
               speed: { type: 'number', description: 'Optional per-scene speaking speed (0.6-1.5)' },
               reveal: { type: 'string', enum: ['fade', 'typewriter', 'word', 'word-flight'], description: 'Text reveal animation: fade, typewriter, word-by-word, or word-flight (words rise and settle one at a time).' },
-              shake: { type: 'object', description: 'Camera shake, e.g. {amp:0.012, freq:28, decay:7, at:0}. Punch a physics impact or hard cut.', properties: { amp: { type: 'number' }, freq: { type: 'number' }, decay: { type: 'number' }, at: { type: 'number' } } },
+              shake: { type: 'object', description: 'Camera shake, e.g. {amp:0.012, freq:28, decay:7, at:0}, for an impact or hard cut.', properties: { amp: { type: 'number' }, freq: { type: 'number' }, decay: { type: 'number' }, at: { type: 'number' } } },
               text: { type: 'string' },
               subtitle: { type: 'string' },
               heading: { type: 'string' },
               bullets: { type: 'array', items: { type: 'string' } },
               steps: { type: 'array', items: { type: 'string' } },
               image_url: { type: 'string' },
-              motion_clip_url: { type: 'string', description: 'Optional animated footage plate in WebP/GIF, MP4, or WebM. Use local_video_generate output; video files use browser decoding and animated images use ImageDecoder.' },
-              motion_prompt: { type: 'string', description: 'Detailed visual direction for the scene: subjects, action, setting, camera, lighting, and continuity. Yogatik tries temporal generation when the selected mode allows it, then its local image engine for a full-scene keyframe. If both generation paths fail, it returns an error instead of substituting Canvas animation.' },
-              motion_priority: { type: 'string', enum: ['standard', 'hero'], description: 'In auto/hybrid mode, standard scenes use a generated scene image with camera motion; hero scenes request a short independently animated temporal clip. Use hero sparingly on low-VRAM GPUs.' },
-              motion_clip_media_id: { type: 'string', description: 'Use the media_id returned by a local video tool when reusing a saved clip after its temporary video_url has expired.' },
+              motion_clip_url: { type: 'string', description: 'Optional animated footage plate in WebP/GIF, MP4, or WebM. Use a saved or attached clip; video files use browser decoding and animated images use ImageDecoder.' },
+              motion_prompt: { type: 'string', description: 'Detailed visual direction for temporal video generation: subjects, action, setting, camera, lighting, and continuity.' },
+              motion_clip_media_id: { type: 'string', description: 'Use a saved clip media_id when its temporary video_url has expired.' },
               motion_clip_fps: { type: 'number', description: 'Source playback rate for the motion clip; use the returned fps when available.' },
-              motion_clip_loop: { type: 'boolean', description: 'Repeat the short motion clip to fill the scene. Default false; after the clip ends, hold its last frame.' },
-              motion_clip_overlay: { type: 'boolean', description: 'Draw the Canvas actors and particles over a footage plate. Auto-generated full-scene shots default this off to avoid duplicating their characters.' },
+              motion_clip_loop: { type: 'boolean', description: 'Repeat the supplied motion clip to cover the full scene duration. Without looping, the clip must cover the scene.' },
               camera: { type: 'string', description: 'Shot framing and camera move, e.g. wide establishing shot, slow dolly in, handheld close-up.' },
-              shot_recipe: { type: 'string', description: 'Optional scene-level shot card, overriding the project-wide recipe. spotlight-sweep adds a moving light, exploded-view spreads multiple vector actors, card-stack styles text rows as cards, and flying-words animates title/text.' },
+              environment: { type: 'string', description: 'Setting details to guide temporal video generation.' },
+              shot_recipe: { type: 'string', description: 'Optional scene-level shot card, overriding the project-wide recipe. spotlight-sweep adds a moving light, card-stack styles text rows as cards, and flying-words animates title/text.' },
               lighting: { type: 'string', description: 'Lighting direction for generated footage, e.g. warm sunrise rim light or cool moonlit rain.' },
               caption: { type: 'string' },
               motion: { type: 'string', enum: ['in', 'out', 'left', 'right', 'up', 'none'] },
@@ -1017,74 +836,17 @@ export const videoRenderTool = {
               author: { type: 'string' },
               metric: { type: 'string' },
               label: { type: 'string' },
-              environment: { type: 'string', enum: ['space', 'sky', 'ground', 'grid', 'stage', 'underwater', 'city', 'cafe', 'mountains', 'sunset', 'forest', 'chalkboard'], description: 'Layered illustrated setting; inferred from a descriptive visual_prompt when omitted.' },
-              style: { type: 'string', enum: ANIMATION_STYLES, description: 'Visual rendering style (anime, flat, neon, cartoon, blueprint, retro, sketch)' },
-              gravity: { type: 'number', description: 'Gravity in px/s^2 for physics actors (default 980)' },
-              particles: {
-                type: 'object',
-                properties: {
-                  type: { type: 'string', enum: ['stars', 'spark', 'snow', 'rain', 'confetti', 'bubbles'] },
-                  count: { type: 'number' },
-                  color: { type: 'string' },
-                },
-              },
+              style: { type: 'string', enum: ANIMATION_STYLES, description: 'Visual art direction style (cinematic, anime, neon, blueprint, retro)' },
               actors: {
                 type: 'array',
-                description: 'Animated actors for animation scenes (use normalized 0-1 coordinates for x/y)',
+                description: 'Cast & performance directions for animation scenes, linked via character_id to top-level characters[].',
                 items: {
                   type: 'object',
                   properties: {
                     id: { type: 'string' },
                     character_id: { type: 'string', description: 'Reference a top-level characters[].id. Keeps this character design consistent between shots.' },
                     action: { type: 'string', description: 'Specific physical action for this shot, e.g. runs through the doorway and turns back.' },
-                    shape: { type: 'string', enum: ['circle', 'rect', 'roundedRect', 'triangle', 'star', 'ring', 'arrow', 'line', 'planet', 'rocket', 'stickFigure', 'character', 'car', 'bird', 'cloud', 'wave', 'text'], description: 'Use character for a detailed illustrated person with animated limbs and facial details. Use stickFigure for a minimal silhouette.' },
-                    x: { type: 'number' },
-                    y: { type: 'number' },
-                    size: { type: 'number' },
-                    color: { type: 'string' },
-                    skinColor: { type: 'string', description: 'Character skin tone.' },
-                    hairColor: { type: 'string', description: 'Character hair color.' },
-                    clothingColor: { type: 'string', description: 'Character jacket or shirt color.' },
-                    pantsColor: { type: 'string' },
-                    shoeColor: { type: 'string' },
-                    accentColor: { type: 'string', description: 'Contrasting trim, collar and clothing detail color.' },
-                    hairStyle: { type: 'string', enum: ['short', 'long', 'curly'] },
-                    pose: { type: 'string', enum: ['stand', 'walk', 'run', 'wave', 'jump', 'crouch', 'sit', 'point', 'reach', 'think', 'cheer', 'fall', 'dance'], description: 'Character body action. jump, crouch, sit, point, reach, think, cheer, fall and dance are available alongside stand, walk, run and wave.' },
-                    facing: { type: 'string', enum: ['left', 'right'] },
-                    expression: { type: 'string', enum: ['neutral', 'smile', 'talk', 'sad', 'worried', 'angry', 'surprised'], description: 'Character emotion; a keyframe can change it during the scene.' },
                     arc_stage: { type: 'string', enum: ['setup', 'pressure', 'turning_point', 'resolution'], description: 'Which defined character arc beat this performance expresses.' },
-                    accessory: { type: 'string', enum: ['glasses', 'hat'] },
-                    label: { type: 'string' },
-                    text: { type: 'string' },
-                    rings: { type: 'boolean' },
-                    trail: { type: 'boolean' },
-                    lipsync: { type: 'boolean', description: 'Drive this actor’s mouth from narration or character dialogue; matching dialogue actors are lip-synced automatically.' },
-                    physics: { type: 'boolean' },
-                    vx: { type: 'number' },
-                    vy: { type: 'number' },
-                    bounciness: { type: 'number' },
-                    spin: { type: 'number' },
-                    keyframes: {
-                      type: 'array',
-                      description: 'Timed performance beats at normalized t (0-1). Set action, pose, expression, or facing to animate emotion and movement in both Canvas and generated footage.',
-                      items: {
-                        type: 'object',
-                        properties: {
-                          t: { type: 'number', description: 'Shot progress from 0 to 1.' },
-                          x: { type: 'number' }, y: { type: 'number' }, scale: { type: 'number' },
-                          rotation: { type: 'number' }, opacity: { type: 'number' },
-                          action: { type: 'string', description: 'Physical action during this beat.' },
-                          pose: { type: 'string', enum: ['stand', 'walk', 'run', 'wave', 'jump', 'crouch', 'sit', 'point', 'reach', 'think', 'cheer', 'fall', 'dance'] },
-                          expression: { type: 'string', enum: ['neutral', 'smile', 'talk', 'sad', 'worried', 'angry', 'surprised'] },
-                          facing: { type: 'string', enum: ['left', 'right'] },
-                          arc_stage: { type: 'string', enum: ['setup', 'pressure', 'turning_point', 'resolution'] },
-                          accessory: { type: 'string', enum: ['glasses', 'hat'] },
-                        },
-                      },
-                    },
-                    orbit: { type: 'object' },
-                    bob: { type: 'object' },
-                    pulse: { type: 'object' },
                   },
                 },
               },
@@ -1094,83 +856,6 @@ export const videoRenderTool = {
                   type: 'object',
                   properties: { label: { type: 'string' }, value: { type: 'number' } },
                   required: ['label', 'value'],
-                },
-              },
-              /** Physics bodies that persist across frames in this scene. */
-              bodies: {
-                type: 'array',
-                description: 'Rigid bodies with mass/velocity that collide and bounce.',
-                items: {
-                  type: 'object',
-                  properties: {
-                    id: { type: 'string' },
-                    type: { type: 'string', enum: ['circle', 'rect'] },
-                    x: { type: 'number' },
-                    y: { type: 'number' },
-                    radius: { type: 'number' },
-                    width: { type: 'number' },
-                    height: { type: 'number' },
-                    mass: { type: 'number' },
-                    gravityScale: { type: 'number' },
-                    vx: { type: 'number' },
-                    vy: { type: 'number' },
-                    bounciness: { type: 'number' },
-                    friction: { type: 'number' },
-                    static: { type: 'boolean' },
-                    color: { type: 'string' },
-                  },
-                  required: ['id', 'x', 'y'],
-                },
-              },
-              /** Sprites bound to bodies; drawn each frame from body state. */
-              sprites: {
-                type: 'array',
-                description: 'Renderable entities bound to a physics body.',
-                items: {
-                  type: 'object',
-                  properties: {
-                    id: { type: 'string' },
-                    body: { type: 'string' },
-                    draw: { type: 'string', enum: ['circle', 'rect', 'text', 'particle'] },
-                    label: { type: 'string' },
-                    color: { type: 'string' },
-                    fontSize: { type: 'number' },
-                    alpha: { type: 'number' },
-                    scale: { type: 'number' },
-                    ttl: { type: 'number', description: 'Seconds before auto-removal' },
-                  },
-                  required: ['id', 'body', 'draw'],
-                },
-              },
-              /** Action -> reaction -> response event rules for this scene. */
-              events: {
-                type: 'array',
-                description: 'Rules like {on:"collision", if:{bodyA:"ball",bodyB:"floor"}, then:[{type:"applyForce",target:"ball",fy:-400}]}',
-                items: {
-                  type: 'object',
-                  properties: {
-                    on: { type: 'string', enum: ['collision', 'wall', 'impulse', 'frame'] },
-                    if: { type: 'object' },
-                    then: {
-                      type: 'array',
-                      items: {
-                        type: 'object',
-                        properties: {
-                          type: { type: 'string', enum: ['applyForce', 'setVelocity', 'spawn', 'remove', 'sleep', 'wake'] },
-                          target: { type: 'string' },
-                          fx: { type: 'number' },
-                          fy: { type: 'number' },
-                          vx: { type: 'number' },
-                          vy: { type: 'number' },
-                          spriteId: { type: 'string' },
-                          bodyId: { type: 'string' },
-                          atFrame: { type: 'number' },
-                        },
-                        required: ['type'],
-                      },
-                    },
-                  },
-                  required: ['on', 'then'],
                 },
               },
             },
@@ -1197,16 +882,16 @@ export const videoRenderTool = {
         creative_style: {
           type: 'string',
           enum: ['none', 'neon-tubes', 'ink-press', 'watercolor', 'paper-cut', 'product-launch', 'pixel-art'],
-          description: 'Optional code-driven film treatment inspired by Lemo-Opuscar. Applied to generated motion prompts and compatible Canvas scenes; pixel-art effects can be authored with the pixelfx tool.',
+          description: 'Optional film visual treatment applied to generated motion prompts; pixel-art effects can be authored with the pixelfx tool.',
         },
         shot_recipe: {
           type: 'string',
-          description: 'Optional project-wide shot recipe; a scene-level shot_recipe overrides it. Native effects: spotlight-sweep adds a moving light, exploded-view spreads multiple vector actors, card-stack styles text rows as cards, and flying-words animates title/text. Recipes also guide compatible generated animation footage; other shot-card names are passed as prompt guidance.',
+          description: 'Optional project-wide shot recipe; a scene-level shot_recipe overrides it. Native slide effects: spotlight-sweep adds a moving light, card-stack styles text rows as cards, and flying-words animates title/text. Recipes also guide generated animation footage prompts.',
         },
         style: {
           type: 'string',
           enum: ANIMATION_STYLES,
-          description: `Default visual rendering style for animation scenes (${ANIMATION_STYLES.join(', ')}). Choose cinematic for polished film-like people, places, products and motivational footage; anime for expressive cel-shaded characters; flat/cartoon for explicit Canvas character animation.`,
+          description: `Default visual rendering style for animation scenes (${ANIMATION_STYLES.join(', ')}). Choose cinematic for polished film-like people, places, products and motivational footage, or anime for expressive cel-shaded animation.`,
         },
         transition: { type: 'string', enum: TRANSITION_TYPES, description: 'Scene transition: fade (cross-dissolve, default), cut, slide-left, slide-up, wipe, zoom, circle-wipe, glitch' },
         vignette: { type: 'boolean', description: 'Subtle cinematic edge darkening. Default true.' },
@@ -1229,8 +914,8 @@ export const videoRenderTool = {
           }, required: ['data_url'] },
         },
         soundtrack: {
-          type: 'string', enum: ['none', 'ambient', 'march', 'upbeat'],
-          description: "Optional fallback procedural score ('ambient', 'march', or 'upbeat'), automatically ducked under narration. Used when no generated music prompt is provided. Default 'none'.",
+          type: 'string', enum: ['none', 'cinematic', 'ambient', 'march', 'upbeat'],
+          description: "Optional fallback procedural score ('cinematic', 'ambient', 'march', or 'upbeat'), automatically ducked under narration. Used when no generated music prompt is provided. Default 'none'.",
         },
         sfx: { type: 'boolean', description: 'Add subtle transition chimes on scene cuts. Default false.' },
       },
@@ -1239,20 +924,26 @@ export const videoRenderTool = {
   },
 
   async execute(args, { signal, onProgress, continuityImages: sharedContinuityImages } = {}) {
-    args = prepareVideoScenePrompts(args)
-    const renderSpeedProfile = ['auto', 'realtime', 'animatediff-fast', 'quality'].includes(args.render_speed_profile)
-      ? args.render_speed_profile
-      : 'auto'
-    const requireTemporalMotion = renderSpeedProfile === 'quality' || args.video_motion_mode === 'full-motion'
-    if (renderSpeedProfile === 'quality') args.video_motion_mode = 'full-motion'
-    // The AnimateDiff fast path deliberately prefers native local generation.
-    // Keep its final timeline at a moderate rate; explicit user FPS is honored.
-    if (renderSpeedProfile === 'animatediff-fast') {
-      args.motion_provider = 'builtin'
-      args.video_motion_mode = 'full-motion'
-      args.video_memory_mode = 'low-vram'
+    const requestStartedAt = performance.now()
+    args = directFilm(prepareVideoScenePrompts(args))
+    try {
+      validateAnimationSceneFields(args.scenes)
+    } catch (error) {
+      return { success: false, error: error?.message || String(error) }
     }
-    if (['realtime', 'animatediff-fast'].includes(renderSpeedProfile) && args.fps == null) args.fps = 24
+    const needsGeneratedMotion = (args.scenes || []).some(scene =>
+      scene?.type === 'animation' && !scene.motion_clip_url && !scene.motion_clip_media_id && !scene.motion_clip_mediaId && (scene.motion_prompt || scene.visual_prompt || scene.prompt || scene.description)
+    )
+    if (needsGeneratedMotion && args.motion_provider !== 'fal') {
+      return { success: false, error: 'Local video model generation has been removed. Choose Fal Cloud explicitly or attach a supplied video clip to each animation scene.' }
+    }
+    const renderSpeedProfile = ['auto', 'quality'].includes(args.render_speed_profile) ? args.render_speed_profile : 'auto'
+    args.video_motion_mode = 'full-motion'
+    for (const [sceneIndex, scene] of (args.scenes || []).entries()) {
+      if (scene?.type === 'animation' && !scene.motion_clip_url && !scene.motion_clip_media_id && !scene.motion_prompt) {
+        return { success: false, error: `Animation scene ${sceneIndex + 1} needs motion_prompt or a supplied motion clip. Still images and Canvas animation are not used as substitutes.` }
+      }
+    }
     const characterIds = new Set((args.characters || []).map(character => character.id))
     for (const [sceneIndex, scene] of (args.scenes || []).entries()) {
       if (scene.dialogue != null && !Array.isArray(scene.dialogue)) {
@@ -1262,10 +953,6 @@ export const videoRenderTool = {
         if (!characterIds.has(line?.character_id)) {
           return { success: false, error: `Scene ${sceneIndex + 1} dialogue references unknown character_id "${line?.character_id || ''}". Define it in characters[].` }
         }
-      }
-      const dialogueSpeakers = new Set((scene.dialogue || []).map(line => line.character_id))
-      if (Array.isArray(scene.actors) && dialogueSpeakers.size) {
-        scene.actors = scene.actors.map(actor => dialogueSpeakers.has(actor?.character_id) ? { ...actor, lipsync: true } : actor)
       }
     }
     const speakingCharacterIds = [...new Set((args.scenes || []).flatMap(scene => (scene.dialogue || []).map(line => line.character_id)))]
@@ -1281,16 +968,12 @@ export const videoRenderTool = {
     const [{ paintFrame }, { encodeVideo }, {
       mixPcm, applyEdgeFades, normalizeSpeechPcm, planNarration, captionCues,
       synthesizeBed, synthesizeTransitionSfx, duckPcm, applyReverb,
-    }, { synthesizeScene, cleanForSpeech, SAMPLE_RATE }, { saveMedia, getMedia },
-    { World, Body }, { Sprite, WorldSpriteGroup }, { buildLipSyncFromCues }] = await Promise.all([
+    }, { synthesizeScene, cleanForSpeech, SAMPLE_RATE }, { saveMedia, getMedia }] = await Promise.all([
       import('../video/draw'),
       import('../video/encode'),
       import('../video/audio'),
       import('../video/speech'),
       import('../db'),
-      import('../video/physics'),
-      import('../video/sprites'),
-      import('../video/lipSync'),
     ])
     const wantsSpeech = args.narrate !== false &&
       (args.scenes || []).some(s => cleanForSpeech(s?.narration) || (Array.isArray(s?.dialogue) && s.dialogue.some(line => cleanForSpeech(line?.text))))
@@ -1300,528 +983,198 @@ export const videoRenderTool = {
     let clips = new Array((args.scenes || []).length).fill(null)
     let voiceError = null
     const warnings = []
-    const t = { narration_ms: 0, images_ms: 0, encode_ms: 0 }
-    const mark = performance.now()
+    const t = { motion_ms: 0, narration_ms: 0, images_ms: 0, encode_ms: 0 }
+    let narrationJob
+    let stopNarration = false
+    function startNarration() {
+      const startedAt = performance.now()
+      return generateNarration().finally(() => { t.narration_ms = Math.round(performance.now() - startedAt) })
+    }
 
-    // Generate temporal scene plates from prompts when local video models are
-    // available. This keeps long-form production inside one resumable render
-    // request; completed output segments continue to be checkpointed on disk.
+    // Generate motion only through the explicitly selected Fal cloud provider.
     const generatedShots = (args.scenes || []).filter(scene => {
-      if (scene?.type !== 'animation' || scene.motion_clip_url || scene.motion_clip_media_id) return false
+      if (scene?.type !== 'animation' || scene.motion_clip_url || scene.motion_clip_media_id || scene.motion_clip_mediaId) return false
       if (!scene.motion_prompt) {
         const fallbackPrompt = scene.prompt || scene.visual_prompt || scene.description || scene.narration
-        if (typeof fallbackPrompt === 'string' && fallbackPrompt.trim()) {
-          scene.motion_prompt = fallbackPrompt.trim()
-        }
+        if (typeof fallbackPrompt === 'string' && fallbackPrompt.trim()) scene.motion_prompt = fallbackPrompt.trim()
       }
       return !!scene.motion_prompt
     })
-    let resolvedVideoMotionMode = ['auto', 'hybrid', 'full-motion'].includes(args.video_motion_mode) ? args.video_motion_mode : 'auto'
-    if (generatedShots.length && renderSpeedProfile === 'realtime') {
-      // A strict turnaround target cannot afford diffusion model loading or
-      // per-scene image generation. Keep the structured scene, actors,
-      // keyframes, supplied images and timeline effects, but let Canvas draw it.
-      for (const scene of generatedShots) scene._canvasFallbackOnly = true
-      resolvedVideoMotionMode = 'realtime-canvas'
-      warnings.push('Real-time profile skipped AnimateDiff and per-scene diffusion. Scenes use Yogatik Canvas animation and any supplied images; this targets fast rendering but is not generated cinematic footage.')
-      onProgress?.('Real-time Canvas profile · skipping diffusion generation')
-    } else if (generatedShots.length) {
-      // Auto is the no-extra-configuration default: use an installed temporal
-      // model when available, then fall back to a detailed full-scene still.
-      const rawLocalMotionModel = String(args.local_motion_model || '').trim()
-      const localMotionModel = rawLocalMotionModel
-      const motionProvider = args.motion_provider || 'auto'
-      const requestedSvdModel = /svd|stable.video/i.test(localMotionModel) ? localMotionModel : ''
-      const localTextVideoModel = requestedSvdModel ? undefined : localMotionModel || undefined
-      const useLocalModels = ['auto', 'builtin'].includes(motionProvider)
-      const useLocalArt = motionProvider !== 'fal'
-      const localGen = useLocalArt ? await import('./localGen') : {}
-      const localTextVideoGenTool = localGen.localTextVideoGenTool
-      const localImageGenTool = localGen.localImageGenTool
-      const localVideoGenTool = localGen.localVideoGenTool
-      const localDiffusionApi = useLocalArt ? await import('../localDiffusion').catch(() => null) : null
-      const cancelLocalDiffusion = localDiffusionApi?.cancelLocalDiffusion || (() => Promise.resolve())
-      // Warm pool: probe once per session, reuse across renders instead of
-      // re-probing every render. Prevents repeated status-check delays and
-      // VRAM thrashing on 4 GB cards.
-      const { backend, wasWarmed } = await acquireDiffusionBackend()
-      if (wasWarmed) onProgress?.(`Local diffusion backend ${backend.kind || 'none'} warmed${backend.model ? ` (${backend.model})` : ''}`)
-      const hasBuiltInDiffusion = backend.kind === 'builtin' && backend.ready
-      const hasDistributedWorkers = Array.isArray(args.distributed_workers) && args.distributed_workers.some(isValidDistributedWorker)
-      if (motionProvider !== 'fal' && !hasBuiltInDiffusion && !hasDistributedWorkers && !args.allow_procedural_fallback) {
-        return {
-          success: false,
-          error: 'No local diffusion or valid distributed worker is ready. Start Local Diffusion in Settings → Providers & Keys, configure a worker URL, or set motion_provider="fal".',
-        }
+    let resolvedVideoMotionMode = 'supplied-clips'
+    if (generatedShots.length) {
+      const motionStartedAt = performance.now()
+      const { getStoredStudioApiKey, getStudioModel } = await import('../mediaStudioCatalog')
+      const requestedModel = args.motion_model === 'kling-3-standard' ? 'kling-3-std' : args.motion_model || 'kling-3-pro'
+      let falModelInfo = getStudioModel(requestedModel)
+      const falApiKey = await getStoredStudioApiKey()
+      if (!['kling-3-pro', 'kling-3-std', 'seedance-2.5', 'wan-2.7'].includes(requestedModel) || falModelInfo?.kind !== 'video') {
+        warnings.push(`Unsupported Fal video model "${args.motion_model}"; using Kling 3 Pro for this render.`)
+        falModelInfo = getStudioModel('kling-3-pro')
       }
-      const diffStatus = backend.kind === 'builtin' ? backend.status : null
-      const hasLocalImageModel = !!(useLocalArt && hasBuiltInDiffusion)
-      const builtinVideoDetails = Array.isArray(diffStatus?.videoModelDetails)
-        ? diffStatus.videoModelDetails.filter(model => model?.source === 'local_hf' && typeof model.name === 'string').map(model => model.name)
-        : []
-      const builtinVideoInventory = builtinVideoDetails.length
-        ? builtinVideoDetails
-        : (Array.isArray(diffStatus?.videoModels) ? diffStatus.videoModels.filter(name => typeof name === 'string') : [])
-      const builtinSvdModel = builtinVideoInventory.find(name => /svd|stable.video/i.test(name))
-      const hasDetectedTextVideoModel = builtinVideoInventory.some(isTextToVideoModel)
-      const onlySvdTemporalModels = !localMotionModel && !!builtinSvdModel && !hasDetectedTextVideoModel
-      const requestedMotionMode = ['auto', 'hybrid', 'full-motion'].includes(args.video_motion_mode) ? args.video_motion_mode : 'auto'
-      const localVramBytes = Number(diffStatus?.vramTotal || diffStatus?.vram_total || 0)
-      const hasTemporalModel = hasDetectedTextVideoModel || !!builtinSvdModel || !!localMotionModel
-      const videoMotionMode = requestedMotionMode === 'auto'
-        ? (motionProvider === 'fal'
-          ? 'full-motion'
-          : (!hasTemporalModel || !localVramBytes || localVramBytes <= 6 * 1024 ** 3 ? 'hybrid' : 'full-motion'))
-        : requestedMotionMode
-      resolvedVideoMotionMode = videoMotionMode
-      const selectedBuiltinVideoModel = localMotionModel || builtinVideoInventory.find(name => /animatediff|motion.adapter/i.test(name)) || backend.model || ''
-      const usesBuiltinAnimateDiff = backend.kind === 'builtin'
-        && (/animatediff|motion.adapter/i.test(selectedBuiltinVideoModel) || !selectedBuiltinVideoModel)
-      if (renderSpeedProfile === 'animatediff-fast' && (!hasBuiltInDiffusion || !usesBuiltinAnimateDiff)) {
-        return { success: false, error: 'AnimateDiff Fast needs the built-in AnimateDiff v1.5 model and a compatible SD 1.5 base checkpoint ready in Yogatik Local Diffusion.' }
+      if (!falApiKey || !falApiKey.includes(':')) {
+        return { success: false, error: 'Choose Fal Cloud and add a valid Fal API key in Creative Media Studio to generate motion.' }
       }
-      if (videoMotionMode === 'hybrid') {
-        warnings.push('Hybrid motion mode: standard scenes use generated scene art with camera movement; only scenes marked motion_priority="hero" use costly temporal video generation.')
-      }
-      const hasHunyuan15I2V = false
-      let falApiKey = ''
-      let falModelInfo = null
-      let studioMediaGenTool = null
-      if (motionProvider === 'fal') {
-        const { getStoredStudioApiKey, getStudioModel } = await import('../mediaStudioCatalog')
-        const requestedModel = args.motion_model === 'kling-3-standard' ? 'kling-3-std' : args.motion_model || 'kling-3-pro'
-        falModelInfo = getStudioModel(requestedModel)
-        falApiKey = getStoredStudioApiKey()
-        if (!['kling-3-pro', 'kling-3-std', 'seedance-2.5', 'wan-2.7'].includes(requestedModel) || falModelInfo?.kind !== 'video') {
-          warnings.push(`Unsupported Fal video model "${args.motion_model}"; using Kling 3 Pro for this render.`)
-          falModelInfo = getStudioModel('kling-3-pro')
-        }
-        if (!falApiKey || !falApiKey.includes(':')) warnings.push('Fal was selected, but no valid Fal API key is saved in Creative Media Studio; cloud video generation is unavailable for these scenes.')
-        if (falModelInfo?.id !== 'kling-3-pro' && falModelInfo?.id !== 'kling-3-std') {
-          studioMediaGenTool = (await import('./mediaStudio')).studioMediaGenTool
-        }
-      }
+      const usesKling = ['kling-3-pro', 'kling-3-std'].includes(falModelInfo?.id)
+      const studioMediaGenTool = usesKling ? null : (await import('./mediaStudio')).studioMediaGenTool
       const continuityImages = sharedContinuityImages || new Map()
-      const moeSchedule = planVideoMoeSchedule(generatedShots, {
-        vramMb: localVramBytes > 0 ? Math.round(localVramBytes / (1024 * 1024)) : 4096,
-      })
-      let fatalMotionError = ''
+      resolvedVideoMotionMode = 'fal-cloud'
+      if (wantsSpeech) narrationJob = startNarration()
+
       for (const [index, scene] of generatedShots.entries()) {
-        if (signal?.aborted) break
-        onProgress?.(`Generating motion shot ${index + 1} of ${generatedShots.length}`)
-        const sceneStyle = scene.style || args.style || 'cinematic'
-        const explicitCanvasStyle = ['flat', 'cartoon', 'blueprint', 'retro', 'sketch'].includes(String(sceneStyle).toLowerCase())
-        const wantsBackgroundOnly = (scene.plate_mode || args.plate_mode) === 'background_only' || (scene.actors?.length > 0 && explicitCanvasStyle)
+        if (signal?.aborted) return { success: false, error: 'Stopped' }
+        const sceneIndex = (args.scenes || []).indexOf(scene)
+        onProgress?.(`Generating cloud motion ${index + 1} of ${generatedShots.length}`)
         const matchingCharacters = (args.characters || []).filter(character => (scene.actors || []).some(actor => actor.character_id === character.id))
         const castRefs = matchingCharacters.map(characterDesignPrompt)
-        const storyPrompt = [
-          storyBiblePrompt(args.story_bible),
-          scene.story_beat && `Dramatic beat: ${scene.story_beat}.`,
-          scene.emotional_turn && `Emotional turn in this shot: ${scene.emotional_turn}.`,
-          scene.continuity_notes && `Continuity: ${scene.continuity_notes}.`,
-        ].filter(Boolean).join(' ')
         const prompt = [
           scene.motion_prompt,
-          animationStylePrompt(sceneStyle),
-          storyPrompt,
-          castRefs.length ? `Character design lock: ${castRefs.join('; ')}. Keep each recurring character's face, age, silhouette, hair, costume, palette and signature accessories unchanged; vary only the actions and expressions specified for this shot.` : '',
-          scene.environment ? `Environment: ${scene.environment}.` : '',
-          scene.camera ? `Camera: ${scene.camera}.` : '',
           scene.lighting ? `Lighting: ${scene.lighting}.` : '',
-          `Visual style: ${sceneStyle}.`,
-        ]
-          .filter(Boolean).join(' ')
-        const castOrder = [...new Set((scene.actors || []).map(actor => actor.character_id).filter(Boolean))]
-        const castIds = [...castOrder].sort()
-        const castKey = castIds.join('|')
-        // Track references per character as well as per ensemble. A recurring
-        // lead should keep their visual anchor when a later scene adds or drops
-        // a supporting character.
-        const continuityKeys = [...castOrder.map(id => `character:${id}`), ...(castKey ? [`cast:${castKey}`] : [])]
-        const clipFps = usesBuiltinAnimateDiff ? 8 : 24
+          scene.camera ? `Camera: ${scene.camera}.` : '',
+          animationStylePrompt(scene.style || args.style || 'cinematic'),
+          storyBiblePrompt(args.story_bible),
+          scene.story_beat && `Dramatic beat: ${scene.story_beat}.`,
+          scene.emotional_turn && `Emotional turn: ${scene.emotional_turn}.`,
+          scene.continuity_notes && `Continuity: ${scene.continuity_notes}.`,
+          castRefs.length ? `Character design: ${castRefs.join('; ')}.` : '',
+          scene.environment ? `Environment: ${scene.environment}.` : '',
+        ].filter(Boolean).join(' ')
+        const castIds = [...new Set((scene.actors || []).map(actor => actor.character_id).filter(Boolean))]
+        const castKey = castIds.sort().join('|')
+        const previousReference = castIds.map(id => continuityImages.get(`character:${id}`)).find(Boolean)
+          || (castKey ? continuityImages.get(`cast:${castKey}`) : null)
+          || scene.image_url
+          || matchingCharacters.find(character => character.reference_image_url)?.reference_image_url
+          || null
         const sceneDuration = Math.max(0.5, Number(scene.duration) || 3)
-        const loopFastAnimateDiff = renderSpeedProfile === 'animatediff-fast' && usesBuiltinAnimateDiff
-        const cloudMaxSeconds = Math.max(5, ...(falModelInfo?.durations || []).map(value => Number.parseFloat(value) || 0))
-        const maxClipSeconds = motionProvider === 'fal' ? cloudMaxSeconds : usesBuiltinAnimateDiff ? 2 : 129 / clipFps
-        const allowTemporalForScene = motionProvider === 'fal' || videoMotionMode === 'full-motion' || scene.motion_priority === 'hero'
+        const supportedDurations = (falModelInfo?.durations || ['5s'])
+          .map(value => ({ label: String(value), seconds: Number.parseFloat(value) }))
+          .filter(value => Number.isFinite(value.seconds) && value.seconds > 0)
+          .sort((a, b) => a.seconds - b.seconds)
+        const maxDuration = Math.max(5, ...supportedDurations.map(value => value.seconds))
         const motionSegments = []
         let coveredSeconds = 0
-        let segmentIndex = 0
-        let generationError = ''
-        let environmentPlateUrl = null
-        let chainedReference = null
-        const abortBuiltin = () => {
-          cancelLocalDiffusion().catch(() => {})
-        }
-        signal?.addEventListener('abort', abortBuiltin, { once: true })
-        try {
-          while (!signal?.aborted && coveredSeconds < sceneDuration - 1e-3 && (!loopFastAnimateDiff || segmentIndex === 0)) {
-            const clipSeconds = Math.min(maxClipSeconds, sceneDuration - coveredSeconds)
-            // Hunyuan's temporal latent works in 4n+1 frames. Use its full
-            // supported window, and chain another generated shot when the
-            // scene is longer so the action does not freeze after five seconds.
-            const requestedFrames = Math.ceil(clipSeconds * clipFps)
-            const clipFrames = usesBuiltinAnimateDiff
-              ? Math.min(16, Math.max(8, requestedFrames))
-              : Math.min(129, Math.max(9, Math.round((requestedFrames - 1) / 4) * 4 + 1))
-            const previousReference = chainedReference || continuityKeys.map(key => continuityImages.get(key)).find(Boolean) || null
-            const startProgress = coveredSeconds / sceneDuration
-            const endProgress = Math.min(1, (coveredSeconds + clipSeconds) / sceneDuration)
-            const performance = motionPerformanceDirection(scene, args.characters, startProgress, endProgress, endProgress >= 1 - 1e-3)
-            const segmentPrompt = [
-              prompt,
-              performance.length ? `Character performance: ${performance.join('; ')}.` : '',
-              segmentIndex ? `This is motion continuation ${segmentIndex + 1} of the same scene. Continue naturally from the supplied final-frame reference; preserve character identity, action, environment, camera and lighting without resetting the movement.` : '',
-            ].filter(Boolean).join(' ')
-            onProgress?.(`Generating motion shot ${index + 1} of ${generatedShots.length} · continuation ${segmentIndex + 1}`)
-            let generated = {
-              success: false,
-              error: allowTemporalForScene ? 'no temporal video provider was selected' : 'hybrid mode reserved temporal generation for hero scenes',
+        let chainedReference = previousReference
+
+        while (coveredSeconds < sceneDuration - 1 / 24) {
+          if (signal?.aborted) return { success: false, error: 'Stopped' }
+          const clipSeconds = Math.min(maxDuration, sceneDuration - coveredSeconds)
+          const selectedDuration = supportedDurations.find(value => value.seconds >= clipSeconds)
+            || supportedDurations.at(-1)
+            || { label: '5s', seconds: 5 }
+          const frameRatio = (args.width || 16) / Math.max(1, args.height || 9)
+          const aspectRatio = (falModelInfo?.aspectRatios || []).reduce((best, candidate) => {
+            if (!best) return candidate
+            const ratioOf = value => {
+              const [width, height] = value.split(':').map(Number)
+              return width / height
             }
-            try {
-              // Paid Fal generation is used only when explicitly selected.
-              if (motionProvider === 'fal' && (!falApiKey || !falApiKey.includes(':'))) {
-                generated = { success: false, error: 'Fal was selected but no valid Fal API key is saved.' }
-              } else if (motionProvider === 'fal' && falApiKey && !signal?.aborted && ['kling-3-pro', 'kling-3-std'].includes(falModelInfo?.id)) {
-                try {
-                  const { generateFalVideoClip } = await import('./falVideo')
-                  let composedReference = null
-                  try {
-                    let falReference = previousReference || scene.image_url || null
-                    if (!falReference && matchingCharacters.some(character => character.reference_image_url)) {
-                      composedReference = await composeCharacterReferences(matchingCharacters)
-                      falReference = composedReference
-                    }
-                    generated = await generateFalVideoClip({
-                      apiKey: falApiKey,
-                      prompt: segmentPrompt,
-                      durationSec: clipSeconds,
-                      referenceImageUrl: falReference,
-                      model: falModelInfo.id === 'kling-3-std' ? 'kling-3-standard' : 'kling-3-pro',
-                      aspectRatio: (args.width || 16) >= (args.height || 9) ? '16:9' : '9:16',
-                      signal,
-                      onProgress: progress => onProgress?.(progress?.message || `Fal generation ${progress?.progress || 0}%`),
-                    })
-                  } finally {
-                    if (composedReference?.startsWith('blob:')) URL.revokeObjectURL(composedReference)
-                  }
-                } catch (error) {
-                  if (signal?.aborted || motionProvider === 'fal') throw error
-                  warnings.push(`Scene ${scene.startFrame ?? index + 1}: Fal motion generation failed (${error?.message || 'provider error'}); falling back to Yogatik’s built-in scene-art animation.`)
-                  generated = { success: false, error: error?.message || String(error) }
-                }
-              }
-              if (!generated?.success && motionProvider === 'fal' && falApiKey?.includes(':') && studioMediaGenTool && !signal?.aborted) {
-                const supportedDurations = (falModelInfo?.durations || ['5s'])
-                  .map(value => ({ label: String(value), seconds: Number.parseFloat(value) }))
-                  .filter(value => Number.isFinite(value.seconds))
-                  .sort((a, b) => a.seconds - b.seconds)
-                const selectedDuration = supportedDurations.find(value => value.seconds >= clipSeconds) || supportedDurations.at(-1) || { label: '5s', seconds: 5 }
-                const frameRatio = (args.width || 16) / Math.max(1, args.height || 9)
-                const aspectRatio = (falModelInfo?.aspectRatios || []).reduce((best, candidate) => {
-                  if (!best) return candidate
-                  const ratioOf = value => {
-                    const [width, height] = value.split(':').map(Number)
-                    return width / height
-                  }
-                  return Math.abs(Math.log(ratioOf(candidate) / frameRatio)) < Math.abs(Math.log(ratioOf(best) / frameRatio)) ? candidate : best
-                }, '') || '16:9'
-                const referenceImage = (falModelInfo?.supportsStartFrame && (previousReference || scene.image_url)) || undefined
-                const result = await studioMediaGenTool.execute({
-                  prompt: segmentPrompt,
-                  model: falModelInfo.id,
+            return Math.abs(Math.log(ratioOf(candidate) / frameRatio)) < Math.abs(Math.log(ratioOf(best) / frameRatio)) ? candidate : best
+          }, '') || '16:9'
+          let composedReference = null
+          let referenceImage = falModelInfo?.supportsStartFrame ? chainedReference : undefined
+          if (!referenceImage && falModelInfo?.supportsStartFrame && matchingCharacters.some(character => character.reference_image_url)) {
+            composedReference = await composeCharacterReferences(matchingCharacters)
+            referenceImage = composedReference || undefined
+          }
+          let generated
+          try {
+            if (usesKling) {
+              const { generateFalVideoClip } = await import('./falVideo')
+              generated = await generateFalVideoClip({
+                apiKey: falApiKey,
+                prompt,
+                durationSec: clipSeconds,
+                referenceImageUrl: referenceImage,
+                model: falModelInfo.id === 'kling-3-std' ? 'kling-3-standard' : 'kling-3-pro',
+                aspectRatio: (args.width || 16) >= (args.height || 9) ? '16:9' : '9:16',
+                signal,
+                jobMetadata: {
+                  source: 'Animation Studio',
                   kind: 'video',
-                  aspect_ratio: aspectRatio,
-                  duration: selectedDuration.label,
-                  resolution: '1080p',
-                  motion: 6,
-                  start_frame_url: referenceImage,
-                }, {
-                  signal,
-                  onProgress: progress => onProgress?.(`Generating ${falModelInfo.name} · ${progress?.message || `${progress?.progress || 0}%`}`),
-                })
-                generated = result?.success
-                  ? {
-                    ...result,
-                    provider: 'fal',
-                    model_family: result.model_name || falModelInfo.name,
-                    video_url: result.media_url,
-                    duration_sec: selectedDuration.seconds,
-                    fps: 24,
-                    frames: Math.round(selectedDuration.seconds * 24),
-                    reference_conditioned: !!referenceImage,
-                  }
-                  : { success: false, error: result?.error || 'Fal did not return a video.' }
-              }
-              // Start the first shot from cast references or a generated still;
-              // later clips use the prior clip's final frame as their anchor.
-              const explicitLocalModel = localMotionModel
-              const chosenModelSupportsI2V = !explicitLocalModel || /hunyuan.*(?:1[._]?5|15).*i2v/i.test(explicitLocalModel)
-              if (!generated?.success && allowTemporalForScene && useLocalModels && hasHunyuan15I2V && chosenModelSupportsI2V && !signal?.aborted) {
-                let referenceImage = previousReference || scene.image_url || null
-                let still = null
-                let composedReference = null
-                if (!referenceImage && matchingCharacters.some(character => character.reference_image_url)) {
-                  composedReference = await composeCharacterReferences(matchingCharacters)
-                  referenceImage = composedReference
-                }
-                if (!referenceImage) {
-                  const referenceSize = localPlateSize(args.width, args.height, diffStatus)
-                  still = await localImageGenTool.execute({ prompt: segmentPrompt, provider: motionProvider, ...referenceSize })
-                  referenceImage = still.success ? still.display_url : null
-                }
-                try {
-                  if (referenceImage && !signal?.aborted) {
-                    generated = await localTextVideoGenTool.execute({
-                      prompt: segmentPrompt,
-                      provider: motionProvider,
-                      reference_image_url: referenceImage,
-                      frames: clipFrames,
-                      fps: clipFps,
-                      memory_mode: args.video_memory_mode || 'auto',
-                      diffusion_model: localTextVideoModel,
-                      retain: false,
-                    }, { builtinStatus: diffStatus })
-                  }
-                } finally {
-                  if (still?.display_url?.startsWith('blob:')) URL.revokeObjectURL(still.display_url)
-                  if (composedReference?.startsWith('blob:')) URL.revokeObjectURL(composedReference)
-                }
-              }
-              if (!generated?.success && Array.isArray(args.distributed_workers) && args.distributed_workers.length > 0 && !signal?.aborted) {
-                generated = await dispatchDistributedClip(args.distributed_workers, index, {
-                  prompt: segmentPrompt,
-                  frames: clipFrames,
-                  fps: clipFps,
-                  steps: args.steps || (loopFastAnimateDiff ? 4 : 6),
-                })
-              }
-              if (!generated?.success && allowTemporalForScene && !signal?.aborted && useLocalModels && !requestedSvdModel && !onlySvdTemporalModels) {
-                const isDistilledModel = /lightning|lcm|turbo|ltx|causvid/i.test(selectedBuiltinVideoModel || '')
-                const fastSize = (args.width && args.height && args.width > args.height) ? { width: 896, height: 512 } : { width: 768, height: 768 }
-                generated = await localTextVideoGenTool.execute({
-                  prompt: segmentPrompt,
-                  provider: motionProvider,
-                  frames: clipFrames,
-                  fps: clipFps,
-                  memory_mode: args.video_memory_mode || 'auto',
-                  diffusion_model: localTextVideoModel,
-                  steps: args.steps || (isDistilledModel ? 6 : 16),
-                  use_lcm: isDistilledModel,
-                  teacache: true,
-                  rife_interpolate: true,
-                  attention: 'sage_attention',
-                  precision: 'fp16',
-                  framepack: true,
-                  sparse_videogen: true,
-                  diffusion_forcing: true,
-                  self_forcing_kv_cache: true,
-                  pyramid_flow: true,
-                  world_model_interactive: !!args.world_model_interactive,
-                  latent_edit: !!args.latent_edit,
-                  tensorrt: true,
-                  directml_fallback: true,
-                  webgpu_upscale: typeof navigator !== 'undefined' && !!navigator.gpu,
-                  rust_pipeline: !!globalThis.window?.__YOGATIK_RUST__,
-                  moe_plan: moeSchedule[index] || null,
-                  dormant_unload: (!localVramBytes || localVramBytes <= 6 * 1024 ** 3)
-                    && endProgress >= 1 - 1e-3
-                    && !!moeSchedule[index]?.dormantAfterStage,
-                  ...(loopFastAnimateDiff ? fastSize : {}),
-                  retain: false,
-                }, { builtinStatus: diffStatus })
-              }
-
-              // Stable Video Diffusion is image-to-video, so feed it a real
-              // reference frame from the scene/continuity or generate one
-              // locally before invoking the temporal pipeline.
-              const svdProvider = builtinSvdModel || requestedSvdModel ? 'builtin' : null
-              const svdModel = requestedSvdModel || builtinSvdModel
-              if (!generated.success && allowTemporalForScene && !signal?.aborted && useLocalModels && svdProvider) {
-                let referenceImage = previousReference || scene.image_url || null
-                let still = null
-                let composedReference = null
-                try {
-                  if (!referenceImage && matchingCharacters.some(character => character.reference_image_url)) {
-                    composedReference = await composeCharacterReferences(matchingCharacters)
-                    referenceImage = composedReference
-                  }
-                  if (!referenceImage && hasLocalImageModel && localImageGenTool) {
-                    const referenceSize = localPlateSize(args.width || 848, args.height || 480, diffStatus)
-                    still = await localImageGenTool.execute({ prompt: segmentPrompt, provider: motionProvider, ...referenceSize })
-                    referenceImage = still.success ? still.display_url : null
-                  }
-                  if (referenceImage && !signal?.aborted) {
-                    generated = await localVideoGenTool.execute({
-                      image_url: referenceImage,
-                      provider: svdProvider,
-                      checkpoint: svdModel || undefined,
-                      frames: Math.min(25, Math.max(2, Math.ceil(clipSeconds * 6))),
-                      fps: 6,
-                      steps: args.steps || 8,
-                      dormant_unload: (!localVramBytes || localVramBytes <= 6 * 1024 ** 3)
-                        && endProgress >= 1 - 1e-3
-                        && !!moeSchedule[index]?.dormantAfterStage,
-                      framepack: true,
-                      sparse_videogen: true,
-                    })
-                  } else {
-                    generated = { success: false, error: 'Stable Video Diffusion needs a source image. Add a shot reference image or install a local image model for the generated starting frame.' }
-                  }
-                } catch (error) {
-                  generated = { success: false, error: error?.message || String(error) }
-                } finally {
-                  if (still?.display_url?.startsWith('blob:')) URL.revokeObjectURL(still.display_url)
-                  if (composedReference?.startsWith('blob:')) URL.revokeObjectURL(composedReference)
-                }
-              }
-
-              // If only image generation is available, generate a full keyframe
-              // illustration plate (with Ken Burns motion) or a background-only
-              // plate behind animated Canvas actors when requested.
-              if (!generated.success && !signal?.aborted && motionProvider !== 'fal' && !scene.image_url && renderSpeedProfile !== 'animatediff-fast' && !requireTemporalMotion) {
-                const plateSize = localPlateSize(args.width, args.height, diffStatus)
-                const platePrompt = wantsBackgroundOnly
-                  ? [
-                    'Create a detailed cinematic environment background plate only. No people, characters, animals, text, signs, or logos.',
-                    animationStylePrompt(sceneStyle),
-                    scene.environment ? `Setting: ${scene.environment}.` : '',
-                    scene.motion_prompt ? `Use this story context only to guide the location mood and environmental details; do not depict its characters or actions: ${scene.motion_prompt}.` : '',
-                    scene.camera ? `Composition: ${scene.camera}.` : 'Wide establishing composition with clear foreground, middle distance, and background.',
-                    scene.lighting ? `Lighting: ${scene.lighting}.` : '',
-                    sceneStyle ? `Art direction: ${sceneStyle}.` : 'Natural cinematic color, coherent perspective, believable materials and fine environmental detail.',
-                  ].filter(Boolean).join(' ')
-                  : [
-                    'Create one complete, polished cinematic scene still. Depict the prompted subjects and action in the environment; make the people and key story objects clear and prominent, with a composed foreground, midground and background. This is a film frame, not a storyboard panel or an empty background plate.',
-                    prompt,
-                    'Use natural anatomy, believable faces, rich specific production design, directional light, atmospheric depth, intentional lensing and a cohesive color grade. No captions, text, logos, watermarks, split panels or duplicated people.',
-                  ].filter(Boolean).join(' ')
-                if (hasLocalImageModel && localImageGenTool) {
-                  const keyframeStill = await localImageGenTool.execute({
-                    prompt: platePrompt,
-                    provider: motionProvider,
-                    ...plateSize,
-                    ...(sceneStyle === 'anime' ? { anime_preset: args.anime_preset || 'anime_modern' } : {}),
-                  })
-                  if (keyframeStill.success && keyframeStill.display_url && !signal?.aborted) {
-                    environmentPlateUrl = keyframeStill.display_url
-                    if (!wantsBackgroundOnly) {
-                      scene._generatedIllustrationPlate = true
-                      scene._generatedPlateStyle = sceneStyle
-                      scene.motion_clip_overlay = false
-                      scene.motion = scene.motion || ['in', 'out', 'left', 'right'][index % 4]
-                    }
-                  } else if (keyframeStill.display_url?.startsWith('blob:')) {
-                    URL.revokeObjectURL(keyframeStill.display_url)
-                    generationError = keyframeStill.error || 'Local image generation returned no usable scene image.'
-                  } else {
-                    generationError = keyframeStill.error || 'Local image generation returned no usable scene image.'
-                  }
-                } else {
-                  scene._canvasFallbackOnly = true
-                  generationError = motionProvider === 'fal'
-                    ? 'The selected cloud video provider did not return a clip; local image generation was not selected.'
-                    : 'Yogatik Local Diffusion is not installed or has no image model ready.'
-                }
-              }
-            } catch (error) {
-              generated = { success: false, error: error?.message || String(error) }
-            }
-
-            if (generated?.success && !generated.video_url && !generated.media_id) {
-              generated = { success: false, error: 'The video provider reported success but returned no playable clip.' }
-            }
-            if (!generated?.success) {
-              generationError ||= environmentPlateUrl
-                ? 'no compatible temporal video model was available'
-                : generated?.error || 'no compatible video model is available'
-              if (renderSpeedProfile === 'animatediff-fast') {
-                return { success: false, error: `AnimateDiff fast generation failed for scene ${index + 1}: ${generationError}` }
-              }
-              break
-            }
-            if (generated.reference_conditioned && generated.video_url) {
-              const nextReference = await extractMotionReference(generated.video_url, generated.fps || clipFps)
-              if (nextReference) {
-                const previousReferences = new Set(continuityKeys.map(key => continuityImages.get(key)).filter(Boolean))
-                if (castKey) {
-                  for (const key of continuityKeys) continuityImages.set(key, nextReference)
-                }
-                chainedReference = nextReference
-                for (const reference of previousReferences) {
-                  if (reference.startsWith('blob:') && reference !== chainedReference && ![...continuityImages.values()].includes(reference)) {
-                    URL.revokeObjectURL(reference)
-                  }
-                }
-              }
-            }
-          const actualDuration = Number(generated.duration_sec) || (Number(generated.frames) > 0 && Number(generated.fps) > 0 ? Number((generated.frames / generated.fps).toFixed(2)) : clipSeconds)
-            const videoUrl = generated.media_id ? null : generated.video_url
-            motionSegments.push({ video_url: videoUrl, media_id: generated.media_id ? String(generated.media_id) : null, fps: Number(generated.fps) || clipFps, duration_sec: actualDuration, frames: generated.frames, provider: generated.provider || 'yogatik-local-diffusers', model: generated.model_family || generated.model || null, seed: Number.isFinite(generated.seed) ? generated.seed : null, memory_mode: generated.memory_mode || null })
-            if (generated.media_id && generated.video_url?.startsWith('blob:')) URL.revokeObjectURL(generated.video_url)
-            coveredSeconds += Math.max(1 / clipFps, actualDuration)
-            segmentIndex++
-          }
-        } catch (error) {
-          generationError = error?.message || String(error)
-        } finally {
-          signal?.removeEventListener('abort', abortBuiltin)
-          if (!castKey && chainedReference?.startsWith('blob:')) URL.revokeObjectURL(chainedReference)
-        }
-
-        if (motionSegments.length) {
-          if (environmentPlateUrl?.startsWith('blob:')) URL.revokeObjectURL(environmentPlateUrl)
-          scene._motionSegments = motionSegments
-          scene.motion_clip_fps = motionSegments[0].fps
-          // These generated clips already depict the prompted cast. Overlaying
-          // the Canvas actors would duplicate characters in every segment.
-          scene.motion_clip_overlay = false
-          if (loopFastAnimateDiff) {
-            scene.motion_clip_loop = true
-            scene.motion_clip_pingpong = true
-            warnings.push(`Scene ${scene.startFrame ?? index + 1}: one ${Number((motionSegments[0].duration_sec || 2).toFixed(2))}s AnimateDiff clip is played forward and backward to fill ${Number(sceneDuration.toFixed(1))}s for faster completion.`)
-          } else if (coveredSeconds < sceneDuration - 1 / clipFps) {
-            if (requireTemporalMotion) {
-              fatalMotionError = `Full-motion render stopped after ${Number(coveredSeconds.toFixed(2))}s of ${Number(sceneDuration.toFixed(2))}s in scene ${scene.startFrame ?? index + 1}${generationError ? `: ${generationError}` : '.'}`
+                  modelId: falModelInfo.id,
+                  modelName: falModelInfo.name,
+                  projectId: args.project_id || '',
+                  shotId: scene.shot_id || '',
+                  shotTitle: scene.shot_title || '',
+                  durationSeconds: clipSeconds,
+                  prompt: prompt.slice(0, 500),
+                },
+                onProgress: progress => onProgress?.(progress?.message || `Fal generation ${progress?.progress || 0}%`),
+              })
             } else {
-              warnings.push(`Scene ${scene.startFrame ?? index + 1}: generated ${Number(coveredSeconds.toFixed(2))}s of ${Number(sceneDuration.toFixed(2))}s of requested motion${generationError ? ` before generation stopped (${generationError})` : ''}; the final generated frame holds for the remaining scene time.`)
+              const result = await studioMediaGenTool.execute({
+                prompt,
+                model: falModelInfo.id,
+                kind: 'video',
+                aspect_ratio: aspectRatio,
+                duration: selectedDuration.label,
+                resolution: '1080p',
+                motion: 6,
+                start_frame_url: referenceImage,
+              }, {
+                signal,
+                jobMetadata: {
+                  source: 'Animation Studio',
+                  kind: 'video',
+                  modelId: falModelInfo.id,
+                  modelName: falModelInfo.name,
+                  projectId: args.project_id || '',
+                  shotId: scene.shot_id || '',
+                  shotTitle: scene.shot_title || '',
+                  durationSeconds: selectedDuration.seconds,
+                  prompt: prompt.slice(0, 500),
+                },
+                onProgress: progress => onProgress?.(`Generating ${falModelInfo.name} · ${progress?.message || `${progress?.progress || 0}%`}`),
+              })
+              generated = result?.success
+                ? {
+                  ...result,
+                  provider: 'fal',
+                  model: falModelInfo.id,
+                  model_family: result.model_name || falModelInfo.name,
+                  video_url: result.media_url,
+                  duration_sec: Number(result.duration_sec) || selectedDuration.seconds,
+                  fps: Number(result.fps) || 24,
+                  frames: Number(result.frames) || Math.round(selectedDuration.seconds * 24),
+                  reference_conditioned: !!referenceImage,
+                }
+                : { success: false, error: result?.error || 'Fal did not return a video.' }
+            }
+          } finally {
+            if (composedReference?.startsWith('blob:')) URL.revokeObjectURL(composedReference)
+          }
+
+          if (!generated?.success || !generated.video_url) {
+            const message = generated?.error || 'Fal did not return a playable clip.'
+            return { success: false, error: `Could not generate motion for scene ${sceneIndex + 1}: ${message}` }
+          }
+          const actualDuration = Number(generated.duration_sec) || selectedDuration.seconds || clipSeconds
+          motionSegments.push({
+            video_url: generated.video_url,
+            media_id: generated.media_id ? String(generated.media_id) : null,
+            fps: Number(generated.fps) || 24,
+            duration_sec: Math.min(actualDuration, sceneDuration - coveredSeconds),
+            frames: Number(generated.frames) || Math.round(actualDuration * 24),
+            provider: 'fal',
+            model: generated.model || generated.model_family || falModelInfo.id,
+            seed: Number.isFinite(generated.seed) ? generated.seed : null,
+          })
+          coveredSeconds += Math.max(1 / 24, actualDuration)
+
+          if (generated.reference_conditioned || coveredSeconds < sceneDuration - 1 / 24) {
+            const nextReference = await extractMotionReference(generated.video_url, generated.fps || 24)
+            if (nextReference) {
+              chainedReference = nextReference
+              for (const characterId of castIds) continuityImages.set(`character:${characterId}`, nextReference)
+              if (castKey) continuityImages.set(`cast:${castKey}`, nextReference)
             }
           }
-        } else {
-          if (requireTemporalMotion) {
-            if (environmentPlateUrl?.startsWith('blob:')) URL.revokeObjectURL(environmentPlateUrl)
-            fatalMotionError = `Full-motion render could not generate temporal footage for scene ${scene.startFrame ?? index + 1}: ${generationError || 'no compatible video model is ready'}. No still-image or Canvas substitute was rendered.`
-          } else if (environmentPlateUrl && !scene.image_url) {
-            scene._generatedEnvironmentPlateUrl = environmentPlateUrl
-            if (wantsBackgroundOnly) {
-              scene._generatedEnvironmentPlate = true
-              const actorDetail = scene.actors?.length ? 'with animated Canvas characters' : 'without Canvas actors'
-              warnings.push(`Scene ${scene.startFrame ?? index + 1}: temporal generation unavailable (${generationError || 'no compatible video model'}); using a generated detailed environment plate ${actorDetail} because background-only mode was requested.`)
-            } else {
-              scene._generatedIllustrationPlate = true
-              scene._generatedPlateStyle = sceneStyle
-              scene.motion_clip_overlay = false
-              scene.motion = scene.motion || ['in', 'out', 'left', 'right'][index % 4]
-              warnings.push(`Scene ${scene.startFrame ?? index + 1}: no temporal video model was available (${generationError || 'no compatible video model'}); using a full-scene ${sceneStyle} image with smooth camera movement. The subjects are pictured but are not independently animated.`)
-            }
-          } else if (scene.image_url || scene.url) {
-            warnings.push(`Scene ${scene.startFrame ?? index + 1}: no temporal video model was available (${generationError || 'no compatible video model'}); using the supplied still image with Canvas motion.`)
-          } else {
-            fatalMotionError = `Scene ${scene.startFrame ?? index + 1} could not render: temporal video and a generated scene image are unavailable (${generationError || 'no compatible local video or image model'}). No Canvas animation substitute was rendered.`
-          }
         }
-        if (fatalMotionError) break
+        scene._motionSegments = motionSegments
+        scene.motion_clip_fps = motionSegments[0]?.fps || 24
       }
-      if (!sharedContinuityImages) {
-        for (const reference of continuityImages.values()) {
-          if (reference?.startsWith('blob:')) URL.revokeObjectURL(reference)
-        }
-      }
-      if (fatalMotionError) return { success: false, error: fatalMotionError }
+      t.motion_ms = Math.round(performance.now() - motionStartedAt)
     }
-
-    // Run TTS narration generation in parallel with motion generation
-    let narrationWarnings = []
 
     async function generateNarration() {
       if (!wantsSpeech) return { clips, voiceError: null, warnings: [] }
@@ -1837,7 +1190,12 @@ export const videoRenderTool = {
           let sampleRate = SAMPLE_RATE
           const lines = []
           if (cleanForSpeech(scene?.narration)) {
-            lines.push({ text: scene.narration, voice: scene.voice || args.voice, speed: scene.speed ?? args.speed, voiceProfile: scene.voice_profile || args.voice_profile || 'natural' })
+            lines.push({
+              text: scene.narration,
+              voice: scene.voice || args.voice,
+              speed: scene.speed ?? args.speed,
+              voiceProfile: scene.voice_profile || args.voice_profile || null,
+            })
           }
           for (const line of scene?.dialogue || []) {
             if (!cleanForSpeech(line?.text)) continue
@@ -1849,16 +1207,21 @@ export const videoRenderTool = {
               speakerName: character.name || character.id,
               voice: line.voice || character.voice || scene.voice || args.voice,
               speed: line.speed ?? character.voice_speed ?? scene.speed ?? args.speed,
-              voiceProfile: line.voice_profile || character.voice_profile || scene.voice_profile || args.voice_profile || 'natural',
+              voiceProfile: line.voice_profile || character.voice_profile || scene.voice_profile || args.voice_profile || null,
               pauseAfter: line.pause_after,
             })
           }
           if (!lines.length) continue
 
           for (const [lineIndex, line] of lines.entries()) {
+            if (signal?.aborted || stopNarration) return { clips: localClips, voiceError: localVoiceError, warnings: localWarnings }
             let result
             try {
-              result = await synthesizeScene(line.text, { voice: line.voice, speed: line.speed })
+              result = await synthesizeScene(line.text, {
+                voice: line.voice,
+                speed: line.speed,
+                voiceProfile: line.voiceProfile,
+              })
             } catch (error) {
               const speaker = line.speakerName ? ` for ${line.speakerName}` : ''
               const message = `Scene ${sceneIndex + 1}: voice generation${speaker} failed (${error?.message || error}); other narration will be preserved.`
@@ -1905,19 +1268,11 @@ export const videoRenderTool = {
       return { clips: localClips, voiceError: localVoiceError, warnings: localWarnings }
     }
 
-    // Start both in parallel: motion generation already started above, now await both
-    const [narrationResult] = await Promise.all([
-      generateNarration(),
-      // Motion generation already completed in the generatedShots block above
-      Promise.resolve()
-    ])
+    const narrationResult = await (narrationJob || startNarration())
 
     clips = narrationResult.clips
     voiceError = narrationResult.voiceError
-    narrationWarnings = narrationResult.warnings
-    warnings.push(...narrationWarnings)
-
-    t.narration_ms = Math.round(performance.now() - mark)
+    warnings.push(...narrationResult.warnings)
 
     const plan = clips.some(clip => clip?.pcm?.length)
       ? planNarration(args.scenes.map((s, i) => ({
@@ -1960,21 +1315,6 @@ export const videoRenderTool = {
         // Cues are scene-relative, and the voice starts after the lead-in.
         const rawCues = clip.cues?.length ? clip.cues : captionCues(args.scenes[i].narration, clip.seconds)
         scene._cues = rawCues.map(c => ({ ...c, start: c.start + LEAD, end: c.end + LEAD }))
-      })
-      // Lip-sync tracks for any scene whose actor(s) opt in with `lipsync:true`.
-      spec.scenes.forEach((scene, i) => {
-        const clip = clips[i]
-        if (clip?.cues?.length) {
-          const cues = clip.cues.map(c => ({ ...c, start: c.start + 0.35, end: c.end + 0.35 }))
-          if (Object.keys(clip.speakerCues || {}).length) {
-            scene._lipsyncBySpeaker = Object.fromEntries(Object.entries(clip.speakerCues).map(([speakerId, speakerLines]) => [
-              speakerId,
-              buildLipSyncFromCues(speakerLines.map(c => ({ ...c, start: c.start + 0.35, end: c.end + 0.35 })), clip.seconds + 0.35),
-            ]))
-          } else {
-            scene._lipsync = buildLipSyncFromCues(cues, clip.seconds + 0.35)
-          }
-        }
       })
     }
     // Combine saved generated tracks,
@@ -2073,83 +1413,35 @@ export const videoRenderTool = {
     // inside the frame loop so long clips do not need every frame in memory.
     const imagesAt = performance.now()
     await Promise.all(spec.scenes.map(async (s) => {
-      const generatedPlateUrl = s._generatedEnvironmentPlateUrl
-      const url = generatedPlateUrl || s.image_url || s.url
-      if ((s.type === 'image' || s.type === 'split' || s.type === 'animation') && url) {
+      const url = s.image_url || s.url
+      if ((s.type === 'image' || s.type === 'split') && url) {
         try {
           s._image = await loadImage(url)
         } catch (imgErr) {
           console.warn('[video_render] Could not load image for scene:', url, imgErr?.message || imgErr)
           s._image = null
           s._sceneImageLoadFailed = true
-          s._generatedIllustrationPlate = false
-          s._generatedEnvironmentPlate = false
-          if (s.type === 'animation') s._canvasFallbackOnly = true
-          const fallback = s.type === 'animation' ? 'the Canvas environment and actors were used' : 'the built-in image placeholder was used'
-          warnings.push(`Scene ${s.startFrame}: scene image could not be loaded (${imgErr?.message || 'decode failed'}); ${fallback}.`)
-        } finally {
-          if (generatedPlateUrl?.startsWith('blob:')) URL.revokeObjectURL(generatedPlateUrl)
-          delete s._generatedEnvironmentPlateUrl
+          warnings.push(`Scene ${s.startFrame}: scene image could not be loaded (${imgErr?.message || 'decode failed'}); a placeholder was used.`)
         }
       }
     }))
+    for (const scene of spec.scenes) {
+      if (scene.type !== 'animation') continue
+      await ensureMotionClip(scene, warnings)
+      if (scene._motionLoadFailed || !scene._motionLoaded || !scene._motionTracks?.length) {
+        return { success: false, error: `Animation scene ${scene.startFrame}: temporal footage could not be decoded (${scene._motionLoadError || 'no playable clip was loaded'}).` }
+      }
+      const coveredSeconds = scene._motionTracks.reduce((sum, track) => sum + Math.max(0, Number(track.duration) || 0), 0)
+      if (!scene.motion_clip_loop && coveredSeconds + 1 / spec.fps < scene.seconds) {
+        return { success: false, error: `Animation scene ${scene.startFrame}: footage covers ${coveredSeconds.toFixed(2)}s of ${scene.seconds.toFixed(2)}s. Supply a longer clip or enable motion_clip_loop.` }
+      }
+      await decodeMotionFrame(scene, 0)
+      if (!scene._motionFrame) {
+        return { success: false, error: `Animation scene ${scene.startFrame}: no video frame could be decoded.` }
+      }
+    }
 
     t.images_ms = Math.round(performance.now() - imagesAt)
-
-    // ── Physics / sprite groups: one WorldSpriteGroup per scene that declares bodies or sprites ──
-    const sceneGroups = new Map()
-    spec.scenes.forEach((scene, i) => {
-      const bodies = scene.bodies || scene.objects || []
-      const sprites = scene.sprites || []
-      if (!bodies.length && !sprites.length) return
-      const world = new World({ boundsW: spec.width, boundsH: spec.height, gravityX: scene.gravityX ?? 0, gravityY: scene.gravityY ?? 980 })
-      const group = new WorldSpriteGroup(world)
-      world.subSteps = scene.subSteps ?? 8
-      // Register event rules (action -> reaction -> response)
-      ;(scene.events || []).forEach(rule => group.on(rule))
-      // Spawn callback for 'spawn' actions
-      group.onSpawn = (action, ev) => {
-        if (!action.spriteId && !action.bodyId) return null
-        const body = action.bodyId ? world.get(action.bodyId) : null
-        const spriteBody = body ?? new Body(action.spriteId ?? `spawn-${i}-${group.frame}`, {
-          x: action.x ?? (ev?.bodyA ? world.get(ev.bodyA)?.pos.x : spec.width / 2),
-          y: action.y ?? (ev?.bodyA ? world.get(ev.bodyA)?.pos.y : spec.height / 2),
-          vx: action.vx ?? 0,
-          vy: action.vy ?? 0,
-          radius: action.radius ?? 12,
-          color: action.color ?? '#ff6b35',
-          static: action.static ?? false,
-        })
-        if (!world.get(spriteBody.id)) world.add(spriteBody)
-        return new Sprite(action.spriteId ?? spriteBody.id, spriteBody, makeSpriteDrawFn(action.draw ?? 'circle', action.label ?? spriteBody.id, action.color ?? '#ff6b35', action.fontSize), {
-          alpha: action.alpha ?? 1,
-          scale: action.scale ?? 1,
-          ttl: action.ttl ?? Infinity,
-        })
-      }
-      // Add bodies from scene spec
-      bodies.forEach(bdef => {
-        const body = new Body(bdef.id, {
-          type: bdef.type, x: bdef.x, y: bdef.y, vx: bdef.vx, vy: bdef.vy,
-          mass: bdef.mass, gravityScale: bdef.gravityScale, friction: bdef.friction,
-          bounciness: bdef.bounciness, static: bdef.static, collidable: bdef.collidable,
-          radius: bdef.radius, width: bdef.width, height: bdef.height, color: bdef.color,
-        })
-        world.add(body)
-      })
-      // Add sprites bound to bodies
-      sprites.forEach(sdef => {
-        const body = world.get(sdef.body) || new Body(sdef.body, { x: spec.width / 2, y: spec.height / 2 })
-        if (!world.get(sdef.body)) world.add(body)
-        group.add(new Sprite(sdef.id, body, makeSpriteDrawFn(sdef.draw, sdef.label, sdef.color, sdef.fontSize), {
-          alpha: sdef.alpha, scale: sdef.scale, zIndex: sdef.zIndex ?? 0, ttl: sdef.ttl,
-        }))
-      })
-      sceneGroups.set(i, group)
-    })
-
-    // Use the event-driven physics/sprite layer only if the scene doesn't
-    // already have animated actors; both renderers can coexist in one scene.
 
     const started = performance.now()
     let result
@@ -2175,51 +1467,12 @@ export const videoRenderTool = {
         },
         drawFrame: async (i) => {
           const sceneIdx = spec.scenes.findIndex(s => i >= s.startFrame && i < s.endFrame)
-          const group = sceneIdx >= 0 ? sceneGroups.get(sceneIdx) : null
           const frameTime = frameAt(spec, i)
-          if (group) {
-            const scene = spec.scenes[sceneIdx]
-            const localTime = frameTime.t * scene.seconds
-            // Seek directly from the initial conditions so export is independent
-            // of frame callback order and stays aligned at every supported FPS.
-            const targetSteps = Math.floor(localTime * 60)
-            if ((group._renderedSteps || 0) > targetSteps) {
-              group.world.bodies = []
-              group.sprites = []
-              ;(scene.bodies || scene.objects || []).forEach((bdef) => {
-                group.world.add(new Body(bdef.id, {
-                  type: bdef.type, x: bdef.x, y: bdef.y, vx: bdef.vx, vy: bdef.vy,
-                  mass: bdef.mass, gravityScale: bdef.gravityScale, friction: bdef.friction,
-                  bounciness: bdef.bounciness, static: bdef.static, collidable: bdef.collidable,
-                  radius: bdef.radius, width: bdef.width, height: bdef.height, color: bdef.color,
-                }))
-              })
-              ;(scene.sprites || []).forEach((sdef) => {
-                const body = group.world.get(sdef.body) || new Body(sdef.body, { x: spec.width / 2, y: spec.height / 2 })
-                if (!group.world.get(sdef.body)) group.world.add(body)
-                group.add(new Sprite(sdef.id, body, makeSpriteDrawFn(sdef.draw, sdef.label, sdef.color, sdef.fontSize), {
-                  alpha: sdef.alpha, scale: sdef.scale, zIndex: sdef.zIndex ?? 0, ttl: sdef.ttl,
-                }))
-              })
-              group.frame = 0
-            }
-            const steps = Math.max(0, targetSteps - (group._renderedSteps || 0))
-            for (let step = 0; step < steps; step++) group.step(1 / 60)
-            group._renderedSteps = targetSteps
-            // Apply per-frame impulse forces from event rules marked 'frame'
-            ;(spec.scenes[sceneIdx].events || []).filter(e => e.on === 'frame' && e.atFrame == null).forEach(rule => {
-              group.runActions(rule.then, { type: 'frame', frame: group.frame })
-            })
-          }
-          // Narration starts 0.35s (LEAD) into the scene, so the mouth follows.
           const scene = spec.scenes[sceneIdx]
-          const sceneTime = frameTime.t * scene.seconds
-          const mouth = scene?._lipsyncBySpeaker
-            ? { bySpeaker: Object.fromEntries(Object.entries(scene._lipsyncBySpeaker).map(([speakerId, track]) => [speakerId, track.mouthStateAt(sceneTime)])) }
-            : scene?._lipsync ? scene._lipsync.mouthStateAt(sceneTime) : null
           if (scene?.motion_clip_url || scene?.motion_clip_media_id || scene?._motionSegments?.length) {
             await ensureMotionClip(scene, warnings)
-            await decodeMotionFrame(scene, frameTime.t * scene.seconds)
+            const sceneTime = frameTime.t * scene.seconds
+            await decodeMotionFrame(scene, sceneTime)
           }
           if (frameTime.prev?.scene?.motion_clip_url || frameTime.prev?.scene?.motion_clip_media_id || frameTime.prev?.scene?._motionSegments?.length) {
             const prev = frameTime.prev.scene
@@ -2228,7 +1481,7 @@ export const videoRenderTool = {
             await decodeMotionFrame(prev, Math.max(0, prev.seconds - 1 / sourceFps))
           }
           try {
-            await paintFrame(ctx, spec, frameTime, mouth, group)
+            await paintFrame(ctx, spec, frameTime)
           } finally {
             const keep = new Set([scene, frameTime.prev?.scene].filter(Boolean))
             for (const previous of activeMotionScenes) {
@@ -2296,12 +1549,15 @@ export const videoRenderTool = {
           render_ms: t.encode_ms,
           warning: voiceError ? `Some narration could not be generated (${voiceError}); successfully rendered speech and music were preserved.` : null,
           warnings: [...warnings],
-          visual_quality_note: animationVisualQualityNote(spec.scenes, spec.style),
+          visual_quality_note: animationVisualQualityNote(spec.scenes),
         } : {},
       })
     } catch (e) {
       console.warn('Could not store the rendered video:', e)
     }
+
+    t.total_ms = Math.round(performance.now() - requestStartedAt)
+    const finalWarnings = warnings
 
     return {
       success: true,
@@ -2317,7 +1573,6 @@ export const videoRenderTool = {
       resolution: `${spec.width}x${spec.height}`,
       fps: spec.fps,
       bytes: result.blob.size,
-      video_memory_mode: args.video_memory_mode || 'auto',
       video_motion_mode: resolvedVideoMotionMode,
       render_ms: t.encode_ms,
       timings: t,
@@ -2329,7 +1584,7 @@ export const videoRenderTool = {
         camera: scene.camera || '',
         shot_recipe: scene.shot_recipe || null,
         characters: (scene.actors || []).map(actor => actor.character_id).filter(Boolean),
-        takes: (scene._motionSegments || []).map(({ provider, model, seed, fps, frames, duration_sec, media_id, memory_mode }) => ({ provider, model, seed, fps, frames, duration_sec, media_id, memory_mode })),
+        takes: (scene._motionSegments || []).map(({ provider, model, seed, fps, frames, duration_sec, media_id, memory_mode, timings }) => ({ provider, model, seed, fps, frames, duration_sec, media_id, memory_mode, ...(timings ? { timings } : {}) })),
       })),
       narrated: clips.some(clip => clip?.pcm?.length > 0),
       audio_generated: generatedMusic.length > 0,
@@ -2337,16 +1592,16 @@ export const videoRenderTool = {
       audio_codec: result.audio || null,
       voice: clips.some(clip => clip?.pcm?.length > 0) ? (VOICES[args.voice] ? args.voice : DEFAULT_VOICE) : null,
       ...(voiceError ? { warning: `Some narration could not be generated (${voiceError}); successfully rendered speech and music were preserved.` } : {}),
-      ...(warnings.length ? { warnings } : {}),
-      visual_quality_note: animationVisualQualityNote(spec.scenes, spec.style),
+      ...(finalWarnings.length ? { warnings: finalWarnings } : {}),
+      visual_quality_note: animationVisualQualityNote(spec.scenes),
       // The app renders a player and a download button from media_id; the model
       // has no URL to quote and must not invent one.
       display: 'The video is already shown to the user with a player and a download button. Do not print a link.',
-      note: `Video composed on this device (${result.encoder}); scene art uses Yogatik Local Diffusion when available, then Yogatik Canvas fallback. Max ${LIMITS.maxTotalSec}s per video part.` +
+      note: `Video composed on this device (${result.encoder}); animation scenes require AI-generated or supplied temporal video footage. Max ${LIMITS.maxTotalSec}s per video part.` +
         (clips.some(clip => clip?.pcm?.length > 0)
           ? ' Narration includes burnt-in subtitles; scene lengths were stretched to fit each line.'
           : ' No narration was requested or available.') +
-        ` Motion provider: ${args.motion_provider || 'auto'}${args.motion_provider === 'fal' ? ` (${args.motion_model || 'kling-3-pro'})` : args.local_motion_model ? ` (${args.local_motion_model})` : ''}; motion mode: ${resolvedVideoMotionMode}.` +
+        ` Motion provider: ${args.motion_provider || 'supplied footage'}${args.motion_provider === 'fal' ? ` (${args.motion_model || 'kling-3-pro'})` : ''}; motion mode: ${resolvedVideoMotionMode}.` +
         (generatedMusic.length ? ' Generated audio is mixed into the soundtrack.' : soundtrack ? ' Procedural music is mixed into the soundtrack.' : ''),
     }
   },
@@ -2395,7 +1650,7 @@ videoRenderTool.execute = async (args, { signal, onProgress } = {}) => {
         resumed_parts: resumedParts,
         parts,
         warnings: combinedPartWarnings(parts),
-        visual_quality_note: combinedPartQualityNote(parts, scenes, args.style),
+        visual_quality_note: combinedPartQualityNote(parts, scenes),
       }
     : { success: false, error: message }
 
@@ -2481,7 +1736,6 @@ videoRenderTool.execute = async (args, { signal, onProgress } = {}) => {
       fps: result.fps,
       bytes: result.bytes,
       render_ms: result.render_ms,
-      video_memory_mode: result.video_memory_mode,
       video_motion_mode: result.video_motion_mode,
       narrated: result.narrated,
       audio_generated: result.audio_generated,
@@ -2514,7 +1768,7 @@ videoRenderTool.execute = async (args, { signal, onProgress } = {}) => {
     display: 'The long-form animation is ready as recoverable video parts. On desktop, use the assembly action to create one MP4 with smoothed picture and audio joins.',
     note: `Rendered ${parts.length} recoverable parts totaling ${Number((completedSeconds / 60).toFixed(1))} minutes. Desktop can assemble them into one MP4 with smoothed picture and audio joins.`,
     warnings: combinedPartWarnings(parts),
-    visual_quality_note: combinedPartQualityNote(parts, scenes, args.style),
+    visual_quality_note: combinedPartQualityNote(parts, scenes),
   }
   } finally {
     for (const reference of continuityImages.values()) {

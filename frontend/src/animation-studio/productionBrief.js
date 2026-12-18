@@ -1,5 +1,5 @@
 /** Convert approved Animation Studio shots into Yogatik's production renderer contract. */
-export function buildProductionRenderArgs(project, { motionProvider = 'auto', cloudMotionModel, localMotionModel } = {}) {
+export function buildProductionRenderArgs(project, { motionProvider = '', cloudMotionModel } = {}) {
   const story = project?.story || {}
   const approved = (story.shots || []).filter(shot => shot.status === 'approved')
   if (!approved.length) throw new Error('Approve at least one shot before rendering the production plan.')
@@ -14,13 +14,14 @@ export function buildProductionRenderArgs(project, { motionProvider = 'auto', cl
     voice: character.voiceId || undefined,
     voice_speed: Number(character.voiceSpeed) || undefined,
     reference_image_url: character.referenceImageUrl || undefined,
-    shape: 'character',
   }))
   const productionStarts = new Map()
   let productionCursor = 0
   const orderedApproved = [...approved].sort((a, b) => Number(a.startTime || 0) - Number(b.startTime || 0))
   const scenes = orderedApproved.map((shot, index) => {
       const cast = (shot.characterIds || []).filter(id => characterIds.has(id))
+      const selectedTake = (shot.takes || []).find(take => take.id === shot.selectedTakeId && Number(take.mediaId))
+      const suppliedMediaId = selectedTake?.mediaId || shot.motionClipMediaId || shot.motion_clip_media_id
       const sceneStart = productionCursor
       const duration = Math.max(0.5, Math.min(30, Number(shot.duration) || 4))
       productionStarts.set(shot.id, sceneStart)
@@ -30,6 +31,8 @@ export function buildProductionRenderArgs(project, { motionProvider = 'auto', cl
       if (!direction.trim()) throw new Error(`${shot.title || `Shot ${index + 1}`} needs a story/action or camera description before rendering.`)
       return {
         type: 'animation',
+        shot_id: shot.id,
+        shot_title: shot.title || `Shot ${index + 1}`,
         duration,
         visual_prompt: direction,
         motion_prompt: direction,
@@ -40,19 +43,22 @@ export function buildProductionRenderArgs(project, { motionProvider = 'auto', cl
         })),
         camera: shot.camera || undefined,
         image_url: shot.referenceImage || undefined,
+        ...(suppliedMediaId ? { motion_clip_media_id: Number(suppliedMediaId) } : {}),
+        ...(shot.motionClipUrl ? { motion_clip_url: shot.motionClipUrl } : {}),
+        motion_clip_loop: !!shot.motionClipLoop,
         story_beat: shot.description || undefined,
         continuity_notes: shot.continuityNotes || undefined,
         transition: index === 0 ? 'cut' : 'crossfade',
-        actors: cast.map(character_id => ({ character_id, shape: 'character', action: shot.action || shot.description || 'performs the shot beat' })),
+        actors: cast.map(character_id => ({ character_id, action: shot.action || shot.description || 'performs the shot beat' })),
       }
     })
   return {
+    project_id: project.id,
     story_bible: { premise: String(story.logline || project.name || '').slice(0, 2000), tone: String(story.styleGuide || '').slice(0, 4000) },
     characters,
     scenes,
     motion_provider: motionProvider,
     motion_model: motionProvider === 'fal' ? cloudMotionModel || 'kling-3-pro' : undefined,
-    local_motion_model: motionProvider === 'auto' ? localMotionModel || undefined : undefined,
     width: project.width,
     height: project.height,
     fps: project.fps,

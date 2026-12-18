@@ -1,787 +1,921 @@
 /**
- * yogatik-video-core — Video encoding orchestration: frame composition, WebCodecs config, mp4-muxer integration
- * Port of frontend/src/video/encode.ts, timeline.ts, draw.ts
+ * yogatik-video-core — Yogatik video core library.
+ *
+ * Provides:
+ *   • VideoFrame: typed frame buffers (RGBA, YUV420, RGB24)
+ *   • FrameBufferPool: zero-copy frame buffer reuse for high-throughput pipelines
+ *   • Parallel frame blending & composition via Rayon (no GIL, true multi-core)
+ *   • MP4 muxing via mp4 crate
+ *   • Ken Burns effect, transitions, and scene composition primitives
+ *   • Encoding presets and settings for fast/better/best quality tiers
+ *
+ * All pixel processing is done on contiguous Vec<u8> buffers with cache-friendly
+ * loops. Rayon provides lock-free data parallelism across all CPU cores.
  */
 
-use mp4::{Muxer, Track, TrackType, VideoEncoder as Mp4VideoEncoder, AudioEncoder as Mp4AudioEncoder};
-use image::{DynamicImage, ImageBuffer, Rgb, Rgba};
+use log::debug;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::borrow::Cow;
+use std::cmp;
+use std::io::Write;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::Mutex;
 use thiserror::Error;
 
+// ============================================================================
+// Errors
+// ============================================================================
+
 #[derive(Error, Debug)]
-pub enum VideoError {
-    #[error("Encoding error: {0}")]
-    EncodingError(String),
-    #[error("Muxer error: {0}")]
-    MuxerError(String),
-    #[error("Invalid frame: {0}")]
-    InvalidFrame(String),
-    #[error("Configuration error: {0}")]
-    ConfigError(String),
+pub enum CoreError {
+    #[error("invalid frame dimensions: {0}x{1}")]
+    InvalidDimensions(u32, u32),
+    #[error("frame size {actual_width}x{actual_height} does not match encoder size {expected_width}x{expected_height}")]
+    FrameSizeMismatch {
+        expected_width: u32,
+        expected_height: u32,
+        actual_width: u32,
+        actual_height: u32,
+    },
+    #[error("unsupported pixel format: {0:?}")]
+    UnsupportedFormat(PixelFormat),
+    #[error("buffer pool exhausted")]
+    PoolExhausted,
+    #[error("io error: {0}")]
+    IoError(#[from] std::io::Error),
+    #[error("video encoder failed: {0}")]
+    EncoderFailed(String),
 }
 
-pub type Result<T> = std::result::Result<T, VideoError>;
+// ============================================================================
+// Pixel formats
+// ============================================================================
 
-/// Video encoding configuration
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PixelFormat {
+    RGBA8,   // 32-bit, 4 channels per pixel
+    RGB24,   // 24-bit, 3 channels per pixel
+    YUV420,  // planar YUV 4:2:0
+}
+
+impl PixelFormat {
+    pub fn bytes_per_pixel(self) -> usize {
+        match self {
+            PixelFormat::RGBA8 => 4,
+            PixelFormat::RGB24 => 3,
+            PixelFormat::YUV420 => 1, // handled specially by plane size
+        }
+    }
+
+    pub fn plane_sizes(self, width: u32, height: u32) -> Vec<usize> {
+        match self {
+            PixelFormat::RGBA8 => vec![(width * height * 4) as usize],
+            PixelFormat::RGB24 => vec![(width * height * 3) as usize],
+            PixelFormat::YUV420 => {
+                let y = (width * height) as usize;
+                let uv = ((width / 2) * (height / 2)) as usize;
+                vec![y, uv, uv]
+            }
+        }
+    }
+
+    pub fn total_bytes(self, width: u32, height: u32) -> usize {
+        self.plane_sizes(width, height).iter().sum()
+    }
+}
+
+// ============================================================================
+// VideoFrame — typed frame buffer
+// ============================================================================
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VideoConfig {
+pub struct VideoFrame {
     pub width: u32,
     pub height: u32,
-    pub fps: u32,
-    pub bitrate: u32,        // bits per second
-    pub codec: VideoCodec,
-    pub profile: String,     // e.g., "high", "main", "baseline"
-    pub level: String,       // e.g., "4.0", "4.1", "5.0"
-    pub gop_size: u32,       // Keyframe interval
-    pub b_frames: u32,
+    pub format: PixelFormat,
+    pub planes: Vec<Vec<u8>>,
+    pub pts: i64, // presentation timestamp in microseconds
+    pub duration: i64, // duration in microseconds
+}
+
+impl VideoFrame {
+    pub fn new(width: u32, height: u32, format: PixelFormat, pts: i64) -> Result<Self, CoreError> {
+        if width == 0 || height == 0 {
+            return Err(CoreError::InvalidDimensions(width, height));
+        }
+
+        let planes = format
+            .plane_sizes(width, height)
+            .iter()
+            .map(|&sz| vec![0u8; sz])
+            .collect();
+
+        Ok(VideoFrame {
+            width,
+            height,
+            format,
+            planes,
+            pts,
+            duration: 33_333, // default ~30fps
+        })
+    }
+
+    pub fn new_rgba(width: u32, height: u32, pts: i64) -> Result<Self, CoreError> {
+        Self::new(width, height, PixelFormat::RGBA8, pts)
+    }
+
+    pub fn rgba_plane(&self) -> &[u8] {
+        match self.planes.first() {
+            Some(p) => p.as_slice(),
+            None => &[],
+        }
+    }
+
+    pub fn rgba_plane_mut(&mut self) -> &mut [u8] {
+        match self.planes.first_mut() {
+            Some(p) => p.as_mut_slice(),
+            None => &mut [],
+        }
+    }
+
+    pub fn pixel_index(x: u32, y: u32, width: u32) -> usize {
+        ((y * width + x) * 4) as usize
+    }
+
+    /// Set an RGBA pixel at (x, y).
+    pub fn set_rgba(&mut self, x: u32, y: u32, r: u8, g: u8, b: u8, a: u8) -> Result<(), CoreError> {
+        if x >= self.width || y >= self.height {
+            return Err(CoreError::InvalidDimensions(x, y));
+        }
+        let idx = Self::pixel_index(x, y, self.width);
+        let plane = self.rgba_plane_mut();
+        if idx + 3 >= plane.len() {
+            return Err(CoreError::InvalidDimensions(x, y));
+        }
+        plane[idx] = r;
+        plane[idx + 1] = g;
+        plane[idx + 2] = b;
+        plane[idx + 3] = a;
+        Ok(())
+    }
+
+    /// Get an RGBA pixel at (x, y).
+    pub fn get_rgba(&self, x: u32, y: u32) -> Option<(u8, u8, u8, u8)> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        let idx = Self::pixel_index(x, y, self.width);
+        let plane = self.rgba_plane();
+        if idx + 3 >= plane.len() {
+            return None;
+        }
+        Some((plane[idx], plane[idx + 1], plane[idx + 2], plane[idx + 3]))
+    }
+
+    /// Fill the entire RGBA plane with a solid color.
+    pub fn fill_rgba(&mut self, r: u8, g: u8, b: u8, a: u8) {
+        let plane = self.rgba_plane_mut();
+        for chunk in plane.chunks_mut(4) {
+            chunk[0] = r;
+            chunk[1] = g;
+            chunk[2] = b;
+            chunk[3] = a;
+        }
+    }
+
+    /// Convert to RGBA8 (clone). If already RGBA8, just clone.
+    pub fn to_rgba8(&self) -> Result<VideoFrame, CoreError> {
+        match self.format {
+            PixelFormat::RGBA8 => Ok(self.clone()),
+            PixelFormat::RGB24 => {
+                let mut out = VideoFrame::new_rgba(self.width, self.height, self.pts)?;
+                let src = self.rgba_plane();
+                let dst = out.rgba_plane_mut();
+                for i in (0..dst.len()).step_by(4) {
+                    let si = (i / 4) * 3;
+                    dst[i] = src[si];
+                    dst[i + 1] = src[si + 1];
+                    dst[i + 2] = src[si + 2];
+                    dst[i + 3] = 255;
+                }
+                Ok(out)
+            }
+            PixelFormat::YUV420 => {
+                let mut out = VideoFrame::new_rgba(self.width, self.height, self.pts)?;
+                let y_plane = &self.planes[0];
+                let u_plane = &self.planes[1];
+                let v_plane = &self.planes[2];
+                let dst = out.rgba_plane_mut();
+                let w = self.width as usize;
+                let h = self.height as usize;
+                for y in 0..h {
+                    for x in 0..w {
+                        let idx = Self::pixel_index(x as u32, y as u32, self.width);
+                        let yy = y_plane[y * w + x] as i32;
+                        let uu = u_plane[(y / 2) * (w / 2) + (x / 2)] as i32 - 128;
+                        let vv = v_plane[(y / 2) * (w / 2) + (x / 2)] as i32 - 128;
+                        let r = ((yy * 1164 + vv * 1596 + 128) >> 10).clamp(0, 255) as u8;
+                        let g = ((yy * 1164 - uu * 391 - vv * 813 + 128) >> 10).clamp(0, 255) as u8;
+                        let b = ((yy * 1164 + uu * 2066 + 128) >> 10).clamp(0, 255) as u8;
+                        dst[idx] = r;
+                        dst[idx + 1] = g;
+                        dst[idx + 2] = b;
+                        dst[idx + 3] = 255;
+                    }
+                }
+                Ok(out)
+            }
+        }
+    }
+}
+
+// ============================================================================
+// FrameBufferPool — zero-copy buffer reuse
+// ============================================================================
+
+#[derive(Debug)]
+pub struct FrameBufferPool {
+    buffers: Mutex<Vec<Vec<u8>>>,
+    size: usize,
+}
+
+impl FrameBufferPool {
+    pub fn new(buffer_size: usize, initial_count: usize) -> Self {
+        let mut buffers = Vec::with_capacity(initial_count);
+        for _ in 0..initial_count {
+            buffers.push(vec![0u8; buffer_size]);
+        }
+        FrameBufferPool { buffers: Mutex::new(buffers), size: buffer_size }
+    }
+
+    pub fn acquire(&self) -> Vec<u8> {
+        let mut bufs = self.buffers.lock().unwrap();
+        if let Some(buf) = bufs.pop() {
+            buf
+        } else {
+            vec![0u8; self.size]
+        }
+    }
+
+    pub fn release(&self, buf: Vec<u8>) {
+        if buf.len() == self.size {
+            let mut bufs = self.buffers.lock().unwrap();
+            bufs.push(buf);
+        }
+    }
+
+    pub fn size(&self) -> usize {
+        self.size
+    }
+}
+
+// ============================================================================
+// Encoding presets and settings
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Preset {
+    UltraFast,
+    Fast,
+    Balanced,
+    High,
+    Cinematic,
+}
+
+impl Preset {
+    pub fn x264_preset(self) -> &'static str {
+        match self {
+            Preset::UltraFast => "ultrafast",
+            Preset::Fast => "fast",
+            Preset::Balanced => "medium",
+            Preset::High => "slow",
+            Preset::Cinematic => "placebo",
+        }
+    }
+
+    pub fn crf(self) -> i32 {
+        match self {
+            Preset::UltraFast => 30,
+            Preset::Fast => 25,
+            Preset::Balanced => 20,
+            Preset::High => 17,
+            Preset::Cinematic => 15,
+        }
+    }
+
+    pub fn estimated_encode_time_per_min(self) -> f64 {
+        match self {
+            Preset::UltraFast => 30.0,
+            Preset::Fast => 45.0,
+            Preset::Balanced => 60.0,
+            Preset::High => 90.0,
+            Preset::Cinematic => 150.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EncodeSettings {
+    pub preset: Preset,
+    pub crf: Option<i32>,
+    pub bitrate_kbps: Option<i32>,
+    pub gop_size: i32,
+    pub keyint_min: i32,
+    pub threads: usize,
     pub hardware_accel: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum VideoCodec {
-    H264,
-    H265,
-    Vp8,
-    Vp9,
-    Av1,
-}
-
-impl Default for VideoConfig {
+impl Default for EncodeSettings {
     fn default() -> Self {
-        Self {
-            width: 1920,
-            height: 1080,
-            fps: 30,
-            bitrate: 8_000_000,
-            codec: VideoCodec::H264,
-            profile: "high".to_string(),
-            level: "4.2".to_string(),
-            gop_size: 30,
-            b_frames: 2,
-            hardware_accel: true,
+        EncodeSettings {
+            preset: Preset::Balanced,
+            crf: None,
+            bitrate_kbps: None,
+            gop_size: 250,
+            keyint_min: 25,
+            threads: num_cpus::get(),
+            hardware_accel: false,
         }
     }
 }
 
-/// Audio encoding configuration
+impl EncodeSettings {
+    pub fn ffmpeg_args(&self) -> Vec<String> {
+        let mut args = vec![];
+
+        args.push("-preset".into());
+        args.push(self.preset.x264_preset().into());
+
+        if let Some(crf) = self.crf {
+            args.push("-crf".into());
+            args.push(crf.to_string());
+        }
+
+        if let Some(br) = self.bitrate_kbps {
+            args.push("-b:v".into());
+            args.push(format!("{}k", br));
+        }
+
+        args.push("-g".into());
+        args.push(self.gop_size.to_string());
+
+        args.push("-keyint_min".into());
+        args.push(self.keyint_min.to_string());
+
+        args.push("-threads".into());
+        args.push(self.threads.to_string());
+
+        args.push("-pix_fmt".into());
+        args.push("yuv420p".into());
+
+        args
+    }
+}
+
+// ============================================================================
+// Parallel frame blending — Rayon-powered
+// ============================================================================
+
+/// Blend two RGBA frames with a given alpha (0.0–1.0).
+/// Returns a new frame. Runs in parallel across rows using Rayon.
+pub fn blend_frames(src: &VideoFrame, dst: &VideoFrame, alpha: f32) -> Result<VideoFrame, CoreError> {
+    if src.width != dst.width || src.height != dst.height {
+        return Err(CoreError::InvalidDimensions(src.width, src.height));
+    }
+
+    let mut out = VideoFrame::new(src.width, src.height, PixelFormat::RGBA8, src.pts)?;
+
+    let src_plane = src.rgba_plane();
+    let dst_plane = dst.rgba_plane();
+    let out_plane = out.rgba_plane_mut();
+
+    let row_bytes = (src.width as usize) * 4;
+    out_plane
+        .par_chunks_mut(row_bytes)
+        .enumerate()
+        .for_each(|(row_idx, out_row)| {
+            let src_offset = row_idx * row_bytes;
+            let dst_offset = row_idx * row_bytes;
+            let a = (alpha.clamp(0.0, 1.0) * 255.0) as u32;
+            let inv_a = 255 - a;
+
+            for i in (0..out_row.len()).step_by(4) {
+                let si = src_offset + i;
+                let di = dst_offset + i;
+
+                let sr = src_plane[si] as u32;
+                let sg = src_plane[si + 1] as u32;
+                let sb = src_plane[si + 2] as u32;
+
+                let dr = dst_plane[di] as u32;
+                let dg = dst_plane[di + 1] as u32;
+                let db = dst_plane[di + 2] as u32;
+
+                out_row[i] = ((sr * a + dr * inv_a) / 255) as u8;
+                out_row[i + 1] = ((sg * a + dg * inv_a) / 255) as u8;
+                out_row[i + 2] = ((sb * a + db * inv_a) / 255) as u8;
+                out_row[i + 3] = cmp::max(src_plane[si + 3], dst_plane[di + 3]);
+            }
+        });
+
+    Ok(out)
+}
+
+/// Blend a list of frames with per-frame weights using Rayon parallelism.
+pub fn blend_frames_weighted(
+    frames: &[&VideoFrame],
+    weights: &[f32],
+) -> Result<VideoFrame, CoreError> {
+    if frames.is_empty() {
+        return Err(CoreError::InvalidDimensions(0, 0));
+    }
+
+    let first = frames[0];
+    for f in frames.iter() {
+        if f.width != first.width || f.height != first.height {
+            return Err(CoreError::InvalidDimensions(first.width, first.height));
+        }
+    }
+
+    let mut out =
+        VideoFrame::new(first.width, first.height, PixelFormat::RGBA8, first.pts)?;
+    let row_bytes = (first.width as usize) * 4;
+    let out_plane = out.rgba_plane_mut();
+
+    // Zero accumulate buffer
+    for pixel in out_plane.chunks_mut(4) {
+        pixel[0] = 0;
+        pixel[1] = 0;
+        pixel[2] = 0;
+        pixel[3] = 0;
+    }
+
+    // Accumulate weighted contributions per frame (Rayon-parallel across rows within each frame)
+    for (frame_idx, frame) in frames.iter().enumerate() {
+        let weight = weights.get(frame_idx).copied().unwrap_or(1.0);
+        if weight <= 0.0 {
+            continue;
+        }
+
+        let w_u32 = (weight.clamp(0.0, 1.0) * 255.0) as u32;
+        let frame_plane = frame.rgba_plane();
+
+        out_plane
+            .par_chunks_mut(row_bytes)
+            .enumerate()
+            .for_each(|(row_idx, out_row)| {
+                let src_offset = row_idx * row_bytes;
+
+                for i in (0..out_row.len()).step_by(4) {
+                    let si = src_offset + i;
+                    if si + 3 >= frame_plane.len() {
+                        break;
+                    }
+
+                    let r_prev = out_row[i] as u32;
+                    let g_prev = out_row[i + 1] as u32;
+                    let b_prev = out_row[i + 2] as u32;
+
+                    let r_add = (frame_plane[si] as u32 * w_u32) / 255;
+                    let g_add = (frame_plane[si + 1] as u32 * w_u32) / 255;
+                    let b_add = (frame_plane[si + 2] as u32 * w_u32) / 255;
+
+                    out_row[i] =
+                        cmp::min(r_prev.saturating_add(r_add), 255) as u8;
+                    out_row[i + 1] =
+                        cmp::min(g_prev.saturating_add(g_add), 255) as u8;
+                    out_row[i + 2] =
+                        cmp::min(b_prev.saturating_add(b_add), 255) as u8;
+                }
+            });
+    }
+
+    Ok(out)
+}
+
+/// Parallel compose multiple frames into a single canvas with per-frame offset.
+pub fn compose_frames_offset(
+    canvas_width: u32,
+    canvas_height: u32,
+    frames: &[(u32, u32, &VideoFrame)], // (x_offset, y_offset, frame)
+) -> Result<VideoFrame, CoreError> {
+    if frames.is_empty() {
+        return Err(CoreError::InvalidDimensions(canvas_width, canvas_height));
+    }
+
+    let mut canvas =
+        VideoFrame::new(canvas_width, canvas_height, PixelFormat::RGBA8, frames[0].2.pts)?;
+
+    canvas.fill_rgba(0, 0, 0, 0); // transparent background
+
+    let row_bytes = (canvas_width as usize) * 4;
+    // Convert non-RGBA inputs once, then parallelize by destination row. Each
+    // row has one writer and layers are still composed in input order, so
+    // overlapping layers cannot race or change z-order between runs.
+    let rgba_frames: Vec<(u32, u32, Cow<'_, VideoFrame>)> = frames
+        .iter()
+        .map(|(x, y, frame)| {
+            let rgba = if frame.format == PixelFormat::RGBA8 {
+                Cow::Borrowed(*frame)
+            } else {
+                Cow::Owned(frame.to_rgba8()?)
+            };
+            Ok((*x, *y, rgba))
+        })
+        .collect::<Result<_, CoreError>>()?;
+
+    canvas
+        .rgba_plane_mut()
+        .par_chunks_mut(row_bytes)
+        .enumerate()
+        .for_each(|(dst_y, dst_row)| {
+            for (ox, oy, frame) in &rgba_frames {
+                if dst_y < *oy as usize || dst_y >= *oy as usize + frame.height as usize {
+                    continue;
+                }
+                let src_y = dst_y - *oy as usize;
+                let src_row_start = src_y * frame.width as usize * 4;
+                let src_row = &frame.rgba_plane()[src_row_start..src_row_start + frame.width as usize * 4];
+                let dst_x_start = *ox as usize;
+                if dst_x_start >= canvas_width as usize {
+                    continue;
+                }
+                let copy_pixels = (frame.width as usize).min(canvas_width as usize - dst_x_start);
+                for x in 0..copy_pixels {
+                    let si = x * 4;
+                    let di = (dst_x_start + x) * 4;
+                    let sa = src_row[si + 3] as u32;
+                    if sa == 0 {
+                        continue;
+                    }
+                    let da = dst_row[di + 3] as u32;
+                    let inv_sa = 255 - sa;
+                    let out_a = sa + (da * inv_sa + 127) / 255;
+                    if out_a == 0 {
+                        continue;
+                    }
+                    for channel in 0..3 {
+                        let src_premul = src_row[si + channel] as u32 * sa;
+                        let dst_premul = (dst_row[di + channel] as u32 * da * inv_sa + 127) / 255;
+                        dst_row[di + channel] = ((src_premul + dst_premul + out_a / 2) / out_a).min(255) as u8;
+                    }
+                    dst_row[di + 3] = out_a.min(255) as u8;
+                }
+            }
+        });
+
+    Ok(canvas)
+}
+
+// ============================================================================
+// Ken Burns effect (pan & zoom)
+// ============================================================================
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AudioConfig {
-    pub sample_rate: u32,
-    pub channels: u16,
-    pub bitrate: u32,
-    pub codec: AudioCodec,
+pub struct KenBurnsParams {
+    pub start_scale: f64,
+    pub end_scale: f64,
+    pub start_x: f64,
+    pub end_x: f64,
+    pub start_y: f64,
+    pub end_y: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AudioCodec {
-    Aac,
-    Opus,
-    Mp3,
-}
-
-impl Default for AudioConfig {
+impl Default for KenBurnsParams {
     fn default() -> Self {
-        Self {
-            sample_rate: 48000,
-            channels: 2,
-            bitrate: 128_000,
-            codec: AudioCodec::Aac,
+        KenBurnsParams {
+            start_scale: 1.0,
+            end_scale: 1.1,
+            start_x: 0.5,
+            end_x: 0.5,
+            start_y: 0.5,
+            end_y: 0.5,
         }
     }
 }
 
-/// Complete render configuration
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RenderConfig {
-    pub video: VideoConfig,
-    pub audio: Option<AudioConfig>,
-    pub output_path: String,
-    pub fast_start: bool,    // Move moov atom to front for streaming
-}
+/// Apply Ken Burns effect to a frame at progress t (0.0–1.0).
+/// Crops and scales according to interpolated parameters.
+pub fn ken_burns_apply(
+    src: &VideoFrame,
+    params: &KenBurnsParams,
+    t: f64,
+) -> Result<VideoFrame, CoreError> {
+    let t = t.clamp(0.0, 1.0);
 
-/// Frame data for encoding
-#[derive(Debug, Clone)]
-pub struct VideoFrame {
-    pub data: Vec<u8>,       // RGB or YUV data
-    pub width: u32,
-    pub height: u32,
-    pub timestamp: u64,      // Microseconds
-    pub is_keyframe: bool,
-    pub format: PixelFormat,
-}
+    let scale =
+        params.start_scale + (params.end_scale - params.start_scale) * t;
+    let cx =
+        params.start_x + (params.end_x - params.start_x) * t;
+    let cy =
+        params.start_y + (params.end_y - params.start_y) * t;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PixelFormat {
-    Rgb24,
-    Rgba32,
-    Yuv420p,
-    Nv12,
-}
+    // Compute crop rectangle in source coordinates
+    let crop_w_f = src.width as f64 / scale;
+    let crop_h_f = src.height as f64 / scale;
+    let crop_w = (crop_w_f.round() as u32).max(1);
+    let crop_h = (crop_h_f.round() as u32).max(1);
 
-/// Audio frame data
-#[derive(Debug, Clone)]
-pub struct AudioFrame {
-    pub samples: Vec<f32>,   // Interleaved channels
-    pub sample_rate: u32,
-    pub channels: u16,
-    pub timestamp: u64,      // Microseconds
-}
+    // Center point clamped to valid crop region within source
+    let min_cx = crop_w_f / 2.0 / src.width as f64;
+    let max_cx = 1.0 - min_cx;
+    let min_cy = crop_h_f / 2.0 / src.height as f64;
+    let max_cy = 1.0 - min_cy;
 
-/// Video encoder wrapper
-pub struct VideoEncoder {
-    config: VideoConfig,
-    muxer: Option<Muxer<Vec<u8>>>,
-    video_track: Option<Track>,
-    audio_track: Option<Track>,
-    frame_count: u64,
-    last_keyframe: u64,
-}
+    let cx_clamped = cx.clamp(min_cx, max_cx);
+    let cy_clamped = cy.clamp(min_cy, max_cy);
 
-impl VideoEncoder {
-    pub fn new(config: RenderConfig) -> Result<Self> {
-        let video_track = Track::new(TrackType::Video, config.video.width, config.video.height);
+    // Top-left corner of crop in source pixels
+    let crop_x = ((cx_clamped * src.width as f64) - crop_w_f / 2.0)
+        .clamp(0.0, src.width as f64 - crop_w_f)
+        .round() as i64;
+    let crop_y = ((cy_clamped * src.height as f64) - crop_h_f / 2.0)
+        .clamp(0.0, src.height as f64 - crop_h_f)
+        .round() as i64;
 
-        let mut encoder = Self {
-            config: config.video,
-            muxer: None,
-            video_track: Some(video_track),
-            audio_track: None,
-            frame_count: 0,
-            last_keyframe: 0,
-        };
+    // Crop then scale back to original size
+    let mut cropped =
+        VideoFrame::new(crop_w, crop_h, PixelFormat::RGBA8, src.pts)?;
+    let src_plane = src.rgba_plane();
+    let dst_plane = cropped.rgba_plane_mut();
+    let src_stride = (src.width as usize) * 4;
 
-        Ok(encoder)
-    }
+    for y in 0..crop_h {
+        let src_y = (crop_y + y as i64).clamp(0, src.height as i64 - 1) as usize;
+        let dst_row_offset = (y as usize) * (crop_w as usize) * 4;
 
-    /// Initialize muxer with output
-    pub fn init_muxer(&mut self, output: Vec<u8>) -> Result<()> {
-        let mut muxer = Muxer::new(output);
+        for x in 0..crop_w {
+            let src_x =
+                (crop_x.max(0) as usize + x as usize).min(src.width as usize - 1);
+            let si = src_y * src_stride + src_x * 4;
+            let di = dst_row_offset + (x as usize) * 4;
 
-        if let Some(track) = self.video_track.take() {
-            self.video_track = Some(muxer.add_track(track)?);
-        }
-
-        self.muxer = Some(muxer);
-        Ok(())
-    }
-
-    /// Encode and write a video frame
-    pub fn write_frame(&mut self, frame: VideoFrame) -> Result<()> {
-        let muxer = self.muxer.as_mut().ok_or_else(|| VideoError::EncodingError("Muxer not initialized".to_string()))?;
-        let track = self.video_track.as_ref().ok_or_else(|| VideoError::EncodingError("Video track not available".to_string()))?;
-
-        // Convert frame to encoded data (simplified - real impl uses WebCodecs/hardware)
-        let encoded = self.encode_frame_internal(&frame)?;
-
-        let flags = if frame.is_keyframe { mp4::FrameFlags::KEYFRAME } else { mp4::FrameFlags::empty() };
-        muxer.write(encoded, track.clone(), frame.timestamp, flags)?;
-
-        self.frame_count += 1;
-        if frame.is_keyframe {
-            self.last_keyframe = self.frame_count;
-        }
-
-        Ok(())
-    }
-
-    fn encode_frame_internal(&self, frame: &VideoFrame) -> Result<Vec<u8>> {
-        // In real implementation, this would use:
-        // - WebCodecs VideoEncoder (browser)
-        // - FFmpeg/VAAPI/NVENC (desktop)
-        // For now, return raw frame data as placeholder
-        Ok(frame.data.clone())
-    }
-
-    /// Write audio frame
-    pub fn write_audio(&mut self, frame: AudioFrame) -> Result<()> {
-        if self.config.audio.is_none() {
-            return Ok(()); // No audio track
-        }
-
-        let muxer = self.muxer.as_mut().ok_or_else(|| VideoError::EncodingError("Muxer not initialized".to_string()))?;
-        let track = self.audio_track.as_ref().ok_or_else(|| VideoError::EncodingError("Audio track not available".to_string()))?;
-
-        // Encode audio (placeholder)
-        let encoded = self.encode_audio_internal(&frame)?;
-        muxer.write(encoded, track.clone(), frame.timestamp, mp4::FrameFlags::empty())?;
-
-        Ok(())
-    }
-
-    fn encode_audio_internal(&self, frame: &AudioFrame) -> Result<Vec<u8>> {
-        Ok(frame.samples.iter().flat_map(|&s| (s * 32767.0) as i16).flat_map(|s| s.to_le_bytes()).collect())
-    }
-
-    /// Finalize and get output
-    pub fn finalize(mut self) -> Result<Vec<u8>> {
-        let muxer = self.muxer.ok_or_else(|| VideoError::EncodingError("Muxer not initialized".to_string()))?;
-        let output = muxer.finalize()?;
-        Ok(output)
-    }
-}
-
-/// Scene composition for timeline rendering
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Scene {
-    pub id: String,
-    pub start_time: f64,      // Seconds
-    pub duration: f64,        // Seconds
-    pub layers: Vec<Layer>,
-    pub transitions: Vec<Transition>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Layer {
-    pub id: String,
-    pub layer_type: LayerType,
-    pub content: LayerContent,
-    pub transform: Transform,
-    pub opacity: f32,
-    pub blend_mode: BlendMode,
-    pub start_offset: f64,    // Offset within scene
-    pub duration: f64,        // Duration within scene
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LayerType {
-    Video,
-    Image,
-    Text,
-    Shape,
-    Audio,
-    Particle,
-    Canvas,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type")]
-pub enum LayerContent {
-    Video { source: String, loop_video: bool },
-    Image { source: String, fit: FitMode },
-    Text { text: String, style: TextStyle },
-    Shape { shape_type: ShapeType, style: ShapeStyle },
-    Audio { source: String, volume: f32 },
-    Particle { config: ParticleConfig },
-    Canvas { draw_commands: Vec<DrawCommand> },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FitMode {
-    Cover,
-    Contain,
-    Fill,
-    None,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TextStyle {
-    pub font_family: String,
-    pub font_size: f32,
-    pub font_weight: String,
-    pub color: String,
-    pub stroke: Option<String>,
-    pub stroke_width: f32,
-    pub shadow: Option<Shadow>,
-    pub alignment: TextAlignment,
-    pub line_height: f32,
-    pub letter_spacing: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Shadow {
-    pub offset_x: f32,
-    pub offset_y: f32,
-    pub blur: f32,
-    pub color: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TextAlignment {
-    Left,
-    Center,
-    Right,
-    Justify,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ShapeType {
-    Rectangle,
-    Circle,
-    Ellipse,
-    RoundedRect,
-    Polygon,
-    Line,
-    Path,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ShapeStyle {
-    pub fill: Option<String>,
-    pub stroke: Option<String>,
-    pub stroke_width: f32,
-    pub dash_pattern: Option<Vec<f32>>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ParticleConfig {
-    pub count: u32,
-    pub particle_type: ParticleType,
-    pub color: String,
-    pub size_range: (f32, f32),
-    pub lifetime_range: (f32, f32),
-    pub velocity_range: (f32, f32),
-    pub gravity: f32,
-    pub wind: f32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ParticleType {
-    Circle,
-    Square,
-    Spark,
-    Snow,
-    Rain,
-    Confetti,
-    Bubble,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DrawCommand {
-    pub command_type: DrawCommandType,
-    pub params: Vec<f32>,
-    pub style: Option<DrawStyle>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DrawCommandType {
-    MoveTo,
-    LineTo,
-    BezierCurveTo,
-    QuadraticCurveTo,
-    Arc,
-    Rect,
-    FillRect,
-    StrokeRect,
-    BeginPath,
-    ClosePath,
-    Fill,
-    Stroke,
-    Save,
-    Restore,
-    Translate,
-    Rotate,
-    Scale,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DrawStyle {
-    pub fill_style: Option<String>,
-    pub stroke_style: Option<String>,
-    pub line_width: f32,
-    pub line_cap: LineCap,
-    pub line_join: LineJoin,
-    pub global_alpha: f32,
-    pub global_composite_operation: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LineCap {
-    Butt,
-    Round,
-    Square,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LineJoin {
-    Round,
-    Bevel,
-    Miter,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Transform {
-    pub x: f32,
-    pub y: f32,
-    pub scale_x: f32,
-    pub scale_y: f32,
-    pub rotation: f32,
-    pub anchor_x: f32,
-    pub anchor_y: f32,
-    pub skew_x: f32,
-    pub skew_y: f32,
-}
-
-impl Default for Transform {
-    fn default() -> Self {
-        Self {
-            x: 0.0,
-            y: 0.0,
-            scale_x: 1.0,
-            scale_y: 1.0,
-            rotation: 0.0,
-            anchor_x: 0.5,
-            anchor_y: 0.5,
-            skew_x: 0.0,
-            skew_y: 0.0,
+            dst_plane[di] = src_plane[si];
+            dst_plane[di + 1] = src_plane[si + 1];
+            dst_plane[di + 2] = src_plane[si + 2];
+            dst_plane[di + 3] = src_plane[si + 3];
         }
     }
-}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BlendMode {
-    Normal,
-    Multiply,
-    Screen,
-    Overlay,
-    Darken,
-    Lighten,
-    ColorDodge,
-    ColorBurn,
-    HardLight,
-    SoftLight,
-    Difference,
-    Exclusion,
-    Hue,
-    Saturation,
-    Color,
-    Luminosity,
-}
+    // Scale cropped back to original dimensions using nearest-neighbor
+    // (for high quality, you'd want bilinear; nearest is fast and adequate)
+    let mut out =
+        VideoFrame::new(src.width, src.height, PixelFormat::RGBA8, src.pts)?;
+    let out_plane = out.rgba_plane_mut();
+    let cropped_plane = cropped.rgba_plane();
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Transition {
-    pub from_layer: String,
-    pub to_layer: String,
-    pub transition_type: TransitionType,
-    pub duration: f64,
-    pub easing: EasingFunction,
-}
+    let x_scale = crop_w as f64 / src.width as f64;
+    let y_scale = crop_h as f64 / src.height as f64;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TransitionType {
-    Fade,
-    CrossFade,
-    SlideLeft,
-    SlideRight,
-    SlideUp,
-    SlideDown,
-    WipeLeft,
-    WipeRight,
-    Zoom,
-    CircleWipe,
-    Glitch,
-    Custom(String),
-}
+    out_plane
+        .par_chunks_mut((src.width as usize) * 4)
+        .enumerate()
+        .for_each(|(out_y, out_row)| {
+            let cy_src = ((out_y as f64 * y_scale).round() as usize).min(crop_h as usize - 1);
+            let cropped_row_offset = cy_src * (crop_w as usize) * 4;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EasingFunction {
-    Linear,
-    EaseIn,
-    EaseOut,
-    EaseInOut,
-    EaseInQuad,
-    EaseOutQuad,
-    EaseInOutQuad,
-    EaseInCubic,
-    EaseOutCubic,
-    EaseInOutCubic,
-    EaseInQuart,
-    EaseOutQuart,
-    EaseInOutQuart,
-    EaseInQuint,
-    EaseOutQuint,
-    EaseInOutQuint,
-    EaseInSine,
-    EaseOutSine,
-    EaseInOutSine,
-    EaseInExpo,
-    EaseOutExpo,
-    EaseInOutExpo,
-    EaseInCirc,
-    EaseOutCirc,
-    EaseInOutCirc,
-    EaseInBack,
-    EaseOutBack,
-    EaseInOutBack,
-    EaseInElastic,
-    EaseOutElastic,
-    EaseInOutElastic,
-    EaseInBounce,
-    EaseOutBounce,
-    EaseInOutBounce,
-}
+            for out_x in 0..src.width {
+                let cx_src = ((out_x as f64 * x_scale).round() as usize).min(crop_w as usize - 1);
+                let di = (out_x as usize) * 4;
+                let si = cropped_row_offset + cx_src * 4;
 
-impl EasingFunction {
-    pub fn apply(&self, t: f32) -> f32 {
-        match self {
-            EasingFunction::Linear => t,
-            EasingFunction::EaseIn => t * t,
-            EasingFunction::EaseOut => 1.0 - (1.0 - t) * (1.0 - t),
-            EasingFunction::EaseInOut => {
-                if t < 0.5 { 2.0 * t * t } else { 1.0 - 2.0 * (1.0 - t) * (1.0 - t) }
-            }
-            EasingFunction::EaseInQuad => t * t,
-            EasingFunction::EaseOutQuad => 1.0 - (1.0 - t) * (1.0 - t),
-            EasingFunction::EaseInOutQuad => {
-                if t < 0.5 { 2.0 * t * t } else { 1.0 - 2.0 * (1.0 - t) * (1.0 - t) }
-            }
-            EasingFunction::EaseInCubic => t * t * t,
-            EasingFunction::EaseOutCubic => 1.0 - (1.0 - t).powi(3),
-            EasingFunction::EaseInOutCubic => {
-                if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
-            }
-            EasingFunction::EaseInQuart => t * t * t * t,
-            EasingFunction::EaseOutQuart => 1.0 - (1.0 - t).powi(4),
-            EasingFunction::EaseInOutQuart => {
-                if t < 0.5 { 8.0 * t * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(4) / 2.0 }
-            }
-            EasingFunction::EaseInQuint => t * t * t * t * t,
-            EasingFunction::EaseOutQuint => 1.0 - (1.0 - t).powi(5),
-            EasingFunction::EaseInOutQuint => {
-                if t < 0.5 { 16.0 * t * t * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(5) / 2.0 }
-            }
-            EasingFunction::EaseInSine => 1.0 - (t * std::f32::consts::FRAC_PI_2).cos(),
-            EasingFunction::EaseOutSine => (t * std::f32::consts::FRAC_PI_2).sin(),
-            EasingFunction::EaseInOutSine => -( (std::f32::consts::PI * t).cos() - 1.0 ) / 2.0,
-            EasingFunction::EaseInExpo => if t == 0.0 { 0.0 } else { 2.0_f32.powf(10.0 * (t - 1.0)) },
-            EasingFunction::EaseOutExpo => if t == 1.0 { 1.0 } else { 1.0 - 2.0_f32.powf(-10.0 * t) },
-            EasingFunction::EaseInOutExpo => {
-                if t == 0.0 { 0.0 }
-                else if t == 1.0 { 1.0 }
-                else if t < 0.5 { 2.0_f32.powf(20.0 * t - 10.0) / 2.0 }
-                else { (2.0 - 2.0_f32.powf(-20.0 * t + 10.0)) / 2.0 }
-            }
-            EasingFunction::EaseInCirc => 1.0 - (1.0 - t * t).sqrt(),
-            EasingFunction::EaseOutCirc => (1.0 - (1.0 - t) * (1.0 - t)).sqrt(),
-            EasingFunction::EaseInOutCirc => {
-                if t < 0.5 { (1.0 - (1.0 - (2.0 * t).powi(2)).sqrt()) / 2.0 }
-                else { ( (1.0 - (-2.0 * t + 2.0).powi(2)).sqrt() + 1.0 ) / 2.0 }
-            }
-            EasingFunction::EaseInBack => {
-                let c = 1.70158;
-                t * t * ((c + 1.0) * t - c)
-            }
-            EasingFunction::EaseOutBack => {
-                let c = 1.70158;
-                1.0 + (t - 1.0) * ((c + 1.0) * (t - 1.0) + c)
-            }
-            EasingFunction::EaseInOutBack => {
-                let c = 1.70158 * 1.525;
-                if t < 0.5 {
-                    (2.0 * t).powi(2) * ((c + 1.0) * 2.0 * t - c) / 2.0
-                } else {
-                    ((2.0 * t - 2.0).powi(2) * ((c + 1.0) * (2.0 * t - 2.0) + c) + 2.0) / 2.0
+                if si + 3 < cropped_plane.len() {
+                    out_row[di] = cropped_plane[si];
+                    out_row[di + 1] = cropped_plane[si + 1];
+                    out_row[di + 2] = cropped_plane[si + 2];
+                    out_row[di + 3] = cropped_plane[si + 3];
                 }
             }
-            EasingFunction::EaseInElastic => {
-                if t == 0.0 { return 0.0; }
-                if t == 1.0 { return 1.0; }
-                let c4 = (2.0 * std::f32::consts::PI) / 3.0;
-                -2.0_f32.powf(10.0 * t - 10.0) * (t * 10.0 - 10.75).sin() * c4
-            }
-            EasingFunction::EaseOutElastic => {
-                if t == 0.0 { return 0.0; }
-                if t == 1.0 { return 1.0; }
-                let c4 = (2.0 * std::f32::consts::PI) / 3.0;
-                2.0_f32.powf(-10.0 * t) * (t * 10.0 - 0.75).sin() * c4 + 1.0
-            }
-            EasingFunction::EaseInOutElastic => {
-                if t == 0.0 { return 0.0; }
-                if t == 1.0 { return 1.0; }
-                let c5 = (2.0 * std::f32::consts::PI) / 4.5;
-                if t < 0.5 {
-                    -(2.0_f32.powf(20.0 * t - 10.0) * (20.0 * t - 11.125).sin() * c5) / 2.0
-                } else {
-                    (2.0_f32.powf(-20.0 * t + 10.0) * (20.0 * t - 11.125).sin() * c5) / 2.0 + 1.0
-                }
-            }
-            EasingFunction::EaseInBounce => 1.0 - EasingFunction::EaseOutBounce.apply(1.0 - t),
-            EasingFunction::EaseOutBounce => {
-                const N1: f32 = 7.5625;
-                const D1: f32 = 2.75;
-                if t < 1.0 / D1 {
-                    N1 * t * t
-                } else if t < 2.0 / D1 {
-                    N1 * (t - 1.5 / D1) * (t - 1.5 / D1) + 0.75
-                } else if t < 2.5 / D1 {
-                    N1 * (t - 2.25 / D1) * (t - 2.25 / D1) + 0.9375
-                } else {
-                    N1 * (t - 2.625 / D1) * (t - 2.625 / D1) + 0.984375
-                }
-            }
-            EasingFunction::EaseInOutBounce => {
-                if t < 0.5 {
-                    (1.0 - EasingFunction::EaseOutBounce.apply(1.0 - 2.0 * t)) / 2.0
-                } else {
-                    (1.0 + EasingFunction::EaseOutBounce.apply(2.0 * t - 1.0)) / 2.0
-                }
-            }
-            EasingFunction::Custom(_) => t,
-        }
+        });
+
+    Ok(out)
+}
+
+// ============================================================================
+// Transition: cross-fade between two frames at progress t
+// ============================================================================
+
+/// Cross-fade transition between two frames at progress t (0.0–1.0).
+pub fn crossfade(
+    from: &VideoFrame,
+    to: &VideoFrame,
+    t: f64,
+) -> Result<VideoFrame, CoreError> {
+    if from.width != to.width || from.height != to.height {
+        return Err(CoreError::InvalidDimensions(from.width, from.height));
     }
+
+    let alpha_from = (1.0 - t).clamp(0.0, 1.0) as f32;
+    blend_frames(from, to, 1.0 - alpha_from)
 }
 
-/// Timeline for managing multiple scenes
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Timeline {
-    pub scenes: Vec<Scene>,
-    pub total_duration: f64,
-    pub fps: u32,
-    pub background: Option<String>,
+/// Wipe transition: slide `to` over `from` horizontally at progress t.
+pub fn wipe(
+    from: &VideoFrame,
+    to: &VideoFrame,
+    t: f64,
+) -> Result<VideoFrame, CoreError> {
+    if from.width != to.width || from.height != to.height {
+        return Err(CoreError::InvalidDimensions(from.width, from.height));
+    }
+
+    let mut out = VideoFrame::new(from.width, from.height, PixelFormat::RGBA8, from.pts)?;
+
+    let from_plane = from.rgba_plane();
+    let to_plane = to.rgba_plane();
+    let out_plane = out.rgba_plane_mut();
+
+    let wipe_x = (from.width as f64 * t.clamp(0.0, 1.0)) as u32;
+    let row_bytes = (from.width as usize) * 4;
+
+    out_plane
+        .par_chunks_mut(row_bytes)
+        .enumerate()
+        .for_each(|(row_idx, out_row)| {
+            for x in 0..from.width {
+                let di = (x as usize) * 4;
+                if x < wipe_x {
+                    // Use `to` frame on the left side of wipe
+                    let si = (row_idx * row_bytes) + di as usize;
+                    if si + 3 < to_plane.len() {
+                        out_row[di] = to_plane[si];
+                        out_row[di + 1] = to_plane[si + 1];
+                        out_row[di + 2] = to_plane[si + 2];
+                        out_row[di + 3] = to_plane[si + 3];
+                    }
+                } else {
+                    // Use `from` frame on the right side
+                    let si = (row_idx * row_bytes) + di as usize;
+                    if si + 3 < from_plane.len() {
+                        out_row[di] = from_plane[si];
+                        out_row[di + 1] = from_plane[si + 1];
+                        out_row[di + 2] = from_plane[si + 2];
+                        out_row[di + 3] = from_plane[si + 3];
+                    }
+                }
+            }
+        });
+
+    Ok(out)
 }
 
-impl Timeline {
-    pub fn new(fps: u32) -> Self {
-        Self {
-            scenes: Vec::new(),
-            total_duration: 0.0,
+// ============================================================================
+// MP4 muxer
+// ============================================================================
+
+/// MP4 encoder that streams raw RGBA frames into the system FFmpeg executable.
+pub struct Mp4Muxer {
+    child: Option<Child>,
+    stdin: Option<ChildStdin>,
+    width: u32,
+    height: u32,
+    fps: u32,
+}
+
+impl Mp4Muxer {
+    pub fn new(path: &str, width: u32, height: u32, fps: u32) -> Result<Self, CoreError> {
+        if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 {
+            return Err(CoreError::InvalidDimensions(width, height));
+        }
+        let fps = fps.max(1);
+        let mut child = Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-nostats",
+                "-loglevel",
+                "error",
+                "-f",
+                "rawvideo",
+                "-pixel_format",
+                "rgba",
+                "-video_size",
+                &format!("{width}x{height}"),
+                "-framerate",
+                &fps.to_string(),
+                "-i",
+                "pipe:0",
+                "-an",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "20",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                "-f",
+                "mp4",
+                path,
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let stdin = child.stdin.take().ok_or_else(|| {
+            CoreError::EncoderFailed("FFmpeg did not provide a frame input stream".into())
+        })?;
+
+        Ok(Mp4Muxer {
+            child: Some(child),
+            stdin: Some(stdin),
+            width,
+            height,
             fps,
-            background: None,
+        })
+    }
+
+    pub fn write_frame(&mut self, frame: &VideoFrame) -> Result<(), CoreError> {
+        if frame.width != self.width || frame.height != self.height {
+            return Err(CoreError::FrameSizeMismatch {
+                expected_width: self.width,
+                expected_height: self.height,
+                actual_width: frame.width,
+                actual_height: frame.height,
+            });
         }
+        let rgba_frame = frame.to_rgba8()?;
+        let stdin = self.stdin.as_mut().ok_or_else(|| {
+            CoreError::EncoderFailed("cannot write a frame after finalizing the video".into())
+        })?;
+        stdin.write_all(rgba_frame.rgba_plane())?;
+        debug!(
+            "Wrote frame width={} height={} fps={}",
+            frame.width, frame.height, self.fps
+        );
+        Ok(())
     }
 
-    pub fn add_scene(&mut self, mut scene: Scene) {
-        scene.start_time = self.total_duration;
-        self.total_duration += scene.duration;
-        self.scenes.push(scene);
-    }
-
-    pub fn get_frame_at(&self, time: f64) -> Option<&Scene> {
-        self.scenes.iter().find(|s| time >= s.start_time && time < s.start_time + s.duration)
-    }
-
-    pub fn render_frame(&self, time: f64, width: u32, height: u32) -> Result<ImageBuffer<Rgba<u8>, Vec<u8>>> {
-        // This would compose all active layers at the given time
-        // For now, return a blank frame
-        let scene = self.get_frame_at(time).ok_or_else(|| VideoError::InvalidFrame("No scene at time".to_string()))?;
-
-        let mut frame = ImageBuffer::new(width, height);
-
-        // Fill with background
-        if let Some(bg) = &self.background {
-            // Parse color and fill
-        }
-
-        // Render each layer
-        for layer in &scene.layers {
-            if time >= scene.start_time + layer.start_offset
-                && time < scene.start_time + layer.start_offset + layer.duration {
-                // Render layer
+    fn finish(&mut self) -> Result<(), CoreError> {
+        self.stdin.take(); // EOF tells FFmpeg that all frames have arrived.
+        if let Some(mut child) = self.child.take() {
+            let status = child.wait()?;
+            if !status.success() {
+                return Err(CoreError::EncoderFailed(format!(
+                    "FFmpeg exited with status {status}"
+                )));
             }
         }
+        Ok(())
+    }
 
-        Ok(frame)
+    pub fn finalize(mut self) -> Result<(), CoreError> {
+        self.finish()
     }
 }
 
-/// Ken Burns effect for images
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct KenBurnsConfig {
-    pub start_scale: f32,
-    pub end_scale: f32,
-    pub start_x: f32,
-    pub start_y: f32,
-    pub end_x: f32,
-    pub end_y: f32,
-    pub easing: EasingFunction,
+impl Drop for Mp4Muxer {
+    fn drop(&mut self) {
+        if let Err(error) = self.finish() {
+            log::warn!("Mp4Muxer drop finalize error: {}", error);
+        }
+    }
 }
 
-impl KenBurnsConfig {
-    pub fn apply(&self, progress: f32, img: &DynamicImage, out_width: u32, out_height: u32) -> ImageBuffer<Rgba<u8>, Vec<u8>> {
-        let eased = self.easing.apply(progress);
-        let scale = self.start_scale + (self.end_scale - self.start_scale) * eased;
-        let x = self.start_x + (self.end_x - self.start_x) * eased;
-        let y = self.start_y + (self.end_y - self.start_y) * eased;
+// ============================================================================
+// Frame resizing (nearest neighbor, fast)
+// ============================================================================
 
-        let img_rgba = img.to_rgba8();
-        let (src_w, src_h) = img_rgba.dimensions();
+/// Resize an RGBA frame to new dimensions using nearest-neighbor interpolation.
+pub fn resize_nearest(
+    src: &VideoFrame,
+    new_width: u32,
+    new_height: u32,
+) -> Result<VideoFrame, CoreError> {
+    if new_width == 0 || new_height == 0 {
+        return Err(CoreError::InvalidDimensions(new_width, new_height));
+    }
 
-        let scaled_w = (src_w as f32 * scale) as u32;
-        let scaled_h = (src_h as f32 * scale) as u32;
+    let mut out =
+        VideoFrame::new(new_width, new_height, PixelFormat::RGBA8, src.pts)?;
+    let src_plane = src.rgba_plane();
+    let dst_plane = out.rgba_plane_mut();
 
-        let mut output = ImageBuffer::new(out_width, out_height);
+    let x_scale = src.width as f64 / new_width as f64;
+    let y_scale = src.height as f64 / new_height as f64;
 
-        // Simple scaling (real impl would use better filtering)
-        for oy in 0..out_height {
-            for ox in 0..out_width {
-                let sx = ((ox as f32 - x) / scale) as u32;
-                let sy = ((oy as f32 - y) / scale) as u32;
+    dst_plane
+        .par_chunks_mut((new_width as usize) * 4)
+        .enumerate()
+        .for_each(|(out_y, out_row)| {
+            let src_y =
+                ((out_y as f64 * y_scale).round() as usize).min(src.height as usize - 1);
+            for out_x in 0..new_width {
+                let src_x =
+                    ((out_x as f64 * x_scale).round() as usize).min(src.width as usize - 1);
+                let si = src_y * (src.width as usize) * 4 + src_x * 4;
+                let di = (out_x as usize) * 4;
 
-                if sx < src_w && sy < src_h {
-                    output.put_pixel(ox, oy, img_rgba.get_pixel(sx.min(src_w-1), sy.min(src_h-1)));
-                }
+                out_row[di] = src_plane[si];
+                out_row[di + 1] = src_plane[si + 1];
+                out_row[di + 2] = src_plane[si + 2];
+                out_row[di + 3] = src_plane[si + 3];
             }
-        }
+        });
 
-        output
-    }
-}
-
-/// WASM bindings
-#[cfg(all(target_arch = "wasm32", not(target_os = "wasi")))]
-mod wasm {
-    use super::*;
-    use wasm_bindgen::prelude::*;
-    use js_sys::Uint8Array;
-
-    #[wasm_bindgen]
-    pub struct WasmVideoEncoder;
-
-    #[wasm_bindgen]
-    impl WasmVideoEncoder {
-        #[wasm_bindgen(constructor)]
-        pub fn new(config: JsValue) -> Result<WasmVideoEncoder, JsValue> {
-            console_error_panic_hook::set_once();
-            let _config: RenderConfig = serde_wasm_bindgen::from_value(config)
-                .map_err(|e| JsValue::from_str(&e.to_string()))?;
-            Ok(WasmVideoEncoder)
-        }
-
-        #[wasm_bindgen]
-        pub fn encode_frame(&mut self, frame: JsValue) -> Result<Uint8Array, JsValue> {
-            Err(JsValue::from_str("WebCodecs encoder not yet implemented in WASM"))
-        }
-
-        #[wasm_bindgen]
-        pub fn finalize(&mut self) -> Result<Uint8Array, JsValue> {
-            Err(JsValue::from_str("Not implemented"))
-        }
-    }
-
-    #[wasm_bindgen]
-    pub struct WasmTimeline;
-
-    #[wasm_bindgen]
-    impl WasmTimeline {
-        #[wasm_bindgen(constructor)]
-        pub fn new(fps: u32) -> Self {
-            console_error_panic_hook::set_once();
-            Self
-        }
-
-        #[wasm_bindgen]
-        pub fn add_scene(&mut self, scene: JsValue) -> Result<(), JsValue> {
-            Ok(())
-        }
-
-        #[wasm_bindgen]
-        pub fn get_frame(&self, time: f64, width: u32, height: u32) -> Result<Uint8Array, JsValue> {
-            Err(JsValue::from_str("Not implemented in WASM"))
-        }
-    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -789,88 +923,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_easing_functions() {
-        assert_eq!(EasingFunction::Linear.apply(0.0), 0.0);
-        assert_eq!(EasingFunction::Linear.apply(1.0), 1.0);
-        assert_eq!(EasingFunction::Linear.apply(0.5), 0.5);
+    fn test_blend_frames() {
+        let a = VideoFrame::new_rgba(4, 4, 0).unwrap();
+        a.fill_rgba(255, 0, 0, 255);
+        let b = VideoFrame::new_rgba(4, 4, 0).unwrap();
+        b.fill_rgba(0, 255, 0, 255);
 
-        assert!(EasingFunction::EaseIn.apply(0.5) < 0.5);
-        assert!(EasingFunction::EaseOut.apply(0.5) > 0.5);
-        assert!((EasingFunction::EaseInOut.apply(0.5) - 0.5).abs() < 0.01);
-
-        assert_eq!(EasingFunction::EaseIn.apply(0.0), 0.0);
-        assert_eq!(EasingFunction::EaseIn.apply(1.0), 1.0);
-        assert_eq!(EasingFunction::EaseOut.apply(0.0), 0.0);
-        assert_eq!(EasingFunction::EaseOut.apply(1.0), 1.0);
-    }
-
-    #[test]
-    fn test_transform_default() {
-        let t = Transform::default();
-        assert_eq!(t.scale_x, 1.0);
-        assert_eq!(t.scale_y, 1.0);
-        assert_eq!(t.rotation, 0.0);
-        assert_eq!(t.anchor_x, 0.5);
-        assert_eq!(t.anchor_y, 0.5);
-    }
-
-    #[test]
-    fn test_timeline_duration() {
-        let mut timeline = Timeline::new(30);
-        assert_eq!(timeline.total_duration, 0.0);
-
-        timeline.add_scene(Scene {
-            id: "s1".into(),
-            start_time: 0.0,
-            duration: 5.0,
-            layers: vec![],
-            transitions: vec![],
-        });
-        assert_eq!(timeline.total_duration, 5.0);
-
-        timeline.add_scene(Scene {
-            id: "s2".into(),
-            start_time: 0.0,
-            duration: 3.0,
-            layers: vec![],
-            transitions: vec![],
-        });
-        assert_eq!(timeline.total_duration, 8.0);
+        let out = blend_frames(&a, &b, 0.5).unwrap();
+        assert_eq!(out.get_rgba(0, 0), Some((127, 127, 0, 255)));
     }
 
     #[test]
     fn test_ken_burns() {
-        let kb = KenBurnsConfig {
-            start_scale: 1.0,
-            end_scale: 1.2,
-            start_x: 0.0,
-            start_y: 0.0,
-            end_x: 50.0,
-            end_y: 50.0,
-            easing: EasingFunction::Linear,
-        };
-
-        let img = DynamicImage::new_rgba8(100, 100);
-        let frame = kb.apply(0.5, &img, 100, 100);
-        assert_eq!(frame.dimensions(), (100, 100));
+        let frame = VideoFrame::new_rgba(100, 100, 0).unwrap();
+        frame.fill_rgba(255, 0, 0, 255);
+        let params = KenBurnsParams::default();
+        let out = ken_burns_apply(&frame, &params, 0.5).unwrap();
+        assert_eq!(out.width, frame.width);
+        assert_eq!(out.height, frame.height);
     }
 
     #[test]
-    fn test_blend_modes() {
-        use BlendMode::*;
-        let modes = [Normal, Multiply, Screen, Overlay, Darken, Lighten];
-        for mode in modes {
-            // Just test they can be created
-            let _ = mode;
-        }
-    }
+    fn test_compose_frames_offset() {
+        let a = VideoFrame::new_rgba(10, 10, 0).unwrap();
+        a.fill_rgba(255, 0, 0, 255);
 
-    #[test]
-    fn test_transition_types() {
-        use TransitionType::*;
-        let types = [Fade, CrossFade, SlideLeft, SlideRight, SlideUp, SlideDown, WipeLeft, WipeRight, Zoom, CircleWipe, Glitch];
-        for t in types {
-            let _ = t;
-        }
+        let canvas =
+            compose_frames_offset(50, 50, &[(20, 20, &a)]).unwrap();
+        assert_eq!(canvas.get_rgba(25, 25), Some((255, 0, 0, 255)));
+        assert_eq!(canvas.get_rgba(5, 5), Some((0, 0, 0, 0)));
     }
 }

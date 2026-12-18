@@ -54,11 +54,27 @@ export async function decodeAudioBlob(blob) {
   }
 }
 
-export function base64AudioBlob(base64, mime = 'audio/wav') {
+export function base64MediaBlob(base64, mime = 'application/octet-stream') {
+  if (typeof Uint8Array.fromBase64 === 'function') {
+    return new Blob([Uint8Array.fromBase64(base64)], { type: mime })
+  }
   const raw = atob(base64)
   const bytes = new Uint8Array(raw.length)
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
   return new Blob([bytes], { type: mime })
+}
+
+export function bytesToBase64(bytes) {
+  if (typeof bytes.toBase64 === 'function') return bytes.toBase64()
+  let binary = ''
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+  }
+  return btoa(binary)
+}
+
+export function base64AudioBlob(base64, mime = 'audio/wav') {
+  return base64MediaBlob(base64, mime)
 }
 
 /**
@@ -133,7 +149,7 @@ export const VOICE_PROFILES = {
  * (pitch resampling, subtle low-pass warmth to remove robotic harshness,
  * optional creature/animal modulation, and -14 LUFS normalization).
  */
-export function shapeCharacterVoicePcm(pcm, { profile = 'natural', pitchRatio, sampleRate = 24000 } = {}) {
+export function shapeCharacterVoicePcm(pcm, { profile = 'natural', pitchRatio, sampleRate = 24000, preserveDuration = false } = {}) {
   if (!pcm || !pcm.length) return pcm
   const preset = VOICE_PROFILES[profile] || VOICE_PROFILES.natural
   const pitch = Math.max(0.5, Math.min(2.0, Number(pitchRatio) || preset.pitch))
@@ -164,59 +180,26 @@ export function shapeCharacterVoicePcm(pcm, { profile = 'natural', pitchRatio, s
     resampled[i] = sample
   }
 
+  if (preserveDuration && resampled.length !== pcm.length) {
+    const timed = new Float32Array(pcm.length)
+    const ratio = (resampled.length - 1) / Math.max(1, pcm.length - 1)
+    for (let i = 0; i < pcm.length; i++) {
+      const pos = i * ratio
+      const idx = Math.floor(pos)
+      const frac = pos - idx
+      const a = resampled[Math.min(idx, resampled.length - 1)]
+      const b = resampled[Math.min(idx + 1, resampled.length - 1)]
+      timed[i] = a + (b - a) * frac
+    }
+    return normalizePcmLufs(timed)
+  }
+
   return normalizePcmLufs(resampled)
 }
 
 /**
- * Scatter a scene clip generation request across distributed LAN/GPU worker URLs
+ * Run asynchronous audio and export tasks
  * in round-robin order, falling back to the next worker if one fails.
- */
-export function isValidDistributedWorker(worker) {
-  if (typeof worker !== 'string' || !worker.trim()) return false
-  const value = worker.trim()
-  // URL normalizes `http:///host` into `http://host`; reject the missing
-  // authority explicitly so malformed worker configuration is not accepted.
-  const authority = value.match(/^https?:\/\/([^/?#]+)/i)?.[1]
-  if (!authority) return false
-  try {
-    const url = new URL(value)
-    return (url.protocol === 'http:' || url.protocol === 'https:') && !!url.hostname
-  } catch {
-    return false
-  }
-}
-
-export async function dispatchDistributedClip(workers, sceneIndex, payload, fetchFn = fetch) {
-  const list = Array.isArray(workers) ? workers.filter(isValidDistributedWorker) : []
-  if (!list.length) return { success: false, error: 'No valid distributed worker URLs provided.' }
-  const start = Math.abs(Number(sceneIndex) || 0) % list.length
-  let lastErr = 'Worker request failed'
-  for (let attempt = 0; attempt < list.length; attempt++) {
-    const base = list[(start + attempt) % list.length].trim().replace(/\/+$/, '')
-    try {
-      const resp = await fetchFn(`${base}/api/video/generate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      if (!resp.ok) {
-        lastErr = `Worker ${base} returned HTTP ${resp.status}`
-        continue
-      }
-      const data = await resp.json()
-      if (data?.success && (data.video_url || data.bytes)) {
-        return { ...data, worker: base }
-      }
-      lastErr = data?.error || `Worker ${base} returned no video`
-    } catch (err) {
-      lastErr = err?.message || String(err)
-    }
-  }
-  return { success: false, error: lastErr }
-}
-
-/**
- * Run async asset/TTS tasks with bounded concurrency to overlap I/O and CPU work.
  */
 export async function runParallelTasks(tasks, concurrency = 2) {
   if (!Array.isArray(tasks)) throw new TypeError('tasks must be an array of functions.')

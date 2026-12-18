@@ -34,7 +34,7 @@ const DESKTOP_ONLY = {
   error: 'Casting to a TV runs only in the Yogatik desktop app (it needs a real network socket).',
 }
 
-// Same chunked-base64 approach as local_image_generate/local_video_generate
+// Same chunked-base64 approach as local_image_generate
 // (tools/localGen.js) — kept local rather than imported, matching this
 // codebase's convention of small tool files staying self-contained.
 async function blobToBase64(blob) {

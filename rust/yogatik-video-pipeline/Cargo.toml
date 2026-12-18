@@ -1,0 +1,22 @@
+[package]
+name = "yogatik-video-pipeline"
+version = "0.1.0"
+edition = "2021"
+description = "Yogatik high-performance Rust video pipeline: shot rendering, batch processing, FFmpeg integration"
+
+[dependencies]
+yogatik-video-core = { path = "../yogatik-video-core" }
+yogatik-video-codec = { path = "../yogatik-video-codec" }
+yogatik-video-render = { path = "../yogatik-video-render" }
+yogatik-video-compositor = { path = "../yogatik-video-compositor" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+rayon = "1.10"
+num_cpus = "1.16"
+log = "0.4"
+walkdir = "2.4"
+uuid = { version = "1.12", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3.10"

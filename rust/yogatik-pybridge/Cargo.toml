@@ -1,0 +1,20 @@
+[package]
+name = "yogatik-pybridge"
+version = "0.1.0"
+edition = "2021"
+description = "PyO3 bridge: call Rust video pipeline from Python"
+
+[lib]
+name = "yogatik_pybridge"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.22", features = ["extension-module"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+num_cpus = "1.16"
+
+# Workspace crates
+yogatik-video-pipeline = { path = "../yogatik-video-pipeline" }
+yogatik-video-core = { path = "../yogatik-video-core" }
+yogatik-video-codec = { path = "../yogatik-video-codec" }

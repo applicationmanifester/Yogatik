@@ -59,7 +59,7 @@ export function StarterCards({ onSelectPrompt }) {
     <section className="starter-cards" aria-label="Sample prompts">
       <div className="starter-cards-heading">
         <span>Start from a sample</span>
-        <span>One click sends the prompt.</span>
+        <span>Choose one to load a draft you can edit.</span>
       </div>
       <div className="starter-cards-grid">
         {STARTER_CATEGORIES.map(cat => {
@@ -71,7 +71,7 @@ export function StarterCards({ onSelectPrompt }) {
               className="starter-card"
               style={{ '--starter-card-accent': cat.color }}
               onClick={() => onSelectPrompt(cat.prompt)}
-              aria-label={`Try ${cat.title}. ${cat.description}`}
+              aria-label={`Use the ${cat.title} prompt. ${cat.description}`}
               title={cat.prompt}
             >
               <span className="starter-card-topline">
@@ -79,7 +79,7 @@ export function StarterCards({ onSelectPrompt }) {
                 <span className="starter-card-title">{cat.title}</span>
               </span>
               <span className="starter-card-description">{cat.description}</span>
-              <span className="starter-card-action">Try a sample prompt <ArrowUpRight size={14} aria-hidden="true" /></span>
+              <span className="starter-card-action">Use this prompt <ArrowUpRight size={14} aria-hidden="true" /></span>
             </button>
           )
         })}

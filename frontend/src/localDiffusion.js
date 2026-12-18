@@ -15,7 +15,6 @@ export const PORT_COLORS = {
   CONDITIONING: '#fb923c',
   LATENT: '#c084fc',
   IMAGE: '#4ade80',
-  VIDEO: '#2dd4bf',
   MASK: '#f87171',
 }
 
@@ -76,198 +75,7 @@ export const LOCAL_DIFFUSION_PRESETS = [
     sizeHint: '~12+ GB',
     description: 'Flagship Flux fast generator for 8 GB+ GPUs or high-RAM CPU offload.',
   },
-  {
-    id: 'animatediff-lightning',
-    name: 'AnimateDiff-Lightning (4-step Fast Video)',
-    repo: 'ByteDance/AnimateDiff-Lightning',
-    kind: 'text2vid',
-    family: 'animatediff',
-    vramMinGb: 4,
-    defaultSteps: 4,
-    defaultCfg: 1.5,
-    defaultWidth: 512,
-    defaultHeight: 512,
-    defaultFrames: 16,
-    defaultFps: 8,
-    sizeHint: '~1.8 GB adapter',
-    description: '4-step distilled AnimateDiff motion module; 3x faster and sharper on 4 GB GPUs.',
-  },
-  {
-    id: 'animatediff-sd15',
-    name: 'AnimateDiff v1.5 (Text → Video)',
-    repo: 'guoyww/animatediff-motion-adapter-v1-5-3',
-    kind: 'text2vid',
-    family: 'animatediff',
-    vramMinGb: 4,
-    defaultSteps: 8,
-    defaultCfg: 7.5,
-    defaultWidth: 512,
-    defaultHeight: 512,
-    defaultFrames: 16,
-    defaultFps: 8,
-    sizeHint: '~1.8 GB adapter',
-    description: 'Low-VRAM native text-to-video motion module built on SD 1.5; fits 4 GB VRAM.',
-  },
-  {
-    id: 'svd-xt-img2vid',
-    name: 'Stable Video Diffusion XT (Image → Video)',
-    repo: 'stabilityai/stable-video-diffusion-img2vid-xt',
-    kind: 'img2vid',
-    family: 'svd',
-    vramMinGb: 6,
-    defaultSteps: 20,
-    defaultCfg: 2.5,
-    defaultWidth: 576,
-    defaultHeight: 320,
-    defaultFrames: 14,
-    defaultFps: 7,
-    sizeHint: '~9.5 GB',
-    description: 'Animates an input still frame into smooth temporal motion.',
-  },
-  {
-    id: 'wan2.1-t2v-1.3b',
-    name: 'Wan 2.1 T2V 1.3B (Text → Video)',
-    repo: 'Wan-AI/Wan2.1-T2V-1.3B-Diffusers',
-    kind: 'text2vid',
-    family: 'wan',
-    vramMinGb: 8,
-    defaultSteps: 25,
-    defaultCfg: 5.0,
-    defaultWidth: 480,
-    defaultHeight: 832,
-    defaultFrames: 33,
-    defaultFps: 16,
-    sizeHint: '~6.5 GB',
-    description: 'Native temporal transformer text-to-video model producing coherent MP4 clips.',
-  },
-  {
-    id: 'ltx-video',
-    name: 'LTX-Video 2B (Fast DiT Video)',
-    repo: 'Lightricks/LTX-Video',
-    kind: 'text2vid',
-    family: 'ltx',
-    vramMinGb: 6,
-    defaultSteps: 8,
-    defaultCfg: 3.0,
-    defaultWidth: 768,
-    defaultHeight: 512,
-    defaultFrames: 25,
-    defaultFps: 24,
-    sizeHint: '~4.8 GB',
-    description: 'Real-time DiT video generator producing smooth 24 fps clips.',
-  },
-  {
-    id: 'ltx-2',
-    name: 'LTX-2 (Experimental Text → Video)',
-    repo: 'Lightricks/LTX-2',
-    kind: 'text2vid',
-    family: 'ltx2',
-    vramMinGb: 8,
-    defaultSteps: 8,
-    defaultCfg: 3.0,
-    defaultWidth: 768,
-    defaultHeight: 512,
-    defaultFrames: 121,
-    defaultFps: 24,
-    sizeHint: 'Full model; substantial disk, RAM, and GPU resources required',
-    description: 'Experimental Diffusers LTX-2 video generation. Yogatik currently exports generated video frames; native LTX-2 audio is not included.',
-  },
-  {
-    id: 'wan2.2-moe',
-    name: 'Wan 2.2 MoE (Two-Expert Video)',
-    repo: 'Wan-AI/Wan2.2-T2V-A14B-Diffusers',
-    kind: 'text2vid',
-    family: 'wan2.2',
-    vramMinGb: 8,
-    defaultSteps: 16,
-    defaultCfg: 4.5,
-    defaultWidth: 832,
-    defaultHeight: 480,
-    defaultFrames: 49,
-    defaultFps: 24,
-    sizeHint: '~10 GB (MoE)',
-    description: 'Mixture-of-Experts video diffusion splitting high-noise motion and low-noise detail.',
-  },
-  {
-    id: 'framepack-i2v',
-    name: 'FramePack (Low-VRAM Long Video)',
-    repo: 'lllyasviel/FramePackI2V_HY',
-    kind: 'img2vid',
-    family: 'framepack',
-    vramMinGb: 4,
-    defaultSteps: 12,
-    defaultCfg: 3.0,
-    defaultWidth: 512,
-    defaultHeight: 512,
-    defaultFrames: 60,
-    defaultFps: 24,
-    sizeHint: '~6 GB (4 GB+ with offload)',
-    description: 'Fixed-context temporal packing for 15-60s continuous video on low-VRAM GPUs.',
-  },
-  {
-    id: 'skyreels-v2-df',
-    name: 'SkyReels-V2 DF 1.3B (Infinite-Length Film)',
-    repo: 'Skywork/SkyReels-V2-DF-1.3B-540P',
-    kind: 'text2vid',
-    family: 'skyreels',
-    vramMinGb: 6,
-    defaultSteps: 12,
-    defaultCfg: 4.0,
-    defaultWidth: 960,
-    defaultHeight: 540,
-    defaultFrames: 97,
-    defaultFps: 24,
-    sizeHint: '~5.5 GB',
-    description: 'Diffusion Forcing model for coherent, minute-scale multi-shot cinema without 2s looping.',
-  },
-  {
-    id: 'pyramid-flow',
-    name: 'Pyramid Flow (Coarse-to-Fine 24 FPS)',
-    repo: 'rain1011/pyramid-flow-sd3',
-    kind: 'text2vid',
-    family: 'pyramid_flow',
-    vramMinGb: 6,
-    defaultSteps: 10,
-    defaultCfg: 5.0,
-    defaultWidth: 1280,
-    defaultHeight: 768,
-    defaultFrames: 121,
-    defaultFps: 24,
-    sizeHint: '~7 GB',
-    description: 'Pyramidal flow matching that runs full resolution only on the final denoising stage.',
-  },
-  {
-    id: 'world-model-interactive',
-    name: 'Interactive World Model (Action-Conditioned)',
-    repo: 'Skywork/Matrix-Game',
-    kind: 'text2vid',
-    family: 'world_model',
-    vramMinGb: 8,
-    defaultSteps: 4,
-    defaultCfg: 1.5,
-    defaultWidth: 640,
-    defaultHeight: 360,
-    defaultFrames: 64,
-    defaultFps: 16,
-    sizeHint: '~6 GB',
-    description: 'Real-time action-conditioned world simulation generating interactive frames on the fly.',
-  },
-  {
-    id: 'latent-video-editor',
-    name: 'Latent Video Editor (Direct MP4 Latent Edit)',
-    repo: 'TencentARC/MotionCtrl',
-    kind: 'img2vid',
-    family: 'latent_edit',
-    vramMinGb: 6,
-    defaultSteps: 8,
-    defaultCfg: 3.0,
-    defaultWidth: 768,
-    defaultHeight: 512,
-    defaultFrames: 32,
-    defaultFps: 24,
-    sizeHint: '~4.5 GB',
-    description: 'Direct latent-space video editing without full frame-by-frame pixel re-decoding.',
-  },
+
 ]
 
 /**
@@ -433,41 +241,6 @@ export const NODE_CATALOG = {
       { key: 'hires_denoise', label: 'HiRes Refine (0=off)', type: 'number', min: 0, max: 0.65, step: 0.05, default: 0 },
     ],
   },
-  SVD_img2vid_Conditioning: {
-    type: 'SVD_img2vid_Conditioning',
-    title: 'Image → Video Animator',
-    category: 'video',
-    inputs: [{ name: 'init_image', type: 'IMAGE' }],
-    outputs: [{ name: 'VIDEO', type: 'VIDEO' }],
-    fields: [
-      { key: 'width', label: 'Width', type: 'number', min: 256, max: 1280, step: 64, default: 576 },
-      { key: 'height', label: 'Height', type: 'number', min: 256, max: 1280, step: 64, default: 320 },
-      { key: 'video_frames', label: 'Frames', type: 'number', min: 6, max: 120, step: 1, default: 16 },
-      { key: 'fps', label: 'FPS', type: 'number', min: 1, max: 30, step: 1, default: 8 },
-      { key: 'motion_bucket_id', label: 'Motion Amount', type: 'number', min: 1, max: 255, step: 1, default: 127 },
-      { key: 'seed', label: 'Seed', type: 'number', min: 0, max: 4294967295, step: 1, default: 42 },
-    ],
-  },
-  WanVideoGenerator: {
-    type: 'WanVideoGenerator',
-    title: 'Text → Video Generator',
-    category: 'video',
-    inputs: [
-      { name: 'positive', type: 'CONDITIONING' },
-      { name: 'negative', type: 'CONDITIONING' },
-    ],
-    outputs: [{ name: 'VIDEO', type: 'VIDEO' }],
-    fields: [
-      { key: 'video_model', label: 'Video Model', type: 'video_model', default: 'guoyww/animatediff-motion-adapter-v1-5-3' },
-      { key: 'width', label: 'Width', type: 'number', min: 256, max: 1280, step: 16, default: 512 },
-      { key: 'height', label: 'Height', type: 'number', min: 256, max: 1280, step: 16, default: 512 },
-      { key: 'video_frames', label: 'Frames', type: 'number', min: 8, max: 129, step: 4, default: 16 },
-      { key: 'fps', label: 'FPS', type: 'number', min: 1, max: 30, step: 1, default: 8 },
-      { key: 'steps', label: 'Steps', type: 'number', min: 4, max: 50, step: 1, default: 20 },
-      { key: 'cfg', label: 'CFG', type: 'number', min: 1, max: 15, step: 0.5, default: 7 },
-      { key: 'seed', label: 'Seed', type: 'number', min: 0, max: 4294967295, step: 1, default: 42 },
-    ],
-  },
   SaveImage: {
     type: 'SaveImage',
     title: 'Preview & Save Image',
@@ -476,17 +249,7 @@ export const NODE_CATALOG = {
     outputs: [],
     fields: [{ key: 'filename_prefix', label: 'Filename Prefix', type: 'text', default: 'yogatik_img' }],
   },
-  SaveVideo: {
-    type: 'SaveVideo',
-    title: 'Preview & Export Video (MP4)',
-    category: 'output',
-    inputs: [{ name: 'video', type: 'VIDEO' }],
-    outputs: [],
-    fields: [
-      { key: 'filename_prefix', label: 'Filename Prefix', type: 'text', default: 'yogatik_vid' },
-      { key: 'fps', label: 'Export FPS', type: 'number', min: 1, max: 60, step: 1, default: 30 },
-    ],
-  },
+
 }
 
 export const WORKFLOW_PRESETS = {
@@ -541,71 +304,6 @@ export const WORKFLOW_PRESETS = {
       { id: 'l9', fromNode: '5', fromSlot: 0, toNode: '6', toSlot: 0 },
       { id: 'l10', fromNode: '1', fromSlot: 2, toNode: '6', toSlot: 1 },
       { id: 'l11', fromNode: '6', fromSlot: 0, toNode: '7', toSlot: 0 },
-    ],
-  },
-  txt2vid: {
-    id: 'txt2vid',
-    name: 'Text → Video',
-    description: 'Generate temporal video directly from prompts via AnimateDiff/Wan on Desktop or WebCodecs on Web.',
-    nodes: [
-      { id: '1', type: 'CheckpointLoaderSimple', x: 30, y: 60, values: { ckpt_name: 'Lykon/dreamshaper-8' } },
-      { id: '2', type: 'CLIPTextEncode', x: 290, y: 40, values: { text: 'a serene fox walking across mossy stones in a misty bamboo forest, soft morning sunbeams, camera dolly forward' } },
-      { id: '3', type: 'CLIPTextEncode', x: 290, y: 220, values: { text: 'static, flicker, blurry, deformed, watermark' } },
-      { id: '10', type: 'WanVideoGenerator', x: 580, y: 80, values: { video_model: 'guoyww/animatediff-motion-adapter-v1-5-3', width: 512, height: 512, video_frames: 16, fps: 8, steps: 16, cfg: 7.5, seed: 42 } },
-      { id: '11', type: 'SaveVideo', x: 890, y: 110, values: { filename_prefix: 'yogatik_txt2vid', fps: 30 } },
-    ],
-    links: [
-      { id: 'l1', fromNode: '1', fromSlot: 1, toNode: '2', toSlot: 0 },
-      { id: 'l2', fromNode: '1', fromSlot: 1, toNode: '3', toSlot: 0 },
-      { id: 'l3', fromNode: '2', fromSlot: 0, toNode: '10', toSlot: 0 },
-      { id: 'l4', fromNode: '3', fromSlot: 0, toNode: '10', toSlot: 1 },
-      { id: 'l5', fromNode: '10', fromSlot: 0, toNode: '11', toSlot: 0 },
-    ],
-  },
-  yogatik_ltx2_moe: {
-    id: 'yogatik_ltx2_moe',
-    name: 'Yogatik-LTX2-MoE (24 FPS Native Audio-Video)',
-    description: 'Dormant-first Mixture-of-Experts LTX-2 video pipeline across CPU and GPU0..GPUn.',
-    nodes: [
-      { id: '1', type: 'CheckpointLoaderSimple', x: 30, y: 60, values: { ckpt_name: 'Lightricks/LTX-2' } },
-      { id: '2', type: 'CLIPTextEncode', x: 290, y: 40, values: { text: 'cinematic wide drone shot gliding through bioluminescent mountain mist at dawn, volumetric sunbeams, natural ambient wind' } },
-      { id: '3', type: 'CLIPTextEncode', x: 290, y: 220, values: { text: 'static, flicker, blurry, deformed, watermark' } },
-      { id: '10', type: 'WanVideoGenerator', x: 580, y: 80, values: { video_model: 'Lightricks/LTX-2', width: 896, height: 512, video_frames: 97, fps: 24, steps: 6, cfg: 3.0, seed: 42 } },
-      { id: '11', type: 'SaveVideo', x: 890, y: 110, values: { filename_prefix: 'yogatik_ltx2_moe', fps: 24 } },
-    ],
-    links: [
-      { id: 'l1', fromNode: '1', fromSlot: 1, toNode: '2', toSlot: 0 },
-      { id: 'l2', fromNode: '1', fromSlot: 1, toNode: '3', toSlot: 0 },
-      { id: 'l3', fromNode: '2', fromSlot: 0, toNode: '10', toSlot: 0 },
-      { id: 'l4', fromNode: '3', fromSlot: 0, toNode: '10', toSlot: 1 },
-      { id: 'l5', fromNode: '10', fromSlot: 0, toNode: '11', toSlot: 0 },
-    ],
-  },
-  img2vid: {
-    id: 'img2vid',
-    name: 'Image → Video Animator',
-    description: 'Two-stage local diffusion pipeline: render a detailed keyframe still, then animate it into video.',
-    nodes: [
-      { id: '1', type: 'CheckpointLoaderSimple', x: 30, y: 50, values: { ckpt_name: 'Lykon/dreamshaper-8' } },
-      { id: '2', type: 'CLIPTextEncode', x: 280, y: 20, values: { text: 'ocean lighthouse perched on dramatic cliffs, crashing waves under golden sunset clouds, wide cinematic shot' } },
-      { id: '3', type: 'CLIPTextEncode', x: 280, y: 190, values: { text: 'blurry, lowres, watermark' } },
-      { id: '4', type: 'EmptyLatentImage', x: 280, y: 360, values: { width: 576, height: 320, batch_size: 1 } },
-      { id: '5', type: 'KSampler', x: 540, y: 80, values: { seed: 77, steps: 22, cfg: 7, sampler_name: 'dpmpp_2m', scheduler: 'karras', denoise: 1 } },
-      { id: '6', type: 'VAEDecode', x: 780, y: 100, values: {} },
-      { id: '10', type: 'SVD_img2vid_Conditioning', x: 980, y: 80, values: { width: 576, height: 320, video_frames: 16, fps: 8, motion_bucket_id: 127, seed: 77 } },
-      { id: '11', type: 'SaveVideo', x: 1240, y: 100, values: { filename_prefix: 'yogatik_img2vid', fps: 30 } },
-    ],
-    links: [
-      { id: 'l1', fromNode: '1', fromSlot: 0, toNode: '5', toSlot: 0 },
-      { id: 'l2', fromNode: '1', fromSlot: 1, toNode: '2', toSlot: 0 },
-      { id: 'l3', fromNode: '1', fromSlot: 1, toNode: '3', toSlot: 0 },
-      { id: 'l4', fromNode: '2', fromSlot: 0, toNode: '5', toSlot: 1 },
-      { id: 'l5', fromNode: '3', fromSlot: 0, toNode: '5', toSlot: 2 },
-      { id: 'l6', fromNode: '4', fromSlot: 0, toNode: '5', toSlot: 3 },
-      { id: 'l7', fromNode: '5', fromSlot: 0, toNode: '6', toSlot: 0 },
-      { id: 'l8', fromNode: '1', fromSlot: 2, toNode: '6', toSlot: 1 },
-      { id: 'l9', fromNode: '6', fromSlot: 0, toNode: '10', toSlot: 0 },
-      { id: 'l10', fromNode: '10', fromSlot: 0, toNode: '11', toSlot: 0 },
     ],
   },
   txt2img_hires: {
@@ -684,13 +382,15 @@ export async function localDiffusionStatus() {
     checkpoints: [],
     diffusersModels: [],
     loras: [],
-    videoModels: [],
     presets: LOCAL_DIFFUSION_PRESETS,
     samplers: SAMPLERS,
     schedulers: SCHEDULERS,
   }
   if (!b) return empty
-  try { return await b.status() } catch { return empty }
+  try {
+    const status = await b.status()
+    return status
+  } catch { return empty }
 }
 
 export async function installLocalDiffusionRuntime() {
@@ -759,6 +459,9 @@ export function deleteCustomNodeWorkflow(id) {
 export async function downloadLocalDiffusionModel(repo) {
   const b = bridge()
   if (!b) return { success: false, error: 'Desktop app required.' }
+  if (/wan|animatediff|stable[._ -]?video|\bsvd\b|\bltx\b|hunyuan|motion[._ -]?adapter/i.test(String(repo || ''))) {
+    return { success: false, error: 'Local video model downloads have been removed. Yogatik Local Diffusion supports image models.' }
+  }
   return b.downloadModel(repo)
 }
 
@@ -766,20 +469,6 @@ export async function generateBuiltInDiffusionImage(args) {
   const b = bridge()
   if (!b) return { success: false, error: 'Built-in local diffusion engine requires the Yogatik desktop app.' }
   return b.generateImage(args)
-}
-
-export async function generateBuiltInDiffusionVideo(args) {
-  const b = bridge()
-  if (!b) return { success: false, error: 'Built-in local diffusion engine requires the Yogatik desktop app.' }
-  try {
-    return await b.generateVideo(args)
-  } catch (error) {
-    const detail = error?.message || String(error)
-    return {
-      success: false,
-      error: `Yogatik Local Diffusion video request failed: ${detail}. Check the local engine status and try again.`,
-    }
-  }
 }
 
 export function onLocalDiffusionProgress(cb) {
@@ -827,10 +516,7 @@ function base64ToBlob(base64, mime = 'application/octet-stream') {
  * online image generator (`imageGenTool`) and WebCodecs video compositor (`videoRenderTool`).
  */
 async function executeWorkflowOnline(api, onProgress) {
-  const [{ imageGenTool }, { videoRenderTool }] = await Promise.all([
-    import('./tools/imageGen'),
-    import('./tools/videoRender'),
-  ])
+  const { imageGenTool } = await import('./tools/imageGen')
 
   const resolved = {}
   const outputs = []
@@ -922,46 +608,10 @@ async function executeWorkflowOnline(api, onProgress) {
       } else {
         out = { ...src, width: tw, height: th }
       }
-    } else if (ctype === 'SVD_img2vid_Conditioning') {
-      const img = await val('init_image', {})
-      const width = Number(await val('width', 1280))
-      const height = Number(await val('height', 720))
-      const frames = Number(await val('video_frames', 30))
-      const fps = Number(await val('fps', 10))
-      const duration = Math.max(2.5, Math.min(10, frames / Math.max(1, fps)))
-      const res = await videoRenderTool.execute({
-        width,
-        height,
-        fps: 30,
-        motion_provider: 'builtin',
-        scenes: [{ type: 'image', image_url: img?.url || img?.image_url, duration, motion: 'in' }],
-      }, { onProgress: (msg) => onProgress?.({ active_node: nid, phase: 'rendering', message: msg }) })
-      if (!res.success) throw new Error(res.error || 'Video render failed')
-      out = { type: 'video', url: res.video_url, media_id: res.media_id, filename: res.filename, mime: res.mime, width, height, fps: res.fps }
-    } else if (ctype === 'WanVideoGenerator') {
-      const pos = String(await val('positive', 'cinematic scene'))
-      const width = Number(await val('width', 1280))
-      const height = Number(await val('height', 720))
-      const frames = Number(await val('video_frames', 90))
-      const fps = Number(await val('fps', 30))
-      const duration = Math.max(3, Math.min(10, frames / Math.max(1, fps)))
-      const res = await videoRenderTool.execute({
-        width,
-        height,
-        fps: 30,
-        motion_provider: 'builtin',
-        scenes: [{ type: 'animation', motion_prompt: pos, duration, motion: 'in' }],
-      }, { onProgress: (msg) => onProgress?.({ active_node: nid, phase: 'rendering', message: msg }) })
-      if (!res.success) throw new Error(res.error || 'Video render failed')
-      out = { type: 'video', url: res.video_url, media_id: res.media_id, filename: res.filename, mime: res.mime, width, height, fps: res.fps }
     } else if (ctype === 'SaveImage') {
       const img = await val('images', {})
       if (img?.url) outputs.push({ nodeId: nid, type: 'image', url: img.url, mime: 'image/png', filename: `${await val('filename_prefix', 'yogatik')}.png`, seed: img.seed })
       out = img
-    } else if (ctype === 'SaveVideo') {
-      const vid = await val('video', {})
-      if (vid?.url) outputs.push({ nodeId: nid, type: 'video', url: vid.url, media_id: vid.media_id, mime: vid.mime || 'video/mp4', filename: vid.filename || 'yogatik.mp4', fps: vid.fps })
-      out = vid
     } else {
       out = {}
     }
@@ -970,7 +620,7 @@ async function executeWorkflowOnline(api, onProgress) {
     return out
   }
 
-  const sinks = Object.entries(api).filter(([, n]) => ['SaveImage', 'SaveVideo'].includes(n.class_type)).map(([id]) => id)
+  const sinks = Object.entries(api).filter(([, n]) => ['SaveImage'].includes(n.class_type)).map(([id]) => id)
   for (const sid of (sinks.length ? sinks : Object.keys(api))) {
     await evalNode(sid)
   }
@@ -979,7 +629,7 @@ async function executeWorkflowOnline(api, onProgress) {
 }
 
 /**
- * Return a copy of `canvas` with sampler/video seeds updated according to each
+ * Return a copy of `canvas` with sampler seeds updated according to each
  * node's `control_after_generate` setting (`randomize`, `increment`, or `fixed`).
  */
 export function stepWorkflowSeeds(canvas, stepOffset = 1) {
@@ -999,9 +649,9 @@ export function stepWorkflowSeeds(canvas, stepOffset = 1) {
 
 /**
  * Execute a Visual Node Studio canvas graph across:
- *   - 'auto': Built-in local PyTorch/Diffusers if ready -> Yogatik Online/WebCodecs
+ *   - 'auto': Built-in local PyTorch/Diffusers if ready -> Yogatik online image generation
  *   - 'local': Built-in local PyTorch/Diffusers inside Yogatik Desktop
- *   - 'online': Built-in Pollinations + WebCodecs video composer (zero install, works on Web & Desktop)
+ *   - 'online': Built-in Pollinations image generation (zero install, works on Web & Desktop)
  */
 export async function executeNodeWorkflow({ canvas, workflow, engine = 'auto', onProgress } = {}) {
   const graph = canvas ? canvasToLocalGraph(canvas) : workflow

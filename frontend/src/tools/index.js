@@ -56,7 +56,7 @@ import { textToAudioTool } from './textToAudio'
 import { podcastGenerateTool } from './podcastGen'
 import { webAutomationTool } from './webAutomation'
 import { seeTool } from './see'
-import { localImageGenTool, localVideoGenTool, localTextVideoGenTool, localTextVideoBatchTool, localSLKIVideoTool, localRuntimeSetupTool } from './localGen'
+import { localImageGenTool, localRuntimeSetupTool } from './localGen'
 import { castToTvTool } from './tvCast'
 import { videoRenderTool } from './videoRender'
 import {
@@ -368,12 +368,8 @@ const ALL_TOOLS = {
   video_edit: videoEditTool,
   video_render: videoRenderTool,
   video_studio_open: videoStudioOpenTool,
-  // Local on-device generation via unified engine (Wan 2.1, AnimateDiff, SVD). Desktop only.
+  // Local on-device image generation through the built-in Diffusers engine. Desktop only.
   local_image_generate: localImageGenTool,
-  local_video_generate: localVideoGenTool,
-  local_text_to_video: localTextVideoGenTool,
-  local_text_to_video_batch: localTextVideoBatchTool,
-  local_slkivideo: localSLKIVideoTool,
   local_runtime_setup: localRuntimeSetupTool,
   // Cast this app's own generated media to a TV over UPnP/DLNA. Desktop only.
   cast_to_tv: castToTvTool,
@@ -992,17 +988,6 @@ export const TOOL_ALIASES = {
   local_diffusion: 'local_image_generate',
   diffusers_generate: 'local_image_generate',
   offline_image_generate: 'local_image_generate',
-  animate_image: 'local_video_generate',
-  image_to_video: 'local_video_generate',
-  img2vid: 'local_video_generate',
-  local_diffusion_video: 'local_text_to_video',
-  offline_video_generate: 'local_text_to_video',
-  batch_video_generate: 'local_text_to_video_batch',
-  batch_text_to_video: 'local_text_to_video_batch',
-  multi_video_generate: 'local_text_to_video_batch',
-  slki_video: 'local_slkivideo',
-  sparse_keyframe_video: 'local_slkivideo',
-  keyframe_video: 'local_slkivideo',
   cast: 'cast_to_tv',
   cast_media: 'cast_to_tv',
   throw_to_tv: 'cast_to_tv',
@@ -1399,7 +1384,6 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
     scores['image_generate'] = 240
     scores['local_image_generate'] = 230
     scores['video_render'] = 220
-    scores['local_video_generate'] = 210
     scores['text_to_audio'] = 200
     scores['podcast_generate'] = 200
     scores['audio_overview'] = 200
@@ -1582,7 +1566,8 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
   if (/\b(blender|3d render|three dimensional|video studio|open (?:the )?(?:render|video))\b/i.test(text)) {
     scores['video_studio_open'] = Math.max(scores['video_studio_open'] || 0, 260)
   }
-  if (/\b(animated short|story short|cartoon short|remotion|vertical video|9:16|youtube short|tiktok|reel|animation|animate|animated video|cartoon|2d animation|physics simulation|motion graphics)\b/i.test(text)) {
+  const asksForRemoved2dAnimation = /\b(?:2[\s-]?d(?:imensional)?\s+(?:animation|animated|video)|physics\s+simulation|motion\s+graphics)\b/i.test(text)
+  if (!asksForRemoved2dAnimation && /\b(animated short|story short|cartoon short|remotion|vertical video|9:16|youtube short|tiktok|reel|animation|animate|animated video|cartoon)\b/i.test(text)) {
     scores['video_render'] = Math.max(scores['video_render'] || 0, 240)
     scores['image_generate'] = Math.max(scores['image_generate'] || 0, 200)
     scores['threeui'] = Math.max(scores['threeui'] || 0, 190)
@@ -1595,7 +1580,7 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
   const asksHowTo = /^\s*(?:how|what|why|where|when|which|who)\b/i.test(text)
     || /\b(?:how to|can i(?: use)?|could i(?: use)?|what services|which service|free tools? for)\b/i.test(text)
   const asksForVideo = /\b(?:make|create|generate|render|produce|animate|build|export)\b[\s\S]{0,100}\b(?:videos?|animations?|animated|movies?|films?|clips?)\b/i.test(text)
-  if (asksForVideo && !asksHowTo) {
+  if (asksForVideo && !asksHowTo && !asksForRemoved2dAnimation) {
     scores['video_render'] = Math.max(scores['video_render'] || 0, 320)
   }
   const asksForImage = /\b(?:make|create|generate|draw|render|produce)\b[\s\S]{0,80}\b(?:images?|pictures?|photos?|illustrations?|portraits?)\b/i.test(text)
@@ -1610,19 +1595,13 @@ export function prioritizeToolSchemas(schemas = [], userMessage = '', { limit = 
   // everywhere with no setup, so they stay the default the rest of the time.
   if (/\b(locally|on-device|on device|offline|my own gpu|stable diffusion|diffusers|local checkpoint)\b/i.test(text)) {
     scores['local_image_generate'] = 210
-    scores['local_video_generate'] = 190
-    scores['local_text_to_video'] = 195
-    scores['local_text_to_video_batch'] = 190
-    scores['local_slkivideo'] = 190
+    scores['local_runtime_setup'] = Math.max(scores['local_runtime_setup'] || 0, 260)
   }
-  if (/\b(animate (this|that|the) (image|photo|picture)|turn (this|that) image into a video|image to video|img2vid)\b/i.test(text)) {
-    scores['local_video_generate'] = 220
-  }
-  if (/\b(batch (video|generate|render)|multiple (videos|clips|shots)|storyboard|shot list|shot plan|multi-clip|multi clip)\b/i.test(text)) {
-    scores['local_text_to_video_batch'] = 225
-  }
-  if (/\b(slk|sparse|keyframe|low.vram|4gb|4 gb|key.frame.interpolation|key frame)\b/i.test(text)) {
-    scores['local_slkivideo'] = 220
+  if (/\b(wan\s*2(?:\.\d)?|wan2\.\d|wan\b|animatediff|ltx(?:[- ]?2)?|svd|hunyuan|local[_\s-]?diffusion|local[_\s-]?runtime|video[_\s-]?render|animation\s+videos?|render(?:ing)?\s+(?:an?\s+)?(?:video|animation)|(?:available|installed|local)\s+(?:video|diffusion|ai)?\s*models?)\b/i.test(text)) {
+    scores['local_runtime_setup'] = Math.max(scores['local_runtime_setup'] || 0, 260)
+    if (!asksForRemoved2dAnimation) {
+      scores['video_render'] = Math.max(scores['video_render'] || 0, 240)
+    }
   }
   if (/\b(sticker|icon|emoji|badge)\b/i.test(text)) {
     scores['sticker_generate'] = 200
@@ -2076,7 +2055,7 @@ export const TOOL_CATEGORIES = {
   ],
   web: ['web_search', 'local_search', 'browser_control'],
   code: ['code_execute', 'js_execute', 'code_review_scan'],
-  media: ['image_generate', 'video_render', 'video_edit', 'video_studio_open', 'sticker_generate', 'text_to_audio'],
+  media: ['image_generate', 'video_render', 'local_runtime_setup', 'video_edit', 'video_studio_open', 'sticker_generate', 'text_to_audio'],
   agent: ['spawn_agents', 'crew_orchestrator'],
   social: ['social_search', 'social_post_generator'],
   jobs: ['hireco_jobs'],

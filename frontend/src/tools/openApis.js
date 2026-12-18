@@ -1028,7 +1028,7 @@ export const toolDiscoveryTool = {
       const toolCategories = {
         research: ['web_search', 'deep_research', 'research_briefing', 'scholar', 'wikipedia', 'web_extract', 'haystack_rag'],
         coding: ['code_execute', 'js_execute', 'code_validate', 'code_format', 'diff', 'code_review_scan', 'code_review_diff', 'code_review_pr', 'aider_copilot', 'dspy_optimizer', 'langgraph_flow', 'local_inference'],
-        media: ['image_generate', 'sticker_generate', 'local_image_generate', 'local_video_generate', 'studio_media_generate', 'threeui', 'manim_anim', 'cast_to_tv', 'qr_generate'],
+        media: ['image_generate', 'sticker_generate', 'local_image_generate', 'studio_media_generate', 'threeui', 'manim_anim', 'cast_to_tv', 'qr_generate'],
         data: ['data_convert', 'chart', 'csv_analyze', 'data_export', 'hash', 'regex', 'unit_convert', 'color', 'calculator'],
         productivity: ['doc_generator', 'document_generator', 'pdf_extract', 'md_to_pdf', 'doc_export', 'doc_enhance', 'summarize', 'translate', 'transcribe', 'text_to_audio', 'audio_to_text'],
         utilities: ['file_dialog', 'clipboard_access', 'local_fs', 'fs_read', 'fs_file_tree', 'fs_find_files', 'fs_search', 'terminal_run', 'process_manager', 'workspace_isolation'],
@@ -1121,7 +1121,7 @@ export const toolDiscoveryTool = {
         image: ['image_generate', 'local_image_generate'],
         picture: ['image_generate', 'local_image_generate'],
         photo: ['image_generate', 'local_image_generate'],
-        video: ['local_video_generate', 'studio_media_generate'],
+        video: ['studio_media_generate'],
         chart: ['chart'],
         graph: ['chart'],
         data: ['data_convert', 'chart', 'csv_analyze'],

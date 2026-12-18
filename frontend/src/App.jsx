@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, useDeferredValue, startTransition } from 'react'
 import ReactDOM from 'react-dom'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { Send, Plus, Sun, Moon, Upload, Menu, X, Trash2, Plug, LogIn, LogOut, User, UserRoundPlus, Square, Download, DownloadCloud, Share2, Sparkles, Mic, Wrench, Smartphone, AlertTriangle, Globe, FileText, Film, Search, Pencil, RefreshCw, ChevronDown, ChevronUp, Key, Cloud, Zap, GitCompare, Radio, Sliders, Cpu, Folder, Star, Tag, Clock, Monitor, Activity, Bot, ListPlus, Edit2, PanelLeft, TerminalSquare, Compass, CheckCircle2, PlayCircle, ShieldCheck, Shield, ShieldAlert, ShieldOff, Play, ExternalLink, TrendingUp, Package, Lock, Archive, GitBranch, Workflow } from 'lucide-react'
 import { streamMessage, stopGeneration, stopGenerationMatching, enhancePromptText, uploadDocument, getModels, removeProvider, testProvider, saveProviderApiKey, logout, getMe, getConversations, getConversation, deleteConversation, getTemplates, requestTTS, stopTTS, listDocuments, removeDocument, createConversation, saveMessage, renameConversation, updateConversationFolder, updateConversationTags, updateConversationModel, trimConversationFrom, getActiveProvider, setActiveProvider, getActiveModel, setActiveModel, getAllProviderStatus, ensureTested, autoPickModel, getTools, setToolEnabled, setToolsEnabledBulk, getPrefs, setPref, getTodayUsage, getProjects, createProject, deleteProject, getActiveProject, setActiveProject, hasAcceptedTerms, acceptTerms, downloadBackup, restoreBackup, getMeasuredModels, isRetiredModelError, pruneRetiredModel, getAllKeyInfo, forgetApiKey, getLiveConfig, checkGoogleRedirect, authRedirectPending, hasAnyProviderKey, getStoredProvider, getVisionStatus, syncCloudKeys, createTemplate, updateTemplate, deleteTemplate, addCustomModelToProvider } from './api'
 import { isDesktop, addRoot, listRoots, listRootsByConversation, removeRoot, setPrimaryRoot, rebindChatRoots, unbindChatRoots, setWorkspaceContext } from './tools/localFs'
@@ -48,6 +49,7 @@ import { Modal } from './components/Modal'
 import { Button } from './design-system/components/Button'
 import { TERMS_VERSION, CONTACT_EMAIL } from './components/TermsModal'
 import { ModelPicker } from './components/ModelPicker'
+import { ThinkingEffortPicker } from './components/ThinkingEffortPicker'
 import { ProviderPicker } from './components/ProviderPicker'
 import { PersonaPicker } from './components/PersonaPicker'
 import { StylePicker } from './components/StylePicker'
@@ -73,11 +75,6 @@ import { registerServiceWorker } from './pwa'
 import { enqueueOutbox, flushOutbox } from './offlineQueue'
 import { requestPersistence, storageReport } from './storage'
 import { DEFAULT_LOCAL_MODEL, webGpuDetails, loadLocalModel, LOCAL_MODELS, isLocalReady, isLocalModelCached } from './localLLM'
-// Keep desktop-only diffusion setup and its local runtime dependencies out of
-// the browser's initial module graph. The wizard is loaded only on desktop.
-const VideoSetup = React.lazy(() => import('./video/videoSetup').then(module => ({ default: module.VideoSetup })))
-const canInstallLocalVideoStack = () =>
-  typeof window !== 'undefined' && isDesktop() && !!window.__YOGATIK_DIFFUSION__
 import { isDirectTimeQuery } from './timeQuery'
 import { isInstalledApp, shareYogatik, nativeShareAvailable } from './share'
 import { groupConversationsByProject } from './convGroups'
@@ -137,6 +134,7 @@ const AgentsPanel = safeLazy(() => import('./components/AgentsPanel').then(m => 
 // to the panel and was killed when it closed.
 const TerminalDrawer = safeLazy(() => import('./components/TerminalDrawer'))
 const SchedulerPanel = safeLazy(() => import('./components/SchedulerPanel').then(m => ({ default: m.SchedulerPanel })))
+const MacroAutomationPanel = safeLazy(() => import('./components/MacroAutomationPanel'))
 const DeepResearch = safeLazy(() => import('./components/DeepResearch'))
 const ReasoningMode = safeLazy(() => import('./components/ReasoningMode'))
 const CustomBotBuilder = safeLazy(() => import('./components/CustomBotBuilder'))
@@ -173,6 +171,7 @@ const McpServersPage = safeLazy(() => import('./components/McpServers').then(m =
 const PluginsManagerPage = safeLazy(() => import('./components/PluginsManager').then(m => ({ default: m.PluginsManager })))
 const DomainHubModal = safeLazy(() => import('./components/DomainHubModal').then(m => ({ default: m.DomainHubModal })))
 const WhatsNewModal = safeLazy(() => import('./components/WhatsNewModal').then(m => ({ default: m.WhatsNewModal })))
+const DesktopUpdateModal = safeLazy(() => import('./components/DesktopUpdateModal').then(m => ({ default: m.DesktopUpdateModal })))
 const ShareSheet = safeLazy(() => import('./components/ShareSheet').then(m => ({ default: m.ShareSheet })))
 const ShortcutsModal = safeLazy(() => import('./components/ShortcutsModal').then(m => ({ default: m.ShortcutsModal })))
 const SlashCommandsMenu = safeLazy(() => import('./components/SlashCommandsMenu').then(m => ({ default: m.SlashCommandsMenu })))
@@ -264,7 +263,7 @@ export default function App() {
     id: null,
     title: 'New Chat',
     messages: [],
-    provider: 'local',
+    provider: 'nvidia',
     model: '',
     systemPrompt: '',
     persona: 'default',
@@ -273,14 +272,6 @@ export default function App() {
     tools: true,
   }])
   const [activeArtifact, setActiveArtifact] = useState(null)
-  const [videoSetupComplete, setVideoSetupComplete] = useState(() =>
-    !canInstallLocalVideoStack() || localStorage.getItem('yogatik.videoSetupComplete') === 'true'
-  )
-  const resetVideoSetup = useCallback(() => {
-    localStorage.removeItem('yogatik.videoSetupComplete')
-    localStorage.removeItem('yogatik.videoSetupSteps')
-    setVideoSetupComplete(false)
-  }, [])
   const [activeIdx, setActiveIdx] = useState(0)
   const [input, setInput] = useState('')
   const [loadingMap, setLoadingMap] = useState({})
@@ -337,7 +328,7 @@ export default function App() {
 
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth > 768)
   const [sidebarWidth, setSidebarWidth] = useState(256)
-  const [provider, setProviderState] = useState('local')
+  const [provider, setProviderState] = useState('nvidia')
   const [model, setModel] = useState('')
   const [webSearch, setWebSearchState] = useState(true)
   const [tools, setToolsEnabledState] = useState(true)
@@ -423,6 +414,11 @@ export default function App() {
   const [dragOver, setDragOver] = useState(false)
   const [modelSees, setModelSees] = useState(null)   // null = unknown yet
   const [updateReady, setUpdateReady] = useState(null)   // () => apply
+  const [desktopUpdate, setDesktopUpdate] = useState(null)
+  const [showDesktopUpdateModal, setShowDesktopUpdateModal] = useState(false)
+  const [desktopBannerDismissed, setDesktopBannerDismissed] = useState(false)
+  const desktopUpdateRef = useRef(null)
+  const dismissedDesktopUpdateRef = useRef(null)
   const [storage, setStorage] = useState(null)
   const [docs, setDocs] = useState([])
   const [autoRoute, setAutoRouteState] = useState(false)
@@ -452,8 +448,9 @@ export default function App() {
   const [fallback, setFallbackState] = useState(true)
   const [prefs, setPrefsState] = useState({})
   const [permissionMode, setPermissionModeState] = useState('review')
+  const [thinkingEffort, setThinkingEffortState] = useState('medium')
   const [showPermModeMenu, setShowPermModeMenu] = useState(false)
-  const chatDefaultsRef = useRef({ provider: 'local', model: '', persona: 'default', temperature: 1, webSearch: true, tools: true })
+  const chatDefaultsRef = useRef({ provider: 'nvidia', model: '', persona: 'default', temperature: 1, webSearch: true, tools: true })
   const chatSwitchRequestRef = useRef(0)
   const permModeRef = useRef(null)
   const [showPersonalise, setShowPersonalise] = useState(false)
@@ -475,6 +472,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   // exactly the regression StreamingMessage exists to prevent.
   const [agentTerminalBusy, setAgentTerminalBusy] = useState(false)
   const [showScheduler, setShowScheduler] = useState(false)
+  const [showMacroAutomation, setShowMacroAutomation] = useState(false)
   const [showSubAgents, setShowSubAgents] = useState(false)
   const [showAutoSkills, setShowAutoSkills] = useState(false)
   const [showFileEditor, setShowFileEditor] = useState(false)
@@ -496,6 +494,8 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
    const [showAnimationStudio, setShowAnimationStudio] = useState(false)
    const [showNodeStudio, setShowNodeStudio] = useState(false)
    const [videoStudioInitialUrl, setVideoStudioInitialUrl] = useState(null)
+  const [videoStudioInitialFilePath, setVideoStudioInitialFilePath] = useState('')
+  const [videoStudioInitialName, setVideoStudioInitialName] = useState('')
   const [showSlashMenu, setShowSlashMenu] = useState(false)
   const [slashMenuIndex, setSlashMenuIndex] = useState(0)
   const [showMentionMenu, setShowMentionMenu] = useState(false)
@@ -726,7 +726,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       const storedProv = await getStoredProvider()
       const hasAnyKey = await hasAnyProviderKey()
 
-      // User chose another provider (like 'groq', 'gemini') or has API keys configured: leave them alone
+      // User chose another provider or has API keys configured: leave them alone.
       if (hasAnyKey || (storedProv && storedProv !== 'local')) return
 
       if (cancelled) return
@@ -1045,14 +1045,44 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     getProactiveCheckin().then(c => { if (c) setCheckin(c) }).catch(() => {})
   }, [features])
 
-  // Service worker updates + durable storage. Both are fire-and-forget: a
-  // browser that refuses either must still get a working app.
+  // Service worker updates, desktop auto-updater, and durable storage.
   useEffect(() => {
     registerServiceWorker((apply) => setUpdateReady(() => apply))
     requestPersistence()
       .then(() => storageReport())
       .then(setStorage)
       .catch(() => {})
+
+    const desktopUpdater = typeof window !== 'undefined' ? window.__YOGATIK_UPDATER__ : null
+    if (!desktopUpdater) return
+    let active = true
+    const applyUpdaterState = (next) => {
+      if (!active || !next) return
+      const prev = desktopUpdateRef.current
+      desktopUpdateRef.current = next
+      setDesktopUpdate(next)
+      if (next.status === 'downloaded' && prev?.status !== 'downloaded') {
+        setDesktopBannerDismissed(false)
+        const key = next.version || '__downloaded__'
+        if (dismissedDesktopUpdateRef.current !== key) {
+          setShowDesktopUpdateModal(true)
+        }
+      } else if (next.manual && prev?.status !== next.status && (
+        next.status === 'checking' ||
+        next.status === 'available' ||
+        next.status === 'up-to-date' ||
+        next.status === 'error' ||
+        next.status === 'unavailable'
+      )) {
+        setShowDesktopUpdateModal(true)
+      }
+    }
+    desktopUpdater.getState?.().then(applyUpdaterState).catch(() => {})
+    const unsub = desktopUpdater.onStatus?.(applyUpdaterState)
+    return () => {
+      active = false
+      if (typeof unsub === 'function') unsub()
+    }
   }, [])
 
   // Finish a Google sign-in redirect. A silent catch here is why a failed
@@ -1212,21 +1242,24 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     }
   }, [showToast])
 
-  const handleOpenVideoStudio = useCallback(async (url = null) => {
+  const handleOpenVideoStudio = useCallback(async (url = null, filePath = '', videoName = '') => {
+    const openEmbeddedStudio = () => {
+      setVideoStudioInitialUrl(url)
+      setVideoStudioInitialFilePath(filePath || '')
+      setVideoStudioInitialName(videoName || '')
+      setShowVideoStudio(true)
+    }
     if (isDesktop() && window.__YOGATIK_DESKTOP__?.openVideoStudio) {
       try {
-        const res = await window.__YOGATIK_DESKTOP__.openVideoStudio({ videoUrl: url || '' })
+        const res = await window.__YOGATIK_DESKTOP__.openVideoStudio({ videoUrl: filePath ? '' : (url || ''), filePath: filePath || '', videoName: videoName || '' })
         if (!res || res.success === false || res.isOpened === false) {
-          setVideoStudioInitialUrl(url)
-          setShowVideoStudio(true)
+          openEmbeddedStudio()
         }
       } catch {
-        setVideoStudioInitialUrl(url)
-        setShowVideoStudio(true)
+        openEmbeddedStudio()
       }
     } else {
-      setVideoStudioInitialUrl(url)
-      setShowVideoStudio(true)
+      openEmbeddedStudio()
     }
   }, [])
 
@@ -1455,6 +1488,15 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     })
   }, [])
 
+  const setThinkingEffort = useCallback((effort) => {
+    setThinkingEffortState(effort)
+    setPrefsState(p => {
+      const next = { ...p, features: { ...(p.features || {}), thinkingEffort: effort } }
+      setPref('features', next.features).catch(() => {})
+      return next
+    })
+  }, [])
+
   // Close perm-mode popover when clicking outside
   useEffect(() => {
     if (!showPermModeMenu) return
@@ -1530,7 +1572,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     showPersonalise || showSkills || showPersonaModal || showDomainHub ||
     showDemoModal || showDiagnosticsModal || confirmModal || projectNameModal ||
     restoreModal || showDownloadModal || errorModalMsg || arena ||
-    showScheduler || showSubAgents || showAutoSkills || showFileEditor || showWhatsNew ||
+    showScheduler || showMacroAutomation || showSubAgents || showAutoSkills || showFileEditor || showWhatsNew || showDesktopUpdateModal ||
     showTour || showUpgrade || showBilling ||
     // showAgents/showMcpModal/showPlugins/showDataDashboard/showToolPicker were
     // missing here before the DashboardShell migration folded all nine
@@ -2570,8 +2612,9 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       setLocaleOverrides(overridesFromPrefs(pref))
       applyDocumentLocale()
       setPrefsState(pref)
-      // Restore saved permission mode
+      // Restore saved permission mode & thinking effort
       if (pref?.features?.permissionMode) setPermissionModeState(pref.features.permissionMode)
+      if (pref?.features?.thinkingEffort) setThinkingEffortState(pref.features.thinkingEffort)
     }).catch(() => {})
     refreshToolPrefs()
     refreshKeys()
@@ -3371,6 +3414,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
         else if (action === 'open-live') startLive()
         else if (action === 'open-diagnostics') navigateDashboard('diagnostics')
         else if (action === 'grant-folder') handleAddFolder()
+        else if (action === 'update-ready') setShowDesktopUpdateModal(true)
       }
     })
     return () => { if (typeof unlisten === 'function') unlisten() }
@@ -4718,6 +4762,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
           system_prompt: [getSystemPrompt(finalText, targetConv.systemPrompt, usePersona, roots), getImpeccableSystemPrompt(finalText)].filter(Boolean).join('\n\n'),
           temperature: useTemp,
           providerOptions,
+          thinkingEffort,
           provider: useProvider,
           model: useModel || undefined,
           channel: targetClientId,
@@ -5592,6 +5637,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       { id: 'workspace', group: 'View', label: '🗂️ File explorer & changes', hint: isDesktop() ? 'Ctrl+B' : 'Desktop app', run: () => setShowWorkspace(v => !v) },
       { id: 'workspace-scm', group: 'View', label: '🔀 Review the agent’s file changes', hint: isDesktop() ? 'Source control' : 'Desktop app', run: () => { setWorkspaceChangesRequest(value => ({ token: (value?.token ?? 0) + 1, journalIds: [] })); setShowWorkspace(true) } },
       { id: 'scheduler', group: 'Tools', label: '⏰ Scheduled tasks (cron jobs)', hint: 'Manage & cancel', run: () => setShowScheduler(true) },
+      { id: 'macro-automation', group: 'Tools', label: '🤖 Macro Automation', hint: 'Desktop & browser macros', run: () => setShowMacroAutomation(true) },
       { id: 'sub-agents', group: 'Tools', label: '🧩 Sub-agent runner', hint: 'Isolated agents', run: () => setShowSubAgents(true) },
       ...(isDesktop() ? [
         { id: 'open-yogatik-browser', group: 'Tools', label: '🧭 Yogatik Browser (Desktop Window)', hint: 'Desktop Browser', run: () => handleOpenBrowser() },
@@ -6124,19 +6170,6 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     )
   }
 
-  // ── First-run video stack setup ──
-  // If the local video stack (runtime + AnimateDiff + Kokoro) hasn't been
-  // installed yet, show the setup wizard instead of the main shell. On web
-  // Web never enters or downloads the desktop video-stack setup. This avoids
-  // both the first-run blank screen and its local diffusion/TTS module graph.
-  if (canInstallLocalVideoStack() && !videoSetupComplete) {
-    return (
-      <React.Suspense fallback={null}>
-        <VideoSetup onComplete={() => setVideoSetupComplete(true)} onReset={resetVideoSetup} />
-      </React.Suspense>
-    )
-  }
-
   return (
     <SafeBranch
       fallback={
@@ -6220,9 +6253,9 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
           <Pencil size={16} /> <span>New chat</span>
         </button>
 
-        <div className="sidebar-section-label sidebar-project-label">Projects</div>
+        <div className="sidebar-section-label sidebar-project-label">Filter by project</div>
         <div className="project-bar">
-          <select value={activeProject ?? ''} aria-label="Project"
+          <select value={activeProject ?? ''} aria-label="Filter chats by project"
             onChange={e => chooseProject(e.target.value ? Number(e.target.value) : null)}>
             <option value="">All chats</option>
             {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -6233,6 +6266,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
           )}
         </div>
 
+        <div className="sidebar-section-label sidebar-chat-label">Chats</div>
         <div className="sidebar-scroll">
         <div className="conversation-list">
           {(allFolders.length > 0 || allTags.length > 0) && (
@@ -6454,7 +6488,28 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               </>
             )}
             <span aria-hidden="true">·</span>
-            <a href="https://yogatik.web.app/platforms" target="_blank" rel="noreferrer">Platforms</a>
+            {typeof window !== 'undefined' && window.__YOGATIK_UPDATER__ ? (
+              <button
+                className="sidebar-footer-link-btn"
+                onClick={() => {
+                  if (desktopUpdate?.status === 'downloaded' || desktopUpdate?.status === 'downloading') {
+                    setShowDesktopUpdateModal(true)
+                  } else {
+                    setShowDesktopUpdateModal(true)
+                    window.__YOGATIK_UPDATER__.check?.()
+                  }
+                }}
+                title="Check for desktop app updates"
+              >
+                {desktopUpdate?.status === 'downloaded'
+                  ? 'Update Ready'
+                  : desktopUpdate?.status === 'downloading'
+                    ? `Updating ${Math.round(Number(desktopUpdate?.percent) || 0)}%`
+                    : 'Updates'}
+              </button>
+            ) : (
+              <a href="https://yogatik.web.app/platforms" target="_blank" rel="noreferrer">Platforms</a>
+            )}
             <span aria-hidden="true">·</span>
             <a href="https://yogatik.web.app/terms" target="_blank" rel="noreferrer">Terms</a>
             <span aria-hidden="true">·</span>
@@ -6563,7 +6618,8 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                   Go Pro
                 </button>
               ))}
-            <div className="header-btn-group header-cluster" role="toolbar" aria-label="Workspace actions">
+            <div className="header-btn-group header-cluster" role="group" aria-label="Workspace setup">
+              <span className="header-cluster-label">Workspace</span>
               <button className="icon-btn" onClick={() => navigateDashboard('settings')} title="Settings & Dashboard" aria-label="Settings">
                 <Sliders size={17} />
               </button>
@@ -6580,7 +6636,8 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 <Wrench size={17} />
               </button>
             </div>
-            <div className="header-btn-group header-cluster">
+            <div className="header-btn-group header-cluster" role="group" aria-label="Agents and extensions">
+              <span className="header-cluster-label">Agents &amp; tools</span>
               <button
                 className="icon-btn"
                 onClick={() => navigateDashboard('agents')}
@@ -6740,12 +6797,13 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 )}
               </div>
             </div>
-            <div className="header-btn-group header-cluster header-cluster-quiet">
+            <div className="header-btn-group header-cluster header-cluster-quiet" role="group" aria-label="Search and appearance">
+              <span className="header-cluster-label">Utilities</span>
               <button className="icon-btn" onClick={() => setShowPalette(true)} title="Universal Search & Commands (Ctrl+K)" aria-label="Universal Search"><Search size={17} /></button>
               {/* Must not be `onClick={handleExport}`: React would pass the click
                   event as the format argument. */}
               <button className="icon-btn" onClick={() => handleExport('md')} title="Export chat as Markdown (Ctrl+K for HTML / PDF)" aria-label="Export chat"><Download size={17} /></button>
-              <button className="icon-btn" onClick={handleToggleTheme} aria-label="Toggle theme">
+              <button className="icon-btn" onClick={handleToggleTheme} aria-label="Toggle theme" title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}>
                 {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
               </button>
             </div>
@@ -6760,7 +6818,8 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               {headerActionsCollapsed ? <ChevronDown size={17} /> : <ChevronUp size={17} />}
             </button>
             </div>
-            <div className="header-actions-row header-actions-row-columns">
+            <div className="header-actions-row header-actions-row-columns" role="toolbar" aria-label="Workspace panels">
+            <span className="header-actions-row-label">Panels</span>
             {isDesktop() && (
               <button
                 className={`icon-btn${showTerminal ? ' active' : ''}`}
@@ -7113,30 +7172,12 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                         <button
                           className="hero-btn accent"
                           onClick={() => {
-                            webGpuDetails().then(g => {
-                              if (!g?.available) {
-                                setErrorModalMsg(`Your browser or device cannot run the on-device model.\n\n${g?.reason || 'WebGPU is unavailable.'}`)
-                                return
-                              }
-                              setProvider('local')
-                              setSidebarOpen(true)
-                              navigateDashboard('providers')
-                            }).catch(err => {
-                              setErrorModalMsg(`Could not check on-device model support.\n\n${err.message}`)
-                            })
-                          }}
-                        >
-                          <Cpu size={15} /> Run WebGPU Model
-                        </button>
-                        <button
-                          className="first-action-link-btn"
-                          onClick={() => {
-                            setProvider('ollama')
+                            setProvider('nvidia')
                             setSidebarOpen(true)
                             navigateDashboard('providers')
                           }}
                         >
-                          Connect Local Ollama / LM Studio &rarr;
+                          <Sparkles size={15} /> Connect NVIDIA / Online LLMs
                         </button>
                       </div>
                     </div>
@@ -7230,7 +7271,14 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                   </div>
                   {!user && <p className="welcome-hint">Sign in to save your chat history across sessions.</p>}
                   <React.Suspense fallback={null}>
-                    <StarterCards onSelectPrompt={(prompt) => sendRef.current?.(prompt)} />
+                    <StarterCards onSelectPrompt={(prompt) => {
+                      setInput(prompt)
+                      inputRef.current = prompt
+                      setTimeout(() => {
+                        autoResize()
+                        textareaRef.current?.focus()
+                      }, 0)
+                    }} />
                   </React.Suspense>
                   <div className="suggestions" hidden={!features.suggestions}>
                     {SUGGESTIONS.map((s, i) => {
@@ -7458,7 +7506,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
           onDragLeave={() => setDragOver(false)}
           onDrop={handleDrop}>
           <div className="composer-top-bar">
-            <div className="persona-bar-section" role="toolbar" aria-label="Persona Selector and Controls" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div className="persona-bar-section" role="toolbar" aria-label="Persona selector" style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
               <PersonaPicker
                 personas={promptTemplates}
                 activePersonaId={conv?.persona || activeTemplate || 'default'}
@@ -7473,34 +7521,59 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 }}
               />
             </div>
-            <button
-              type="button"
-              className={`rag-docs-badge${docs.length === 0 ? ' empty' : ''}`}
-              title={docs.length > 0
-                ? `${docs.length} document(s) in active project local RAG index — Click to view saved location, preview passages, or delete`
-                : 'Local RAG Knowledge & Document Index — Click to view saved location or index files'}
-              onClick={() => setShowRagDocsModal(true)}
-              aria-label={docs.length > 0 ? `${docs.length} RAG documents indexed` : 'RAG index'}
-            >
-              <FileText size={11} /> {docs.length > 0 ? `${docs.length} RAG` : 'RAG'}
-            </button>
-            <MultiLlmPicker
-              providerDefs={models}
-              providerStatus={providerStatus}
-              selectedLlms={selectedLlms}
-              onChangeSelectedLlms={value => updateChatOrchestration(conv?.clientId, { selectedLlms: value })}
-              onRefreshCatalog={refreshProviderCatalog}
-              orchestrationMode={orchestrationMode}
-              onChangeMode={value => updateChatOrchestration(conv?.clientId, { orchestrationMode: value })}
-              maxParallelModels={conv?.maxParallelModels ?? DEFAULT_MAX_PARALLEL_MODELS}
-              onChangeMaxParallelModels={value => updateChatOrchestration(conv?.clientId, { maxParallelModels: value })}
-              maxCandidates={conv?.maxCandidates ?? DEFAULT_MAX_CANDIDATE_MODELS}
-              onChangeMaxCandidates={value => updateChatOrchestration(conv?.clientId, { maxCandidates: value })}
-              adaptiveSimplePrompts={conv?.adaptiveSimplePrompts ?? false}
-              onChangeAdaptiveSimplePrompts={value => updateChatOrchestration(conv?.clientId, { adaptiveSimplePrompts: value })}
-              disabled={isStreamingHere}
-            />
-            <div className="composer-context-row">
+            <details className="composer-advanced-details">
+              <summary>
+                <Sliders size={14} aria-hidden="true" />
+                <span>More settings</span>
+                <span className="composer-advanced-status">
+                  {docs.length > 0 ? `${docs.length} docs` : selectedLlms.length > 0 ? `${selectedLlms.length} models` : `${thinkingEffort.charAt(0).toUpperCase()}${thinkingEffort.slice(1)} depth`}
+                </span>
+              </summary>
+              <div className="composer-advanced-panel">
+                <div className="composer-advanced-group">
+                  <span className="composer-advanced-label">Knowledge</span>
+                  <button
+                    type="button"
+                    className={`rag-docs-badge${docs.length === 0 ? ' empty' : ''}`}
+                    title={docs.length > 0
+                      ? `${docs.length} document(s) in active project local RAG index — Click to view saved location, preview passages, or delete`
+                      : 'Local RAG Knowledge & Document Index — Click to view saved location or index files'}
+                    onClick={() => setShowRagDocsModal(true)}
+                    aria-label={docs.length > 0 ? `${docs.length} RAG documents indexed` : 'RAG index'}
+                  >
+                    <FileText size={13} /> {docs.length > 0 ? `${docs.length} documents` : 'Manage documents'}
+                  </button>
+                </div>
+                <div className="composer-advanced-group">
+                  <span className="composer-advanced-label">Orchestration</span>
+                  <MultiLlmPicker
+                    providerDefs={models}
+                    providerStatus={providerStatus}
+                    selectedLlms={selectedLlms}
+                    onChangeSelectedLlms={value => updateChatOrchestration(conv?.clientId, { selectedLlms: value })}
+                    onRefreshCatalog={refreshProviderCatalog}
+                    orchestrationMode={orchestrationMode}
+                    onChangeMode={value => updateChatOrchestration(conv?.clientId, { orchestrationMode: value })}
+                    maxParallelModels={conv?.maxParallelModels ?? DEFAULT_MAX_PARALLEL_MODELS}
+                    onChangeMaxParallelModels={value => updateChatOrchestration(conv?.clientId, { maxParallelModels: value })}
+                    maxCandidates={conv?.maxCandidates ?? DEFAULT_MAX_CANDIDATE_MODELS}
+                    onChangeMaxCandidates={value => updateChatOrchestration(conv?.clientId, { maxCandidates: value })}
+                    adaptiveSimplePrompts={conv?.adaptiveSimplePrompts ?? false}
+                    onChangeAdaptiveSimplePrompts={value => updateChatOrchestration(conv?.clientId, { adaptiveSimplePrompts: value })}
+                    disabled={isStreamingHere}
+                  />
+                </div>
+                <div className="composer-advanced-group">
+                  <span className="composer-advanced-label">Response depth</span>
+                  <ThinkingEffortPicker
+                    compact
+                    value={thinkingEffort}
+                    onChange={setThinkingEffort}
+                  />
+                </div>
+              </div>
+            </details>
+            <div className="composer-context-row" style={{ width: 'auto', minWidth: 0, maxWidth: '100%', margin: '0 0 0 auto', boxSizing: 'border-box', flex: '0 1 auto' }}>
               <ContextMeter
                 messages={conv?.messages || []}
                 systemPrompt={activeSystemPrompt}
@@ -7602,71 +7675,83 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             )}
 
             {/* Composer icon actions */}
-            <div className="composer-icon-actions" role="toolbar" aria-label="Chat Actions">
+            <div className="composer-icon-actions" role="toolbar" aria-label="Attachments and optional chat actions">
               <label className="composer-icon-action-btn upload-btn" title="Upload files or images" aria-label="Upload files">
                 <Upload size={14} />
                 <input type="file" hidden accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.tsv,.txt,.md,.json,.xml,.yaml,.yml,.toml,.ini,.env,.sql,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.h,.cs,.go,.rs,.php,.rb,.sh,.html,.css,*/*" onChange={handleUpload} />
               </label>
+              {(features.compare || features.live || (!isStreamingHere && conv?.messages?.some(m => m.role === 'assistant'))) && (
+                <details className="composer-extra-actions">
+                  <summary title="Open optional chat actions" aria-label="More chat actions">
+                    <Plus size={14} aria-hidden="true" />
+                    <span>More</span>
+                  </summary>
+                  <div className="composer-extra-actions-panel" role="group" aria-label="Optional chat actions">
+                  {features.compare && (
+                    <button
+                      type="button"
+                      className={`composer-icon-action-btn ${compareMode ? 'active' : ''}`}
+                      onClick={() => {
+                        setCompareMode(v => {
+                          const next = !v
+                          if (next && (!compareModels[0] || !compareModels[1])) {
+                            const avail = models[provider]?.models || []
+                            const m1 = avail[0] || model || ''
+                            const m2 = avail[1] || avail[0] || model || ''
+                            setCompareModels([m1, m2])
+                          }
+                          return next
+                        })
+                      }}
+                      title="Compare two models side-by-side"
+                      aria-label="Compare models"
+                    >
+                      <GitCompare size={14} />
+                    </button>
+                  )}
 
-              {features.compare && (
-                <button
-                  type="button"
-                  className={`composer-icon-action-btn ${compareMode ? 'active' : ''}`}
-                  onClick={() => {
-                    setCompareMode(v => {
-                      const next = !v
-                      if (next && (!compareModels[0] || !compareModels[1])) {
-                        const avail = models[provider]?.models || []
-                        const m1 = avail[0] || model || ''
-                        const m2 = avail[1] || avail[0] || model || ''
-                        setCompareModels([m1, m2])
-                      }
-                      return next
-                    })
-                  }}
-                  title="Compare two models side-by-side"
-                  aria-label="Compare models"
-                >
-                  <GitCompare size={14} />
-                </button>
-              )}
+                  {features.live && (
+                    <button
+                      type="button"
+                      className="composer-icon-action-btn live-start"
+                      onClick={startLive}
+                      title="Talk face to face — live voice and video"
+                      aria-label="Live face to face"
+                    >
+                      <Radio size={14} />
+                    </button>
+                  )}
 
-              {features.live && (
-                <button
-                  type="button"
-                  className="composer-icon-action-btn live-start"
-                  onClick={startLive}
-                  title="Talk face to face — live voice and video"
-                  aria-label="Live face to face"
-                >
-                  <Radio size={14} />
-                </button>
-              )}
-
-              {!isStreamingHere && conv?.messages?.some(m => m.role === 'assistant') && (
-                <>
-                  <button
-                    type="button"
-                    className="composer-icon-action-btn btn-continue"
-                    onClick={continueTurn}
-                    title="Continue from where the model stopped and execute remaining steps"
-                    aria-label="Continue last response"
-                  >
-                    <Play size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="composer-icon-action-btn"
-                    onClick={regenerate}
-                    title="Regenerate last response"
-                    aria-label="Regenerate last response"
-                  >
-                    <RefreshCw size={14} />
-                  </button>
-                </>
+                  {!isStreamingHere && conv?.messages?.some(m => m.role === 'assistant') && (
+                    <>
+                      <button
+                        type="button"
+                        className="composer-icon-action-btn btn-continue"
+                        onClick={continueTurn}
+                        title="Continue from where the model stopped and execute remaining steps"
+                        aria-label="Continue last response"
+                      >
+                        <Play size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="composer-icon-action-btn"
+                        onClick={regenerate}
+                        title="Regenerate last response"
+                        aria-label="Regenerate last response"
+                      >
+                        <RefreshCw size={14} />
+                      </button>
+                    </>
+                  )}
+                  </div>
+                </details>
               )}
             </div>
             <div className="composer-actions-row" role="toolbar" aria-label="Message actions">
+            <span className="composer-keyboard-hint" id="composer-keyboard-hint">
+              Enter to send <span aria-hidden="true">·</span> Shift+Enter for a new line
+            </span>
             {input.trim().length >= 3 && !isStreamingHere && (
               <button
                 type="button"
@@ -7813,10 +7898,12 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               <button
                 className="send-btn composer-send-btn"
                 aria-label="Send message"
+                title="Send message · Enter"
                 onClick={() => sendRef.current?.()}
                 disabled={!input.trim() && !attachedFile && !attachedImage && !contextChips.length}
               >
                 <Send size={18} />
+                <span className="composer-send-label">Send</span>
               </button>
             )}
             </div>
@@ -7834,6 +7921,46 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               <button className="small-btn btn-primary" onClick={() => runCompare()} disabled={comparing || !input.trim()}>
                 {comparing ? 'Running…' : 'Run both'}
               </button>
+            </div>
+          )}
+          {desktopUpdate && !desktopBannerDismissed && (desktopUpdate.status === 'downloading' || desktopUpdate.status === 'downloaded') && (
+            <div className="update-banner" role="status">
+              <RefreshCw size={12} className={desktopUpdate.status === 'downloading' ? 'spin' : ''} />
+              {desktopUpdate.status === 'downloaded' ? (
+                <>
+                  <span>
+                    Update {desktopUpdate.version ? `v${desktopUpdate.version} ` : ''}ready.
+                  </span>
+                  <button
+                    className="small-btn btn-primary"
+                    onClick={() => {
+                      setShowDesktopUpdateModal(true)
+                      window.__YOGATIK_UPDATER__?.install?.()
+                    }}
+                  >
+                    Restart
+                  </button>
+                  <button
+                    className="icon-btn"
+                    onClick={() => {
+                      dismissedDesktopUpdateRef.current = desktopUpdate.version || '__downloaded__'
+                      setDesktopBannerDismissed(true)
+                    }}
+                    aria-label="Dismiss update notice"
+                  >
+                    <X size={12} />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    Downloading {desktopUpdate.version ? `v${desktopUpdate.version}` : 'update'} · {Math.round(Number(desktopUpdate.percent) || 0)}%
+                  </span>
+                  <button className="small-btn" onClick={() => setShowDesktopUpdateModal(true)}>
+                    Details
+                  </button>
+                </>
+              )}
             </div>
           )}
           {updateReady && (
@@ -8179,7 +8306,10 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               placeholder={attachedImage
                 ? 'Ask about this image… (or just send)'
                 : attachedFile ? `Describe what to do with ${attachedFile.name}...`
-                : (isStreamingHere ? 'Ask another question… will queue and run automatically' : 'Ask anything… (type / for commands) paste or drop an image too')} rows={1} />
+              : (isStreamingHere
+                ? (followUpMode === 'steer' ? 'Type a follow-up… it will redirect the current run' : 'Type a follow-up… it will queue automatically')
+                : 'Message Yogatik… use / for commands; paste or drop an image or file')} rows={1}
+              aria-describedby="composer-keyboard-hint" />
           </div>
 
           {/* [tv-voice] Hands-free input for the 10-foot UI. Spoken utterances
@@ -8384,6 +8514,11 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
           onToast={showToast}
         />
       )}
+      {showMacroAutomation && (
+        <MacroAutomationPanel
+          onClose={() => setShowMacroAutomation(false)}
+        />
+      )}
       {showSubAgents && (
         <SubAgentRunnerPanel
           isOpen={showSubAgents}
@@ -8570,6 +8705,20 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             setSettingsModalTab?.('about')
             setShowSettingsModal(true)
           }}
+        />
+      )}
+      {showDesktopUpdateModal && (
+        <DesktopUpdateModal
+          updateState={desktopUpdate}
+          onClose={() => {
+            if (desktopUpdate?.status === 'downloaded') {
+              dismissedDesktopUpdateRef.current = desktopUpdate.version || '__downloaded__'
+            }
+            setShowDesktopUpdateModal(false)
+          }}
+          onCheck={() => window.__YOGATIK_UPDATER__?.check?.()}
+          onDownload={() => window.__YOGATIK_UPDATER__?.download?.()}
+          onInstall={() => window.__YOGATIK_UPDATER__?.install?.()}
         />
       )}
       {showOverviewModal && (
@@ -8840,6 +8989,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
         <AnimationStudioModal
           isOpen={showAnimationStudio}
           onClose={() => setShowAnimationStudio(false)}
+          onOpenVideoStudio={(url, filePath, videoName) => { setShowAnimationStudio(false); handleOpenVideoStudio(url, filePath, videoName) }}
         />
       )}
       {showDownloadModal && <DownloadModal isOpen={showDownloadModal} onClose={() => setShowDownloadModal(false)} onInstallPwa={installPwa} showPwa={!!showPwaInstall} />}
@@ -8971,8 +9121,12 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             onClose={() => {
               setShowVideoStudio(false)
               setVideoStudioInitialUrl(null)
+              setVideoStudioInitialFilePath('')
+              setVideoStudioInitialName('')
             }}
             initialVideoUrl={videoStudioInitialUrl}
+            initialFilePath={videoStudioInitialFilePath}
+            initialVideoName={videoStudioInitialName}
           />
         </React.Suspense>
       )}
@@ -8982,6 +9136,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
           <AnimationStudioModal
             isOpen={showAnimationStudio}
             onClose={() => setShowAnimationStudio(false)}
+            onOpenVideoStudio={(url, filePath, videoName) => { setShowAnimationStudio(false); handleOpenVideoStudio(url, filePath, videoName) }}
           />
         </React.Suspense>
       )}

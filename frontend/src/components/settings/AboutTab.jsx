@@ -1,7 +1,25 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
+import { Download, RefreshCw, CheckCircle2 } from 'lucide-react'
 import { APP_VERSION, BUILD_DATE, APP_CODENAME, APP_RELEASES } from '../../version'
 
 export function AboutTab() {
+  const desktopUpdater = typeof window !== 'undefined' ? window.__YOGATIK_UPDATER__ : null
+  const [updateState, setUpdateState] = useState(null)
+
+  useEffect(() => {
+    if (!desktopUpdater) return
+    let active = true
+    desktopUpdater.getState?.().then((s) => { if (active && s) setUpdateState(s) }).catch(() => {})
+    const unsub = desktopUpdater.onStatus?.((s) => { if (active && s) setUpdateState(s) })
+    return () => {
+      active = false
+      if (typeof unsub === 'function') unsub()
+    }
+  }, [desktopUpdater])
+
+  const status = updateState?.status || 'idle'
+  const percent = Math.max(0, Math.min(100, Math.round(Number(updateState?.percent) || 0)))
+
   return (
     <section className="settings-pane">
       <div className="settings-pane-header">
@@ -17,14 +35,66 @@ export function AboutTab() {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <h4 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Yogatik v{APP_VERSION}</h4>
+              <h4 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
+                Yogatik v{updateState?.currentVersion || APP_VERSION}
+              </h4>
               <span className="settings-badge green">Active Release</span>
             </div>
             <p style={{ margin: '4px 0 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
               Codename: {APP_CODENAME} · Built {BUILD_DATE}
             </p>
           </div>
+
+          {desktopUpdater && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {status === 'downloaded' ? (
+                <button
+                  className="small-btn btn-primary"
+                  onClick={() => desktopUpdater.install?.()}
+                  disabled={Boolean(updateState?.installing)}
+                >
+                  <RefreshCw size={12} className={updateState?.installing ? 'spin' : ''} />
+                  {updateState?.installing
+                    ? 'Installing…'
+                    : `Restart to update (v${updateState?.version || 'new'})`}
+                </button>
+              ) : (
+                <button
+                  className="small-btn btn-primary"
+                  onClick={() => desktopUpdater.check?.()}
+                  disabled={status === 'checking' || status === 'downloading'}
+                >
+                  {status === 'checking' || status === 'downloading'
+                    ? <RefreshCw size={12} className="spin" />
+                    : <Download size={12} />}
+                  {status === 'checking'
+                    ? 'Checking…'
+                    : status === 'downloading'
+                      ? `Downloading ${percent}%`
+                      : 'Check for updates'}
+                </button>
+              )}
+            </div>
+          )}
         </div>
+
+        {desktopUpdater && (status === 'downloading' || status === 'up-to-date' || status === 'error' || status === 'unavailable') && (
+          <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text-muted)' }}>
+            {status === 'downloading' && (
+              <div className="desktop-update-progress-track">
+                <div className="desktop-update-progress-fill" style={{ width: `${percent}%` }} />
+              </div>
+            )}
+            {status === 'up-to-date' && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#22c55e' }}>
+                <CheckCircle2 size={13} /> You are running the latest desktop version.
+              </span>
+            )}
+            {(status === 'error' || status === 'unavailable') && updateState?.error && (
+              <span>{updateState.error}</span>
+            )}
+          </div>
+        )}
       </div>
 
       {APP_RELEASES.map(rel => (

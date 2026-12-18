@@ -427,23 +427,50 @@ export function toPlatformPayload(modelId, prompt, settings = {}, options = {}) 
 
 const STORAGE_KEY_API_KEY = 'yogatik_studio_platform_key'
 const STORAGE_KEY_RUNS = 'yogatik_studio_runs_history'
+const STORAGE_KEY_PENDING_JOBS = 'yogatik_studio_pending_fal_jobs'
+let studioApiKeyCache = ''
+let studioApiKeyLoaded = false
 
-export function getStoredStudioApiKey() {
+export async function getStoredStudioApiKey({ reload = false } = {}) {
+  if (reload) studioApiKeyLoaded = false
+  if (studioApiKeyLoaded) return studioApiKeyCache
   try {
-    return localStorage.getItem(STORAGE_KEY_API_KEY) || ''
+    const { db, getSetting, setSetting } = await import('./db.js')
+    studioApiKeyCache = await getSetting('apikey_fal_studio', '') || ''
+    if (!studioApiKeyCache) {
+      // Move the earlier Dexie setting into the safeStorage-backed key namespace.
+      const oldSetting = await getSetting('studio_fal_api_key', '') || ''
+      let oldLocalKey = ''
+      try { oldLocalKey = localStorage.getItem(STORAGE_KEY_API_KEY) || '' } catch { /* storage may be unavailable */ }
+      const legacyKey = oldSetting || oldLocalKey
+      if (legacyKey) {
+        studioApiKeyCache = legacyKey
+        await setSetting('apikey_fal_studio', legacyKey)
+        if (oldSetting) await db.settings.delete('studio_fal_api_key')
+        try { localStorage.removeItem(STORAGE_KEY_API_KEY) } catch { /* Dexie now owns the key */ }
+      }
+    }
   } catch {
-    return ''
+    try { studioApiKeyCache = localStorage.getItem(STORAGE_KEY_API_KEY) || '' } catch { studioApiKeyCache = '' }
   }
+  studioApiKeyLoaded = true
+  return studioApiKeyCache
 }
 
-export function saveStoredStudioApiKey(key) {
+export async function saveStoredStudioApiKey(key) {
+  const normalized = String(key || '').trim()
+  studioApiKeyCache = normalized
+  studioApiKeyLoaded = true
   try {
-    if (key) {
-      localStorage.setItem(STORAGE_KEY_API_KEY, key.trim())
-    } else {
-      localStorage.removeItem(STORAGE_KEY_API_KEY)
-    }
-  } catch {}
+    const { setSetting } = await import('./db.js')
+    await setSetting('apikey_fal_studio', normalized)
+    try { localStorage.removeItem(STORAGE_KEY_API_KEY) } catch { /* key is stored in Dexie */ }
+  } catch {
+    try {
+      if (normalized) localStorage.setItem(STORAGE_KEY_API_KEY, normalized)
+      else localStorage.removeItem(STORAGE_KEY_API_KEY)
+    } catch { /* browser storage unavailable */ }
+  }
 }
 
 export function getStoredStudioRuns() {
@@ -486,4 +513,30 @@ export function toggleFavoriteStudioRun(id) {
   } catch {
     return []
   }
+}
+
+export function getStoredStudioJobs() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_PENDING_JOBS)
+    const jobs = raw ? JSON.parse(raw) : []
+    return Array.isArray(jobs) ? jobs : []
+  } catch { return [] }
+}
+
+export function saveStoredStudioJob(job) {
+  if (!job?.id) return getStoredStudioJobs()
+  try {
+    const jobs = getStoredStudioJobs()
+    const updated = [job, ...jobs.filter(item => item.id !== job.id)].slice(0, 50)
+    localStorage.setItem(STORAGE_KEY_PENDING_JOBS, JSON.stringify(updated))
+    return updated
+  } catch { return [] }
+}
+
+export function deleteStoredStudioJob(id) {
+  try {
+    const updated = getStoredStudioJobs().filter(job => job.id !== id)
+    localStorage.setItem(STORAGE_KEY_PENDING_JOBS, JSON.stringify(updated))
+    return updated
+  } catch { return [] }
 }

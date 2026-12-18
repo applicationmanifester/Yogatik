@@ -56,8 +56,9 @@ declare module './tray' {
 }
 
 declare module './updater' {
-  export function initAutoUpdate(getWindow: () => unknown): void
-  export function checkForUpdates(getWindow: () => unknown): void
+  export function initAutoUpdate(getWindow: () => unknown, opts?: unknown): void
+  export function checkForUpdates(getWindow: () => unknown, opts?: unknown): Promise<unknown>
+  export function registerUpdaterIpc(ipcMain: unknown, opts?: unknown): void
 }
 
 declare module './notify' {

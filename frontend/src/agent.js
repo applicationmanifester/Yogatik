@@ -174,6 +174,37 @@ function isDirectVideoGenerationRequest(text = '') {
   return /\b(?:make|create|generate|render|produce|animate|build|export)\b[\s\S]{0,100}\b(?:videos?|animations?|animated|movies?|films?|clips?)\b/i.test(query)
 }
 
+/** True when the user asks to render video/animation or asks about video/diffusion models. */
+function isVideoOrRuntimeModelQuery(text = '') {
+  if (typeof text !== 'string' || !text.trim()) return false
+  return isDirectVideoGenerationRequest(text)
+    || /\b(?:video[_\s-]?render|local[_\s-]?diffusion|local[_\s-]?runtime|wan\s*2(?:\.\d)?|wan2\.\d|wan\b|animatediff|ltx(?:[- ]?2)?|svd|hunyuan|kling|seedance|temporal\s+video|animation\s+videos?|(?:available|installed|local)\s+(?:video|diffusion|ai)?\s*models?|render(?:ing)?\s+(?:an?\s+)?(?:video|animation))\b/i.test(text)
+}
+
+function formatLocalDiffusionRuntimeStatus(status) {
+  if (!status || typeof status !== 'object' || status.success === false) return ''
+  const hasInventory = status.runtimeReady !== undefined
+    || status.running !== undefined
+    || Array.isArray(status.checkpoints)
+    || Array.isArray(status.diffusersModels)
+  if (!hasInventory) return ''
+  const checkpoints = Array.isArray(status.checkpoints) ? status.checkpoints.filter(Boolean) : []
+  const diffusersModels = Array.isArray(status.diffusersModels) ? status.diffusersModels.filter(Boolean) : []
+  const models = [...checkpoints, ...diffusersModels]
+  const vramBytes = Number(status.vramTotal || status.vram_total || status.primary_vram_total)
+  const vramLabel = Number.isFinite(vramBytes) && vramBytes > 0 ? `${(vramBytes / 1024 ** 3).toFixed(1)} GB VRAM` : ''
+  const hardware = [status.gpu, vramLabel].filter(Boolean).join(' · ')
+  const state = status.running
+    ? `running${status.port ? ` on port ${status.port}` : ''}`
+    : status.runtimeReady ? 'runtime installed (currently stopped)' : 'not installed'
+  return [
+    '\n\nLOCAL IMAGE DIFFUSION RUNTIME STATUS (LIVE — fetched via local_runtime_setup status):',
+    `- Engine state: ${state}${hardware ? ` | Hardware: ${hardware}` : ''}`,
+    `- Installed image models: ${models.length ? models.join(', ') : 'none'}`,
+    'Yogatik Local Diffusion supports image generation only. Local video model generation has been removed.',
+  ].join('\n')
+}
+
 export function isResearchQuery(text) {
   if (!text || typeof text !== 'string') return false
   const t = text.trim()
@@ -375,11 +406,11 @@ Guidelines:
 WHEN TO USE TOOLS:
 - For current information, use the available web tools or the research evidence already provided. Never invent current facts or claim that the user disabled internet access.
 - For YouTube links, use the youtube tool first. If it returns a transcript, summarize that transcript.
-- To MAKE or GENERATE a VIDEO or ANIMATION, call video_render with a scenes array. For cinematic stories and footage, set every visual scene to type "animation" and provide a detailed motion_prompt with visible subjects, a specific action, environment, camera, lighting, and continuity; do not represent a story with quote/text slides. Keep narration separate as voice-over. Use text/quote/metric/steps scenes only if the user asks for slides, infographic, or quote montage. Do NOT approximate a café, city, person, or other scene with circles/balls or physics objects. For explicit 2D animations/simulations, use suitable actors, keyframes/orbit/physics, environment, and particles. Use circle/ball actors only when the user asks for round objects or a physics demo.
-- Video rendering supports per-render provider/model selection. Honor an explicit provider/model from the user's request or render controls; otherwise use motion_provider="auto" to route through Yogatik Local Diffusion. Set local_motion_model only when the user or render controls select an installed local model. For Fal cloud video set motion_provider="fal" and the requested motion_model; never choose paid cloud generation without the user's explicit choice. Do not claim an installed local model is compatible or will work just because it appears in the model list. On unknown or 6 GB-and-under GPUs, leave video_motion_mode="auto" or use "hybrid" so standard scenes use generated scene images and only hero scenes attempt temporal video. If local image generation is unavailable too, return a clear error instead of substituting Canvas animation. Do not use a hosted image-generation fallback.
-- Do not infer strict full-motion from words like clean, cinematic, or high-quality. Use video_motion_mode="full-motion" or render_speed_profile="quality" only when the user explicitly wants every motion scene generated as temporal footage; those modes must return a clear error instead of substituting still imagery if temporal generation fails. On a 4 GB GPU, do not promise Wan 2.2 will work; the low-VRAM profile reduces clip size but cannot guarantee model compatibility. If it returns black frames, explain the failure and offer auto/hybrid mode. Use render_speed_profile="animatediff-fast" only when the user explicitly prioritizes speed and accepts repeated motion. Match the requested runtime exactly by making scene durations sum to it (including title and outro), then verify duration_sec in the result. Never retry an unchanged payload after a short output; fix the duration plan first.
-- For a Blender-native 3D asset or animation, use the connected Rust Blender MCP tools for geometry, materials, camera/staging, animation, scene inspection, and Blender engine renders. Use cases include product turntables and ads, architectural fly-throughs, exploded product explainers, game assets/cinematics, and multi-camera or render-pass output. Follow the discovered tool schemas; use \`look\` to inspect a preview and \`render\` for the final still or animation. For a product scene, fetch the \`product_render\` prompt with \`mcp_prompt\` when available. The \`video_render\` tool creates Yogatik Canvas/timeline compositions and does not control Blender. When Blender returns a local video path and the user wants to edit or preview it, open it with \`video_studio_open\` using that exact path.
-- For character-led animation, first search the web for visual references and a concise fact sheet (silhouette, colors, costume, signature features, movement, era/source). Cite/source the references in the scene plan, then keep one consistent visual design and palette across scenes. Use original/drawing-style likenesses by default; do not invent quotes or claim an official design. Do not clone a real person's voice: use an available voice with a broad mood/style description. Ask for the character or franchise only when the request does not identify it. Convert the reference facts into actors, keyframes, environment, narration, soundtrack, and transition SFX. For original music, set video_render.music_prompt; for a saved audio asset, pass audio_media_id. The render mixes the generated track and narration together.
+- To MAKE or GENERATE a cinematic VIDEO, call video_render with a scenes array. Set every visual scene to type "animation" and provide a detailed motion_prompt with visible subjects, a specific action, setting, camera, lighting, and continuity; do not represent a story with quote/text slides. Keep narration separate as voice-over. Use text/quote/metric/steps scenes only if the user asks for slides, infographic, or quote montage. video_render requires generated or supplied temporal footage for animation scenes; if generation or decoding fails, report the error and do not substitute still-image camera motion, Canvas-drawn actors, or physics animation. Do not route 2D animation, motion-graphics, or physics-simulation requests to video_render.
+- Local video generation through Wan, AnimateDiff, SVD, LTX, Hunyuan, and other local diffusion models has been removed. For AI-generated motion, use video_render only when the user explicitly selects a supported Fal cloud model; cloud use may be billed. Otherwise compose supplied footage, images, or slides. If an animation scene has no supplied clip and no explicitly selected cloud model, explain the limitation without substituting a still image or Canvas animation.
+- When the user asks for clean, cinematic, or high-quality video, set render_speed_profile="quality". This requests unique temporal video in every motion scene and must return a clear error rather than substituting stills if generation fails. Match the requested runtime exactly by making scene durations sum to it (including title and outro), then verify duration_sec in the result. Never retry an unchanged payload after a short output; fix the duration plan first.
+- For a Blender-native 3D asset or animation, use the connected Rust Blender MCP tools for geometry, materials, camera/staging, animation, scene inspection, and Blender engine renders. Use cases include product turntables and ads, architectural fly-throughs, exploded product explainers, game assets/cinematics, and multi-camera or render-pass output. Follow the discovered tool schemas; use \`look\` to inspect a preview and \`render\` for the final still or animation. For a product scene, fetch the \`product_render\` prompt with \`mcp_prompt\` when available. The \`video_render\` tool composes video, slide, narration, and timeline output; it does not control Blender. When Blender returns a local video path and the user wants to edit or preview it, open it with \`video_studio_open\` using that exact path.
+- For character-led cinematic video, first search the web for visual references and a concise fact sheet (silhouette, colors, costume, signature features, movement, era/source). Cite/source the references in the scene plan, then keep one consistent visual design and palette across scenes. Use original/drawing-style likenesses by default; do not invent quotes or claim an official design. Do not clone a real person's voice: use an available voice with a broad mood/style description. Ask for the character or franchise only when the request does not identify it. Convert reference facts into cast descriptions, temporal motion prompts, narration, soundtrack, and transition SFX. For original music, set video_render.music_prompt; for a saved audio asset, pass audio_media_id. The render mixes the generated track and narration together.
 - To set a TIMER, ALARM, or REMINDER, you CAN and MUST call the timer tool.
 - To SEARCH SOCIAL MEDIA (Instagram, X/Twitter, LinkedIn, Reddit, TikTok, Facebook, YouTube) for posts, viral content, links, trends, or creator updates, call social_search.
 - To FIND JOBS OR CAREER OPPORTUNITIES on Naukri, Indeed, LinkedIn Jobs, or Glassdoor, call job_search.
@@ -591,7 +622,7 @@ function collectSources(result) {
  */
 export async function runAgent({
   provider, apiKey, model, history = [], userMessage, userImage = null, visualContext = null,
-  toolsEnabled = true, webEnabled = true, disabledTools = [], persona = null, temperature = 0.7, maxTokens = null, signal,
+  toolsEnabled = true, webEnabled = true, disabledTools = [], persona = null, temperature = 0.7, maxTokens = null, thinkingEffort = null, signal,
   agentDelegationBudget = null,
   conversationId = null, projectId = null,
   modelCanSee = false, localVisionEnabled = true, maxRounds: explicitMaxRounds = null,
@@ -1171,21 +1202,46 @@ export async function runAgent({
   const activeWorkspaceMode = chatPrefs?.workspace_mode || chatPrefs?.workspaceMode || 'omni'
   let schemas = rawSchemas ? prioritizeToolSchemas(rawSchemas, userText, { limit: MAX_TOOLS_PER_REQUEST, persona, agent: activeAgent?.id, workspaceMode: activeWorkspaceMode }) : rawSchemas
   const hasVideoRenderTool = Boolean(schemas?.some(schema => (schema.function || schema).name === 'video_render'))
+  const hasLocalRuntimeSetupTool = Boolean(rawSchemas?.some(schema => (schema.function || schema).name === 'local_runtime_setup'))
   const hasRustBlenderTools = Boolean(rawSchemas?.some(schema => {
     const name = (schema.function || schema).name || ''
     return name.startsWith('mcp__rust_blender_mcp__')
   }))
   const requestsNative3DVideo = /\b(?:blender|3d|three[- ]dimensional|product turntable|architectural flythrough|exploded (?:view|product)|game asset|cinematic render)\b/i.test(userText)
   const videoRequest = isDirectVideoGenerationRequest(userText)
+  const videoOrRuntimeModelQuery = isVideoOrRuntimeModelQuery(userText)
   const videoRenderDirective = videoRequest
     ? hasVideoRenderTool
       ? hasRustBlenderTools && requestsNative3DVideo
         ? '\n\nCURRENT TURN — BLENDER 3D VIDEO: The user asked for Blender or native 3D output, and Rust Blender MCP tools are available. Use those tools now to build, animate, inspect, and render the actual 3D scene. Use `video_render` only when the requested result also needs Yogatik narration, titles, music, transitions, or multi-scene composition; do not fabricate a Blender render. If the user asked for Video Studio, open the exact local video path returned by Blender with `video_studio_open`.'
         : requestsNative3DVideo
-          ? '\n\nCURRENT TURN — BLENDER 3D VIDEO: The user asked for Blender or native 3D output, but Rust Blender MCP tools are not available in this turn. The video_render tool produces Yogatik Canvas/timeline media, not Blender renders. Do not claim that it produced a Blender-native 3D scene. Explain that Rust Blender MCP must be connected under Settings -> MCP Connectors for the requested workflow; offer a Yogatik illustrated version only as a clearly labeled alternative.'
-          : '\n\nCURRENT TURN — VIDEO CREATION: The user directly requested a video/animation. The `video_render` tool is available in this turn. Use it to create the requested media now; do not answer with an offer to prepare prompts for another platform or claim rendering tools are unavailable. For stories, products, locations, or cinematic briefs, make every scene type "animation" with visible subjects, specific actions, environment, camera, lighting, and continuity; put spoken words in narration/dialogue, not text cards. Use quote/text/steps scenes only for an explicitly requested slideshow or infographic. Honor an explicit per-render provider/model choice from the user or render controls; otherwise use auto motion detection. Choose cinematic for realistic footage, anime only when requested, and flat/cartoon or Canvas actors only for explicit 2D/graphic animation or physics. Never select a paid Fal model unless the user explicitly chooses cloud video. If no temporal or local image model is ready, render with Yogatik Canvas and disclose the fallback clearly; do not call an online image-generation provider.'
+          ? '\n\nCURRENT TURN — BLENDER 3D VIDEO: The user asked for Blender or native 3D output, but Rust Blender MCP tools are not available in this turn. The video_render tool composes AI motion/image and timeline media, not Blender-native 3D scenes. Do not claim that it produced a Blender-native 3D scene. Explain that Rust Blender MCP must be connected under Settings -> MCP Connectors for the requested workflow; offer a Yogatik AI-generated version only as a clearly labeled alternative.'
+          : '\n\nCURRENT TURN — VIDEO CREATION: The user directly requested a video/animation. The `video_render` tool is available in this turn. Use it to create the requested media now; do not answer with an offer to prepare prompts for another platform or claim rendering tools are unavailable. For cinematic stories, products, locations, or footage, make every scene type "animation" with visible subjects, specific actions, setting, camera, lighting, and continuity; put spoken words in narration/dialogue, not text cards. Use quote/text/steps scenes only for an explicitly requested slideshow or infographic. Honor an explicit per-render provider/model choice from the user or render controls; otherwise use auto motion detection. Choose cinematic for realistic footage and anime only when requested. Never select a paid Fal model unless the user explicitly chooses cloud video. Animation scenes require decoded temporal video footage; on missing or failed generation, report the error without a still-image or Canvas substitute. Do not route 2D animation, motion-graphics, or physics-simulation requests to video_render. Local video model support has been removed; use local_runtime_setup only for local image model inventory.'
       : '\n\nCURRENT TURN — VIDEO CREATION: This model call does not include the `video_render` tool. Do not claim that Yogatik as a whole cannot render video and do not pretend a render happened. Tell the user this chat/model call has no render tool enabled, and suggest enabling Tools for this chat or switching to an agent/provider that exposes media tools.'
     : ''
+
+  let localRuntimeDirective = ''
+  if (toolsEnabled && hasLocalRuntimeSetupTool && !disabledTools.includes('local_runtime_setup') && videoOrRuntimeModelQuery && !resumeCheckpoint
+    && !(typeof window !== 'undefined' && typeof window.__YOGATIK_ACTION_GATE__ === 'function')) {
+    try {
+      const runtimeRes = await executeTool('local_runtime_setup', { action: 'status' }, { signal, ctx: executionCtx })
+      throwIfAborted()
+      const liveBlock = formatLocalDiffusionRuntimeStatus(runtimeRes)
+      if (liveBlock) {
+        toolResults['local_runtime_setup'] = runtimeRes
+        traceRef.push({ tool: 'local_runtime_setup', args: { action: 'status' }, status: 'done' })
+        onToolStart?.('local_runtime_setup', { action: 'status' })
+        onToolResult?.('local_runtime_setup', runtimeRes)
+        localRuntimeDirective = liveBlock
+      }
+    } catch (e) {
+      if (e?.name === 'AbortError' || signal?.aborted) throw e
+    }
+    if (!localRuntimeDirective) {
+      localRuntimeDirective = '\n\nLOCAL RUNTIME CHECK REQUIRED: Local video model support has been removed. Call `local_runtime_setup` only when the user asks about local image model availability or setup.'
+    }
+  }
+  const combinedVideoDirective = videoRenderDirective + localRuntimeDirective
 
   // 'native' → OpenAI-style tools array. 'prompted' → JSON protocol in the
   // system prompt, for models that 400 on a tools array or providers that lack native tool support (e.g. NVIDIA, local).
@@ -1201,9 +1257,9 @@ export async function runAgent({
   // had zero information that any tool existed, which reads as "cannot access
   // tools" rather than the documented "calls them unreliably" trade-off.
   if (toolMode === 'prompted' && schemas?.length) {
-    messages[0] = { role: 'system', content: systemBase + videoRenderDirective + buildToolPrompt(schemas) }
-  } else if (videoRenderDirective && messages[0]?.role === 'system') {
-    messages[0].content += videoRenderDirective
+    messages[0] = { role: 'system', content: systemBase + combinedVideoDirective + buildToolPrompt(schemas) }
+  } else if (combinedVideoDirective && messages[0]?.role === 'system') {
+    messages[0].content += combinedVideoDirective
   }
 
   /** Switch to the text protocol and re-run the round. */
@@ -1212,7 +1268,7 @@ export async function runAgent({
     tools = null
     messages[0] = {
       role: 'system',
-      content: systemBase + videoRenderDirective + buildToolPrompt(schemas),
+      content: systemBase + combinedVideoDirective + buildToolPrompt(schemas),
     }
     onStatus?.('This model lacks native tool calling — using the text protocol')
     onToolModeChange?.('prompted')
@@ -1277,7 +1333,7 @@ function safelyParseToolArgs(raw) {
         : '🧠 Thinking & formulating response…')
 
       streamChat({
-        provider, apiKey, model, messages, tools, temperature, maxTokens, signal,
+        provider, apiKey, model, messages, tools, temperature, maxTokens, thinkingEffort, signal,
         providerOptions, responseFormat, transportRetries,
         // In prompted mode the reply may BE a tool call, so it is buffered and
         // only shown once we know it is prose. Even in native mode, models like Nemotron/Qwen
@@ -1879,7 +1935,7 @@ function safelyParseToolArgs(raw) {
           if (toolMode === 'native') {
             tools = schemas
           } else if (toolMode === 'prompted') {
-            messages[0] = { role: 'system', content: systemBase + videoRenderDirective + buildToolPrompt(schemas) }
+            messages[0] = { role: 'system', content: systemBase + combinedVideoDirective + buildToolPrompt(schemas) }
           }
         }
       }
@@ -2170,7 +2226,7 @@ function safelyParseToolArgs(raw) {
         let chunk = ''
         await new Promise((resolve) => {
           streamChat({
-            provider, apiKey, model, messages, tools: null, temperature, signal,
+            provider, apiKey, model, messages, tools: null, temperature, maxTokens, thinkingEffort, signal,
             providerOptions, responseFormat,
             onToken: (t) => { chunk += t; fullContent += t; onToken?.(t) },
             onDone: () => resolve(),

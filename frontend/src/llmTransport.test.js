@@ -8,7 +8,7 @@
  * AbortError hangs the whole turn.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { streamChat, chatComplete, parseProviderError, getModelMaxTokens } from './llm'
+import { streamChat, chatComplete, parseProviderError, getModelMaxTokens, _resetUnsupportedModelParams, trimMessagesForPayloadLimit, getProxyEndpoint, proxyAvailable } from './llm'
 import { getLimiterState, resetCircuit } from './rateLimiter'
 
 /** A Response whose body streams the given SSE frames. */
@@ -41,6 +41,7 @@ let fetchMock
 beforeEach(() => {
   fetchMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
+  _resetUnsupportedModelParams()
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
@@ -367,6 +368,116 @@ describe('streamChat error recovery', () => {
     const retryBody = JSON.parse(fetchMock.mock.calls[1][1].body)
     expect(retryBody.temperature).toBeUndefined()
     expect(tokens.join('')).toBe('success')
+  })
+
+  it('auto-retries streamChat without presence_penalty/frequency_penalty on 400 validation errors and caches the omission for subsequent turns', async () => {
+    fetchMock
+      .mockResolvedValueOnce(errorResponse(400, "Validation: `presence_penalty` is fixed at 0 for this model; received 0.05. Omit `presence_penalty` or set it to 0."))
+      .mockResolvedValueOnce(sseResponse([delta({ content: 'recovered' }), 'data: [DONE]\n\n']))
+      .mockResolvedValueOnce(sseResponse([delta({ content: 'cached' }), 'data: [DONE]\n\n']))
+
+    const tokens = []
+    await streamChat({
+      provider: 'nvidia', apiKey: 'k', model: 'moonshotai/kimi-k3.1-pro',
+      messages: [{ role: 'user', content: 'hi' }],
+      onToken: t => tokens.push(t), onDone: () => {},
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const retryBody = JSON.parse(fetchMock.mock.calls[1][1].body)
+    expect(retryBody.presence_penalty).toBeUndefined()
+    expect(retryBody.frequency_penalty).toBeUndefined()
+    expect(tokens.join('')).toBe('recovered')
+
+    // Subsequent call to the same model omits both penalties upfront (no 400 needed).
+    const nextTokens = []
+    await streamChat({
+      provider: 'nvidia', apiKey: 'k', model: 'moonshotai/kimi-k3.1-pro',
+      messages: [{ role: 'user', content: 'next' }],
+      onToken: t => nextTokens.push(t), onDone: () => {},
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    const thirdBody = JSON.parse(fetchMock.mock.calls[2][1].body)
+    expect(thirdBody.presence_penalty).toBeUndefined()
+    expect(thirdBody.frequency_penalty).toBeUndefined()
+    expect(nextTokens.join('')).toBe('cached')
+  })
+
+  it('auto-retries streamChat when top_p or stream_options is rejected with 400', async () => {
+    fetchMock
+      .mockResolvedValueOnce(errorResponse(400, "Extra inputs are not permitted: top_p, stream_options"))
+      .mockResolvedValueOnce(sseResponse([delta({ content: 'ok' }), 'data: [DONE]\n\n']))
+
+    const tokens = []
+    await streamChat({
+      provider: 'openai', apiKey: 'k', model: 'strict-route-model',
+      messages: [{ role: 'user', content: 'hi' }],
+      onToken: t => tokens.push(t), onDone: () => {},
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const retryBody = JSON.parse(fetchMock.mock.calls[1][1].body)
+    expect(retryBody.top_p).toBeUndefined()
+    expect(retryBody.stream_options).toBeUndefined()
+    expect(tokens.join('')).toBe('ok')
+  })
+
+  it('places model and stream inside the first 65536 bytes of JSON even with huge messages', async () => {
+    fetchMock.mockResolvedValueOnce(sseResponse([delta({ content: 'ok' }), 'data: [DONE]\n\n']))
+    const hugeText = 'x'.repeat(100_000)
+    await streamChat({
+      provider: 'nvidia', apiKey: 'k', model: 'moonshotai/kimi-k3.1-pro',
+      messages: [{ role: 'user', content: hugeText }],
+      onToken: () => {}, onDone: () => {},
+    })
+    const rawBody = fetchMock.mock.calls[0][1].body
+    const modelIdx = rawBody.indexOf('"model"')
+    const streamIdx = rawBody.indexOf('"stream"')
+    const messagesIdx = rawBody.indexOf('"messages"')
+    expect(modelIdx).toBeGreaterThanOrEqual(0)
+    expect(streamIdx).toBeGreaterThanOrEqual(0)
+    expect(modelIdx).toBeLessThan(256)
+    expect(streamIdx).toBeLessThan(256)
+    expect(streamIdx).toBeLessThan(messagesIdx)
+  })
+
+  it('auto-retries with trimmed older inline media when provider rejects payload size (26214400 bytes / 413)', async () => {
+    fetchMock
+      .mockResolvedValueOnce(errorResponse(400, 'Please make sure your payload is below 26214400 bytes in size. If larger assets are required please refer to our Assets API.'))
+      .mockResolvedValueOnce(sseResponse([delta({ content: 'trimmed ok' }), 'data: [DONE]\n\n']))
+
+    const oldImg = 'data:image/png;base64,' + 'A'.repeat(2_000_000)
+    const latestImg = 'data:image/png;base64,' + 'B'.repeat(200_000)
+    const bigNote = 'z'.repeat(1_000_000)
+    const tokens = []
+    await streamChat({
+      provider: 'nvidia', apiKey: 'k', model: 'nvidia/test-vl',
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'first' }, { type: 'image_url', image_url: { url: oldImg } }] },
+        { role: 'assistant', content: bigNote },
+        { role: 'user', content: [{ type: 'text', text: 'latest' }, { type: 'image_url', image_url: { url: latestImg } }] },
+      ],
+      onToken: t => tokens.push(t), onDone: () => {},
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(tokens.join('')).toBe('trimmed ok')
+
+    const trimmedDirect = trimMessagesForPayloadLimit([
+      { role: 'user', content: [{ type: 'text', text: 'old' }, { type: 'image_url', image_url: { url: oldImg } }] },
+      { role: 'assistant', content: 'reply' },
+      { role: 'user', content: [{ type: 'text', text: 'new' }, { type: 'image_url', image_url: { url: latestImg } }] },
+    ], 1_000_000)
+    expect(JSON.stringify(trimmedDirect)).not.toContain('AAAA')
+    expect(JSON.stringify(trimmedDirect)).toContain('BBBB')
+  })
+
+  it('resolves the first-party proxy endpoint without failing when VITE_LLM_PROXY_BASE is omitted on yogatik.web.app', async () => {
+    vi.resetModules()
+    vi.stubGlobal('location', { hostname: 'yogatik.web.app' })
+    const freshLlm = await import('./llm')
+    expect(freshLlm.getProxyEndpoint()).toBe('https://yogatik-llm-proxy.yogatik.workers.dev')
+    expect(freshLlm.proxyAvailable()).toBe(true)
+    // Current module reference also exposes getProxyEndpoint/proxyAvailable cleanly.
+    expect(typeof getProxyEndpoint).toBe('function')
+    expect(typeof proxyAvailable).toBe('function')
   })
 })
 

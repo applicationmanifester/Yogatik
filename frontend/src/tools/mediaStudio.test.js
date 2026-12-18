@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { studioMediaGenTool } from './mediaStudio'
-import { getStoredStudioRuns } from '../mediaStudioCatalog'
+import { getStoredStudioRuns, saveStoredStudioApiKey } from '../mediaStudioCatalog'
 
 describe('studioMediaGenTool', () => {
   beforeEach(() => {
@@ -41,9 +41,9 @@ describe('studioMediaGenTool', () => {
   })
 
   it('waits for the real Fal queue result and records the generated video URL', async () => {
-    localStorage.setItem('yogatik_studio_platform_key', 'key-id:key-secret')
+    await saveStoredStudioApiKey('key-id:key-secret')
     vi.stubGlobal('fetch', vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ request_id: 'q1', status_url: 'https://queue/status/q1', response_url: 'https://queue/result/q1' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ request_id: 'q1', status_url: 'https://queue.fal.run/status/q1', response_url: 'https://queue.fal.run/result/q1' }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'COMPLETED' }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ video: { url: 'https://cdn.example/clip.mp4' } }) }))
 
@@ -54,9 +54,9 @@ describe('studioMediaGenTool', () => {
   })
 
   it('supports verified FLUX Pro image generation through the Fal queue', async () => {
-    localStorage.setItem('yogatik_studio_platform_key', 'key-id:key-secret')
+    await saveStoredStudioApiKey('key-id:key-secret')
     vi.stubGlobal('fetch', vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ request_id: 'q2', status_url: 'https://queue/status/q2', response_url: 'https://queue/result/q2' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ request_id: 'q2', status_url: 'https://queue.fal.run/status/q2', response_url: 'https://queue.fal.run/result/q2' }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'COMPLETED' }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ images: [{ url: 'https://cdn.example/image.jpg' }] }) }))
 

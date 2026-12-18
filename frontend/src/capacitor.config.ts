@@ -46,7 +46,6 @@ export const MOBILE_CAPABILITY_MAP = {
   fs.shellAccess: 'unsupported', // no shell on mobile
   fs.fullFileSystem: 'unsupported', // no root filesystem access
   browser.automation: 'limited', // in-app WebView only
-  video.localGeneration: 'supported', // SVD/AnimateDiff local
   audio.generation: 'supported', // Kokoro TTS local
   mcp.client: 'supported', // stdio MCP over local pipes
   agent.loop: 'supported', // full agentic loop supported

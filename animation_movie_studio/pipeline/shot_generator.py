@@ -147,14 +147,19 @@ class ShotGenerator:
         self.wan = WanEngine(
             WanEngineConfig(
                 device=self.device,
-                width=target.width if target else 832,
-                height=target.height if target else 480,
+                width=target.width if target else 1280,   # clean 720p default
+                height=target.height if target else 720,
                 num_frames=getattr(shots_cfg, "ai_frames_per_pass", 81) if shots_cfg else 81,
-                fps=getattr(shots_cfg, "ai_fps_per_pass", 8) if shots_cfg else 8,
-                num_inference_steps=getattr(shots_cfg, "inference_steps", 20) if shots_cfg else 20,
-                guidance_scale=getattr(shots_cfg, "guidance_scale", 6.0) if shots_cfg else 6.0,
+                fps=getattr(shots_cfg, "ai_fps_per_pass", 24) if shots_cfg else 24,   # cinematic 24fps
+                num_inference_steps=getattr(shots_cfg, "inference_steps", 40) if shots_cfg else 40,  # sharper frames
+                guidance_scale=getattr(shots_cfg, "guidance_scale", 8.5) if shots_cfg else 8.5,  # stronger prompt adherence
                 seed=getattr(shots_cfg, "base_seed", -1) if shots_cfg else -1,
                 output_dir=str(config.paths.shots_dir) if config.paths else "outputs/shots",
+                # Post-processing for cleaner output
+                enable_post_processing=True,
+                denoise_strength=0.3,
+                sharpen_strength=0.2,
+                color_grade_preset="cinematic",
             )
         )
 
@@ -507,6 +512,11 @@ class ShotGenerator:
 
     def _shot_to_wan_shot(self, shot: Shot, prompt: str, negative: str, loras: list, seed: int, width: int, height: int):
         """Convert Shot to WanEngine-compatible object."""
+        # Capture outer-scope config so inner WanShot class can read it
+        _fps = self.wan.cfg.fps
+        _steps = self.wan.cfg.num_inference_steps
+        _guidance = self.wan.cfg.guidance_scale
+
         class WanShot:
             def __init__(self):
                 self.id = shot.id
@@ -518,6 +528,22 @@ class ShotGenerator:
                 self.mode = "t2v"
                 self.image_path = None
                 self.seed = seed
+                # Use WanEngine improved defaults (16 fps / 30 steps / 7.5 guidance)
+                self.fps = _fps
+                self.num_inference_steps = _steps
+                self.guidance_scale = _guidance
+                # Cinematic directing fields forwarded to WanEngine prompt composition
+                self.shot_type = getattr(shot, "shot_type", None)
+                self.lighting = getattr(shot, "lighting", None)
+                self.motion_style = getattr(shot, "motion_style", None)
+                # Temporal-consistency keys: previous shot's last frame is carried
+                # over as i2v reference when the same scene_id / character_id recurs.
+                self.scene_id = getattr(shot, "scene_id", None)
+                # Derive character_id from shot's character list if not explicitly set.
+                char_list = getattr(shot, "characters_present", None) or getattr(
+                    shot, "characters", None
+                ) or []
+                self.character_id = char_list[0] if char_list else None
 
         return WanShot()
 

@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '66.1.0'
+export const APP_VERSION = '67.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 66.1.0 — Model Catalog Reliability'
+export const APP_CODENAME = 'Yogatik 67.0.0 — Animation Studio'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,39 +23,50 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
-    "version": "66.1.0",
-    "title": "Yogatik 66.1.0: Model Catalog Reliability",
-    "date": "December 16, 2026",
-    "codename": "Model Catalog Reliability",
-    "isLatest": true,
-    "highlights": [
-      ["Retired Model Visibility", "Restore known retired IDs from saved provider status so the Hide retired toggle and shown count work with older caches."],
-      ["Compact Composer Layout", "Reduce empty draft height, align live context usage with controls in wide panes, and keep reasoning effort compact."],
-      ["NVIDIA Parameter Compatibility", "Retry Kimi requests without penalty parameters fixed to zero by the model provider."],
-      ["Cross-Platform Release", "Align web, desktop, browser, Android, and iOS at 66.1.0."]
+  "version": "67.0.0",
+  "title": "Yogatik 67.0.0: Animation Studio",
+  "date": "December 18, 2026",
+  "codename": "Animation Studio",
+  "isLatest": true,
+  "highlights": [
+    [
+      "LLM-Assisted Animation Studio",
+      "Create storyboards and shot plans with a configured LLM provider, then edit layers and keyframes in the canvas timeline."
     ],
-    "sections": [
-      {
-        "category": "Model Catalog",
-        "items": [
-          { "title": "Restore Retired Models", "description": "Keep explicitly retired models in the local provider catalog so users can show or hide them and see accurate counts." },
-          { "title": "Organize Picker Controls", "description": "Keep model filters, retired controls, catalog actions, and counts visible in a compact responsive picker." }
-        ]
-      },
-      {
-        "category": "Provider Compatibility",
-        "items": [
-          { "title": "Retry Fixed Penalty Parameters", "description": "Automatically retry Kimi requests after removing presence and frequency penalties rejected as fixed at zero." }
-        ]
-      },
-      {
-        "category": "Platform Release",
-        "items": [
-          { "title": "Synchronize Version 66.1.0", "description": "Build the web app, desktop, standalone browser, Android, and iOS packages from one release." }
-        ]
-      }
+    [
+      "Provider-Based Video Generation",
+      "Use configured cloud providers for generated video; local video model architectures are no longer offered."
+    ],
+    [
+      "Cross-Platform Release",
+      "Align web, desktop, browser, Android, and iOS at 67.0.0."
     ]
-  },
+  ],
+  "sections": [
+    {
+      "category": "Animation Studio",
+      "items": [
+        {
+          "title": "Plan with Your LLM Provider",
+          "description": "Turn a production brief into editable scenes and shot plans through a configured provider."
+        },
+        {
+          "title": "Edit the Timeline",
+          "description": "Arrange layers, keyframes, timing, and motion in the canvas animation editor."
+        }
+      ]
+    },
+    {
+      "category": "Platform Release",
+      "items": [
+        {
+          "title": "Synchronize Version 67.0.0",
+          "description": "Build the web app, desktop, standalone browser, Android, and iOS packages from one release."
+        }
+      ]
+    }
+  ]
+},,
   {
     "version": "66.0.0",
     "title": "Yogatik 66.0.0: Adaptive Model Controls",

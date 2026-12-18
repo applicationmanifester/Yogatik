@@ -10,6 +10,7 @@ const ALLOWED_HOSTS = new Set([
   'api.crossref.org',
   'export.arxiv.org',
   'news.google.com',
+  'api.duckduckgo.com',
   'html.duckduckgo.com',
   'lite.duckduckgo.com',
   'old-search.marginalia.nu',

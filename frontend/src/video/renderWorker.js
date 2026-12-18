@@ -30,20 +30,16 @@ function post(type, payload, transfer) {
 // Lazily import the heavy modules inside the worker so nothing rides the
 // initial bundle.
 async function loadDeps() {
-  const [timelineMod, drawMod, encodeMod, physicsMod, spritesMod] =
+  const [timelineMod, drawMod, encodeMod] =
     await Promise.all([
       import('./timeline.js'),
       import('./draw.js'),
       import('./encode.js'),
-      import('./physics.js'),
-      import('./sprites.js'),
     ]);
   return {
     timeline: timelineMod,
     draw: drawMod,
     encode: encodeMod,
-    physics: physicsMod,
-    sprites: spritesMod,
   };
 }
 
@@ -51,7 +47,7 @@ async function loadDeps() {
 async function runRender(args) {
   abort = false;
   const {
-    timeline, draw, encode, physics, sprites,
+    timeline, draw, encode,
   } = await loadDeps();
 
   const { normalizeSpec, frameAt } = timeline;
@@ -86,53 +82,6 @@ async function runRender(args) {
     return;
   }
 
-  // ── Physics / sprite groups (mirrors the main-thread setup) ──
-  const sceneGroups = new Map();
-  spec.scenes.forEach((scene, i) => {
-    const bodies = scene.bodies || scene.objects || [];
-    const spritesList = scene.sprites || [];
-    if (!bodies.length && !spritesList.length) return;
-    const world = new physics.World({
-      boundsW: spec.width, boundsH: spec.height,
-      gravityX: scene.gravityX ?? 0, gravityY: scene.gravityY ?? 980,
-    });
-    const group = new sprites.WorldSpriteGroup(world);
-    world.subSteps = scene.subSteps ?? 8;
-    ;(scene.events || []).forEach(rule => group.on(rule));
-    group.onSpawn = (action, ev) => {
-      if (!action.spriteId && !action.bodyId) return null;
-      const body = action.bodyId ? world.get(action.bodyId) : null;
-      const spriteBody = body ?? new physics.Body(action.spriteId ?? `spawn-${i}-${group.frame}`, {
-        x: action.x ?? (ev?.bodyA ? world.get(ev.bodyA)?.pos.x : spec.width / 2),
-        y: action.y ?? (ev?.bodyA ? world.get(ev.bodyA)?.pos.y : spec.height / 2),
-        vx: action.vx ?? 0, vy: action.vy ?? 0,
-        radius: action.radius ?? 12, color: action.color ?? '#ff6b35',
-        static: action.static ?? false,
-      });
-      if (!world.get(spriteBody.id)) world.add(spriteBody);
-      return new sprites.Sprite(action.spriteId ?? spriteBody.id, spriteBody,
-        sprites.makeSpriteDrawFn(action.draw ?? 'circle', action.label ?? spriteBody.id, action.color ?? '#ff6b35', action.fontSize), {
-          alpha: action.alpha ?? 1, scale: action.scale ?? 1, ttl: action.ttl ?? Infinity,
-        });
-    };
-    bodies.forEach(bdef => {
-      world.add(new physics.Body(bdef.id, {
-        type: bdef.type, x: bdef.x, y: bdef.y, vx: bdef.vx, vy: bdef.vy,
-        mass: bdef.mass, gravityScale: bdef.gravityScale, friction: bdef.friction,
-        bounciness: bdef.bounciness, static: bdef.static, collidable: bdef.collidable,
-        radius: bdef.radius, width: bdef.width, height: bdef.height, color: bdef.color,
-      }));
-    });
-    spritesList.forEach(sdef => {
-      const body = world.get(sdef.body) || new physics.Body(sdef.body, { x: spec.width / 2, y: spec.height / 2 });
-      if (!world.get(sdef.body)) world.add(body);
-      group.add(new sprites.Sprite(sdef.id, body, sprites.makeSpriteDrawFn(sdef.draw, sdef.label, sdef.color, sdef.fontSize), {
-        alpha: sdef.alpha, scale: sdef.scale, zIndex: sdef.zIndex ?? 0, ttl: sdef.ttl,
-      }));
-    });
-    sceneGroups.set(i, group);
-  });
-
   // ── Encode ──
   const started = performance.now();
   let result;
@@ -157,47 +106,8 @@ async function runRender(args) {
       },
       drawFrame: async (i) => {
         if (abort) return;
-        const sceneIdx = spec.scenes.findIndex(s => i >= s.startFrame && i < s.endFrame);
-        const group = sceneIdx >= 0 ? sceneGroups.get(sceneIdx) : null;
         const frameTime = frameAt(spec, i);
-        if (group) {
-          const scene = spec.scenes[sceneIdx];
-          const localTime = frameTime.t * scene.seconds;
-          const targetSteps = Math.floor(localTime * 60);
-          if ((group._renderedSteps || 0) > targetSteps) {
-            group.world.bodies = [];
-            group.sprites = [];
-            // Rebuild bodies/sprites from the (already-normalized) spec scene.
-            ;(scene.bodies || scene.objects || []).forEach((bdef) => {
-              group.world.add(new physics.Body(bdef.id, {
-                type: bdef.type, x: bdef.x, y: bdef.y, vx: bdef.vx, vy: bdef.vy,
-                mass: bdef.mass, gravityScale: bdef.gravityScale, friction: bdef.friction,
-                bounciness: bdef.bounciness, static: bdef.static, collidable: bdef.collidable,
-                radius: bdef.radius, width: bdef.width, height: bdef.height, color: bdef.color,
-              }));
-            });
-            ;(scene.sprites || []).forEach((sdef) => {
-              const body = group.world.get(sdef.body) || new physics.Body(sdef.body, { x: spec.width / 2, y: spec.height / 2 });
-              if (!group.world.get(sdef.body)) group.world.add(body);
-              group.add(new sprites.Sprite(sdef.id, body, sprites.makeSpriteDrawFn(sdef.draw, sdef.label, sdef.color, sdef.fontSize), {
-                alpha: sdef.alpha, scale: sdef.scale, zIndex: sdef.zIndex ?? 0, ttl: sdef.ttl,
-              }));
-            });
-            group.frame = 0;
-          }
-          const steps = Math.max(0, targetSteps - (group._renderedSteps || 0));
-          for (let step = 0; step < steps; step++) group.step(1 / 60);
-          group._renderedSteps = targetSteps;
-          ;(spec.scenes[sceneIdx].events || []).filter(e => e.on === 'frame' && e.atFrame == null).forEach(rule => {
-            group.runActions(rule.then, { type: 'frame', frame: group.frame });
-          });
-        }
-        const scene = spec.scenes[sceneIdx];
-        const sceneTime = frameTime.t * scene.seconds;
-        const mouth = scene?._lipsyncBySpeaker
-          ? { bySpeaker: Object.fromEntries(Object.entries(scene._lipsyncBySpeaker).map(([speakerId, track]) => [speakerId, track.mouthStateAt(sceneTime)])) }
-          : scene?._lipsync ? scene._lipsync.mouthStateAt(sceneTime) : null;
-        await draw.paintFrame(ctx, spec, frameTime, mouth, group);
+        await draw.paintFrame(ctx, spec, frameTime);
       },
     });
   } catch (e) {

@@ -62,7 +62,7 @@ export const studioMediaGenTool = {
     },
   },
 
-  async execute(args = {}, { signal, onProgress } = {}) {
+  async execute(args = {}, { signal, onProgress, jobMetadata = {} } = {}) {
     const {
       prompt,
       model: requestedModelId,
@@ -101,7 +101,7 @@ export const studioMediaGenTool = {
       motion: targetModel.kind === 'video' ? Math.min(10, Math.max(1, Number(motion) || 5)) : undefined,
     }
 
-    const apiKey = getStoredStudioApiKey()
+    const apiKey = await getStoredStudioApiKey()
     if (!apiKey || !apiKey.includes(':')) {
       return { success: false, error: 'Connect a valid Fal API key in Creative Media Studio before generating. No demo clip will be recorded as a generation.' }
     }
@@ -120,6 +120,13 @@ export const studioMediaGenTool = {
         apiKey,
         signal,
         onProgress,
+        jobMetadata: {
+          kind: targetModel.kind,
+          modelId: targetModel.id,
+          modelName: targetModel.name,
+          prompt: prompt.trim().slice(0, 500),
+          ...jobMetadata,
+        },
       })
       const resultUrl = extractFalMediaUrl(result, targetModel.kind)
       if (!resultUrl) throw new Error('Fal finished the request without returning an image or video URL.')

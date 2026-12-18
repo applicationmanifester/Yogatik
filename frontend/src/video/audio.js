@@ -128,6 +128,33 @@ export function cueAt(cues, t) {
   return cues.find(c => t >= c.start && t < c.end) || cues[cues.length - 1] || null
 }
 
+// Four bars at 80 BPM. Let the upper voices ring across the chord changes.
+function scoreFilm(out, rate, gain) {
+  const chords = [[38, 57, 62, 65, 69], [34, 53, 62, 65, 69], [41, 57, 60, 65, 67], [36, 55, 60, 64, 67]]
+  function play(note, start, seconds, level, bell = false) {
+    const phase = 2 * Math.PI * 440 * 2 ** ((note - 69) / 12) / rate
+    const offset = Math.round(start * rate)
+    const length = Math.round(seconds * rate)
+    for (let i = 0; i < length && offset + i < out.length; i++) {
+      const t = i / rate
+      const envelope = bell
+        ? Math.min(1, t * 80) * Math.exp(-3 * t) * Math.min(1, (length - i) / (rate * 0.1))
+        : Math.sin(Math.PI * i / length) ** 2
+      const wave = Math.sin(i * phase) + (bell ? 0.3 * Math.sin(i * phase * 2.01) : 0.55 * Math.sin(i * phase * 1.003))
+      out[offset + i] += gain * level * envelope * wave
+    }
+  }
+  for (let bar = 0; bar * 3 * rate < out.length; bar++) {
+    const chord = chords[bar % chords.length]
+    const start = bar * 3
+    chord.forEach((note, i) => play(note, start, 4.5, i ? 0.17 : 0.34))
+    for (const [beat, voice] of [[0, 2], [0.75, 3], [1.125, 4], [2.25, 3]]) {
+      play(chord[voice] + 12, start + beat, 1.75, 0.38, true)
+    }
+  }
+  return applyEdgeFades(out, rate, 450)
+}
+
 /**
  * Synthesize a procedural background music bed (pure Float32 PCM, no Web Audio).
  * Supports 'ambient' (warm detuned pad), 'march' (rhythmic story-short pulse)
@@ -141,6 +168,7 @@ export function synthesizeBed(durationSec, sampleRate, { style = 'ambient', gain
   const out = new Float32Array(total)
   if (!total || !(sampleRate > 0)) return out
 
+  if (style === 'cinematic') return scoreFilm(out, sampleRate, gain)
   const isMarch = style === 'march'
   const isUpbeat = style === 'upbeat'
   const bpm = isMarch ? 112 : isUpbeat ? 124 : 76

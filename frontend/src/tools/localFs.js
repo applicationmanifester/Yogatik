@@ -36,7 +36,7 @@ export const DESKTOP_ONLY_TOOLS = new Set([
   'git_checkpoint_capture', 'git_checkpoint_list', 'git_checkpoint_diff', 'git_project_config',
   'proc_start', 'proc_output',
   'proc_stop', 'proc_list', 'watch', 'computer_control', 'screen_inspect', 'desktop_action',
-  'local_image_generate', 'local_video_generate', 'local_text_to_video',
+  'local_image_generate',
   'local_runtime_setup',
   'aider_copilot', 'test_and_heal',
   'librosa_analyze',

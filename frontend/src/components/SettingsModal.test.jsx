@@ -19,43 +19,19 @@ const modalSrc = fs.readFileSync(path.join(HERE, 'SettingsModal.jsx'), 'utf8')
 const providersSrc = fs.readFileSync(path.join(HERE, 'settings', 'ProvidersTab.jsx'), 'utf8')
 const src = providersSrc + '\n' + modalSrc
 
-describe('SettingsModal wires up the on-device provider cards', () => {
-  it('imports the real panels, not a re-implementation', () => {
-    expect(src).toMatch(/import\s*\{\s*LocalModelPanel\s*\}\s*from\s*['"](\.\/|\.\.\/)LocalModelPanel['"]/)
+describe('SettingsModal removes local LLM / Ollama UI and keeps online provider cards', () => {
+  it('removes LocalModelPanel and Ollama imports from ProvidersTab', () => {
+    expect(src).not.toMatch(/LocalModelPanel/)
+    expect(src).not.toMatch(/pullOllamaModel|startOllamaDaemon/)
     expect(src).toMatch(/import\s*\{\s*ChromeAIPanel\s*\}\s*from\s*['"](\.\/|\.\.\/)ChromeAIPanel['"]/)
   })
 
-  it('renders a panel for every isLocal provider that is not Ollama (Ollama keeps its own daemon UI)', () => {
-    expect(src).toMatch(/prov\.isLocal\s*&&\s*!prov\.is_ollama/)
+  it('filters out local and ollama providers from the provider grid', () => {
+    expect(src).toMatch(/id !== 'local' && id !== 'ollama'/)
   })
 
-  it('picks ChromeAIPanel for chromeai and LocalModelPanel for everything else on that branch', () => {
-    const branch = src.slice(src.indexOf('prov.isLocal && !prov.is_ollama'))
-    const chromeIdx = branch.indexOf('prov.isChromeAI')
-    const chromePanelIdx = branch.indexOf('<ChromeAIPanel')
-    const localPanelIdx = branch.indexOf('<LocalModelPanel')
-    expect(chromeIdx).toBeGreaterThan(-1)
-    expect(chromePanelIdx).toBeGreaterThan(-1)
-    expect(localPanelIdx).toBeGreaterThan(-1)
-    // The ChromeAIPanel render must be inside the isChromeAI branch, ahead of
-    // the LocalModelPanel fallback — swapped, every provider would get the
-    // wrong download UI.
-    expect(chromeIdx).toBeLessThan(chromePanelIdx)
-    expect(chromePanelIdx).toBeLessThan(localPanelIdx)
-  })
-
-  it('never routes the on-device branch through the API-key box (isLocal is already excluded there)', () => {
-    // The pre-existing key-box guard must still read `!prov.isLocal`, or a
-    // provider could get BOTH an unusable key input and the new panel.
+  it('never routes local or ollama providers through the API-key box', () => {
     expect(src).toMatch(/!prov\.isLocal\s*&&\s*!prov\.isOllama/)
-  })
-
-  it('does not silently overwrite the app-wide active model from a not-yet-selected card', () => {
-    // localModelChoice is the guard: chooseModel(m, pid) calls setModel()
-    // UNCONDITIONALLY regardless of pid, so the dropdown inside a provider
-    // card that is not yet active must stay local until Select/onReady.
-    expect(src).toMatch(/localModelChoice/)
-    expect(src).toMatch(/isCur\s*\?\s*onSelectModel\?\.\(m,\s*id\)\s*:\s*setLocalModelChoice\(m\)/)
   })
 })
 

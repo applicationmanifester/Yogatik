@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
 import { normalizeSpec, frameAt, wrapText, stagger, coverFit, splitLongVideoScenes, clipFrameAt, motionSegmentAt, LIMITS, THEMES, SCENE_TYPES } from './timeline'
-import { evalActorState, resolveCoord } from './animate'
 
 const spec = (over = {}) => normalizeSpec({
   scenes: [
@@ -205,27 +204,18 @@ describe('themes, new scene types, and cross-dissolve prev state', () => {
     expect(seam.alpha).toBeLessThan(1)
   })
 
-  it('supports 2D animation scenes with keyframes and orbits', () => {
+  it('normalizes animation scenes with motion_prompt and actors', () => {
     expect(SCENE_TYPES).toContain('animation')
     const s = normalizeSpec({
       scenes: [{
         type: 'animation',
-        environment: 'space',
-        particles: { type: 'stars', count: 30 },
-        actors: [
-          { shape: 'rocket', keyframes: [{ t: 0, x: 0.2, y: 0.8 }, { t: 1, x: 0.8, y: 0.2 }] },
-          { shape: 'planet', orbit: { cx: 0.5, cy: 0.5, radius: 0.2, speed: 1 } },
-        ],
+        motion_prompt: 'A rocket blasts through deep space beside a ringed planet',
+        actors: [{ id: 'ship', action: 'blasts across frame' }],
       }],
     })
     expect(s.scenes[0].type).toBe('animation')
-    expect(resolveCoord(0.5, 1000)).toBe(500)
-    expect(resolveCoord(250, 1000)).toBe(250)
-
-    const startState = evalActorState(s.scenes[0].actors[0], 0, 6, { W: 1000, H: 500, theme: THEMES.dark })
-    const endState = evalActorState(s.scenes[0].actors[0], 1, 6, { W: 1000, H: 500, theme: THEMES.dark })
-    expect(startState.x).toBeCloseTo(200, 1)
-    expect(endState.x).toBeCloseTo(800, 1)
+    expect(s.scenes[0].motion_prompt).toContain('rocket')
+    expect(s.scenes[0].actors).toHaveLength(1)
   })
 
   it('accepts a generated animated WebP as an animation footage plate', () => {
@@ -244,26 +234,35 @@ describe('themes, new scene types, and cross-dissolve prev state', () => {
     expect(persisted.scenes[0].motion_clip_media_id).toBe('media-42')
   })
 
-  it('carries cast appearance into every referenced shot and rejects unknown cast IDs', () => {
+  it('carries cast appearance into every referenced shot, rejects legacy 2D fields, and rejects unknown cast IDs', () => {
     const cast = [{
-      id: 'maya', shape: 'character', skinColor: '#9b6548', hairColor: '#24170f',
-      hairStyle: 'curly', clothingColor: '#e11d48', accessory: 'glasses', size: 180,
+      id: 'maya',
+      name: 'Maya',
+      visual_description: 'curly dark hair, crimson jacket, round glasses',
+      design_lock: 'keep curly hair and glasses consistent',
     }]
     const film = normalizeSpec({
       characters: cast,
       scenes: [
-        { type: 'animation', actors: [{ character_id: 'maya', x: 0.2, y: 0.75, pose: 'walk' }] },
-        { type: 'animation', actors: [{ character_id: 'maya', x: 0.8, y: 0.75, expression: 'worried' }] },
+        { type: 'animation', motion_prompt: 'Maya enters the cafe', actors: [{ character_id: 'maya', action: 'walks through the doorway', arc_stage: 'setup' }] },
+        { type: 'animation', motion_prompt: 'Maya reads the note', actors: [{ character_id: 'maya', action: 'frowns at the letter', arc_stage: 'pressure' }] },
       ],
     })
 
     expect(film.characters).toEqual(cast)
     expect(film.scenes[0].actors[0]).toMatchObject({
-      id: 'maya', skinColor: '#9b6548', hairStyle: 'curly', clothingColor: '#e11d48', pose: 'walk',
+      id: 'maya', visual_description: 'curly dark hair, crimson jacket, round glasses', action: 'walks through the doorway', arc_stage: 'setup',
     })
     expect(film.scenes[1].actors[0]).toMatchObject({
-      id: 'maya', skinColor: '#9b6548', accessory: 'glasses', expression: 'worried',
+      id: 'maya', design_lock: 'keep curly hair and glasses consistent', action: 'frowns at the letter', arc_stage: 'pressure',
     })
+    expect(() => normalizeSpec({
+      characters: cast,
+      scenes: [{ type: 'animation', actors: [{ character_id: 'maya', x: 0.2, y: 0.75, pose: 'walk' }] }],
+    })).toThrow(/no longer supported/i)
+    expect(() => normalizeSpec({
+      scenes: [{ type: 'animation', motion_prompt: 'Ball bounces', bodies: [{ id: 'b1' }] }],
+    })).toThrow(/no longer supported/i)
     expect(() => normalizeSpec({
       characters: cast,
       scenes: [{ type: 'animation', actors: [{ character_id: 'unknown' }] }],
@@ -276,7 +275,7 @@ describe('themes, new scene types, and cross-dissolve prev state', () => {
       theme: 'cyberpunk',
       style: 'neon',
       transition: 'slide-left',
-      scenes: [{ type: 'animation', environment: 'city', actors: [{ shape: 'car' }] }],
+      scenes: [{ type: 'animation', motion_prompt: 'A neon car races down a rain-slicked city street' }],
     })
     expect(shorts.width).toBe(720)
     expect(shorts.height).toBe(1280)

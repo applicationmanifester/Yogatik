@@ -326,6 +326,39 @@ body[data-theme="contrast"] .animation-studio {
   cursor: pointer;
 }
 
+.animation-version-picker {
+  min-width: 120px;
+  max-width: 220px;
+  height: 30px;
+  padding: 0 8px;
+  color: var(--as-muted);
+  border: 1px solid var(--as-border);
+  border-radius: 7px;
+  background: var(--as-panel);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.animation-card__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.animation-engine-credential {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 4px 0 10px;
+  color: var(--as-muted);
+  font-size: 11px;
+}
+
+.animation-engine-credential .is-ready { color: var(--as-success); }
+.animation-engine-credential .is-missing { color: var(--as-warning); }
+
 /* ── BUTTONS ───────────────────────────────────────────────────────────── */
 
 .animation-button {
@@ -2141,8 +2174,15 @@ body[data-theme="contrast"] .animation-studio {
   }
   .animation-toolbar-group[aria-label="History"] .animation-button span,
   .animation-toolbar-group[aria-label="Project files"] .animation-button span,
+  .animation-toolbar-group[aria-label="Project versions"] .animation-button span,
   .animation-engine-pill > span:last-child {
     display: none;
+  }
+  .animation-version-picker {
+    min-width: 90px;
+    max-width: 130px;
+    padding: 0 5px;
+    font-size: 10px;
   }
   .animation-project-picker {
     min-width: 110px;
@@ -2611,4 +2651,63 @@ body[data-theme="contrast"] .animation-studio {
 
 .animation-render-button.context {
   position: relative;
+}
+.animation-workflow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 54px;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--as-border, rgba(148, 163, 184, 0.16));
+  background: var(--as-panel, #0f1626);
+  overflow-x: auto;
+}
+
+.animation-workflow__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 6px 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--as-muted, #8d9db5);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, color .16s ease;
+}
+
+.animation-workflow__step:hover { background: var(--as-panel-raised, #162035); color: var(--as-text, #edf2fb); }
+.animation-workflow__step.is-active { border-color: var(--as-border-strong, rgba(148, 163, 184, 0.3)); color: var(--as-text, #edf2fb); background: var(--as-panel-raised, #162035); }
+.animation-workflow__step.is-done .animation-workflow__number { color: #059669; }
+.animation-workflow__number { display: grid; width: 19px; height: 19px; place-items: center; border: 1px solid currentColor; border-radius: 50%; font-size: 10px; }
+.animation-workflow__hint { margin-left: auto; color: var(--as-muted, #8d9db5); font-size: 11px; white-space: nowrap; }
+
+.animation-story-actions { display: grid; gap: 7px; margin-top: 9px; }
+.animation-story-actions small, .animation-footage-name { color: var(--as-muted, #8d9db5); font-size: 11px; line-height: 1.5; }
+.animation-model-capabilities, .animation-render-estimate { margin: 8px 0; padding: 9px 10px; border-radius: 9px; color: var(--as-muted, #8d9db5); background: var(--as-panel-raised, #162035); font-size: 11px; line-height: 1.55; }
+.animation-render-estimate { border-left: 3px solid #f59e0b; }
+.animation-render-estimate strong, .animation-model-capabilities strong { color: var(--as-text, #edf2fb); }
+.animation-footage-row { margin-top: 8px; }
+.animation-footage-preview { display: block; width: 100%; max-height: 180px; margin-top: 8px; border: 1px solid #d8e0ea; border-radius: 10px; background: #0b1020; }
+.animation-output-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+.animation-assets-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.animation-asset-card { min-width: 0; padding: 9px; border: 1px solid var(--as-border, rgba(148, 163, 184, 0.16)); border-radius: 12px; background: var(--as-panel-raised, #162035); }
+.animation-asset-card__preview { display: grid; aspect-ratio: 16 / 9; margin-bottom: 8px; place-items: center; overflow: hidden; border-radius: 8px; color: var(--as-muted, #8d9db5); background: var(--as-input, #0a101d); }
+.animation-asset-card__preview img, .animation-asset-card__preview video { width: 100%; height: 100%; object-fit: contain; background: #0b1020; }
+.animation-asset-card > strong { display: block; overflow: hidden; color: var(--as-text, #edf2fb); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.animation-asset-card > small { display: block; overflow: hidden; margin-top: 3px; color: var(--as-muted, #8d9db5); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.animation-asset-card .animation-output-actions { gap: 4px; }
+.animation-asset-card .animation-shot__status { font-size: 10px; }
+
+@media (max-width: 760px) {
+  .animation-workflow { gap: 3px; padding-inline: 8px; }
+  .animation-workflow__step { padding-inline: 8px; font-size: 11px; }
+  .animation-workflow__hint { display: none; }
+  .animation-assets-grid { grid-template-columns: 1fr; }
 }

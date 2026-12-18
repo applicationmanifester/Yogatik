@@ -50,6 +50,49 @@ HARDWARE_ENCODERS: dict[str, dict[str, str]] = {
 # Preferred hardware encoder order (first available wins).
 DEFAULT_HARDWARE_PREFERENCE = ["nvenc_hevc", "nvenc", "qsv_hevc", "qsv", "amf"]
 
+# ── Local LLM video model presets ──────────────────────────────────────────
+# Per-model-family generation defaults. These feed into AirLLMVideoRenderer
+# and generate_video.py so Wan 2.1 and AnimateDiff each use tuned settings.
+MODEL_FAMILY_PRESETS: dict[str, dict] = {
+    "wan": {
+        "dtype": "float16",
+        "steps": 40,
+        "guidance": 6.0,
+        "frames": 81,
+        "height": 720,
+        "width": 1280,
+        "fps": 12,
+        "motion_bucket_id": None,
+        "vae_tiling": True,
+        "vae_slicing": True,
+        "negative_prompt": (
+            "flickering, morphing, distorted, low-resolution, blurry, "
+            "jittery, inconsistent anatomy, watermark, text, logo"
+        ),
+    },
+    "animatediff": {
+        "dtype": "float16",
+        "steps": 30,
+        "guidance": 7.5,
+        "frames": 16,
+        "height": 576,
+        "width": 1024,
+        "fps": 8,
+        "motion_bucket_id": 127,
+        "vae_tiling": True,
+        "vae_slicing": True,
+        "negative_prompt": (
+            "flickering, morphing, distorted, low-resolution, blurry, "
+            "jittery, inconsistent anatomy, watermark, text, logo"
+        ),
+    },
+}
+
+
+def get_model_preset(model_family: str) -> dict:
+    """Return generation preset for a model family (wan | animatediff)."""
+    return MODEL_FAMILY_PRESETS.get(model_family.lower(), MODEL_FAMILY_PRESETS["wan"])
+
 # ── Adaptive bitrate / streaming delivery profiles ────────────────────────
 
 # Platform-specific VBR ladders for direct delivery without re-encoding.
@@ -120,6 +163,24 @@ STREAMING_PROFILES: dict[str, dict[str, object]] = {
         "faststart": False,
     },
 }
+
+# ── Resolution / aspect-ratio presets ─────────────────────────────────────
+# These map to common delivery formats. WanEngineConfig.width/height and
+# ShotGenerator targets can consume these directly.
+RESOLUTION_PRESETS: dict[str, dict[str, int | str]] = {
+    "720p_16x9":   {"width": 1280,  "height": 720,   "aspect_ratio": "16:9",  "description": "HD, standard widescreen"},
+    "1080p_16x9":  {"width": 1920,  "height": 1080,  "aspect_ratio": "16:9",  "description": "Full HD, YouTube standard"},
+    "4K_16x9":     {"width": 3840,  "height": 2160,  "aspect_ratio": "16:9",  "description": "UHD, premium delivery"},
+    "DCI_4K":      {"width": 4096,  "height": 2160,  "aspect_ratio": "~1.90:1", "description": "Digital cinema initia­tive 4K"},
+    "vertical_1080p": {"width": 1080, "height": 1920, "aspect_ratio": "9:16",  "description": "TikTok / Reels / Shorts"},
+    "square_1080p":   {"width": 1080, "height": 1080, "aspect_ratio": "1:1",   "description": "Instagram square"},
+    "vertical_720p":  {"width": 720,  "height": 1280, "aspect_ratio": "9:16",  "description": "HD vertical mobile"},
+}
+
+
+def get_resolution_preset(name: str) -> dict[str, int | str]:
+    """Return a resolution preset dict by name. Falls back to 720p_16x9."""
+    return RESOLUTION_PRESETS.get(name, RESOLUTION_PRESETS["720p_16x9"])
 
 
 def get_streaming_profile(name: str) -> dict[str, object]:
@@ -387,12 +448,15 @@ class MovieConfig:
     # Native generation model IDs for the in-process local engine.
     image_model: str = "stabilityai/stable-diffusion-xl-base-1.0"
     video_model: str = "stabilityai/stable-video-diffusion-img2vid-xt"
+    model_family: str = "wan"
     guidance_scale: float = 7.5
     num_inference_steps: int = 30
     num_frames: int = 25
     fps: int = 16
     motion_bucket_id: int = 127
     noise_aug_strength: float = 0.02
+    vae_tiling: bool = True
+    vae_slicing: bool = True
 
     # ffmpeg binary (required for stitching / upscale / final mux)
     ffmpeg_bin: str = field(default_factory=lambda: resolve_ffmpeg_binary("ffmpeg"))
@@ -453,8 +517,8 @@ class MovieConfig:
 __all__ = [
     "ContainerSpec", "RenderTarget", "ShotDefaults", "AudioSpec", "Paths", "MovieConfig",
     "CheckpointStage", "ProxySpec", "HardwareEncoderSpec",
-    "DEFAULT_FEATURE_TARGETS", "STREAMING_PROFILES", "HARDWARE_ENCODERS",
-    "DEFAULT_HARDWARE_PREFERENCE",
+    "DEFAULT_FEATURE_TARGETS", "STREAMING_PROFILES", "RESOLUTION_PRESETS", "HARDWARE_ENCODERS",
+    "DEFAULT_HARDWARE_PREFERENCE", "MODEL_FAMILY_PRESETS", "get_model_preset",
     "resolve_ffmpeg_binary", "resolve_rife_paths", "resolve_wav2lip_paths",
-    "get_streaming_profile", "detect_gpu_vendor", "recommend_hardware_encoder",
+    "get_streaming_profile", "get_resolution_preset", "detect_gpu_vendor", "recommend_hardware_encoder",
 ]

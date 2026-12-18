@@ -101,7 +101,6 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
     const installed = [
       ...(localStatus?.checkpoints || []),
       ...(localStatus?.diffusersModels || []),
-      ...(localStatus?.videoModels || []),
     ]
     const presets = LOCAL_DIFFUSION_PRESETS.map(p => p.repo)
     return [...new Set([...installed, ...presets])]
@@ -607,7 +606,7 @@ export function NodeWorkflowStudio({ isOpen, onClose, onOpenVideoStudio, onOpenM
                               </label>
                             )
                           }
-                          if (field.type === 'model' || field.type === 'video_model') {
+                          if (field.type === 'model') {
                             return (
                               <label key={field.key} className="wf-field">
                                 <span>{field.label}</span>

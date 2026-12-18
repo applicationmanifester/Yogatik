@@ -15,6 +15,7 @@
  */
 
 import { webgpuDevice } from '../gpu'
+import { shapeCharacterVoicePcm } from './videoAssets'
 
 const KOKORO_CDN = 'https://esm.run/kokoro-js@1.2.1'
 const MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX'
@@ -236,7 +237,7 @@ export function splitSpeechChunks(text, maxChars = 220) {
  * and exact measured subtitle cues for each chunk.
  * @returns {Promise<{pcm: Float32Array, sampleRate: number, seconds: number, cues: {text:string, start:number, end:number}[]}>}
  */
-export async function synthesizeScene(text, { voice = DEFAULT_VOICE, speed = 1, onProgress, _synthFn } = {}) {
+export async function synthesizeScene(text, { voice = DEFAULT_VOICE, speed = 1, voiceProfile = null, onProgress, _synthFn } = {}) {
   const chunks = splitSpeechChunks(text)
   if (!chunks.length) {
     return { pcm: new Float32Array(0), sampleRate: SAMPLE_RATE, seconds: 0, cues: [] }
@@ -256,11 +257,14 @@ export async function synthesizeScene(text, { voice = DEFAULT_VOICE, speed = 1, 
 
     // Apply short 10ms edge fades to prevent clicks at stitch points.
     const fadeN = Math.min(Math.round(0.01 * sampleRate), Math.floor(res.pcm.length / 2))
-    const clip = new Float32Array(res.pcm)
+    let clip = new Float32Array(res.pcm)
     for (let k = 0; k < fadeN; k++) {
       const g = k / fadeN
       clip[k] *= g
       clip[clip.length - 1 - k] *= g
+    }
+    if (voiceProfile && voiceProfile !== 'natural') {
+      clip = shapeCharacterVoicePcm(clip, { profile: voiceProfile, sampleRate, preserveDuration: true })
     }
 
     const startSec = cursorSamples / sampleRate

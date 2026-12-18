@@ -17,47 +17,42 @@ import { NodeWorkflowStudio } from './components/NodeWorkflowStudio'
 import { LocalDiffusionPanel } from './components/LocalDiffusionPanel'
 
 describe('localDiffusionCore (local graph compiler & VRAM planner)', () => {
-  it('merges newer renderer presets into an older Electron catalog without duplicates', () => {
+  it('merges image presets into an older Electron catalog without duplicates', () => {
     const presets = mergeLocalDiffusionPresets([
-      { id: 'animatediff-sd15', name: 'Old packaged preset' },
+      { id: 'sdxl-turbo', name: 'Old packaged preset' },
       { id: 'legacy-electron-only', name: 'Legacy preset' },
     ])
     const ids = presets.map(preset => preset.id)
 
-    expect(ids).toContain('animatediff-lightning')
-    expect(ids).toContain('ltx-video')
+    expect(ids).toContain('sd-1.5-dreamshaper')
     expect(ids).toContain('legacy-electron-only')
-    expect(presets.find(preset => preset.id === 'animatediff-sd15').name)
-      .toBe(LOCAL_DIFFUSION_PRESETS.find(preset => preset.id === 'animatediff-sd15').name)
+    expect(presets.find(preset => preset.id === 'sdxl-turbo').name)
+      .toBe(LOCAL_DIFFUSION_PRESETS.find(preset => preset.id === 'sdxl-turbo').name)
     expect(new Set(ids).size).toBe(ids.length)
-    const ltx2Presets = presets.filter(preset => preset.repo?.toLowerCase() === 'lightricks/ltx-2')
-    expect(ltx2Presets).toHaveLength(1)
-    expect(ltx2Presets[0].id).toBe('ltx-2')
   })
 
-  it('exposes the current Electron-only video presets and workflow', () => {
+  it('exposes image presets and excludes removed local video models', () => {
     const presetIds = core.LOCAL_DIFFUSION_PRESETS.map(preset => preset.id)
     expect(presetIds).toEqual(expect.arrayContaining([
-      'animatediff-lightning',
-      'yogatik-ltx2-moe',
-      'ltx-video',
-      'framepack-i2v',
-      'skyreels-v2-df',
+      'sd-1.5-dreamshaper',
+      'sdxl-turbo',
+      'animagine-xl-3.1',
+      'flux-1-schnell',
     ]))
-    expect(core.WORKFLOW_PRESETS.yogatik_ltx2_moe.nodes.length).toBeGreaterThan(0)
+    expect(presetIds.some(id => /wan|video|animatediff|ltx|skyreel/i.test(id))).toBe(false)
   })
 
-  it('selects CPU offload and VAE tiling for 4 GB GPUs like GTX 1650', () => {
-    const prof = core.resolveVramProfile(4 * 1024 ** 3, 'video')
+  it('selects CPU offload and VAE tiling for image generation on 4 GB GPUs', () => {
+    const prof = core.resolveVramProfile(4 * 1024 ** 3, 'image')
     expect(prof.profile).toBe('low-vram')
     expect(prof.cpuOffload).toBe(true)
-    expect(prof.sequentialOffload).toBe(true)
+    expect(prof.sequentialOffload).toBe(false)
     expect(prof.vaeTiling).toBe(true)
-    expect(prof.maxFrames).toBeLessThanOrEqual(16)
+    expect(prof.maxWidth).toBeLessThanOrEqual(768)
   })
 
   it('compiles all built-in visual presets into local execution graphs', () => {
-    for (const key of ['txt2img', 'img2img', 'txt2vid', 'img2vid', 'txt2img_hires', 'inpaint']) {
+    for (const key of ['txt2img', 'img2img', 'txt2img_hires', 'inpaint']) {
       const preset = core.WORKFLOW_PRESETS[key]
       const graph = core.canvasToLocalGraph(preset)
       expect(Object.keys(graph).length).toBe(preset.nodes.length)

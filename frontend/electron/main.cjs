@@ -129,7 +129,7 @@ const { buildMenu } = require('./menu.cjs')
 const { registerDeepLink, handleSecondInstance } = require('./deepLink.cjs')
 const { createTray } = require('./tray.cjs')
 const { registerNotifications } = require('./notify.cjs')
-const { initAutoUpdate, checkForUpdates } = require('./updater.cjs')
+const { initAutoUpdate, checkForUpdates, registerUpdaterIpc } = require('./updater.cjs')
 const { startScheduler, stopScheduler, registerSchedulerIPC } = require('./scheduler.cjs')
 const { registerSubAgentIPC } = require('./subAgentRunner.cjs')
 const { registerCliDriversIpc, killAllCliDrivers } = require('./cliDrivers.cjs')
@@ -431,7 +431,7 @@ function createWindow() {
   // The native menu has no chat context, so it shows the global default folder.
   buildMenu(mainWindow, {
     getRoot: () => rootPathsFor({})[0] || null,
-    onCheckUpdates: () => checkForUpdates(() => mainWindow),
+    onCheckUpdates: () => checkForUpdates(() => mainWindow, { manual: true }),
   })
 }
 
@@ -678,7 +678,8 @@ if (!gotLock) {
       safeReg('Companion', () => registerCompanion({ dev: isDev }))
       safeReg('StartScheduler', () => startScheduler())
       safeReg('Tray', () => createTray(getWindow, { onToggleCompanion: toggleCompanion }))
-      safeReg('AutoUpdate', () => initAutoUpdate(getWindow))
+      safeReg('UpdaterIpc', () => registerUpdaterIpc(ipcMain, { getWindow, app, onBeforeInstall: () => { app.isQuitting = true } }))
+      safeReg('AutoUpdate', () => initAutoUpdate(getWindow, { app, onBeforeInstall: () => { app.isQuitting = true } }))
       safeReg('Ollama', () => getOllamaReg().registerOllamaIpc?.(getWindow))
       safeReg('LocalDiffusion', () => { const m = getLocalDiffusionReg(); m.loadConfig?.(app.getPath('userData')); m.registerLocalDiffusionIpc?.(getWindow) })
       safeReg('Music', () => { const m = getMusicReg(); m.loadConfig?.(app.getPath('userData')); m.registerMusicIpc?.(getWindow) })

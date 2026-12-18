@@ -1,0 +1,13 @@
+[package]
+name = "yogatik-video-render"
+version = "0.1.0"
+edition = "2021"
+description = "Yogatik video render engine: scene composition, Ken Burns, transitions, particles"
+
+[dependencies]
+yogatik-video-core = { path = "../yogatik-video-core" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+rayon = "1.10"
+log = "0.4"

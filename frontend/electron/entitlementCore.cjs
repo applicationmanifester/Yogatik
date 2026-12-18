@@ -224,6 +224,8 @@ const CHANNELS = {
   'desktop:openPath': F, 'desktop:openExternal': F,
   'desktop:getActiveWindow': F, 'desktop:setCompanionMode': F,
   'auth:google-desktop': F,
+  'updater:get-state': F, 'updater:check': F,
+  'updater:download': F, 'updater:install': F,
   notify: F,
   'power:get-state': F,
   'clipboard:write': F,   // putting text on the clipboard is not reading the system
@@ -266,7 +268,6 @@ const CHANNELS = {
   'diffusion:remove-models-dir': F, 'diffusion:download-model': F,
   'diffusion:catalog': F, 'diffusion:compile-canvas': F,
   'diffusion:generate-image': P(CAP.AUTOMATION),
-  'diffusion:generate-video': P(CAP.AUTOMATION),
   'diffusion:execute-workflow': P(CAP.AUTOMATION),
   // Long-form multi-scene movie generator
   'movie:long:status': F, 'movie:long:open': F,

@@ -481,8 +481,266 @@ export function parseAnimationPrompt(prompt) {
   };
 }
 
+export function normalizeLLMAnimationSpec(raw, {
+  width = 1280,
+  height = 720,
+  duration = 8,
+  fallbackPrompt = '',
+} = {}) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.layers) || raw.layers.length === 0) {
+    return parseAnimationPrompt(fallbackPrompt || 'A vibrant animated scene', { duration, width, height });
+  }
+
+  const resolvedDuration = clamp(Number(raw.duration) || duration || 8, 1, 120);
+  const validShapes = new Set(['circle', 'rect', 'square', 'triangle', 'star', 'ellipse']);
+  const normalizeShape = (shape) => {
+    const s = String(shape || 'circle').toLowerCase();
+    if (s === 'square') return 'rect';
+    return validShapes.has(s) ? s : 'circle';
+  };
+
+  const layers = raw.layers
+    .filter(l => l && typeof l === 'object')
+    .slice(0, 24)
+    .map((layer, index) => {
+      const type = String(layer.type || '').toLowerCase() === 'text' ? 'text' : 'shape';
+      const startTime = clamp(Number(layer.startTime) || 0, 0, resolvedDuration);
+      const endTime = clamp(
+        layer.endTime != null ? Number(layer.endTime) : resolvedDuration,
+        Math.min(resolvedDuration, startTime + 0.1),
+        resolvedDuration
+      );
+      const rawKfs = Array.isArray(layer.keyframes) && layer.keyframes.length > 0
+        ? layer.keyframes
+        : [
+            {
+              time: 0,
+              value: {
+                x: Number(layer.x ?? width / 2),
+                y: Number(layer.y ?? height / 2),
+                scale: Number(layer.scale ?? 1),
+                rotation: Number(layer.rotation ?? 0),
+                opacity: Number(layer.opacity ?? 1),
+                size: Number(layer.size ?? 100),
+              },
+              easing: 'easeInOut',
+            },
+          ];
+
+      const keyframes = rawKfs
+        .filter(kf => kf && typeof kf === 'object')
+        .map(kf => {
+          const val = kf.value && typeof kf.value === 'object' ? kf.value : kf;
+          return {
+            time: clamp(Number(kf.time) || 0, 0, resolvedDuration),
+            value: {
+              x: Number.isFinite(Number(val.x)) ? Number(val.x) : width / 2,
+              y: Number.isFinite(Number(val.y)) ? Number(val.y) : height / 2,
+              scale: clamp(Number(val.scale ?? 1) || 1, 0.05, 10),
+              rotation: Number.isFinite(Number(val.rotation)) ? Number(val.rotation) : 0,
+              opacity: clamp(val.opacity != null ? Number(val.opacity) : 1, 0, 1),
+              ...(val.size != null ? { size: clamp(Number(val.size) || 100, 8, Math.max(width, height) * 2) } : {}),
+              ...(val.fontSize != null ? { fontSize: clamp(Number(val.fontSize) || 48, 10, 240) } : {}),
+              ...(typeof val.color === 'string' ? { color: val.color } : {}),
+            },
+            easing: normalizeEasing(kf.easing || 'easeInOut'),
+          };
+        })
+        .sort((a, b) => a.time - b.time);
+
+      return {
+        id: String(layer.id || `llm-layer-${index + 1}`),
+        name: String(layer.name || (type === 'text' ? 'Title' : `Layer ${index + 1}`)).slice(0, 80),
+        type,
+        shapeType: normalizeShape(layer.shapeType || layer.shape || 'circle'),
+        textContent: type === 'text' ? String(layer.textContent || layer.text || layer.name || 'Text').slice(0, 240) : '',
+        color: typeof layer.color === 'string' ? layer.color : '#3b82f6',
+        strokeColor: typeof layer.strokeColor === 'string' ? layer.strokeColor : undefined,
+        strokeWidth: Number.isFinite(Number(layer.strokeWidth)) ? Number(layer.strokeWidth) : undefined,
+        shadowBlur: Number.isFinite(Number(layer.shadowBlur)) ? clamp(Number(layer.shadowBlur), 0, 80) : undefined,
+        zIndex: Number.isFinite(Number(layer.zIndex)) ? Number(layer.zIndex) : index,
+        opacity: clamp(layer.opacity != null ? Number(layer.opacity) : 1, 0, 1),
+        startTime,
+        endTime,
+        visible: true,
+        locked: false,
+        keyframes,
+      };
+    });
+
+  let backgroundGradient = null;
+  if (Array.isArray(raw.backgroundGradient) && raw.backgroundGradient.length >= 2) {
+    backgroundGradient = [String(raw.backgroundGradient[0]), String(raw.backgroundGradient[1])];
+  } else if (raw.backgroundGradient && typeof raw.backgroundGradient === 'object' && raw.backgroundGradient.top && raw.backgroundGradient.bottom) {
+    backgroundGradient = [String(raw.backgroundGradient.top), String(raw.backgroundGradient.bottom)];
+  }
+
+  const validParticles = new Set(['fireworks', 'confetti', 'snow', 'sparkles']);
+  const particles = Array.isArray(raw.particles)
+    ? raw.particles
+        .filter(p => p && typeof p === 'object' && validParticles.has(String(p.preset || '').toLowerCase()))
+        .slice(0, 6)
+        .map((p, i) => ({
+          id: String(p.id || `emitter-${i}`),
+          preset: String(p.preset).toLowerCase(),
+          x: Number.isFinite(Number(p.x)) ? Number(p.x) : width / 2,
+          y: Number.isFinite(Number(p.y)) ? Number(p.y) : height / 2,
+          ...(p.width != null ? { width: Number(p.width) || width } : {}),
+          ...(p.burstCount != null ? { burstCount: clamp(Number(p.burstCount) || 40, 5, 120) } : {}),
+        }))
+    : [];
+
+  return {
+    duration: resolvedDuration,
+    background: typeof raw.backgroundColor === 'string'
+      ? raw.backgroundColor
+      : typeof raw.background === 'string'
+      ? raw.background
+      : '#0f172a',
+    backgroundGradient,
+    layers,
+    particles,
+    camera: raw.camera && Array.isArray(raw.camera.keyframes) ? { keyframes: raw.camera.keyframes } : null,
+    audio: raw.audio || null,
+    physicsBodies: [],
+    hasPhysics: false,
+  };
+}
+
+function extractJsonObject(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const candidate = fenced ? fenced[1].trim() : raw;
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const start = candidate.indexOf('{');
+    const end = candidate.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      try {
+        return JSON.parse(candidate.slice(start, end + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+/**
+ * Direct an animated video scene using an online LLM (NVIDIA NIM, Gemini, OpenAI, Groq, etc.).
+ */
+export async function generateAnimationFromLLM(prompt, options = {}) {
+  const {
+    provider = 'nvidia',
+    model = '',
+    apiKey: explicitApiKey = '',
+    width = 1280,
+    height = 720,
+    duration = 8,
+    story = null,
+    onProgress,
+    signal,
+  } = options;
+
+  const { streamChat, getProviders } = await import('../llm.js');
+  const providers = getProviders();
+  const prov = providers[provider];
+  if (!prov || prov.isLocal || prov.isOllama) {
+    throw new Error(`Select an online LLM provider (such as NVIDIA, Gemini, OpenAI, or Groq) instead of "${provider}".`);
+  }
+
+  let apiKey = explicitApiKey;
+  if (!apiKey && !prov.noKey) {
+    const { getApiKey } = await import('../db.js');
+    apiKey = await getApiKey(provider);
+  }
+  if (!apiKey && !prov.noKey) {
+    throw new Error(`${prov.name || provider} API key is missing. Add your API key in Settings → Providers.`);
+  }
+
+  const resolvedModel = model || prov.default || prov.preferred?.[0] || prov.models?.[0] || '';
+  const systemPrompt = [
+    'You are an expert 2D motion-graphics and animation director for the Yogatik Animation Engine.',
+    `Canvas dimensions: ${width}x${height} pixels. Target duration: ${duration} seconds.`,
+    'Return ONLY a single valid JSON object (no markdown commentary outside JSON) with this structure:',
+    '{',
+    '  "duration": number,',
+    '  "backgroundColor": "#hex",',
+    '  "backgroundGradient": ["#topHex", "#bottomHex"],',
+    '  "layers": [',
+    '    {',
+    '      "id": "string", "name": "string", "type": "shape" | "text",',
+    '      "shapeType": "circle" | "rect" | "triangle" | "star" | "ellipse",',
+    '      "textContent": "string (only for text)", "color": "#hex", "strokeColor": "#hex", "strokeWidth": number, "shadowBlur": number,',
+    '      "zIndex": number, "startTime": number, "endTime": number,',
+    '      "keyframes": [ { "time": number, "value": { "x": number, "y": number, "scale": number, "rotation": number, "opacity": number, "size": number, "fontSize": number, "color": "#hex" }, "easing": "linear" | "easeIn" | "easeOut" | "easeInOut" | "bounce" } ]',
+    '    }',
+    '  ],',
+    '  "particles": [ { "preset": "fireworks" | "confetti" | "snow" | "sparkles", "x": number, "y": number, "burstCount": number } ]',
+    '}',
+    'Design 4 to 10 layered elements (backdrop glow/sun/horizon, foreground silhouettes or geometric characters, smooth motion keyframes, and optional title text) with coordinates inside the canvas.',
+  ].join('\n');
+
+  const storyContext = story
+    ? [
+        story.logline ? `Logline: ${story.logline}` : '',
+        story.styleGuide ? `Style guide: ${story.styleGuide}` : '',
+      ].filter(Boolean).join('\n')
+    : '';
+  const userMessage = [prompt || 'Create a cinematic animated scene.', storyContext].filter(Boolean).join('\n\n');
+
+  onProgress?.(`Directing animation with ${prov.name || provider} (${resolvedModel || 'default'})…`);
+
+  const rawText = await new Promise((resolve, reject) => {
+    let buffer = '';
+    streamChat({
+      provider,
+      apiKey,
+      model: resolvedModel,
+      temperature: 0.7,
+      maxTokens: 2048,
+      signal,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userMessage },
+      ],
+      onToken: (chunk) => {
+        buffer += chunk;
+        onProgress?.(`Streaming animation script from ${prov.name || provider} (${buffer.length} chars)…`);
+      },
+      onDone: (finalPayload) => {
+        const text = typeof finalPayload === 'string'
+          ? finalPayload
+          : finalPayload?.content || buffer;
+        resolve(text || buffer);
+      },
+      onError: (err) => reject(err instanceof Error ? err : new Error(String(err || 'Online LLM animation request failed.'))),
+    }).catch(reject);
+  });
+
+  const parsed = extractJsonObject(rawText);
+  const spec = normalizeLLMAnimationSpec(parsed, {
+    width,
+    height,
+    duration,
+    fallbackPrompt: prompt,
+  });
+
+  return {
+    spec,
+    provider,
+    model: resolvedModel,
+    rawText,
+    usedFallback: !parsed || !Array.isArray(parsed.layers) || parsed.layers.length === 0,
+  };
+}
+
 export default {
   parseAnimationPrompt,
+  generateAnimationFromLLM,
+  normalizeLLMAnimationSpec,
   normalizeEasing,
   extractRestitution,
   extractMass,

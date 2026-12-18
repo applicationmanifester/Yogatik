@@ -378,7 +378,7 @@ export function PersonalisePanel({ prefs, onChange, onClose, embedded = false })
           (see the rail) — no longer duplicated inline here. Local Diffusion
           setup is available in its own panel —
           see buildGuards.test.js's allowlist for where the still-working
-          component and the local_image_generate/local_video_generate tools
+          component and the local_image_generate tool
           it configures now stand. */}
     </Modal>
   )

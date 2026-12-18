@@ -87,10 +87,27 @@ QUALITY_PRESETS: dict[str, dict[str, Any]] = {
         "pix_fmt": "yuv420p10le",
         "description": "24fps film master, 10-bit, slow encode",
     },
+    # HEVC / H.265 variants — smaller file size at equal or better quality
+    "balanced_hevc": {
+        "crf": 20,
+        "preset": "medium",
+        "tune": None,
+        "video_codec_override": "libx265",
+    },
+    "cinematic_hevc": {
+        "crf": 18,
+        "preset": "slow",
+        "tune": None,
+        "fps": 24,
+        "pix_fmt": "yuv420p10le",
+        "video_codec_override": "libx265",
+        "description": "24fps HEVC film master, 10-bit, slow encode",
+    },
 }
 
 CONTAINER_CODECS: dict[str, dict[str, str]] = {
     "mp4": {"video": "libx264", "audio": "aac", "pix_fmt": "yuv420p"},
+    "mp4_hevc": {"video": "libx265", "audio": "aac", "pix_fmt": "yuv420p10le"},
     "mov": {"video": "prores_ks", "audio": "pcm_s24le", "pix_fmt": "yuv422p10le"},
     "mkv": {"video": "libx264", "audio": "aac", "pix_fmt": "yuv420p"},
     "webm": {"video": "libvpx-vp9", "audio": "libopus", "pix_fmt": "yuv420p"},

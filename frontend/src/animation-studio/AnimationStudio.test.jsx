@@ -5,6 +5,9 @@ import AnimationStudio from './AnimationStudio'
 
 vi.mock('./projectStorage', () => ({
   listAnimationProjects: vi.fn().mockResolvedValue([]),
+  listAnimationProjectVersions: vi.fn().mockResolvedValue([]),
+  loadAnimationProjectVersion: vi.fn().mockResolvedValue(null),
+  saveAnimationProjectVersion: vi.fn().mockResolvedValue(true),
   loadAnimationProject: vi.fn().mockResolvedValue(null),
   loadLastAnimationProject: vi.fn().mockResolvedValue(null),
   saveAnimationProject: vi.fn().mockResolvedValue(true),
@@ -63,7 +66,7 @@ describe('AnimationStudio UI', () => {
     expect(screen.getByRole('tab', { name: /Render/i })).toBeDefined()
 
     await waitFor(() => {
-      expect(screen.getByText('Built-in Ready')).toBeDefined()
+      expect(screen.getByText('Story Brief')).toBeDefined()
     })
   })
 
@@ -79,9 +82,11 @@ describe('AnimationStudio UI', () => {
     expect(screen.getByText('Voice Recorder')).toBeDefined()
 
     fireEvent.click(screen.getByRole('tab', { name: /Render/i }))
-    expect(screen.getByText('Video provider for this render')).toBeDefined()
-    expect(screen.getByRole('option', { name: /Yogatik Local Diffusion only/i })).toBeDefined()
-    expect(screen.getByRole('button', { name: /Generate Video \+ Audio/i })).toBeDefined()
+    expect(screen.getByText('Creation engines')).toBeDefined()
+    expect(screen.getByRole('option', { name: /Online LLM · editable 2D animation/i })).toBeDefined()
+    expect(screen.getByRole('option', { name: /^NVIDIA$/i })).toBeDefined()
+    expect(screen.queryByRole('option', { name: /Ollama|On-device/i })).toBeNull()
+    expect(screen.getByRole('button', { name: /Create editable 2D animation/i })).toBeDefined()
 
     fireEvent.click(screen.getByRole('tab', { name: /Story/i }))
     expect(screen.getByText('Story Brief')).toBeDefined()
@@ -110,5 +115,38 @@ describe('AnimationStudio UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Close animation tab/i }))
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('normalizes online LLM JSON specs into AnimationEngine layers and falls back safely', async () => {
+    const { normalizeLLMAnimationSpec } = await import('./LLMAnimator')
+    const spec = normalizeLLMAnimationSpec({
+      duration: 6,
+      backgroundGradient: ['#020617', '#1e293b'],
+      layers: [
+        {
+          id: 'sun',
+          name: 'Dawn Sun',
+          type: 'shape',
+          shapeType: 'circle',
+          color: '#fbbf24',
+          shadowBlur: 24,
+          keyframes: [
+            { time: 0, value: { x: 200, y: 500, size: 120, opacity: 0.7 }, easing: 'easeOut' },
+            { time: 6, value: { x: 640, y: 180, size: 160, opacity: 1 }, easing: 'easeInOut' },
+          ],
+        },
+      ],
+      particles: [{ preset: 'sparkles', x: 640, y: 360 }],
+    }, { width: 1280, height: 720, duration: 6 })
+
+    expect(spec.duration).toBe(6)
+    expect(spec.backgroundGradient).toEqual(['#020617', '#1e293b'])
+    expect(spec.layers).toHaveLength(1)
+    expect(spec.layers[0].shapeType).toBe('circle')
+    expect(spec.layers[0].keyframes).toHaveLength(2)
+    expect(spec.particles[0].preset).toBe('sparkles')
+
+    const fallback = normalizeLLMAnimationSpec(null, { width: 1280, height: 720, duration: 5, fallbackPrompt: 'A red star' })
+    expect(fallback.layers.length).toBeGreaterThan(0)
   })
 })

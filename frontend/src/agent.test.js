@@ -1361,3 +1361,23 @@ describe('multimodal userMessage handling (Live Cascade)', () => {
   })
 })
 
+describe('local diffusion tool selection', () => {
+  const videoRenderSchema = {
+    type: 'function',
+    function: { name: 'video_render', description: 'Render video', parameters: { type: 'object', properties: {} } },
+  }
+
+  it('does not probe local_runtime_setup on unrelated prompts', async () => {
+    getToolSchemas.mockReturnValue([videoRenderSchema])
+    scriptRounds([{ tokens: ['Autumn leaves fall.'] }])
+
+    await runAgent({
+      ...base,
+      userMessage: 'Write a short haiku about autumn.',
+      onDone: vi.fn(),
+    })
+
+    expect(executeTool).not.toHaveBeenCalled()
+  })
+})
+

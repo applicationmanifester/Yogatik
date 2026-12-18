@@ -12,6 +12,7 @@ export async function generateFalVideoClip({
   aspectRatio = '16:9',
   signal,
   onProgress,
+  jobMetadata = {},
 }) {
   if (!apiKey) throw new Error('Add a Fal API key in Creative Media Studio to use Kling video generation.')
   if (signal?.aborted) throw new DOMException('Video generation was cancelled.', 'AbortError')
@@ -27,7 +28,7 @@ export async function generateFalVideoClip({
   if (!image) payload.aspect_ratio = aspectRatio
   if (image) payload.start_image_url = image
 
-  const result = await runFalQueue({ endpoint, payload, apiKey, signal, onProgress })
+  const result = await runFalQueue({ endpoint, payload, apiKey, signal, onProgress, jobMetadata })
   const videoUrl = extractFalMediaUrl(result, 'video')
   if (!videoUrl) throw new Error('Fal completed the request without returning a video URL.')
   const seconds = Number(result.duration) || Number(payload.duration)

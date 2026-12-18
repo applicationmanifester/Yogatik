@@ -1,20 +1,14 @@
 import React, { useState } from 'react'
 import {
   Plus, Trash2, Key, Zap, RefreshCw, Eye, EyeOff, ExternalLink, Cloud,
-  Download, AlertCircle, CheckCircle2, XCircle
+  AlertCircle, CheckCircle2, XCircle
 } from 'lucide-react'
-import { LocalModelPanel } from '../LocalModelPanel'
 import { ChromeAIPanel } from '../ChromeAIPanel'
 import { KEY_STORAGE_DISCLOSURE } from '../../crypto'
-import { DEFAULT_LOCAL_MODEL } from '../../localLLM'
 import {
   getModels, saveProviderApiKey, removeProvider, testProvider, syncCloudKeys,
   addProvider, benchmarkAllProviders
 } from '../../api'
-import {
-  pullOllamaModel, cancelOllamaPull, startOllamaDaemon,
-  isDesktopWithOllama, SUGGESTED_MODELS
-} from '../../ollama'
 
 export const QUICK_TEMPLATES = {
   nvidia: {
@@ -160,9 +154,6 @@ export function ProvidersTab({
   const [customForm, setCustomForm] = useState({ id: '', name: '', base_url: '', api_key: '', default_model: '', models: '' })
   const [customError, setCustomError] = useState('')
 
-  const [refreshingOllama, setRefreshingOllama] = useState(false)
-  const [pullState, setPullState] = useState({})
-  const [localModelChoice, setLocalModelChoice] = useState(DEFAULT_LOCAL_MODEL)
   const [isBenchmarking, setIsBenchmarking] = useState(false)
   const [benchmarkResults, setBenchmarkResults] = useState({})
 
@@ -392,7 +383,7 @@ export function ProvidersTab({
             <div>
               <label>Provider ID</label>
               <input
-                placeholder="e.g. together-ai, local-vllm"
+                placeholder="e.g. together-ai, fireworks-ai"
                 value={customForm.id}
                 onChange={e => setCustomForm({ ...customForm, id: e.target.value })}
               />
@@ -400,7 +391,7 @@ export function ProvidersTab({
             <div>
               <label>Display Name</label>
               <input
-                placeholder="e.g. Together AI, vLLM Local Server"
+                placeholder="e.g. Together AI, Fireworks AI"
                 value={customForm.name}
                 onChange={e => setCustomForm({ ...customForm, name: e.target.value })}
               />
@@ -408,13 +399,13 @@ export function ProvidersTab({
             <div className="span-2">
               <label>Base URL (must support /chat/completions)</label>
               <input
-                placeholder="https://api.together.xyz/v1 or http://localhost:8000/v1"
+                placeholder="https://api.together.xyz/v1"
                 value={customForm.base_url}
                 onChange={e => setCustomForm({ ...customForm, base_url: e.target.value })}
               />
             </div>
             <div className="span-2">
-              <label>API Key (Optional for local servers)</label>
+              <label>API Key</label>
               <input
                 type="password"
                 placeholder="Bearer token or leave blank"
@@ -441,7 +432,7 @@ export function ProvidersTab({
 
       {/* Provider List Grid */}
       <div className="settings-providers-grid">
-        {Object.entries(providers).map(([id, prov]) => {
+        {Object.entries(providers).filter(([id, prov]) => id !== 'local' && id !== 'ollama' && !prov?.is_ollama && !prov?.isLocal).map(([id, prov]) => {
           const tpl = QUICK_TEMPLATES[id]
           const hasKey = prov.available
           const testRes = testResults[id]
@@ -466,13 +457,7 @@ export function ProvidersTab({
                         ⚡ {benchmarkRes.success ? `${benchmarkRes.latencyMs}ms` : 'Offline'}
                       </span>
                     )}
-                    {prov.is_ollama ? (
-                      prov.available ? (
-                        <span className="settings-badge green">Daemon Running</span>
-                      ) : (
-                        <span className="settings-badge red">No Daemon</span>
-                      )
-                    ) : prov.available ? (
+                    {prov.available ? (
                       <span className="settings-badge green">Ready</span>
                     ) : (
                       <span className="settings-badge gray">Key Needed</span>
@@ -559,167 +544,10 @@ export function ProvidersTab({
                 </div>
               )}
 
-              {/* Ollama: Zero-touch daemon + model manager */}
-              {prov.is_ollama && (
+              {/* Browser built-in Chrome AI */}
+              {prov.isChromeAI && (
                 <div className="provider-key-box" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div className="provider-btns-row">
-                    {!prov.available && (
-                      <button
-                        className="settings-btn primary sm"
-                        disabled={refreshingOllama}
-                        onClick={async () => {
-                          setRefreshingOllama(true)
-                          try {
-                            await startOllamaDaemon()
-                            const fresh = await getModels()
-                            setProviders?.(fresh)
-                          } catch {} finally { setRefreshingOllama(false) }
-                        }}
-                      >
-                        <Zap size={11} className={refreshingOllama ? 'spin' : ''} />
-                        {refreshingOllama ? 'Starting…' : 'Start Daemon'}
-                      </button>
-                    )}
-                    <button
-                      className="settings-btn secondary sm"
-                      disabled={refreshingOllama}
-                      onClick={async () => {
-                        setRefreshingOllama(true)
-                        try {
-                          const { default: db } = await import('../../db')
-                          await db.setSetting('models_ollama', null)
-                          const fresh = await getModels()
-                          setProviders?.(fresh)
-                        } catch {} finally { setRefreshingOllama(false) }
-                      }}
-                    >
-                      <RefreshCw size={11} className={refreshingOllama ? 'spin' : ''} />
-                      {refreshingOllama ? 'Checking…' : 'Refresh'}
-                    </button>
-                    {!isCur && (
-                      <button className="settings-btn ghost sm" onClick={() => onSelectProvider?.(id)}>Select</button>
-                    )}
-                  </div>
-
-                  {(prov.models || []).length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                      {(prov.models || []).map(m => (
-                        <span key={m} style={{
-                          background: 'rgba(34,197,94,0.12)', color: '#4ade80',
-                          border: '1px solid rgba(34,197,94,0.25)',
-                          borderRadius: '6px', padding: '2px 8px', fontSize: '11px', fontWeight: 600,
-                        }}>✓ {m}</span>
-                      ))}
-                    </div>
-                  )}
-
-                  {isDesktopWithOllama() && (() => {
-                    const installed = new Set(prov.models || [])
-                    const suggestions = SUGGESTED_MODELS.filter(s => !installed.has(s.name))
-                    if (!suggestions.length) return null
-                    return (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        <p style={{ fontSize: '11px', opacity: 0.6, margin: 0 }}>Available to download:</p>
-                        {suggestions.map(s => {
-                          const ps = pullState[s.name]
-                          const isPulling = ps?.pulling
-                          return (
-                            <div key={s.name} style={{
-                              display: 'flex', alignItems: 'center', gap: '8px',
-                              background: 'rgba(255,255,255,0.04)', borderRadius: '8px',
-                              padding: '7px 10px',
-                            }}>
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ fontSize: '12px', fontWeight: 600 }}>{s.label}</div>
-                                <div style={{ fontSize: '10px', opacity: 0.55 }}>{s.size} · {s.note}</div>
-                                {isPulling && (
-                                  <div style={{ marginTop: '4px' }}>
-                                    <div style={{
-                                      height: '3px', borderRadius: '2px',
-                                      background: 'rgba(255,255,255,0.1)', overflow: 'hidden',
-                                    }}>
-                                      <div style={{
-                                        height: '100%', borderRadius: '2px',
-                                        background: 'linear-gradient(90deg,#8b5cf6,#3b82f6)',
-                                        width: `${ps.percent ?? 5}%`,
-                                        transition: 'width 0.3s ease',
-                                      }} />
-                                    </div>
-                                    <div style={{ fontSize: '9px', opacity: 0.5, marginTop: '2px' }}>
-                                      {ps.status || 'Downloading…'} {ps.percent != null ? `${ps.percent}%` : ''}
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                              {isPulling ? (
-                                <button
-                                  className="settings-btn danger-ghost sm"
-                                  style={{ whiteSpace: 'nowrap' }}
-                                  onClick={() => {
-                                    cancelOllamaPull(s.name)
-                                    setPullState(p => { const n = {...p}; delete n[s.name]; return n })
-                                  }}
-                                >Cancel</button>
-                              ) : (
-                                <button
-                                  className="settings-btn primary sm"
-                                  style={{ whiteSpace: 'nowrap' }}
-                                  disabled={!prov.available}
-                                  title={prov.available ? `Download ${s.name}` : 'Start daemon first'}
-                                  onClick={async () => {
-                                    if (!prov.available) {
-                                      setRefreshingOllama(true)
-                                      await startOllamaDaemon().catch(() => {})
-                                      setRefreshingOllama(false)
-                                    }
-                                    setPullState(p => ({ ...p, [s.name]: { pulling: true, percent: 0, status: 'Starting…' } }))
-                                    pullOllamaModel(s.name, ({ percent, status }) => {
-                                      setPullState(p => ({ ...p, [s.name]: { pulling: true, percent, status } }))
-                                    }).then(async () => {
-                                      setPullState(p => { const n = {...p}; delete n[s.name]; return n })
-                                      const fresh = await getModels()
-                                      setProviders?.(fresh)
-                                    }).catch(() => {
-                                      setPullState(p => { const n = {...p}; delete n[s.name]; return n })
-                                    })
-                                  }}
-                                >
-                                  <Download size={11} /> Download
-                                </button>
-                              )}
-                            </div>
-                          )
-                        })}
-                      </div>
-                    )
-                  })()}
-                </div>
-              )}
-
-              {/* On-device providers (WebLLM `local`, Chrome's `chromeai`) */}
-              {prov.isLocal && !prov.is_ollama && (
-                <div className="provider-key-box" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {prov.isChromeAI ? (
-                    <ChromeAIPanel onReady={() => onSelectProvider?.(id)} />
-                  ) : (
-                    <LocalModelPanel
-                      model={isCur ? (activeModel || DEFAULT_LOCAL_MODEL) : localModelChoice}
-                      onModelChange={(m) => (isCur ? onSelectModel?.(m, id) : setLocalModelChoice(m))}
-                      onReady={(readyModel) => { onSelectProvider?.(id); onSelectModel?.(readyModel, id) }}
-                    />
-                  )}
-                  {!isCur && (
-                    <button
-                      className="settings-btn ghost sm"
-                      style={{ alignSelf: 'flex-start' }}
-                      onClick={() => {
-                        onSelectProvider?.(id)
-                        if (!prov.isChromeAI) onSelectModel?.(localModelChoice, id)
-                      }}
-                    >
-                      Select
-                    </button>
-                  )}
+                  <ChromeAIPanel onReady={() => onSelectProvider?.(id)} />
                 </div>
               )}
 

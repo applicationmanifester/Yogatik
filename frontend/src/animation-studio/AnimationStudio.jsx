@@ -14,6 +14,7 @@ import {
   FilePlus2,
   FileUp,
   Film,
+  History,
   ImagePlus,
   Keyboard,
   Layers3,
@@ -25,7 +26,6 @@ import {
   Play,
   Plus,
   Redo2,
-  RefreshCw,
   Repeat,
   Shapes,
   SkipBack,
@@ -50,7 +50,10 @@ import {
   deserializeProject,
 } from './AnimationEngine'
 import { buildProductionRenderArgs } from './productionBrief'
-import { listAnimationProjects, loadAnimationProject, loadLastAnimationProject, saveAnimationProject } from './projectStorage'
+import { generateAnimationFromLLM } from './LLMAnimator'
+import { generateStoryboardFromLLM } from './storyDirector'
+import { getProviders } from '../llm'
+import { listAnimationProjects, listAnimationProjectVersions, loadAnimationProject, loadAnimationProjectVersion, loadLastAnimationProject, saveAnimationProject, saveAnimationProjectVersion } from './projectStorage'
 import { STUDIO_MODELS, getStoredStudioApiKey } from '../mediaStudioCatalog'
 import Timeline from './Timeline'
 import AudioRecorder from './AudioRecorder'
@@ -79,7 +82,7 @@ function blobToDataUrl(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(reader.result)
-    reader.onerror = () => reject(new Error('Could not read generated audio.'))
+    reader.onerror = () => reject(new Error('Could not read this media file.'))
     reader.readAsDataURL(blob)
   })
 }
@@ -131,13 +134,18 @@ function Toast({ toast, onDismiss }) {
   )
 }
 
-export default function AnimationStudio({ onClose, onExportComplete }) {
+export default function AnimationStudio({ onClose, onExportComplete, onOpenVideoStudio }) {
   const [initialProject] = useState(() => makeStarterProject())
   const [project, setProject] = useState(initialProject)
   const [, setHistoryRevision] = useState(0)
   const [projectLibrary, setProjectLibrary] = useState([])
+  const [projectVersions, setProjectVersions] = useState([])
+  const [selectedVersionId, setSelectedVersionId] = useState('')
+  const [versionBusy, setVersionBusy] = useState(false)
+  const [bundleBusy, setBundleBusy] = useState(false)
   const [storageReady, setStorageReady] = useState(false)
-  const [inspectorTab, setInspectorTab] = useState('story') // 'story' | 'scene' | 'audio' | 'render'
+  const [inspectorTab, setInspectorTab] = useState('story') // 'story' | 'scene' | 'audio' | 'render' | 'assets'
+  const [workflowStep, setWorkflowStep] = useState('plan')
   const [isPlaying, setIsPlaying] = useState(false)
   const [loopPlayback, setLoopPlayback] = useState(true)
   const [currentTime, setCurrentTime] = useState(0)
@@ -160,22 +168,38 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   const [productionResults, setProductionResults] = useState([])
   const [productionError, setProductionError] = useState('')
   const [productionNote, setProductionNote] = useState('')
+  const [storyboardBusy, setStoryboardBusy] = useState(false)
+  const [imageBusyId, setImageBusyId] = useState('')
+  const [storyFootagePreviews, setStoryFootagePreviews] = useState({})
+  const storyFootageUrlsRef = useRef(new Set())
+  const [assetPreviews, setAssetPreviews] = useState({})
+  const assetPreviewUrlsRef = useRef(new Set())
   const [musicPrompt, setMusicPrompt] = useState('')
   const [audioMode, setAudioMode] = useState('tts') // 'tts' | 'music'
   const [audioText, setAudioText] = useState('')
   const [audioPrompt, setAudioPrompt] = useState('')
   const [audioBusy, setAudioBusy] = useState(false)
   const [audioResult, setAudioResult] = useState(null)
-  const [motionProvider, setMotionProvider] = useState('auto')
+  const [motionProvider, setMotionProvider] = useState('online-llm')
+  const [onlineLlmProvider, setOnlineLlmProvider] = useState('nvidia')
+  const [onlineLlmModel, setOnlineLlmModel] = useState('')
   const [cloudMotionModel, setCloudMotionModel] = useState('kling-3-pro')
-  const [localMotionModel, setLocalMotionModel] = useState('')
+  const [cloudImageModel, setCloudImageModel] = useState('flux-1.1-pro')
+  const [falKeyReady, setFalKeyReady] = useState(false)
+  const onlineProviders = useMemo(() => {
+    const all = getProviders()
+    return Object.entries(all)
+      .filter(([id, prov]) => id !== 'local' && id !== 'ollama' && id !== 'chromeai' && !prov?.isLocal && !prov?.isOllama)
+      .map(([id, prov]) => ({
+        id,
+        name: prov.name || id,
+        models: [...new Set([...(prov.preferred || []), ...(prov.models || []), prov.default].filter(Boolean))],
+        defaultModel: prov.default || prov.preferred?.[0] || prov.models?.[0] || '',
+      }))
+  }, [])
   const [dialogueAudioBusy, setDialogueAudioBusy] = useState('')
   const [animationBusy, setAnimationBusy] = useState(false)
   const [animationResult, setAnimationResult] = useState(null)
-  const [builtinDiffusion, setBuiltinDiffusion] = useState(null)
-  const [builtinChecking, setBuiltinChecking] = useState(false)
-  const [builtinActionBusy, setBuiltinActionBusy] = useState(false)
-  const selectedMotionProvider = motionProvider
   const [shotBusyId, setShotBusyId] = useState(null)
   const [takePreviews, setTakePreviews] = useState({})
   const takePreviewUrlsRef = useRef(new Set())
@@ -185,6 +209,27 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     () => [...project.story.shots].sort((a, b) => Number(a.startTime || 0) - Number(b.startTime || 0)),
     [project.story.shots],
   )
+  const projectAssetItems = useMemo(() => {
+    const items = [
+    ...(project.story.characters || []).filter(character => character.referenceImageUrl).map(character => ({
+      id: `character-ref-${character.id}`, kind: 'image', name: `${character.name || 'Character'} · design reference`, src: character.referenceImageUrl, source: 'reference',
+    })),
+    ...(project.story.shots || []).flatMap(shot => [
+      ...(shot.referenceImage ? [{ id: `shot-ref-${shot.id}`, kind: 'image', name: `${shot.title || 'Shot'} · storyboard`, src: shot.referenceImage, source: 'reference' }] : []),
+      ...(shot.motionClipMediaId ? [{ id: `shot-source-${shot.id}`, kind: 'video', name: shot.motionClipName || `${shot.title || 'Shot'} · source footage`, mediaId: shot.motionClipMediaId, source: 'source', shotId: shot.id }] : []),
+      ...(shot.takes || []).map((take, index) => ({ id: `take-${take.id}`, kind: 'video', name: `${shot.title || 'Shot'} · Take ${index + 1}`, mediaId: take.mediaId, provider: take.provider, model: take.model, source: 'take', takeId: take.id, shotId: shot.id, selected: shot.selectedTakeId === take.id })),
+    ]),
+    ...(project.assets || []),
+    ]
+    const seenMediaIds = new Set()
+    return items.filter(item => {
+      const mediaId = Number(item.mediaId)
+      if (!mediaId) return true
+      if (seenMediaIds.has(mediaId)) return false
+      seenMediaIds.add(mediaId)
+      return true
+    })
+  }, [project.assets, project.story.characters, project.story.shots])
   const canvasRef = useRef(null)
   const audioImportRef = useRef(null)
   const imageLayerImportRef = useRef(null)
@@ -343,44 +388,39 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     if (engineRef.current) engineRef.current.loop = loopPlayback
   }, [loopPlayback])
 
-  const refreshBuiltinReadiness = useCallback(async () => {
-    setBuiltinChecking(true)
-    try {
-      const { localDiffusionStatus } = await import('../localDiffusion')
-      setBuiltinDiffusion(await localDiffusionStatus())
-    } catch (statusError) {
-      setBuiltinDiffusion({ success: false, running: false, error: statusError?.message || 'Built-in diffusion status could not be read.' })
-    } finally { setBuiltinChecking(false) }
-  }, [])
-
-  const startBuiltinDiffusion = useCallback(async () => {
-    setBuiltinActionBusy(true)
-    setError('')
-    try {
-      const { startLocalDiffusion } = await import('../localDiffusion')
-      const started = await startLocalDiffusion()
-      if (!started?.ok) throw new Error(started?.error || 'Yogatik Local Diffusion could not start.')
-      await refreshBuiltinReadiness()
-      return true
-    } catch (diffusionError) {
-      setError(diffusionError?.message || 'Could not start Yogatik Local Diffusion.')
-      return false
-    } finally {
-      setBuiltinActionBusy(false)
-    }
-  }, [refreshBuiltinReadiness])
-
   const ensureMotionEngineReady = useCallback(async () => {
-    if (motionProvider === 'fal') return true
-    if (builtinDiffusion?.running) return true
-    if (builtinDiffusion?.runtimeReady) {
-      if (await startBuiltinDiffusion()) return true
+    if (motionProvider === 'online-llm') {
+      if (!onlineLlmProvider) {
+        setError('Choose an online LLM provider (such as NVIDIA, Gemini, or OpenAI) to generate animation.')
+        return false
+      }
+      return true
     }
-    setError('No local video engine is ready. Install Yogatik Local Diffusion from Settings → Providers & Keys.')
-    return false
-  }, [motionProvider, builtinDiffusion?.running, builtinDiffusion?.runtimeReady, startBuiltinDiffusion])
+    if (motionProvider !== 'fal') {
+      setError('Choose Online LLM Engine or Fal Cloud as the video provider to generate motion.');
+      return false;
+    }
+    const falKey = await getStoredStudioApiKey()
+    const keyReady = Boolean(falKey?.includes(':'))
+    setFalKeyReady(keyReady)
+    if (!keyReady) {
+      setError('Add a Fal API key in Creative Media Studio before generating video.');
+      return false;
+    }
+    return true;
+  }, [motionProvider, onlineLlmProvider])
 
-  useEffect(() => { refreshBuiltinReadiness() }, [refreshBuiltinReadiness])
+  const refreshFalKeyStatus = async () => {
+    try {
+      const key = await getStoredStudioApiKey({ reload: true })
+      const ready = Boolean(key?.includes(':'))
+      setFalKeyReady(ready)
+      showToast(setToasts, ready ? 'success' : 'warning', ready ? 'Fal key connected' : 'Fal key not found', ready ? 'Cloud video generation is ready.' : 'Add a Fal key in Creative Media Studio, then check again.', 3500)
+    } catch (keyError) {
+      setFalKeyReady(false)
+      setError(keyError?.message || 'Could not check the Fal API key.')
+    }
+  }
 
   useEffect(() => {
     const engine = engineRef.current
@@ -389,6 +429,12 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     engine.setPhysics(project)
     engine.renderFrame(engine.currentTime)
   }, [project])
+
+  useEffect(() => {
+    let active = true
+    getStoredStudioApiKey().then(key => { if (active) setFalKeyReady(Boolean(key?.includes(':'))) }).catch(() => { if (active) setFalKeyReady(false) })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -405,6 +451,13 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       .finally(() => { if (active) setStorageReady(true) })
     return () => { active = false }
   }, [resetProjectHistory])
+
+  useEffect(() => {
+    let active = true
+    setSelectedVersionId('')
+    listAnimationProjectVersions(project.id).then(versions => { if (active) setProjectVersions(versions) }).catch(() => { if (active) setProjectVersions([]) })
+    return () => { active = false }
+  }, [project.id])
 
   useEffect(() => {
     if (!storageReady) return undefined
@@ -451,6 +504,10 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   useEffect(() => () => {
     for (const url of takePreviewUrlsRef.current) URL.revokeObjectURL(url)
     takePreviewUrlsRef.current.clear()
+    for (const url of storyFootageUrlsRef.current) URL.revokeObjectURL(url)
+    storyFootageUrlsRef.current.clear()
+    for (const url of assetPreviewUrlsRef.current) URL.revokeObjectURL(url)
+    assetPreviewUrlsRef.current.clear()
     activeRenderRef.current?.abort()
     exportControllerRef.current?.abort()
     stopAudioTracks()
@@ -744,6 +801,76 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     updatedAt: Date.now(),
   }))
 
+  const handleGenerateStoryboard = async () => {
+    if (storyboardBusy) return
+    if (!project.story.logline.trim()) {
+      setError('Add an idea or logline before generating a storyboard.')
+      return
+    }
+    setStoryboardBusy(true)
+    setError('')
+    setProductionProgress('Planning story…')
+    try {
+      const generated = await generateStoryboardFromLLM({
+        provider: onlineLlmProvider,
+        model: onlineLlmModel,
+        prompt: project.story.logline,
+        styleGuide: project.story.styleGuide,
+        duration: project.duration,
+        aspectRatio: project.width === project.height ? '1:1' : project.width > project.height ? '16:9' : '9:16',
+        existingCharacters: project.story.characters,
+        onProgress: setProductionProgress,
+      })
+      const currentCharacters = (project.story.characters || []).map(character => ({ ...character }))
+      const byName = new Map(currentCharacters.map(character => [String(character.name || '').trim().toLowerCase(), character]))
+      const idMap = new Map()
+      const mergedCharacters = [...currentCharacters]
+      for (const character of generated.characters) {
+        const key = character.name.trim().toLowerCase()
+        const existing = byName.get(key)
+        if (existing) {
+          idMap.set(character.id, existing.id)
+          if (!existing.designLock && character.designLock) existing.designLock = character.designLock
+          if (!existing.palette && character.palette) existing.palette = character.palette
+          if (!existing.costume && character.costume) existing.costume = character.costume
+        } else {
+          byName.set(key, character)
+          idMap.set(character.id, character.id)
+          mergedCharacters.push(character)
+        }
+      }
+      const existingShots = project.story.shots || []
+      const startAt = existingShots.reduce((end, shot) => Math.max(end, (Number(shot.startTime) || 0) + (Number(shot.duration) || 4)), 0)
+      let cursor = startAt
+      const newShots = generated.shots.map(shot => {
+        const next = { ...shot, startTime: cursor, characterIds: (shot.characterIds || []).map(id => idMap.get(id)).filter(Boolean) }
+        cursor += next.duration
+        return next
+      })
+      setProject(previous => ({
+        ...previous,
+        duration: Math.max(previous.duration, Math.ceil(cursor)),
+        story: {
+          ...previous.story,
+          logline: previous.story.logline || generated.logline,
+          styleGuide: previous.story.styleGuide || generated.styleGuide,
+          characters: mergedCharacters,
+          shots: [...previous.story.shots, ...newShots],
+        },
+        updatedAt: Date.now(),
+      }))
+      setInspectorTab('story')
+      setWorkflowStep('storyboard')
+      showToast(setToasts, 'success', 'Storyboard created', `${newShots.length} editable shots added · ${generated.provider}`, 4000)
+      setProductionProgress('Storyboard added. Review the draft shots, then approve the ones you want to render.')
+    } catch (storyError) {
+      setError(storyError?.message || 'Could not generate a storyboard.')
+      setProductionProgress('')
+    } finally {
+      setStoryboardBusy(false)
+    }
+  }
+
   const addShot = () => {
     const shot = {
       id: crypto.randomUUID(),
@@ -828,6 +955,211 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     } catch (imageError) { setError(imageError?.message || 'Could not import that image.') }
   }
 
+  const compressReferenceImage = async (blob) => {
+    const bitmap = await createImageBitmap(blob)
+    const scale = Math.min(1, 1440 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    bitmap.close?.()
+    let quality = 0.86
+    let encoded = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
+    while (encoded && encoded.size > 1.4 * 1024 * 1024 && quality > 0.5) {
+      quality -= 0.1
+      encoded = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
+    }
+    if (!encoded) throw new Error('The generated reference image could not be compressed.')
+    if (encoded.size > 1.5 * 1024 * 1024) throw new Error('The generated image is too large to embed in this project.')
+    return blobToDataUrl(encoded)
+  }
+
+  const generateReferenceImage = async (targetType, targetId) => {
+    const busyId = `${targetType}:${targetId}`
+    if (imageBusyId) return
+    if (!falKeyReady) {
+      setError('Connect a Fal API key in Creative Media Studio before generating reference images.')
+      return
+    }
+    const character = targetType === 'character' ? project.story.characters.find(item => item.id === targetId) : null
+    const shot = targetType === 'shot' ? project.story.shots.find(item => item.id === targetId) : null
+    const prompt = targetType === 'character'
+      ? [
+          'Character design sheet, single original character, full body, neutral pose, clear silhouette, clean uncluttered background.',
+          `Name: ${character?.name || 'Character'}.`, character?.designLock, character?.palette && `Palette: ${character.palette}.`, character?.costume && `Costume: ${character.costume}.`,
+          `Art direction: ${project.story.styleGuide || 'cinematic animation concept art'}.`,
+        ].filter(Boolean).join(' ')
+      : [
+          'Cinematic storyboard frame, one clear composition, no lettering or captions.',
+          shot?.description, shot?.action && `Action: ${shot.action}.`, shot?.camera && `Camera: ${shot.camera}.`,
+          `Art direction: ${project.story.styleGuide || 'cinematic animation concept art'}.`,
+        ].filter(Boolean).join(' ')
+    setImageBusyId(busyId)
+    setError('')
+    try {
+      const { studioMediaGenTool } = await import('../tools/mediaStudio')
+      const result = await studioMediaGenTool.execute({
+        prompt: prompt.slice(0, 4000),
+        model: cloudImageModel,
+        kind: 'image',
+        aspect_ratio: project.width === project.height ? '1:1' : project.width > project.height ? '16:9' : '9:16',
+        resolution: '1080p',
+      })
+      if (!result?.success || !result.media_url) throw new Error(result?.error || 'The image provider returned no reference frame.')
+      const response = await fetch(result.media_url)
+      if (!response.ok) throw new Error(`Generated reference could not be downloaded (${response.status}).`)
+      const dataUrl = await compressReferenceImage(await response.blob())
+      if (targetType === 'character') {
+        updateCharacter(targetId, 'referenceImageUrl', dataUrl)
+      } else {
+        updateShot(targetId, 'referenceImage', dataUrl)
+      }
+      showToast(setToasts, 'success', 'Reference generated', targetType === 'character' ? character?.name || 'Character design' : shot?.title || 'Storyboard frame', 3500)
+    } catch (generationError) {
+      setError(generationError?.message || 'Could not generate that reference image.')
+    } finally {
+      setImageBusyId('')
+    }
+  }
+
+  const attachShotFootage = async (shotId, event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!file.type.startsWith('video/')) { setError('Choose a supported video file for this shot.'); return }
+    if (file.size > 500 * 1024 * 1024) { setError('Source footage is limited to 500 MB per file.'); return }
+    try {
+      const { saveMedia } = await import('../db')
+      const mediaId = await saveMedia({
+        blob: file,
+        mime: file.type || 'video/mp4',
+        filename: file.name,
+        meta: { retained: true, kind: 'animation-shot-source', projectId: project.id, shotId },
+      })
+      const asset = { id: crypto.randomUUID(), kind: 'video', name: file.name, mediaId, source: 'imported', createdAt: Date.now() }
+      setProject(previous => ({
+        ...previous,
+        assets: [...(previous.assets || []).filter(item => item.id !== asset.id), asset],
+        story: { ...previous.story, shots: previous.story.shots.map(item => item.id === shotId ? { ...item, motionClipMediaId: mediaId, motionClipName: file.name } : item) },
+        updatedAt: Date.now(),
+      }))
+      const previewUrl = URL.createObjectURL(file)
+      storyFootageUrlsRef.current.add(previewUrl)
+      setStoryFootagePreviews(previous => ({ ...previous, [shotId]: previewUrl }))
+      setError('')
+      showToast(setToasts, 'success', 'Footage added', `${file.name} is attached to this shot.`, 3500)
+    } catch (importError) { setError(importError?.message || 'Could not save the source footage.') }
+  }
+
+  const loadShotFootagePreview = async (shot) => {
+    if (!shot?.motionClipMediaId || storyFootagePreviews[shot.id]) return
+    try {
+      const { getMedia } = await import('../db')
+      const media = await getMedia(shot.motionClipMediaId)
+      if (!media?.blob) throw new Error('This source clip is no longer in local media storage.')
+      const src = URL.createObjectURL(media.blob)
+      storyFootageUrlsRef.current.add(src)
+      setStoryFootagePreviews(previous => ({ ...previous, [shot.id]: src }))
+    } catch (previewError) { setError(previewError?.message || 'Could not load source footage.') }
+  }
+
+  const addMediaToProject = async ({ blob, mediaId, fallbackUrl, name, provider, model, source = 'generated', durationSeconds } = {}) => {
+    const { getMedia, saveMedia } = await import('../db')
+    let resolvedMediaId = Number(mediaId) || 0
+    let media = resolvedMediaId ? await getMedia(resolvedMediaId) : null
+    if (resolvedMediaId && !media?.blob) resolvedMediaId = 0
+    let sourceBlob = blob || media?.blob || null
+    if (!sourceBlob && fallbackUrl) {
+      const response = await fetch(fallbackUrl)
+      if (!response.ok) throw new Error(`Generated media could not be saved (${response.status}).`)
+      sourceBlob = await response.blob()
+    }
+    if (!resolvedMediaId && sourceBlob) {
+      resolvedMediaId = await saveMedia({
+        blob: sourceBlob,
+        mime: sourceBlob.type || 'video/mp4',
+        filename: name || `yogatik-animation-${Date.now()}.mp4`,
+        meta: { retained: true, kind: 'animation-output', projectId: project.id },
+      })
+      media = await getMedia(resolvedMediaId)
+    }
+    if (!media?.blob && !sourceBlob) throw new Error('The generated media could not be added to this project.')
+    const asset = {
+      id: crypto.randomUUID(),
+      kind: 'video',
+      name: String(name || `Animation ${new Date().toLocaleString()}`).slice(0, 180),
+      mediaId: resolvedMediaId || null,
+      provider: provider || '',
+      model: model || '',
+      source,
+      durationSeconds: Math.max(0, Number(durationSeconds) || 0),
+      createdAt: Date.now(),
+    }
+    const src = URL.createObjectURL(media?.blob || sourceBlob)
+    assetPreviewUrlsRef.current.add(src)
+    setProject(previous => ({ ...previous, assets: [asset, ...(previous.assets || [])], updatedAt: Date.now() }))
+    setAssetPreviews(previous => ({ ...previous, [asset.id]: src }))
+    return { asset, src }
+  }
+
+  const downloadProjectMedia = async ({ mediaId, assetId, src, name } = {}) => {
+    try {
+      let objectUrl = src || assetPreviews[assetId]
+      if (!objectUrl && mediaId) {
+        const { getMedia } = await import('../db')
+        const media = await getMedia(mediaId)
+        if (media?.blob) objectUrl = URL.createObjectURL(media.blob)
+      }
+      if (!objectUrl) throw new Error('This output is no longer available in local media storage.')
+      const link = document.createElement('a')
+      link.href = objectUrl
+      link.download = `${String(name || 'yogatik-animation').replace(/[^\w-]+/g, '_')}.mp4`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      if (objectUrl !== src && objectUrl !== assetPreviews[assetId]) window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+    } catch (downloadError) { setError(downloadError?.message || 'Could not download this output.') }
+  }
+
+  const editProjectMedia = async ({ mediaId, assetId, src } = {}) => {
+    try {
+      let objectUrl = src || assetPreviews[assetId]
+      let filePath = ''
+      let mediaName = ''
+      if (mediaId) {
+        const { getMedia } = await import('../db')
+        const media = await getMedia(mediaId)
+        filePath = String(media?.meta?.storagePath || '')
+        mediaName = String(media?.filename || '')
+        if (!objectUrl && media?.blob) objectUrl = URL.createObjectURL(media.blob)
+      }
+      if (!objectUrl) throw new Error('This output is no longer available in local media storage.')
+      if (!onOpenVideoStudio) throw new Error('The video editor is not available from this Animation Studio window.')
+      if (storageReady) {
+        await saveAnimationProject(project)
+        setSaveState('Saved locally')
+      }
+      onOpenVideoStudio(objectUrl, filePath, mediaName)
+    } catch (editError) { setError(editError?.message || 'Could not open the video editor.') }
+  }
+
+  const loadProjectAssetPreview = async (asset) => {
+    if (!asset) return
+    if (asset.src) {
+      setAssetPreviews(previous => ({ ...previous, [asset.id]: asset.src }))
+      return
+    }
+    if (assetPreviews[asset.id] || !asset.mediaId) return
+    try {
+      const { getMedia } = await import('../db')
+      const media = await getMedia(asset.mediaId)
+      if (!media?.blob) throw new Error('This asset is no longer in local media storage.')
+      const src = URL.createObjectURL(media.blob)
+      assetPreviewUrlsRef.current.add(src)
+      setAssetPreviews(previous => ({ ...previous, [asset.id]: src }))
+    } catch (previewError) { setError(previewError?.message || 'Could not load this project asset.') }
+  }
+
   const importImageLayer = async (event) => {
     const replaceLayerId = imageLayerReplaceIdRef.current
     imageLayerReplaceIdRef.current = null
@@ -900,7 +1232,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     setShotBusyId(shotId)
     setProductionError('')
     try {
-      const args = buildProductionRenderArgs({ ...project, story: { ...project.story, shots: [shot] } }, { motionProvider, localMotionModel })
+      const args = buildProductionRenderArgs({ ...project, story: { ...project.story, shots: [shot] } }, { motionProvider, cloudMotionModel })
       if (musicPrompt.trim()) args.music_prompt = musicPrompt.trim().slice(0, 2000)
       const { videoRenderTool } = await import('../tools/videoRender')
       const result = await videoRenderTool.execute(args, { signal: controller.signal, onProgress: message => setProductionProgress(String(message || `Rendering ${shot.title}…`)) })
@@ -912,13 +1244,14 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         id: crypto.randomUUID(),
         mediaId: Number(row.media_id),
         createdAt: Date.now(),
-        provider: manifestTake?.provider || row.provider || 'builtin-or-illustrated-fallback',
+        provider: manifestTake?.provider || row.provider || result.motion_provider || motionProvider || 'unknown',
         model: manifestTake?.model || row.model || row.model_family || null,
         seed: Number.isFinite(manifestTake?.seed) ? manifestTake.seed : Number.isFinite(row.seed) ? row.seed : null,
+        durationSeconds: Number(row.duration_sec || result.duration_sec) || Number(shot.duration) || 0,
         prompt: shot.motionPrompt || shot.action || shot.description || '',
         warning: [...(result.warnings || []), ...(result.visual_quality_note ? [result.visual_quality_note] : [])].join(' '),
       }
-      setProject(previous => ({ ...previous, story: { ...previous.story, shots: previous.story.shots.map(item => item.id === shotId ? { ...item, takes: [...(item.takes || []), take] } : item) }, updatedAt: Date.now() }))
+      setProject(previous => ({ ...previous, story: { ...previous.story, shots: previous.story.shots.map(item => item.id === shotId ? { ...item, selectedTakeId: take.id, takes: [...(item.takes || []), take] } : item) }, updatedAt: Date.now() }))
       const { getMedia } = await import('../db')
       const media = await getMedia(take.mediaId)
       if (media?.blob) {
@@ -926,7 +1259,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         takePreviewUrlsRef.current.add(src)
         setTakePreviews(previous => ({ ...previous, [take.id]: src }))
       }
-      setProductionProgress(`Saved take for ${shot.title}.`)
+      setProductionProgress(`Saved take for ${shot.title}.` )
     } catch (renderError) {
       if (controller.signal.aborted || renderError?.name === 'AbortError' || renderError?.message === 'Stopped') setProductionProgress(`Render cancelled for ${shot.title}. Already saved takes remain available.`)
       else { setProductionError(renderError?.message || 'Shot render failed.'); setProductionProgress('') }
@@ -997,7 +1330,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     setProductionResults([])
     setProductionProgress('Preparing approved shots…')
     try {
-      const args = buildProductionRenderArgs(project, { motionProvider, localMotionModel })
+      const args = buildProductionRenderArgs(project, { motionProvider, cloudMotionModel })
       if (musicPrompt.trim()) args.music_prompt = musicPrompt.trim().slice(0, 2000)
       const { videoRenderTool } = await import('../tools/videoRender')
       const result = await videoRenderTool.execute(args, { signal: controller.signal, onProgress: message => setProductionProgress(String(message || 'Rendering…')) })
@@ -1005,15 +1338,17 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       const notes = [...(result.warnings || []), ...(result.partial && result.error ? [result.error] : []), ...(result.visual_quality_note ? [result.visual_quality_note] : [])]
       setProductionNote([...new Set(notes)].join(' '))
       const rows = result.long_form ? result.parts || [] : [result]
-      const { getMedia } = await import('../db')
       const playable = []
       for (const [index, item] of rows.entries()) {
-        let src = item.video_url
-        if (!src && item.media_id) {
-          const saved = await getMedia(item.media_id)
-          if (saved?.blob) src = URL.createObjectURL(saved.blob)
-        }
-        if (src) playable.push({ title: `Rendered part ${index + 1}`, src })
+        const { asset, src } = await addMediaToProject({
+          mediaId: item.media_id,
+          fallbackUrl: item.video_url,
+          name: `${project.name || 'Animation'} · ${result.long_form ? `Part ${index + 1}` : 'Final render'}`,
+          provider: motionProvider,
+          model: motionProvider === 'fal' ? cloudMotionModel : onlineLlmModel || onlineLlmProvider,
+          durationSeconds: item.duration_sec || item.duration_seconds,
+        })
+        if (src) playable.push({ title: asset.name, src, assetId: asset.id, mediaId: asset.mediaId })
       }
       if (!playable.length) throw new Error('The render completed, but no playable output was returned.')
       setProductionResults(playable)
@@ -1029,83 +1364,86 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     }
   }
 
-  const batchGenerateShots = async () => {
-    if (productionBusy || activeRenderRef.current) return
-    if (!(await ensureMotionEngineReady())) return
+  const createProjectVersion = async () => {
+    if (versionBusy) return
+    setVersionBusy(true)
+    try {
+      const version = await saveAnimationProjectVersion(project, `Checkpoint · ${new Date().toLocaleString()}`)
+      setProjectVersions(await listAnimationProjectVersions(project.id))
+      setSelectedVersionId(version.id)
+      showToast(setToasts, 'success', 'Version saved', new Date(version.createdAt).toLocaleString(), 3500)
+    } catch (versionError) { setError(versionError?.message || 'Could not save a project version.') }
+    finally { setVersionBusy(false) }
+  }
 
-    const approvedShots = project.story.shots
-      .filter(s => s.status === 'approved')
+  const restoreProjectVersion = async () => {
+    if (!selectedVersionId || versionBusy) return
+    setVersionBusy(true)
+    try {
+      await saveAnimationProjectVersion(project, 'Automatic checkpoint before restore')
+      const restored = await loadAnimationProjectVersion(selectedVersionId)
+      if (!restored) throw new Error('That project version is no longer available.')
+      resetProjectHistory(restored)
+      stopAudioTracks()
+      setIsPlaying(false)
+      setCurrentTime(0)
+      setProject(restored)
+      setSelectedLayerIds(restored.layers[0]?.id ? [restored.layers[0].id] : [])
+      setProjectVersions(await listAnimationProjectVersions(project.id))
+      showToast(setToasts, 'success', 'Version restored', restored.name, 3500)
+    } catch (versionError) { setError(versionError?.message || 'Could not restore that project version.') }
+    finally { setVersionBusy(false) }
+  }
+
+  const exportCaptions = () => {
+    const approved = [...project.story.shots]
+      .filter(shot => shot.status === 'approved')
       .sort((a, b) => Number(a.startTime || 0) - Number(b.startTime || 0))
-
-    if (!approvedShots.length) {
-      setError('No approved shots to batch generate. Approve shots in the Story tab first.')
+    if (!approved.length) {
+      setError('Approve at least one storyboard shot before exporting captions.')
       return
     }
-
-    const controller = new AbortController()
-    activeRenderRef.current = controller
-    setProductionBusy(true)
-    setProductionError('')
-    setProductionNote('')
-    setProductionResults([])
-    setProductionProgress('Preparing batch generation…')
-
-    try {
-      const { localTextVideoBatchTool } = await import('../tools/localGen')
-
-      const prompts = approvedShots.map(s => s.motionPrompt || s.action || s.description || s.title || `Shot ${s.id}`)
-      setProductionProgress(`Generating ${prompts.length} approved shots through the built-in engine…`)
-      const result = await localTextVideoBatchTool.execute({ prompts, concurrency: 2 })
-
-      if (!result?.success) throw new Error(result?.error || 'Batch generation failed.')
-
-      // Link generated media_ids back to shots
-      const mediaIds = result.media_ids || []
-      const updatedShots = [...project.story.shots]
-      let mediaIndex = 0
-      for (const shot of updatedShots) {
-        if (shot.status === 'approved' && mediaIndex < mediaIds.length) {
-          shot.takes = shot.takes || []
-          shot.takes.push({
-            id: crypto.randomUUID(),
-            mediaId: mediaIds[mediaIndex],
-            createdAt: Date.now(),
-            provider: 'builtin-batch',
-            model: 'batch',
-            seed: null,
-            prompt: shot.motionPrompt || shot.action || shot.description || '',
-            warning: '',
-          })
-          mediaIndex++
-        }
+    const characters = new Map((project.story.characters || []).map(character => [character.id, character.name]))
+    const entries = []
+    let cursor = 0
+    for (const shot of approved) {
+      const duration = Math.max(0.5, Math.min(30, Number(shot.duration) || 4))
+      const narration = String(shot.narration || '').trim()
+      if (narration) {
+        const captionDuration = Math.min(duration, Math.max(1.2, narration.split(/\s+/).length / 2.8))
+        entries.push({ start: cursor, end: cursor + captionDuration, text: narration })
       }
-      setProject(prev => ({ ...prev, story: { ...prev.story, shots: updatedShots }, updatedAt: Date.now() }))
-
-      // Build playable results
-      const { getMedia } = await import('../db')
-      const playable = []
-      for (const mediaId of mediaIds) {
-        const saved = await getMedia(mediaId)
-        if (saved?.blob) {
-          playable.push({ title: `Batch clip ${playable.length + 1}`, src: URL.createObjectURL(saved.blob) })
-        }
+      for (const line of shot.dialogue || []) {
+        const text = String(line.text || '').trim()
+        if (!text) continue
+        const offset = Math.max(0, Math.min(duration, Number(line.startOffset) || 0))
+        if (offset >= duration) continue
+        const captionDuration = Math.min(duration - offset, Math.max(0.8, text.split(/\s+/).length / 2.8))
+        const speaker = characters.get(line.characterId)
+        entries.push({ start: cursor + offset, end: cursor + offset + captionDuration, text: speaker ? `${speaker}: ${text}` : text })
       }
-      setProductionResults(playable)
-
-      setProductionProgress(`Batch generated ${playable.length} clips. Linked to approved shots.`)
-      setProductionNote(`${result.succeeded}/${result.total} clips succeeded. ${result.failed ? `${result.failed} failed.` : ''}`)
-
-    } catch (err) {
-      if (err.name === 'AbortError' || err.message === 'Stopped') {
-        setProductionProgress('Batch generation cancelled.')
-      } else {
-        setProductionError(err?.message || 'Batch generation failed.')
-        setProductionProgress('')
-      }
-    } finally {
-      if (activeRenderRef.current === controller) activeRenderRef.current = null
-      setProductionBusy(false)
+      cursor += duration
     }
+    if (!entries.length) {
+      setError('Add narration or dialogue to approved shots before exporting captions.')
+      return
+    }
+    const stamp = seconds => {
+      const ms = Math.max(0, Math.round(seconds * 1000))
+      const hours = Math.floor(ms / 3_600_000)
+      const minutes = Math.floor((ms % 3_600_000) / 60_000)
+      const wholeSeconds = Math.floor((ms % 60_000) / 1000)
+      const remainder = ms % 1000
+      return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(wholeSeconds).padStart(2, '0')},${String(remainder).padStart(3, '0')}`
+    }
+    const srt = entries.sort((a, b) => a.start - b.start).map((entry, index) => `${index + 1}\n${stamp(entry.start)} --> ${stamp(entry.end)}\n${entry.text.replace(/\r?\n/g, ' ')}\n`).join('\n')
+    const url = URL.createObjectURL(new Blob([srt], { type: 'text/plain;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${project.name.trim().replace(/[^\w-]+/g, '_') || 'animation'}.srt`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    showToast(setToasts, 'success', 'Captions exported', `${entries.length} captions for approved shots`, 3500)
   }
 
   const exportProjectFile = () => {
@@ -1120,11 +1458,122 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
+  const projectMediaIds = (sourceProject = project) => [...new Set([
+    ...(sourceProject.assets || []).map(asset => Number(asset.mediaId)).filter(Boolean),
+    ...(sourceProject.story?.shots || []).flatMap(shot => [
+      Number(shot.motionClipMediaId),
+      ...(shot.takes || []).map(take => Number(take.mediaId)),
+    ]).filter(Boolean),
+  ])]
+
+  const exportProjectBundle = async () => {
+    if (bundleBusy) return
+    setBundleBusy(true)
+    try {
+      const { default: JSZip } = await import('jszip')
+      const { getMedia } = await import('../db')
+      const zip = new JSZip()
+      const manifest = []
+      let totalMediaBytes = 0
+      zip.file('project.json', JSON.stringify(serializeProject(project), null, 2))
+      for (const mediaId of projectMediaIds()) {
+        const media = await getMedia(mediaId)
+        if (!media?.blob) continue
+        totalMediaBytes += media.blob.size
+        if (totalMediaBytes > 450 * 1024 * 1024) throw new Error('Project media exceeds the 450 MB portable bundle limit. Remove unused clips or export them separately.')
+        const path = `media/${mediaId}`
+        zip.file(path, media.blob)
+        manifest.push({ mediaId, path, bytes: media.blob.size, mime: media.mime || media.blob.type || 'application/octet-stream', filename: media.filename || `media-${mediaId}` })
+      }
+      zip.file('media-manifest.json', JSON.stringify(manifest, null, 2))
+      const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 1 } })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${project.name.trim().replace(/[^\w-]+/g, '_') || 'animation'}.yogatik-bundle.zip`
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      showToast(setToasts, 'success', 'Project bundle exported', `${manifest.length} media assets included`, 4000)
+    } catch (bundleError) { setError(bundleError?.message || 'Could not export the project bundle.') }
+    finally { setBundleBusy(false) }
+  }
+
+  const importProjectBundle = async (file) => {
+    if (file.size > 500 * 1024 * 1024) throw new Error('Project bundle imports are limited to 500 MB.')
+    const { default: JSZip } = await import('jszip')
+    const { saveMedia } = await import('../db')
+    if (!storageReady) throw new Error('Project storage is still loading. Wait a moment and import again.')
+    const zip = await JSZip.loadAsync(file)
+    const projectFile = zip.file('project.json')
+    if (!projectFile) throw new Error('This bundle is missing project.json.')
+    const envelope = JSON.parse(await projectFile.async('text'))
+    const rawProject = deserializeProject(envelope)
+    rawProject.id = crypto.randomUUID()
+    rawProject.name = `Imported · ${String(rawProject.name || 'Animation').slice(0, 100)}`
+    const manifestFile = zip.file('media-manifest.json')
+    const manifest = manifestFile ? JSON.parse(await manifestFile.async('text')) : []
+    if (!Array.isArray(manifest) || manifest.length > 30_000) throw new Error('This bundle has an invalid or oversized media manifest.')
+    const remapped = new Map()
+    const importedMediaIds = []
+    let totalMediaBytes = 0
+    try {
+      for (const item of manifest) {
+        if (!item || typeof item.path !== 'string' || !item.path.startsWith('media/')) continue
+        const sourceMediaId = Number(item.mediaId)
+        if (!Number.isInteger(sourceMediaId) || sourceMediaId <= 0 || remapped.has(sourceMediaId)) throw new Error('This bundle has an invalid or duplicated media reference.')
+        const mediaFile = zip.file(item.path)
+        if (!mediaFile) continue
+        const declaredBytes = Number(item.bytes) || Number(mediaFile._data?.uncompressedSize) || 0
+        totalMediaBytes += declaredBytes
+        if (totalMediaBytes > 450 * 1024 * 1024) throw new Error('The media declared in this project bundle exceeds 450 MB.')
+        const blob = await mediaFile.async('blob')
+        if (blob.size !== declaredBytes && declaredBytes > 0) throw new Error(`Media entry "${item.filename || item.path}" has an invalid size.`)
+        if (!declaredBytes) totalMediaBytes += blob.size
+        if (totalMediaBytes > 450 * 1024 * 1024) throw new Error('The uncompressed media in this project bundle exceeds 450 MB.')
+        const id = await saveMedia({ blob, mime: item.mime || blob.type, filename: item.filename, meta: { retained: true, kind: 'animation-bundle-import', projectId: rawProject.id } })
+        importedMediaIds.push(id)
+        remapped.set(sourceMediaId, id)
+      }
+    } catch (bundleError) {
+      const { deleteMedia } = await import('../db')
+      await Promise.allSettled(importedMediaIds.map(id => deleteMedia(id)))
+      throw bundleError
+    }
+    const mapMediaId = value => remapped.get(Number(value)) || null
+    rawProject.assets = (rawProject.assets || []).flatMap(asset => {
+      const sourceId = Number(asset.mediaId)
+      const mediaId = mapMediaId(sourceId)
+      if (sourceId && !mediaId && !asset.src) return []
+      return [{ ...asset, mediaId }]
+    })
+    rawProject.story = rawProject.story || { logline: '', styleGuide: '', characters: [], shots: [] }
+    rawProject.story.shots = (rawProject.story.shots || []).map(shot => ({
+      ...shot,
+      motionClipMediaId: mapMediaId(shot.motionClipMediaId ?? shot.motion_clip_media_id),
+      takes: (shot.takes || []).map(take => ({ ...take, mediaId: mapMediaId(take.mediaId ?? take.media_id) })).filter(take => take.mediaId),
+    }))
+    const next = deserializeProject(rawProject)
+    resetProjectHistory(next)
+    engineRef.current?.pause()
+    stopAudioTracks()
+    setIsPlaying(false)
+    setCurrentTime(0)
+    setProject(next)
+    setSelectedLayerIds(next.layers[0]?.id ? [next.layers[0].id] : [])
+    setProjectVersions([])
+    setError('')
+    showToast(setToasts, 'success', 'Project bundle imported', `${remapped.size} media entries restored`, 4000)
+  }
+
   const importProjectFile = async (event) => {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
     try {
+      if (file.name.toLowerCase().endsWith('.zip')) {
+        await importProjectBundle(file)
+        return
+      }
       if (file.size > 10 * 1024 * 1024) throw new Error('Project file exceeds the 10 MB import limit.')
       const next = deserializeProject(await file.text())
       if (!storageReady) throw new Error('Project storage is still loading. Wait a moment and import again.')
@@ -1239,18 +1688,6 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   }
 
   const falVideoModels = STUDIO_MODELS.filter(model => model.kind === 'video')
-  const isModelFilename = (name) => typeof name === 'string' && !!name.trim() && !/^put[_ -]/i.test(name.trim())
-  const builtinVideoInventory = builtinDiffusion?.videoModelDetails?.length
-    ? builtinDiffusion.videoModelDetails.filter(model => model.source === 'local_hf').map(model => model.name)
-    : (builtinDiffusion?.videoModels || [])
-  const builtinVideoModels = builtinVideoInventory.filter(name => isModelFilename(name) && /wan|animatediff|svd|stable.video/i.test(name))
-  const svdWeights = builtinVideoModels.filter(name => /svd|stable.video/i.test(name))
-  const localMotionModelOptions = builtinVideoModels.map(name => ({ value: `builtin::${name}`, label: `Yogatik · ${name}` }))
-  const videoModelNames = []
-  const builtinRuntime = builtinDiffusion?.runtime
-  const vramTotalGB = Number(builtinRuntime?.vramTotal) > 0 ? (Number(builtinRuntime.vramTotal) / 1024 ** 3).toFixed(1) : null
-  const ramTotalGB = Number(builtinRuntime?.ramTotal) > 0 ? (Number(builtinRuntime.ramTotal) / 1024 ** 3).toFixed(1) : null
-  const ramFreeGB = Number(builtinRuntime?.ramFree) > 0 ? (Number(builtinRuntime.ramFree) / 1024 ** 3).toFixed(1) : null
 
   const handleGenerateAudio = async () => {
     if (!audioText.trim() && !audioPrompt.trim()) {
@@ -1304,6 +1741,69 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
     setProductionNote('')
     try {
       const prompt = [project.story.logline, project.story.styleGuide].filter(Boolean).join('. ') || 'A cinematic animated scene with expressive characters and a richly detailed environment.'
+      if (motionProvider === 'online-llm') {
+        const llmRes = await generateAnimationFromLLM(prompt, {
+          provider: onlineLlmProvider,
+          model: onlineLlmModel.trim(),
+          width: project.width,
+          height: project.height,
+          duration: project.duration,
+          story: project.story,
+          onProgress: message => setProductionProgress(String(message || 'Directing animation with online LLM…')),
+        })
+        const nextProject = {
+          ...project,
+          duration: llmRes.spec.duration || project.duration,
+          backgroundColor: llmRes.spec.background || project.backgroundColor,
+          backgroundGradient: llmRes.spec.backgroundGradient || null,
+          layers: llmRes.spec.layers || project.layers,
+        }
+        setProject(nextProject)
+        const engine = engineRef.current
+        if (engine) {
+          engine.project = nextProject
+          engine.setPhysics(nextProject)
+          engine.renderFrame(0)
+        }
+        if (engine && nextProject.duration <= 60 && typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined') {
+          setProductionProgress('Encoding animated video (MP4)…')
+          const exportResult = await engine.exportToMP4({
+            width: nextProject.width,
+            height: nextProject.height,
+            fps: nextProject.fps,
+            duration: nextProject.duration,
+            audioTracks: nextProject.audioTracks,
+            onProgress: p => setProductionProgress(`Encoding MP4… ${Math.round((Number(p) || 0) * 100)}%`),
+          })
+          if (!exportResult?.blob) throw new Error('The animation was directed, but this runtime did not return an exportable MP4. Use Export MP4 to save it directly to disk.')
+          const { asset, src: videoUrl } = await addMediaToProject({
+            blob: exportResult.blob,
+            name: `${project.name || 'Animation'} · LLM animation`,
+            provider: llmRes.provider,
+            model: llmRes.model,
+          })
+          setAnimationResult({
+            success: true,
+            video_url: videoUrl,
+            media_id: asset.mediaId,
+            assetId: asset.id,
+            provider: llmRes.provider,
+            model: llmRes.model,
+          })
+          setProductionProgress(`Animated video created via ${llmRes.provider}${llmRes.model ? ` (${llmRes.model})` : ''}.`)
+        } else {
+          setAnimationResult({
+            success: true,
+            provider: llmRes.provider,
+            model: llmRes.model,
+          })
+          setProductionProgress(`Animation timeline populated via ${llmRes.provider}. Use Export MP4 to save the finished video.`)
+        }
+        if (llmRes.usedFallback) {
+          setProductionNote('Used structured motion fallback because the LLM response did not include a full layer JSON.')
+        }
+        return
+      }
       const characters = (project.story.characters || []).map(character => ({
         id: character.id,
         name: character.name,
@@ -1313,32 +1813,9 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
         reference_image_url: character.referenceImageUrl || undefined,
       }))
 
-      // SLKI mode: sparse keyframe interpolation via built-in engine — VRAM-friendly for GTX 1650 4 GB
-      if (motionProvider === 'slki') {
-        const { localSLKIVideoTool } = await import('../tools/localGen')
-        const slkiResult = await localSLKIVideoTool.execute({
-          prompt,
-          totalFrames: Math.round(project.duration * (project.fps || 16)),
-          fps: project.fps || 16,
-          keyframeInterval: 8,
-          width: project.width,
-          height: project.height,
-          steps: 20,
-          diffusion_model: localMotionModel,
-          negative_prompt: 'blurry, low quality, distorted, deformed, worst quality',
-          seed: undefined,
-          retain: true,
-        })
-        if (!slkiResult?.success) throw new Error(slkiResult?.error || 'SLKI video generation failed.')
-        setAnimationResult({ ...slkiResult, video_url: slkiResult.video_url })
-        setProductionProgress(`SLKI rendered ${slkiResult.keyframe_count} keyframes, interpolated to ${slkiResult.frames} frames.`)
-        setProductionNote(slkiResult.note)
-        return
-      }
-
       const args = {
         motion_provider: motionProvider,
-        local_motion_model: localMotionModel || undefined,
+        motion_model: motionProvider === 'fal' ? cloudMotionModel : undefined,
         width: project.width,
         height: project.height,
         fps: project.fps,
@@ -1362,7 +1839,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
           motion_prompt: prompt,
           visual_prompt: prompt,
           narration: audioMode === 'tts' ? audioText.trim() : '',
-          actors: characters.map(character => ({ character_id: character.id, shape: 'character', action: 'perform the story beat naturally' })),
+          actors: characters.map(character => ({ character_id: character.id, action: 'perform the story beat naturally' })),
           story_beat: prompt,
           transition: 'cut',
         }],
@@ -1372,17 +1849,25 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
       const result = await videoRenderTool.execute(args, {
         onProgress: message => setProductionProgress(String(message || 'Rendering video…')),
       })
-      if (!result?.success) throw new Error(result?.error || 'The selected local video engine could not complete the animation.')
-      const output = result.long_form ? result.parts?.[0] : result
-      let videoUrl = output?.video_url || result.video_url
-      if (!videoUrl && (output?.media_id || result.media_id)) {
-        const { getMedia } = await import('../db')
-        const media = await getMedia(output?.media_id || result.media_id)
-        if (media?.blob) videoUrl = URL.createObjectURL(media.blob)
+      if (!result?.success) throw new Error(result?.error || 'The selected cloud video model could not complete the animation.')
+      const outputRows = result.long_form ? result.parts || [] : [result]
+      const savedOutputs = []
+      for (const [index, output] of outputRows.entries()) {
+        const saved = await addMediaToProject({
+          mediaId: output.media_id || result.media_id,
+          fallbackUrl: output.video_url || result.video_url,
+          name: `${project.name || 'Animation'} · ${result.long_form ? `Part ${index + 1}` : 'Generated animation'}`,
+          provider: motionProvider,
+          model: cloudMotionModel,
+          durationSeconds: output.duration_sec || output.duration_seconds,
+        })
+        savedOutputs.push({ title: saved.asset.name, src: saved.src, assetId: saved.asset.id, mediaId: saved.asset.mediaId })
       }
-      if (!videoUrl) throw new Error('The render finished but did not return a playable video.')
-      setAnimationResult({ ...result, video_url: videoUrl })
-      setProductionProgress(result.long_form ? `Rendered the first of ${result.parts?.length || 0} video parts.` : 'Video and audio rendered in Yogatik.')
+      const primaryOutput = savedOutputs[0]
+      if (!primaryOutput?.src) throw new Error('The render finished but did not return a playable video.')
+      setProductionResults(result.long_form ? savedOutputs : [])
+      setAnimationResult({ ...result, video_url: primaryOutput.src, media_id: primaryOutput.mediaId, assetId: primaryOutput.assetId })
+      setProductionProgress(result.long_form ? `Saved ${savedOutputs.length} recoverable video parts to the project.` : 'Video and audio saved to project assets.')
       setProductionNote([...new Set([...(result.warnings || []), result.visual_quality_note].filter(Boolean))].join(' '))
     } catch (e) {
       setError(e?.message || 'Animation generation failed.')
@@ -1392,14 +1877,46 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
   }
 
   const approvedShotsCount = project.story.shots.filter(shot => shot.status === 'approved').length
-  const builtinBadgeState = builtinChecking ? 'checking' : 'ready'
-  const builtinBadgeLabel = builtinChecking
-    ? 'Checking built-in engine…'
-    : builtinDiffusion?.running
-      ? 'Local GPU Ready'
-      : 'Built-in Ready'
+  const selectedFalVideoModel = STUDIO_MODELS.find(model => model.id === cloudMotionModel && model.kind === 'video')
+  const falMaxClipSeconds = Math.max(5, ...(selectedFalVideoModel?.durations || []).map(value => Number.parseFloat(value) || 0))
+  const selectedClipReuseCount = project.story.shots.filter(shot => shot.status === 'approved' && (shot.motionClipMediaId || (shot.takes || []).some(take => take.id === shot.selectedTakeId && take.mediaId))).length
+  const falGenerationDurations = project.story.shots.filter(shot => shot.status === 'approved' && !shot.motionClipMediaId && !(shot.takes || []).some(take => take.id === shot.selectedTakeId && take.mediaId)).map(shot => Math.max(0.5, Number(shot.duration) || 4))
+  const estimatedFalClipCount = motionProvider !== 'fal' ? 0 : falGenerationDurations.length
+    ? falGenerationDurations.reduce((count, seconds) => count + Math.ceil(seconds / falMaxClipSeconds), 0)
+    : approvedShotsCount ? 0 : Math.ceil(Math.max(0.5, Number(project.duration) || 10) / falMaxClipSeconds)
+  const estimatedFalSeconds = motionProvider !== 'fal' ? 0 : falGenerationDurations.length
+    ? falGenerationDurations.reduce((sum, seconds) => sum + seconds, 0)
+    : approvedShotsCount ? 0 : Math.max(0.5, Number(project.duration) || 10)
+  const builtinBadgeState = motionProvider === 'fal' && falKeyReady ? 'ready' : 'checking'
+  const builtinBadgeLabel = builtinBadgeState === 'ready' ? 'Fal Cloud Ready' : 'Select video provider'
   const canvasValue = `${project.width}x${project.height}`
   const hasCanvasPreset = CANVAS_PRESETS.some(preset => `${preset.width}x${preset.height}` === canvasValue)
+  const activeWorkflowStep = workflowStep
+  const navigateWorkflow = (step) => {
+    setWorkflowStep(step)
+    if (step === 'plan') {
+      setInspectorTab('story')
+      setIsInspectorOpen(true)
+      window.setTimeout(() => document.getElementById('animation-story-brief')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 40)
+    } else if (step === 'storyboard') {
+      setInspectorTab('story')
+      setIsInspectorOpen(true)
+      window.setTimeout(() => document.getElementById('animation-shot-plan')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 40)
+    } else if (step === 'generate') {
+      setInspectorTab('render')
+      setIsInspectorOpen(true)
+    } else if (step === 'review') {
+      setInspectorTab('assets')
+      setIsInspectorOpen(true)
+    } else {
+      const latest = project.assets?.find(asset => asset.kind === 'video')
+      if (latest) editProjectMedia({ mediaId: latest.mediaId, assetId: latest.id })
+      else {
+        setInspectorTab('assets')
+        setIsInspectorOpen(true)
+      }
+    }
+  }
 
   return (
     <section className={`animation-studio${isFullscreen ? ' is-fullscreen' : ''}`} role="dialog" aria-modal="true" aria-labelledby="animation-studio-title">
@@ -1488,18 +2005,34 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
             <button type="button" className="animation-button animation-button--ghost" onClick={exportProjectFile} title="Export an editable Yogatik project file">
               <FileDown size={14} /><span>Project</span>
             </button>
+            <button type="button" className="animation-button animation-button--ghost" onClick={exportProjectBundle} disabled={bundleBusy} title="Export this project with its source clips and generated media">
+              <FileDown size={14} /><span>{bundleBusy ? 'Bundling…' : 'Bundle'}</span>
+            </button>
             <button type="button" className="animation-button animation-button--ghost" onClick={() => importRef.current?.click()} title="Import an editable Yogatik project file">
               <FileUp size={14} /><span>Import</span>
             </button>
-            <input ref={importRef} type="file" accept=".json,.yogatik-animation.json,application/json" onChange={importProjectFile} hidden aria-label="Import animation project file" />
+            <input ref={importRef} type="file" accept=".json,.yogatik-animation.json,.zip,application/json,application/zip" onChange={importProjectFile} hidden aria-label="Import animation project or media bundle" />
             <input ref={imageLayerImportRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={importImageLayer} hidden aria-label="Import image as animation layer" />
+          </div>
+
+          <div className="animation-toolbar-group" role="group" aria-label="Project versions">
+            <button type="button" className="animation-button animation-button--ghost" onClick={createProjectVersion} disabled={versionBusy} title="Save a named point-in-time project version">
+              <History size={14} /><span>{versionBusy ? 'Saving…' : 'Save version'}</span>
+            </button>
+            <select className="animation-version-picker" value={selectedVersionId} onChange={event => setSelectedVersionId(event.target.value)} aria-label="Choose a saved project version">
+              <option value="">Versions ({projectVersions.length})</option>
+              {projectVersions.map(version => <option key={version.id} value={version.id}>{new Date(version.createdAt).toLocaleString()} · {version.note || 'Saved version'}</option>)}
+            </select>
+            <button type="button" className="animation-button animation-button--ghost" onClick={restoreProjectVersion} disabled={!selectedVersionId || versionBusy} title="Restore the selected saved version">
+              <History size={14} /><span>Restore</span>
+            </button>
           </div>
 
           <button
             type="button"
             className={`animation-engine-pill is-${builtinBadgeState}`}
             onClick={() => setInspectorTab('render')}
-            title="Built-in local engine is required for all image/video generation"
+            title="Video generation uses the selected cloud model; local video models are not supported."
             aria-label={`Renderer status: ${builtinBadgeLabel}`}
           >
             <span className="animation-engine-pill__dot" />
@@ -1520,6 +2053,28 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
           </button>
         </div>
       </header>
+
+      <nav className="animation-workflow" aria-label="Creation workflow">
+        {[
+          { id: 'plan', number: '1', label: 'Brief', done: Boolean(project.story.logline.trim()) },
+          { id: 'storyboard', number: '2', label: 'Storyboard', done: project.story.shots.length > 0 },
+          { id: 'generate', number: '3', label: 'Generate', done: project.story.shots.some(shot => (shot.takes || []).length > 0) || Boolean(project.assets?.length) },
+          { id: 'review', number: '4', label: 'Assets', done: Boolean(project.assets?.length) },
+          { id: 'finish', number: '5', label: 'Edit & export', done: false },
+        ].map(step => (
+          <button
+            type="button"
+            key={step.id}
+            className={`animation-workflow__step${activeWorkflowStep === step.id ? ' is-active' : ''}${step.done ? ' is-done' : ''}`}
+            aria-current={activeWorkflowStep === step.id ? 'step' : undefined}
+            onClick={() => navigateWorkflow(step.id)}
+          >
+            <span className="animation-workflow__number">{step.done ? <CheckCircle2 size={14} /> : step.number}</span>
+            <span>{step.label}</span>
+          </button>
+        ))}
+        <span className="animation-workflow__hint">Draft → approve → render → choose a take → finish</span>
+      </nav>
 
       <main className={`animation-studio__workspace${isInspectorOpen ? '' : ' is-inspector-collapsed'}`}>
         <div className="animation-studio__main-column">
@@ -1675,7 +2230,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
               role="tab"
               aria-selected={inspectorTab === 'story'}
               className={`animation-inspector__tab${inspectorTab === 'story' ? ' is-active' : ''}`}
-              onClick={() => setInspectorTab('story')}
+              onClick={() => { setInspectorTab('story'); setWorkflowStep('plan') }}
             >
               <Clapperboard size={14} />
               <span>Story</span>
@@ -1686,7 +2241,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
               role="tab"
               aria-selected={inspectorTab === 'scene'}
               className={`animation-inspector__tab${inspectorTab === 'scene' ? ' is-active' : ''}`}
-              onClick={() => setInspectorTab('scene')}
+              onClick={() => { setInspectorTab('scene'); setWorkflowStep('review') }}
             >
               <Layers3 size={14} />
               <span>Scene</span>
@@ -1697,7 +2252,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
               role="tab"
               aria-selected={inspectorTab === 'audio'}
               className={`animation-inspector__tab${inspectorTab === 'audio' ? ' is-active' : ''}`}
-              onClick={() => setInspectorTab('audio')}
+              onClick={() => { setInspectorTab('audio'); setWorkflowStep('review') }}
             >
               <Volume2 size={14} />
               <span>Audio</span>
@@ -1706,9 +2261,20 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
             <button
               type="button"
               role="tab"
+              aria-selected={inspectorTab === 'assets'}
+              className={`animation-inspector__tab${inspectorTab === 'assets' ? ' is-active' : ''}`}
+              onClick={() => { setInspectorTab('assets'); setWorkflowStep('review') }}
+            >
+              <Film size={14} />
+              <span>Assets</span>
+              <span className="animation-count">{projectAssetItems.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={inspectorTab === 'render'}
               className={`animation-inspector__tab${inspectorTab === 'render' ? ' is-active' : ''}`}
-              onClick={() => setInspectorTab('render')}
+              onClick={() => { setInspectorTab('render'); setWorkflowStep('generate') }}
             >
               <Sparkles size={14} />
               <span>Render</span>
@@ -1738,9 +2304,10 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                   <p className="animation-helper-copy">Plays each shot card for its planned duration. This is a pacing review, not generated footage.</p>
                 </section>
 
-                <section className="animation-card">
+                <section className="animation-card" id="animation-story-brief">
                   <div className="animation-card__head">
                     <span className="animation-card__title">Story Brief</span>
+                    <span className="animation-stage-badge">{onlineProviders.find(provider => provider.id === onlineLlmProvider)?.name || onlineLlmProvider}</span>
                   </div>
                   <label className="animation-field">
                     <span>Logline</span>
@@ -1750,6 +2317,12 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                     <span>Visual direction</span>
                     <textarea value={project.story.styleGuide} onChange={event => updateStory('styleGuide', event.target.value)} placeholder="Palette, lighting, materials, camera language…" maxLength={4000} rows={2} />
                   </label>
+                  <div className="animation-story-actions">
+                    <button type="button" className="animation-button animation-button--primary-tonal" onClick={handleGenerateStoryboard} disabled={storyboardBusy || !project.story.logline.trim()}>
+                      <Sparkles size={14} /><span>{storyboardBusy ? 'Writing storyboard…' : 'Generate shot plan'}</span>
+                    </button>
+                    <small>Creates editable draft shots and recurring characters using the selected online LLM. No video is generated until you render.</small>
+                  </div>
                 </section>
 
                 <section className="animation-card">
@@ -1783,6 +2356,9 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                             <span>Import reference (max 1.5 MB)</span>
                             <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={event => importReferenceImage(event, dataUrl => updateCharacter(character.id, 'referenceImageUrl', dataUrl))} />
                           </label>
+                          <button type="button" className="animation-shot__status" onClick={() => generateReferenceImage('character', character.id)} disabled={imageBusyId === `character:${character.id}`}>
+                            <Sparkles size={12} /> {imageBusyId === `character:${character.id}` ? 'Generating…' : 'Generate look'}
+                          </button>
                           {character.referenceImageUrl && (
                             <button type="button" className="animation-reference-clear" onClick={() => updateCharacter(character.id, 'referenceImageUrl', '')}>Clear</button>
                           )}
@@ -1810,7 +2386,7 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                   </div>
                 </section>
 
-                <section className="animation-card">
+                <section className="animation-card" id="animation-shot-plan">
                   <div className="animation-card__head">
                     <span className="animation-card__title">Shot Plan ({project.story.shots.length})</span>
                     <button type="button" className="animation-shot__status" onClick={addShot}>+ Shot</button>
@@ -1842,6 +2418,9 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                             <span>Import storyboard frame</span>
                             <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={event => importReferenceImage(event, dataUrl => updateShot(shot.id, 'referenceImage', dataUrl))} />
                           </label>
+                          <button type="button" className="animation-shot__status" onClick={() => generateReferenceImage('shot', shot.id)} disabled={imageBusyId === `shot:${shot.id}`}>
+                            <Sparkles size={12} /> {imageBusyId === `shot:${shot.id}` ? 'Generating…' : 'Generate frame'}
+                          </button>
                           {shot.referenceImage && (
                             <button type="button" className="animation-reference-clear" onClick={() => updateShot(shot.id, 'referenceImage', '')}>Clear</button>
                           )}
@@ -1849,6 +2428,22 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                         {shot.referenceImage?.startsWith('data:image/') && (
                           <img className="animation-reference-thumb" src={shot.referenceImage} alt={`${shot.title || 'Shot'} storyboard`} />
                         )}
+                        <div className="animation-upload-row animation-footage-row">
+                          <label className="animation-upload-btn">
+                            <Film size={13} />
+                            <span>{shot.motionClipName ? 'Replace source footage' : 'Attach source footage'}</span>
+                            <input type="file" accept="video/*" hidden onChange={event => attachShotFootage(shot.id, event)} />
+                          </label>
+                          {shot.motionClipMediaId && (
+                            <>
+                              <button type="button" className="animation-shot__status" onClick={() => loadShotFootagePreview(shot)}>{storyFootagePreviews[shot.id] ? 'Source loaded' : 'Preview source'}</button>
+                              <button type="button" className="animation-shot__status" onClick={() => updateShot(shot.id, 'selectedTakeId', '')}>Use source in final cut</button>
+                              <button type="button" className="animation-reference-clear" onClick={() => { updateShot(shot.id, 'motionClipMediaId', null); updateShot(shot.id, 'motionClipName', '') }}>Use generated motion</button>
+                            </>
+                          )}
+                        </div>
+                        {shot.motionClipMediaId && <small className="animation-footage-name">Source clip: {shot.motionClipName || `Media ${shot.motionClipMediaId}`}. Rendering this shot will use the attached footage.</small>}
+                        {storyFootagePreviews[shot.id] && <video className="animation-footage-preview" controls preload="metadata" src={storyFootagePreviews[shot.id]} />}
                         <div className="animation-shot__controls">
                           <label title="Shots render in ascending order-key order, back to back.">Order key <input aria-label={`Shot ${index + 1} order key`} type="number" min="0" max="9999" step="0.25" value={shot.startTime ?? 0} onChange={event => updateShot(shot.id, 'startTime', Math.max(0, Number(event.target.value) || 0))} /></label>
                           <label>Length <input type="number" min="0.25" max="120" step="0.25" value={shot.duration ?? 4} onChange={event => updateShot(shot.id, 'duration', Math.max(0.25, Number(event.target.value) || 0.25))} /></label>
@@ -1907,8 +2502,11 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                             <div className="animation-shot-take" key={take.id || `${shot.id}-${takeIndex}`}>
                               <div>
                                 <strong>Take {takeIndex + 1}</strong>
-                                <small>{new Date(take.createdAt || Date.now()).toLocaleString()} · {take.provider || 'renderer'}{take.model ? ` · ${take.model}` : ''}{take.seed !== null && take.seed !== undefined ? ` · seed ${take.seed}` : ''}</small>
+                                <small>{new Date(take.createdAt || Date.now()).toLocaleString()} · {take.provider || 'renderer'}{take.model ? ` · ${take.model}` : ''}{take.durationSeconds ? ` · ${take.durationSeconds.toFixed(1)}s` : ''}{take.seed !== null && take.seed !== undefined ? ` · seed ${take.seed}` : ''}</small>
                               </div>
+                              <button type="button" className={`animation-shot__status${shot.selectedTakeId === take.id ? ' is-approved' : ''}`} onClick={() => updateShot(shot.id, 'selectedTakeId', take.id)}>
+                                {shot.selectedTakeId === take.id ? 'Selected for final cut' : 'Use in final cut'}
+                              </button>
                               {takePreviews[take.id]
                                 ? <a className="animation-take-download" href={takePreviews[take.id]} download={`${(shot.title || 'shot').replace(/[^\w-]+/g, '_')}-take-${takeIndex + 1}.mp4`}>Download</a>
                                 : <button type="button" className="animation-take-download" onClick={() => previewTake(take)}>Load preview</button>}
@@ -1945,6 +2543,10 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                     <div className="animation-production-result" key={result.src}>
                       <span>{result.title}</span>
                       <video controls preload="metadata" src={result.src} />
+                      <div className="animation-output-actions">
+                        <button type="button" className="animation-shot__status" onClick={() => downloadProjectMedia({ mediaId: result.mediaId, assetId: result.assetId, src: result.src, name: result.title })}>Download MP4</button>
+                        <button type="button" className="animation-shot__status" onClick={() => editProjectMedia({ mediaId: result.mediaId, assetId: result.assetId, src: result.src })}>Edit in Video Studio</button>
+                      </div>
                     </div>
                   ))}
                 </section>
@@ -2377,130 +2979,155 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
               </div>
             )}
 
+            {inspectorTab === 'assets' && (
+              <div className="animation-inspector__pane">
+                <section className="animation-card">
+                  <div className="animation-card__head">
+                    <span className="animation-card__title"><Film size={14} /> Project media library</span>
+                    <div className="animation-card__actions">
+                      <button type="button" className="animation-button animation-button--ghost" onClick={exportCaptions} title="Export captions for approved shots as an SRT file">
+                        <FileDown size={13} /><span>Captions (.srt)</span>
+                      </button>
+                      <span className="animation-count">{projectAssetItems.length}</span>
+                    </div>
+                  </div>
+                  <p className="animation-helper-copy">Reference art, attached footage, rendered takes and final outputs stay linked to this local project.</p>
+                  {projectAssetItems.length === 0 ? (
+                    <div className="animation-empty-state">
+                      <strong>No project assets yet</strong>
+                      <p>Generate or import a storyboard reference, attach source footage, or render a take to build your media library.</p>
+                    </div>
+                  ) : (
+                    <div className="animation-assets-grid">
+                      {projectAssetItems.map(asset => {
+                        const preview = asset.src || assetPreviews[asset.id]
+                        return (
+                          <article className="animation-asset-card" key={asset.id}>
+                            <div className="animation-asset-card__preview">
+                              {asset.kind === 'image'
+                                ? preview ? <img src={preview} alt={asset.name} /> : <ImagePlus size={24} />
+                                : preview ? <video controls preload="metadata" src={preview} /> : <Film size={24} />}
+                            </div>
+                            <strong title={asset.name}>{asset.name}</strong>
+                            <small>{asset.source || 'project asset'}{asset.model ? ` · ${asset.model}` : ''}{asset.selected ? ' · selected take' : ''}</small>
+                            <div className="animation-output-actions">
+                              {!preview && <button type="button" className="animation-shot__status" onClick={() => loadProjectAssetPreview(asset)}>Load preview</button>}
+                              {asset.kind === 'video' && <button type="button" className="animation-shot__status" onClick={() => downloadProjectMedia({ mediaId: asset.mediaId, assetId: asset.id, src: preview, name: asset.name })}>Download</button>}
+                              {asset.kind === 'video' && <button type="button" className="animation-shot__status" onClick={() => editProjectMedia({ mediaId: asset.mediaId, assetId: asset.id, src: preview })}>Edit</button>}
+                              {asset.source === 'take' && asset.shotId && <button type="button" className="animation-shot__status" onClick={() => updateShot(asset.shotId, 'selectedTakeId', asset.takeId)}>{asset.selected ? 'Selected' : 'Use take'}</button>}
+                            </div>
+                          </article>
+                        )
+                      })}
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+
             {inspectorTab === 'render' && (
               <div className="animation-inspector__pane">
-                <section className={`animation-engine-status${builtinDiffusion?.running ? ' is-ready' : ''}`} aria-live="polite">
-                  <div className="animation-engine-status__top">
-                    <strong><Cpu size={14} /> Yogatik Local Engine</strong>
-                    <button type="button" className="animation-shot__status" onClick={refreshBuiltinReadiness} disabled={builtinChecking}>
-                      <RefreshCw size={11} className={builtinChecking ? 'is-spinning' : ''} />
-                      <span>{builtinChecking ? 'Checking…' : 'Refresh'}</span>
-                    </button>
-                  </div>
-                  {builtinDiffusion?.desktop !== false
-                    ? <p>{builtinDiffusion?.running
-                      ? `Worker responding at 127.0.0.1:${builtinDiffusion.port || 7865}.`
-                      : builtinDiffusion?.runtimeReady
-                        ? 'Runtime installed; the local worker is stopped.'
-                        : 'Built-in runtime is not installed on this desktop.'}</p>
-                    : <p>Local rendering runs in Yogatik Desktop. This browser can edit and preview projects; use the desktop app for local video generation.</p>}
-                  {builtinDiffusion?.desktop !== false && builtinDiffusion?.runtimeReady && !builtinDiffusion?.running && (
-                    <button type="button" className="animation-engine-status__connect" onClick={startBuiltinDiffusion} disabled={builtinActionBusy || builtinChecking}>
-                      {builtinActionBusy ? 'Starting…' : 'Start Yogatik Local Engine'}
-                    </button>
-                  )}
-                  {builtinDiffusion?.desktop !== false && !builtinDiffusion?.runtimeReady && (
-                    <p>Install the built-in runtime and a temporal model from Settings → Providers &amp; Keys.</p>
-                  )}
-                  {builtinDiffusion?.desktop !== false && builtinDiffusion?.running && !builtinVideoModels.length && !svdWeights.length && (
-                    <p className="animation-engine-status__warning">No temporal video model weights are installed. Install a compatible model (Wan, Hunyuan, SVD) from Settings → Providers & Keys and refresh.</p>
-                  )}
-                  {builtinDiffusion?.running && (
-                    <p>Built-in engine is running on port {builtinDiffusion?.port || 7865}.</p>
-                  )}
-                  {builtinDiffusion?.running && (
-                    <p>Temporal video weights: {[...builtinVideoModels, ...svdWeights].length ? [...builtinVideoModels, ...svdWeights].join(', ') : 'none installed'}.</p>
-                  )}
-                  {builtinRuntime?.gpu && (
-                    <p>Hardware: {builtinRuntime.gpu}{vramTotalGB ? ` · ${vramTotalGB} GB VRAM` : ''}{ramTotalGB ? ` · ${ramFreeGB || 'unknown'} / ${ramTotalGB} GB system RAM free/total` : ''}.</p>
-                  )}
-                  {builtinDiffusion?.desktop !== false && !builtinVideoModels.length && !svdWeights.length && (
-                    <p className="animation-engine-status__warning">No temporal model is detected. Install an AnimateDiff or SVD model for generated motion; without one, Yogatik can only animate a still with canvas movement.</p>
-                  )}
-                  {builtinDiffusion?.running && vramTotalGB && Number(vramTotalGB) < 8 && (
-                    <p className="animation-engine-status__warning">This GPU is below Wan 2.1 1.3B's published 8.19 GB VRAM requirement. CPU text-encoder offload and smaller clips can help, but will be slower.</p>
-                  )}
-                  {builtinDiffusion?.runtime_error && <p className="animation-engine-status__warning">{builtinDiffusion.runtime_error}</p>}
-                  {builtinDiffusion?.capabilities_error && <p className="animation-engine-status__warning">Model check: {builtinDiffusion.capabilities_error}</p>}
+                <section className="animation-engine-status" aria-live="polite">
+                  <strong><Cpu size={14} /> Creation engines</strong>
+                  <p>Online LLMs direct editable 2D canvas animation. Fal generates video footage. Local video model generation has been removed.</p>
                 </section>
 
                 <section className="animation-card">
                   <div className="animation-card__head">
                     <span className="animation-card__title"><Sparkles size={14} /> Video + Audio</span>
-                    <span className="animation-stage-badge">{audioMode === 'tts' ? 'TTS' : 'Music'}</span>
+                    <div className="animation-card__actions">
+                      <button type="button" className="animation-button animation-button--ghost" onClick={exportCaptions} title="Export captions for approved shots as an SRT file">
+                        <FileDown size={13} /><span>Captions (.srt)</span>
+                      </button>
+                      <span className="animation-stage-badge">{audioMode === 'tts' ? 'TTS' : 'Music'}</span>
+                    </div>
                   </div>
                   <label className="animation-field">
-                    <span>Video provider for this render</span>
-                    <select value={motionProvider} onChange={event => { setMotionProvider(event.target.value); setLocalMotionModel('') }} disabled={animationBusy || productionBusy}>
-                      <option value="auto">Auto · Yogatik Local Diffusion</option>
-                      <option value="builtin">Yogatik Local Diffusion only</option>
+                    <span>Creation engine</span>
+                    <select value={motionProvider} onChange={event => setMotionProvider(event.target.value)} disabled={animationBusy || productionBusy}>
+                      <option value="online-llm">Online LLM · editable 2D animation</option>
+                      <option value="fal">Fal Cloud · generative video (paid)</option>
                     </select>
-                    <small>{motionProvider === 'builtin'
-                      ? 'Use Yogatik’s built-in PyTorch engine for local AnimateDiff, Wan, and SVD models. Install the runtime and model in Settings → Providers & Keys.'
-                      : 'Auto prefers available Yogatik Local Diffusion temporal models. If no temporal model is ready, the result clearly reports any still-image fallback.'}</small>
-                    <button type="button" className="animation-info-toggle" onClick={event => event.stopPropagation()} title="More about providers">
-                      <span>ℹ</span>
-                    </button>
-                    <div className="animation-provider-help">
-                      Yogatik Local Diffusion supports built-in AnimateDiff, Wan, and SVD pipelines.
-                    </div>
+                    <small>
+                      {motionProvider === 'online-llm'
+                        ? 'The LLM creates an editable scene on the canvas timeline, then Yogatik encodes the MP4. This is motion graphics, not generated video footage.'
+                        : 'The selected Fal model creates motion footage for each unfilled storyboard shot. Add a Fal key in Creative Media Studio; provider usage is billed.'}
+                    </small>
                   </label>
-                  <label className="animation-field">
-                    <span>Local video model</span>
-                    <select value={localMotionModel} onChange={event => setLocalMotionModel(event.target.value)} disabled={animationBusy || productionBusy}>
-                      <option value="">Auto-detect installed model</option>
-                      {localMotionModelOptions.map(model => <option key={model.value} value={model.value}>{model.label}</option>)}
-                    </select>
-                    <small>Model choice applies to this render. Leave Auto-detect to let Yogatik choose a compatible installed model.</small>
-                  </label>
+                  {motionProvider === 'online-llm' && (
+                    <>
+                      <label className="animation-field">
+                        <span>Online LLM provider</span>
+                        <select
+                          value={onlineLlmProvider}
+                          onChange={event => {
+                            setOnlineLlmProvider(event.target.value)
+                            setOnlineLlmModel('')
+                          }}
+                          disabled={animationBusy || productionBusy}
+                        >
+                          {onlineProviders.map(prov => (
+                            <option key={prov.id} value={prov.id}>{prov.name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="animation-field">
+                        <span>Online LLM model (optional)</span>
+                        <select
+                          value={onlineLlmModel}
+                          onChange={event => setOnlineLlmModel(event.target.value)}
+                          disabled={animationBusy || productionBusy}
+                        >
+                          <option value="">Provider default ({onlineProviders.find(p => p.id === onlineLlmProvider)?.defaultModel || 'auto'})</option>
+                          {(onlineProviders.find(p => p.id === onlineLlmProvider)?.models || []).map(m => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </>
+                  )}
+                  {motionProvider === 'fal' && (
+                    <>
+                      <p className="animation-engine-credential">
+                        <span className={falKeyReady ? 'is-ready' : 'is-missing'}>{falKeyReady ? 'Fal key connected' : 'Fal key not connected'}</span>
+                        <button type="button" className="animation-button animation-button--ghost" onClick={refreshFalKeyStatus}>Check status</button>
+                      </p>
+                      <label className="animation-field">
+                        <span>Cloud video model</span>
+                        <select value={cloudMotionModel} onChange={event => setCloudMotionModel(event.target.value)} disabled={animationBusy || productionBusy}>
+                          {falVideoModels.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+                        </select>
+                      </label>
+                      {selectedFalVideoModel && <p className="animation-model-capabilities"><strong>{selectedFalVideoModel.name}</strong> · {selectedFalVideoModel.description} Supported lengths: {(selectedFalVideoModel.durations || []).join(', ')}. Ratios: {(selectedFalVideoModel.aspectRatios || []).join(', ')}. {selectedFalVideoModel.supportsStartFrame ? 'Accepts a storyboard/character start frame.' : 'Text-to-video only in this workflow.'}</p>}
+                      <p className="animation-render-estimate"><strong>Render estimate:</strong> up to {estimatedFalClipCount} generated clip{estimatedFalClipCount === 1 ? '' : 's'} / {estimatedFalSeconds.toFixed(1)}s of model output; {selectedClipReuseCount} approved shot{selectedClipReuseCount === 1 ? '' : 's'} reuse attached footage or a selected take. Fal USD pricing is model-specific and isn’t available from this endpoint, so check the current rate before a large batch.</p>
+                    </>
+                  )}
                   <p className="animation-helper-copy">
-                    Uses your story logline or visual direction ({project.width}×{project.height}, {project.fps} fps, {project.duration}s) together with the {audioMode === 'tts' ? 'TTS narration' : 'music'} prompt.
+                    {motionProvider === 'fal'
+                      ? `Renders ${approvedShotsCount ? `${approvedShotsCount} approved storyboard shots` : 'one preview from your brief'} at ${project.width}×${project.height} and ${project.fps} fps.`
+                      : `Uses the brief for an editable ${project.width}×${project.height} canvas animation at ${project.fps} fps.`}
                   </p>
                   <button
                     type="button"
                     className={`animation-button animation-button--export animation-render-button${animationBusy ? ' animation-button--busy' : ''}`}
-                    onClick={handleGenerateAnimation}
-                    disabled={animationBusy || audioBusy}
+                    onClick={motionProvider === 'fal' && approvedShotsCount > 0 ? (productionBusy ? cancelAnimationRender : renderApprovedShots) : handleGenerateAnimation}
+                    disabled={animationBusy || productionBusy || audioBusy}
                   >
                     <Sparkles size={14} />
-                    <span>{animationBusy ? 'Rendering Animation…' : 'Generate Video + Audio'}</span>
+                    <span>{productionBusy ? 'Rendering approved shots…' : animationBusy ? 'Creating…' : motionProvider === 'fal' ? approvedShotsCount ? `Render approved sequence (${approvedShotsCount})` : 'Generate one-shot preview' : 'Create editable 2D animation'}</span>
                   </button>
                   {animationResult?.video_url && (
                     <div className="animation-production-result">
                       <span>Generated animation</span>
                       <video controls preload="metadata" src={animationResult.video_url} />
+                      <div className="animation-output-actions">
+                        <button type="button" className="animation-shot__status" onClick={() => downloadProjectMedia({ mediaId: animationResult.media_id, assetId: animationResult.assetId, src: animationResult.video_url, name: project.name })}>Download MP4</button>
+                        <button type="button" className="animation-shot__status" onClick={() => editProjectMedia({ mediaId: animationResult.media_id, assetId: animationResult.assetId, src: animationResult.video_url })}>Edit in Video Studio</button>
+                      </div>
                     </div>
                   )}
                   {animationResult && productionProgress && <p className="animation-production-status" role="status">{productionProgress}</p>}
                   {animationResult && productionNote && <p className="animation-production-note">{productionNote}</p>}
-                </section>
-
-                <section className="animation-card">
-                  <div className="animation-card__head">
-                    <span className="animation-card__title"><Sparkles size={14} /> Batch Generate (Built-in)</span>
-                    <span className="animation-count">{approvedShotsCount}/{project.story.shots.length}</span>
-                  </div>
-                  <p className="animation-helper-copy">
-                    Generate motion clips for all approved shots in parallel via the built-in engine. Each clip uses the shot's motion prompt.
-                  </p>
-                  <button
-                    type="button"
-                    className="animation-button animation-button--primary-tonal animation-render-button"
-                    onClick={productionBusy ? cancelAnimationRender : batchGenerateShots}
-                    disabled={!productionBusy && (!!shotBusyId || approvedShotsCount === 0 || !builtinDiffusion?.running)}
-                  >
-                    <Sparkles size={14} />
-                    <span>{productionBusy ? 'Cancel batch' : `Batch generate ${approvedShotsCount} shots`}</span>
-                  </button>
-                  {productionProgress && <p className="animation-production-status" role="status">{productionProgress}</p>}
-                  {productionNote && <p className="animation-production-note">{productionNote}</p>}
-                  {productionError && <p className="animation-studio__error" role="alert">{productionError}</p>}
-                  {productionResults.map(result => (
-                    <div className="animation-production-result" key={result.src}>
-                      <span>{result.title}</span>
-                      <video controls preload="metadata" src={result.src} />
-                    </div>
-                  ))}
                 </section>
 
                 <section className="animation-card">
@@ -2527,6 +3154,10 @@ export default function AnimationStudio({ onClose, onExportComplete }) {
                     <div className="animation-production-result" key={result.src}>
                       <span>{result.title}</span>
                       <video controls preload="metadata" src={result.src} />
+                      <div className="animation-output-actions">
+                        <button type="button" className="animation-shot__status" onClick={() => downloadProjectMedia({ mediaId: result.mediaId, assetId: result.assetId, src: result.src, name: result.title })}>Download MP4</button>
+                        <button type="button" className="animation-shot__status" onClick={() => editProjectMedia({ mediaId: result.mediaId, assetId: result.assetId, src: result.src })}>Edit in Video Studio</button>
+                      </div>
                     </div>
                   ))}
                 </section>

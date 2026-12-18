@@ -1,0 +1,9 @@
+[package]
+name = "yogatik-video-codec"
+version = "0.1.0"
+edition = "2021"
+description = "Yogatik hardware-accelerated video codec abstraction (NVENC, QSV, VAAPI, AMF, DXVA2)"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2.0"

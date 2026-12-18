@@ -1,3 +1,11 @@
+## [67.0.0] — 2026-12-18: Animation Studio
+
+- Add LLM-assisted storyboards and shot planning to the canvas animation editor.
+- Improve animation timeline, layers, keyframes, project handling, and provider setup.
+- Remove local video model architecture from the generation path; configured providers handle generated video.
+- Align web, desktop, standalone browser, Android, and iOS metadata at 67.0.0.
+- Build desktop, browser, and mobile packages from the v67.0.0 release tag.
+
 ## [66.1.0] — 2026-12-16: Model Catalog Reliability
 
 - Restore explicitly retired model IDs from saved provider status so the Hide retired toggle works with catalogs pruned by older builds, and show the updated visible count.

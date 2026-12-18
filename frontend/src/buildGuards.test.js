@@ -271,11 +271,7 @@ describe('reachability', () => {
       // point) is written but not currently wired into videoRender.js due to a
       // Vite worker-bundling format limitation; kept allowlisted so it can be
       // wired in a future pass.
-      'src/video/camera.js',                // virtual camera with keyframed pan/zoom/rotate
       'src/video/renderWorker.js',
-      // lipSync.js was listed here while it had no importer; tools/videoRender.js
-      // now dynamic-imports it, so the entry is gone — an allowlist entry for a
-      // reachable file silently disables the guard for that name.
       // Pre-existing dead modules (unrelated to this sweep): standalone
       // utilities / features with no consumer yet — kept, not deleted.
       'src/botRoster.js',                   // bot roster data — no importer yet

@@ -1,10 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { ease, resolveEase, shakeOffset, normalizeSpec, TRANSITION_TYPES } from './timeline'
-import { evalActorState, characterRig } from './animate'
 import { revealText } from './draw'
 import { applyReverb, synthesizeTransitionSfx, synthesizeBed } from './audio'
-import { buildLipSyncFromCues } from './lipSync'
-import { THEMES } from './timeline'
 
 const finite = (a) => Array.from(a).every(Number.isFinite)
 
@@ -48,50 +45,6 @@ describe('shakeOffset', () => {
   })
 })
 
-describe('per-keyframe easing', () => {
-  const kf = (easeName) => [{ t: 0, x: 0 }, { t: 1, x: 1, ease: easeName }]
-  const stateAt = (t, easeName) => evalActorState(
-    { shape: 'circle', keyframes: kf(easeName) }, t, 6, { W: 1000, H: 1000, theme: THEMES.dark },
-  )
-
-  it('a back segment overshoots its target, inOut does not', () => {
-    expect(stateAt(0.7, 'back').x).toBeGreaterThan(1000)
-    expect(stateAt(0.7, 'inOut').x).toBeLessThan(1000)
-  })
-
-  it('switches character action and emotion at the active keyframe', () => {
-    const state = (t) => evalActorState({
-      shape: 'character', pose: 'stand', expression: 'neutral',
-      keyframes: [
-        { t: 0, pose: 'walk', expression: 'worried', facing: 'right' },
-        { t: 0.6, pose: 'run', expression: 'surprised', facing: 'left' },
-      ],
-    }, t, 6, { W: 1000, H: 1000, theme: THEMES.dark })
-    expect(state(0.4)).toMatchObject({ pose: 'walk', expression: 'worried', facing: 'right' })
-    expect(state(0.8)).toMatchObject({ pose: 'run', expression: 'surprised', facing: 'left' })
-  })
-})
-
-describe('expressive character rigs', () => {
-  it('uses distinct limb poses for story actions', () => {
-    const point = characterRig('point', 0)
-    const jump = characterRig('jump', 0.25)
-    const crouch = characterRig('crouch', 0)
-    const sit = characterRig('sit', 0)
-    expect(point.rightArm[0]).toBeGreaterThan(characterRig('stand', 0).rightArm[0])
-    expect(jump.leftArm[1]).toBeLessThan(0)
-    expect(jump.rightArm[1]).toBeLessThan(0)
-    expect(crouch.bodyY).toBeGreaterThan(0)
-    expect(sit.leftLeg[1]).toBeLessThan(characterRig('stand', 0).leftLeg[1])
-  })
-
-  it('keeps walk cycles deterministic and animates dance poses', () => {
-    expect(characterRig('run', 0.2)).toEqual(characterRig('run', 0.2))
-    expect(characterRig('stand', 0.1)).toEqual(characterRig('stand', 0.8))
-    expect(characterRig('dance', 0.1)).not.toEqual(characterRig('dance', 0.6))
-  })
-})
-
 describe('revealText', () => {
   it('prints characters for typewriter and the whole string otherwise', () => {
     expect(revealText('Hello world', 0.5, 'typewriter', 1)).toBe('Hello world'.slice(0, 5))
@@ -129,14 +82,6 @@ describe('audio richness', () => {
     expect(finite(wet)).toBe(true)
     expect(Array.from(wet).some((v) => Math.abs(v) > 1)).toBe(false)
     expect(wet[500]).not.toBeCloseTo(dry[500], 6)
-  })
-})
-
-describe('lip-sync from cues', () => {
-  it('opens the mouth during a cue and closes it after', () => {
-    const ls = buildLipSyncFromCues([{ text: 'Hi', start: 0.2, end: 0.6 }], 1.0)
-    expect(ls.mouthStateAt(0.4).openness).toBeGreaterThan(0.3)
-    expect(ls.mouthStateAt(0.9).openness).toBeLessThan(0.1)
   })
 })
 

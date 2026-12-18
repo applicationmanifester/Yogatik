@@ -620,7 +620,6 @@ contextBridge.exposeInMainWorld('__YOGATIK_DIFFUSION__', {
   removeModelsDir: (dir) => ipcRenderer.invoke('diffusion:remove-models-dir', { dir }),
   downloadModel: (repo) => ipcRenderer.invoke('diffusion:download-model', { repo }),
   generateImage: (args) => ipcRenderer.invoke('diffusion:generate-image', args || {}),
-  generateVideo: (args) => ipcRenderer.invoke('diffusion:generate-video', args || {}),
   executeWorkflow: (args) => ipcRenderer.invoke('diffusion:execute-workflow', args || {}),
   catalog: () => ipcRenderer.invoke('diffusion:catalog'),
   compileCanvas: (canvas) => ipcRenderer.invoke('diffusion:compile-canvas', { canvas }),
@@ -817,5 +816,17 @@ contextBridge.exposeInMainWorld('__YOGATIK_MEDIA__', {
     const handler = (_e, data) => { try { cb(data) } catch {} }
     ipcRenderer.on('tts:progress', handler)
     return () => ipcRenderer.removeListener('tts:progress', handler)
+  },
+})
+
+contextBridge.exposeInMainWorld('__YOGATIK_UPDATER__', {
+  getState: () => ipcRenderer.invoke('updater:get-state'),
+  check: () => ipcRenderer.invoke('updater:check'),
+  download: () => ipcRenderer.invoke('updater:download'),
+  install: () => ipcRenderer.invoke('updater:install'),
+  onStatus: (cb) => {
+    const handler = (_e, state) => { try { cb(state) } catch {} }
+    ipcRenderer.on('updater:status', handler)
+    return () => ipcRenderer.removeListener('updater:status', handler)
   },
 })

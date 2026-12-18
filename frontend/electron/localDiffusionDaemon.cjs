@@ -2,7 +2,7 @@
  * localDiffusionDaemon.cjs — Built-in PyTorch + Diffusers engine inside Yogatik.
  *
  * Manages the local Python runtime (.venv), model folders, GPU memory profile,
- * and local image/video/node-graph generation worker on 127.0.0.1:7865.
+ * and local image/node-graph generation worker on 127.0.0.1:7865.
  */
 
 'use strict'
@@ -27,10 +27,8 @@ const {
 
 const DEFAULT_PORT = 7865
 const IMAGE_TIMEOUT_MS = 5 * 60 * 1000
-// First-time Hugging Face downloads and CPU-offloaded temporal video runs can
-// legitimately take longer than image inference; avoid killing their socket
-// while the Python worker is still producing frames.
-const VIDEO_TIMEOUT_MS = 60 * 60 * 1000
+// First-time image-model loads and graph runs can outlast a single image request.
+const WORKFLOW_TIMEOUT_MS = 60 * 60 * 1000
 const DOWNLOAD_TIMEOUT_MS = 2 * 60 * 60 * 1000
 
 function log(msg) {
@@ -432,8 +430,8 @@ async function installRuntime(getWindow) {
 
     const libsStep = await runStep(
       py,
-      ['-m', 'pip', 'install', '--upgrade', 'diffusers', 'transformers', 'accelerate', 'safetensors', 'huggingface_hub', 'pillow', 'imageio', 'imageio-ffmpeg'],
-      'Installing Diffusers, Transformers, Safetensors & Video dependencies'
+      ['-m', 'pip', 'install', '--upgrade', 'diffusers', 'transformers', 'accelerate', 'safetensors', 'huggingface_hub', 'pillow'],
+      'Installing Diffusers, Transformers, Safetensors & image dependencies'
     )
     if (!libsStep.ok) {
       emit({ installing: false, error: libsStep.error })
@@ -458,7 +456,7 @@ async function buildStatus() {
   const health = await probeServer()
   const running = !!readiness?.ok || !!health?.ok
 
-  let models = { checkpoints: [], diffusers: [], loras: [], video_models: [] }
+  let models = { checkpoints: [], diffusers: [], loras: [] }
   if (running) {
     try { models = await httpJson('GET', '/models', null, 4000) } catch {}
   }
@@ -509,8 +507,6 @@ async function buildStatus() {
     checkpoints: (models.checkpoints || []).map(m => m.name),
     diffusersModels: (models.diffusers || []).map(m => m.name),
     loras: (models.loras || []).map(m => m.name),
-    videoModels: (models.video_models || []).map(m => m.name),
-    videoModelDetails: (models.video_models || []).map(m => ({ name: m.name, source: m.source || null })),
     presets: LOCAL_DIFFUSION_PRESETS,
     samplers: SAMPLERS,
     schedulers: SCHEDULERS,
@@ -580,6 +576,9 @@ function registerLocalDiffusionIpc(getWindow) {
   })
 
   ipcMain.handle('diffusion:download-model', async (_e, { repo } = {}) => {
+    if (/wan|animatediff|stable[._ -]?video|\bsvd\b|\bltx\b|hunyuan|motion[._ -]?adapter/i.test(String(repo || ''))) {
+      return { success: false, error: 'Local video model downloads have been removed. Yogatik Local Diffusion supports image models.' }
+    }
     const start = await spawnServer()
     if (!start.ok) return { success: false, error: start.error }
     return withProgressPolling(getWindow, () =>
@@ -595,20 +594,12 @@ function registerLocalDiffusionIpc(getWindow) {
     )
   })
 
-  ipcMain.handle('diffusion:generate-video', async (_e, args = {}) => {
-    const start = await spawnServer()
-    if (!start.ok) return { success: false, error: start.error }
-    return withProgressPolling(getWindow, () =>
-      httpJson('POST', '/generate/video', args, VIDEO_TIMEOUT_MS)
-    )
-  })
-
   ipcMain.handle('diffusion:execute-workflow', async (_e, args = {}) => {
     const start = await spawnServer()
     if (!start.ok) return { success: false, error: start.error }
     const localGraph = args.canvas ? canvasToLocalGraph(args.canvas) : args.workflow
     return withProgressPolling(getWindow, () =>
-      httpJson('POST', '/workflow/execute', { workflow: localGraph }, VIDEO_TIMEOUT_MS)
+      httpJson('POST', '/workflow/execute', { workflow: localGraph }, WORKFLOW_TIMEOUT_MS)
     )
   })
 

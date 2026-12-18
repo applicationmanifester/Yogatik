@@ -1,12 +1,10 @@
 /**
- * Scene painters — everything is drawn with Canvas2D, once per frame, from the
- * timeline's (scene, t) pair. No DOM, no animation loop: the encoder decides
- * when frames happen, so a 60s video can render in a few seconds.
+ * Scene painters — composites decoded AI video frames, generated/supplied
+ * stills, titles, charts, and burnt-in subtitles for WebCodecs encoding.
  */
 
 import { ease, stagger, wrapText, kenBurns, coverFit, shakeOffset, letterbox } from './timeline'
 import { cueAt } from './audio'
-import { drawAnimation } from './animate'
 
 const px = (n) => `${Math.round(n)}px`
 const clamp01 = (v) => Math.min(1, Math.max(0, v))
@@ -417,7 +415,7 @@ function drawSubtitle(ctx, scene, t, { W, H, theme }) {
   ctx.font = `500 ${px(size)} ${theme.font}`
   const lines = wrapText(cue.text, W * 0.8, (s) => ctx.measureText(s).width).slice(0, 3)
   const boxH = lines.length * size * 1.3 + size * 0.7
-  const bottom = scene.type === 'animation' && (scene.actors || []).some(a => a.lipsync) ? H * 0.82 : H * 0.955
+  const bottom = H * 0.955
   const top = bottom - boxH
 
   ctx.fillStyle = '#000000bf'
@@ -586,6 +584,16 @@ function drawSteps(ctx, scene, t, { W, H, theme }) {
   })
 }
 
+function drawMotionScene(ctx, scene, _t, { W, H }) {
+  if (!scene._motionFrame) throw new Error('Animation scenes require a decoded temporal video frame.')
+  const fw = scene._motionFrame.displayWidth || scene._motionFrame.videoWidth || scene._motionFrame.width || W
+  const fh = scene._motionFrame.displayHeight || scene._motionFrame.videoHeight || scene._motionFrame.height || H
+  const box = coverFit(fw, fh, W, H)
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(scene._motionFrame, box.x, box.y, box.w, box.h)
+}
+
 const PAINTERS = {
   title: drawTitle,
   outro: drawTitle,
@@ -593,7 +601,7 @@ const PAINTERS = {
   image: drawImage,
   split: drawSplit,
   steps: drawSteps,
-  animation: drawAnimation,
+  animation: drawMotionScene,
   bars: drawBars,
   quote: drawQuote,
   metric: drawMetric,
@@ -605,21 +613,19 @@ function isStaticScene(scene) {
   if (!staticTypes.includes(scene.type)) return false
   // Check for any animation-inducing properties
   if (scene.reveal === 'typewriter' || scene.reveal === 'word-flight') return false
-  if (scene.shot_effect && ['spotlight-sweep', 'card-stack', 'flying-words', 'exploded-view'].includes(scene.shot_effect)) return false
+  if (scene.shot_effect && ['spotlight-sweep', 'card-stack', 'flying-words'].includes(scene.shot_effect)) return false
   if (scene.motion && scene.motion !== 'none') return false
-  if (scene.particles) return false
   if (scene.shake) return false
   if (scene._image && scene.motion && scene.motion !== 'none') return false // Ken Burns on image
   if (scene._motionFrame) return false // Has generated motion
-  if (scene.actors?.some(a => a.keyframes?.length || a.physics || a.orbit || a.bob || a.spin || a.pulse || a.trail || a.lipsync)) return false
   return true
 }
 
 /** Get or create a cached bitmap for a static scene. */
-async function getStaticSceneBitmap(scene, spec, t, mouth, group) {
+async function getStaticSceneBitmap(scene, spec, t) {
   const W = spec.width, H = spec.height
   // Create cache key based on scene content (not time)
-  const cacheKey = `${scene.type}:${scene.reveal}:${scene.shot_effect}:${scene.motion}:${JSON.stringify(scene.text || scene.heading || scene.bullets || scene.quote || scene.data || scene.steps || scene.metric || {})}:${scene.actors?.length || 0}`
+  const cacheKey = `${scene.type}:${scene.reveal}:${scene.shot_effect}:${scene.motion}:${JSON.stringify(scene.text || scene.heading || scene.bullets || scene.quote || scene.data || scene.steps || scene.metric || {})}`
   
   if (!scene._staticBitmapCache) scene._staticBitmapCache = new Map()
   
@@ -633,7 +639,7 @@ async function getStaticSceneBitmap(scene, spec, t, mouth, group) {
   const offCtx = canvas.getContext('2d')
   
   if (scene.type !== 'image' && scene.type !== 'animation') background(offCtx, W, H, spec.theme, t)
-  ;(PAINTERS[scene.type] || drawText)(offCtx, scene, t, { W, H, theme: spec.theme, style: spec.style, mouth })
+  ;(PAINTERS[scene.type] || drawText)(offCtx, scene, t, { W, H, theme: spec.theme, style: spec.style })
   if (scene.shot_effect === 'spotlight-sweep') {
     const S = Math.min(W, H)
     const progress = ease.inOut(clamp01(t))
@@ -650,7 +656,6 @@ async function getStaticSceneBitmap(scene, spec, t, mouth, group) {
     offCtx.fillRect(0, 0, W, H)
     offCtx.restore()
   }
-  if (group) group.paint(offCtx, scene.startFrame / spec.fps + t * scene.seconds, spec.theme)
   if (scene._cues?.length) drawSubtitle(offCtx, scene, t, { W, H, theme: spec.theme })
 
   cached = canvas
@@ -663,18 +668,18 @@ async function getStaticSceneBitmap(scene, spec, t, mouth, group) {
   return cached
 }
 
-async function paintSceneLayer(ctx, spec, scene, t, mouth, group) {
+async function paintSceneLayer(ctx, spec, scene, t) {
   const { width: W, height: H, theme, style } = spec
   
   // Static scene optimization: cache and reuse bitmap
   if (isStaticScene(scene)) {
-    const bitmap = await getStaticSceneBitmap(scene, spec, t, mouth, group)
+    const bitmap = await getStaticSceneBitmap(scene, spec, t)
     ctx.drawImage(bitmap, 0, 0)
     return
   }
   
   if (scene.type !== 'image' && scene.type !== 'animation') background(ctx, W, H, theme, t)
-  ;(PAINTERS[scene.type] || drawText)(ctx, scene, t, { W, H, theme, style, mouth })
+  ;(PAINTERS[scene.type] || drawText)(ctx, scene, t, { W, H, theme, style })
   if (scene.shot_effect === 'spotlight-sweep') {
     const S = Math.min(W, H)
     const progress = ease.inOut(clamp01(t))
@@ -691,7 +696,6 @@ async function paintSceneLayer(ctx, spec, scene, t, mouth, group) {
     ctx.fillRect(0, 0, W, H)
     ctx.restore()
   }
-  if (group) group.paint(ctx, scene.startFrame / spec.fps + t * scene.seconds, theme)
   if (scene._cues?.length) drawSubtitle(ctx, scene, t, { W, H, theme })
 }
 
@@ -719,14 +723,7 @@ function applyPostFx(ctx, spec, W, H, frame) {
       // Per-channel curve remap via getImageData/putImageData for filmic LUT look.
       const id = ctx.getImageData(0, 0, W, H)
       const d = id.data
-      const rFn = grade.rCurve ? buildCurveFn(grade.rCurve) : null
-      const gFn = grade.gCurve ? buildCurveFn(grade.gCurve) : null
-      const bFn = grade.bCurve ? buildCurveFn(grade.bCurve) : null
-      for (let i = 0; i < d.length; i += 4) {
-        if (rFn) d[i]     = rFn(d[i])
-        if (gFn) d[i + 1] = gFn(d[i + 1])
-        if (bFn) d[i + 2] = bFn(d[i + 2])
-      }
+      gradePixels(d, grade)
       ctx.putImageData(id, 0, 0)
     }
     ctx.restore()
@@ -807,6 +804,24 @@ function applyPostFx(ctx, spec, W, H, frame) {
   }
 }
 
+// Cache only the last grade so workers can reuse tables without retaining old projects.
+let lastGrade
+export function gradePixels(data, { rCurve, gCurve, bCurve }) {
+  if (!lastGrade || lastGrade.rCurve !== rCurve || lastGrade.gCurve !== gCurve || lastGrade.bCurve !== bCurve) {
+    const tables = [rCurve, gCurve, bCurve].map(curve => {
+      const lookup = curve ? buildCurveFn(curve) : v => v
+      return Uint8Array.from({ length: 256 }, (_, i) => lookup(i))
+    })
+    lastGrade = { rCurve, gCurve, bCurve, tables }
+  }
+  const [red, green, blue] = lastGrade.tables
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = red[data[i]]
+    data[i + 1] = green[data[i + 1]]
+    data[i + 2] = blue[data[i + 2]]
+  }
+}
+
 /** Build a piecewise-linear curve function from a curve spec like "0/0 0.5/0.75 1/1". */
 function buildCurveFn(specStr) {
   const rawPoints = specStr.trim().split(/\s+/).map(p => p.split('/').map(Number))
@@ -856,7 +871,7 @@ function getTransitionCtx(spec, W, H) {
 }
 
 /** Paint one frame of the whole video. */
-export async function paintFrame(ctx, spec, { scene, t, alpha, prev }, mouth, group) {
+export async function paintFrame(ctx, spec, { scene, t, alpha, prev }) {
   const { width: W, height: H, theme } = spec
 
   // ── Letterbox / pillarbox for cinema aspect ratios ──
@@ -882,18 +897,15 @@ export async function paintFrame(ctx, spec, { scene, t, alpha, prev }, mouth, gr
   ctx.save()
   if (shake.dx || shake.dy) ctx.translate(shake.dx * W, shake.dy * H)
 
-  if (mouth && scene.type === 'animation') scene._mouthState = mouth
   if (prev && alpha < 1) {
     const tCtx = getTransitionCtx(spec, W, H)
     if (tCtx) {
-      // Preserve the last-seen mouth pose when crossfading from the prior
-      // narrated scene so lip-sync does not disappear for a frame.
-      await paintSceneLayer(ctx, spec, prev.scene, prev.t, prev.scene._mouthState || null)
+      await paintSceneLayer(ctx, spec, prev.scene, prev.t)
       tCtx.save()
       tCtx.clearRect(0, 0, W, H)
       tCtx.textBaseline = 'alphabetic'
       tCtx.translate(shake.dx * W, shake.dy * H)
-      await paintSceneLayer(tCtx, spec, scene, t, mouth, group)
+      await paintSceneLayer(tCtx, spec, scene, t)
       tCtx.restore()
 
       const tr = scene.transition || spec.transition || 'fade'
@@ -938,13 +950,13 @@ export async function paintFrame(ctx, spec, { scene, t, alpha, prev }, mouth, gr
       }
       if (tr === 'glitch') ctx.globalAlpha = 1
     } else {
-      await paintSceneLayer(ctx, spec, scene, t, mouth, group)
+      await paintSceneLayer(ctx, spec, scene, t)
       ctx.globalAlpha = 1 - alpha
       ctx.fillStyle = '#000'
       ctx.fillRect(0, 0, W, H)
     }
   } else {
-    await paintSceneLayer(ctx, spec, scene, t, mouth, group)
+    await paintSceneLayer(ctx, spec, scene, t)
     // Fade from/to black at very start/end of video.
     if (alpha < 1) {
       ctx.globalAlpha = 1 - alpha

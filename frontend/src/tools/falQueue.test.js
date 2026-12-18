@@ -8,7 +8,7 @@ describe('Fal queue client', () => {
 
   it('polls a queued request and returns its final media payload', async () => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(json({ request_id: 'job-1', status_url: 'https://queue/status/1', response_url: 'https://queue/result/1' }))
+      .mockResolvedValueOnce(json({ request_id: 'job-1', status_url: 'https://queue.fal.run/status/1', response_url: 'https://queue.fal.run/result/1' }))
       .mockResolvedValueOnce(json({ status: 'IN_PROGRESS' }))
       .mockResolvedValueOnce(json({ status: 'COMPLETED' }))
       .mockResolvedValueOnce(json({ images: [{ url: 'https://cdn.example/image.webp' }] }))
@@ -31,7 +31,7 @@ describe('Fal queue client', () => {
 
   it('reports provider failures without fetching a result', async () => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(json({ request_id: 'job-3', status_url: 'https://queue/status/3', response_url: 'https://queue/result/3' }))
+      .mockResolvedValueOnce(json({ request_id: 'job-3', status_url: 'https://queue.fal.run/status/3', response_url: 'https://queue.fal.run/result/3' }))
       .mockResolvedValueOnce(json({ status: 'FAILED', error: 'Model unavailable' }))
     vi.stubGlobal('fetch', fetchMock)
     await expect(runFalQueue({ endpoint: 'fal-ai/test', payload: {}, apiKey: 'id:secret' })).rejects.toThrow('Model unavailable')

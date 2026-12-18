@@ -460,7 +460,7 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 2px;
+  gap: 6px;
 }
 
 .input-area.composer > .composer-context-row {
@@ -505,11 +505,11 @@
   display: flex;
   width: auto;
   flex: 0 0 auto;
-  min-height: 36px;
+  min-height: 30px;
   align-items: center;
   justify-content: flex-end;
   flex-wrap: nowrap;
-  gap: 6px;
+  gap: 5px;
   margin-left: auto;
 }
 
@@ -523,6 +523,27 @@
   flex: 0 0 auto;
 }
 
+.input-area.composer .composer-send-btn {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+}
+
+.input-area.composer > .upload-area .provider-trigger,
+.input-area.composer > .upload-area .model-trigger,
+.input-area.composer > .upload-area .composer-icon-action-btn,
+.input-area.composer > .upload-area .perm-mode-btn,
+.input-area.composer > .upload-area .voice-dictation-btn {
+  height: 30px;
+  min-height: 30px;
+  box-sizing: border-box;
+}
+
+.input-area.composer > .upload-area .composer-icon-action-btn {
+  width: 30px;
+}
+
 .input-area.composer > .upload-area {
   order: 3;
   width: 100%;
@@ -534,18 +555,62 @@
 }
 
 /* Let the model name use the middle of the toolbar instead of leaving a
-   blank half-row between the picker and its action buttons. Keep a readable
-   minimum width so narrow 3-pane splits wrap onto two tidy rows instead of
-   crushing the model name to "n...". */
-.input-area.composer > .upload-area > .model-picker.compact {
-  flex: 1 1 200px;
-  min-width: 150px;
+   blank half-row between the picker and its action buttons. Exclude
+   ThinkingEffortPicker so its compact pill hugs its content cleanly. */
+.input-area.composer > .upload-area > .model-picker.compact:not(.thinking-effort-picker) {
+  flex: 1 1 180px;
+  min-width: 140px;
   max-width: none;
 }
 
-.input-area.composer > .upload-area > .model-picker.compact > .model-trigger {
+.input-area.composer > .upload-area > .model-picker.compact:not(.thinking-effort-picker) > .model-trigger {
   width: 100%;
   justify-content: space-between;
+}
+
+.input-area.composer > .upload-area > .thinking-effort-picker {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 140px;
+}
+
+.input-area.composer > .upload-area > .thinking-effort-picker > .model-trigger {
+  width: auto;
+  justify-content: flex-start;
+}
+
+/* Guard legacy/v66 reasoning-effort-picker <select> so it never inherits
+   16-design-tokens.css `width: 100%` / `min-height: 38px` / light box-shadow. */
+.input-area.composer > .upload-area > .reasoning-effort-picker {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.input-area.composer > .upload-area > .reasoning-effort-picker select {
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: 0 16px 0 2px;
+  border: 0;
+  outline: 0;
+  background-color: transparent;
+  background-position: right 0 center;
+  background-size: 12px;
+  box-shadow: none;
+  color: var(--text-primary);
+  font: inherit;
+  line-height: 1.2;
 }
 
 .input-area.composer > .upload-area > .model-picker.compact .model-current {
@@ -606,24 +671,29 @@
 .input-area.composer > .composer-top-bar {
   order: 2;
   flex-wrap: wrap;
-  row-gap: 5px;
+  row-gap: 4px;
   width: 100%;
   max-width: none;
+  min-height: 28px;
   box-sizing: border-box;
   margin: 0;
-  padding: 0 4px;
+  padding: 0;
   gap: 6px;
   container-type: inline-size;
   container-name: composer-toolbar;
 }
 
-.input-area.composer > .composer-top-bar > :last-child {
-  margin-left: 0 !important;
+.input-area.composer > .composer-top-bar .persona-picker-trigger,
+.input-area.composer > .composer-top-bar .rag-docs-badge,
+.input-area.composer > .composer-top-bar .perm-mode-btn {
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 8px !important;
+  border-radius: 6px !important;
+  font-size: 11px !important;
+  box-sizing: border-box;
 }
 
-/* Keep live context/token usage in the toolbar's open space at the right,
-   wrapping cleanly onto its own row on narrow 3-pane layouts instead of
-   clipping off the right edge. */
 .input-area.composer > .composer-top-bar > .composer-context-row {
   flex: 0 1 auto;
   display: flex;
@@ -636,6 +706,9 @@
 
 .input-area.composer > .composer-top-bar > .composer-context-row .context-meter-badge {
   max-width: 100%;
+  font-size: 10.5px !important;
+  padding: 2px 7px !important;
+  gap: 5px !important;
 }
 
 @container composer-toolbar (max-width: 620px) {
@@ -1072,7 +1145,7 @@
     flex-wrap: nowrap;
   }
 
-  .input-area.composer > .upload-area > .model-picker.compact {
+  .input-area.composer > .upload-area > .model-picker.compact:not(.thinking-effort-picker) {
     flex: 0 0 210px;
     min-width: 0;
     max-width: 210px;
@@ -1085,4 +1158,566 @@
   .input-area.composer .composer-actions-row {
     margin-left: 0;
   }
+}
+
+/* =======================================================================
+   Chat workspace refinement
+   ======================================================================= */
+
+/* Keep the workspace tools grouped and named while retaining compact icon
+   actions. Each control still has its own native title and accessible name. */
+.header-actions-row-quick,
+.header-actions-row-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.header-actions-row .header-btn-group.header-cluster {
+  display: flex;
+  min-width: 0;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-secondary) 84%, var(--bg-tertiary));
+}
+
+.header-cluster-label {
+  flex: 0 0 100%;
+  padding: 0 4px 2px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.header-actions-row-label {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+
+.chat-header-actions .header-cluster > .icon-btn {
+  width: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  flex: 0 0 34px;
+  border-radius: 8px;
+}
+
+.chat-header-actions .icon-btn:focus-visible,
+.chat-header-actions .roots-trigger:focus-visible,
+.input-area.composer button:focus-visible,
+.input-area.composer summary:focus-visible,
+.sidebar a:focus-visible {
+  outline: 2px solid var(--accent, #ff6b35);
+  outline-offset: 2px;
+  z-index: 1;
+}
+
+/* The welcome screen uses its scroll area instead of cropping its sample
+   prompts. Tighter vertical rhythm keeps the first row visible on laptops. */
+.messages:has(> .welcome) {
+  padding: 10px 20px 20px;
+  scroll-padding-block: 12px;
+}
+
+.messages > .welcome {
+  width: min(100%, 1100px);
+  max-width: 1100px;
+  padding: clamp(12px, 2vh, 22px) 20px 20px;
+}
+
+.welcome-title {
+  margin: 4px 0 8px !important;
+  gap: 10px;
+}
+
+.welcome-title > svg {
+  width: 42px;
+  height: 42px;
+}
+
+.welcome-tagline {
+  max-width: 560px;
+  margin: 0 auto 10px;
+  line-height: 1.55;
+}
+
+.welcome .hero-buttons {
+  gap: 7px;
+  margin: 10px 0 12px;
+}
+
+.welcome .hero-btn {
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 13px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.welcome .tool-badges {
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.starter-cards {
+  width: min(100%, 980px);
+  margin: 12px auto 8px;
+  padding: 0 2px;
+}
+
+.starter-cards-heading {
+  margin-bottom: 8px;
+  font-size: 11.5px;
+}
+
+.starter-cards-heading > :first-child {
+  font-size: 13px;
+}
+
+.starter-card {
+  min-height: 104px;
+  gap: 6px;
+  padding: 12px 13px;
+  border-color: color-mix(in srgb, var(--border) 82%, transparent);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 4%, var(--bg-secondary)), var(--bg-secondary));
+}
+
+.starter-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-secondary));
+}
+
+.starter-card-action {
+  color: var(--accent, #ff6b35);
+  font-size: 11.5px;
+}
+
+[data-theme="light"] .starter-card-action {
+  color: #a83b16;
+}
+
+.starter-card-title {
+  font-size: 13px;
+}
+
+.starter-card-description {
+  font-size: 12px;
+}
+
+/* Keep the draft visually primary; advanced settings open as a small,
+   labeled panel and retain their full controls and status. */
+.input-area.composer {
+  gap: 8px;
+  padding: 10px clamp(14px, 2vw, 28px) 8px;
+  border-top-color: color-mix(in srgb, var(--border) 88%, transparent);
+}
+
+.input-area.composer > .input-wrapper > .composer-textarea {
+  min-height: 82px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--bg-primary);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .05);
+}
+
+.input-area.composer > .composer-top-bar {
+  position: relative;
+  container: composer-toolbar / inline-size;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 6px;
+  padding: 0 2px;
+}
+
+.input-area.composer > .composer-top-bar > .composer-context-row {
+  order: 1;
+  margin-left: auto !important;
+}
+
+.input-area.composer > .composer-top-bar > .composer-context-row .context-meter-badge {
+  font-size: 11.5px !important;
+  border-color: var(--border) !important;
+}
+
+.composer-advanced-details {
+  position: relative;
+  order: 2;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.composer-advanced-details[open] {
+  flex: 1 0 100%;
+}
+
+.composer-advanced-details > summary {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+  transition: border-color var(--transition), background var(--transition), color var(--transition);
+}
+
+.composer-advanced-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.composer-advanced-details > summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-left: 1px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  opacity: .7;
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform .16s ease;
+}
+
+.composer-advanced-details[open] > summary::after {
+  transform: rotate(225deg) translate(-1px, -1px);
+}
+
+.composer-advanced-details > summary:hover,
+.composer-advanced-details[open] > summary {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-secondary));
+  color: var(--text-primary);
+}
+
+.composer-advanced-status {
+  color: var(--text-muted, var(--text-secondary));
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.composer-advanced-panel {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(140px, 1fr));
+  gap: 10px;
+  width: min(760px, 100%);
+  max-height: min(32vh, 260px);
+  overflow: auto;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-elevated, var(--bg-secondary));
+  box-shadow: 0 16px 44px rgba(0, 0, 0, .22);
+}
+
+.composer-advanced-group {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px;
+}
+
+.composer-advanced-label {
+  color: var(--text-muted, var(--text-secondary));
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+
+.composer-advanced-group .rag-docs-badge,
+.composer-advanced-group .perm-mode-btn,
+.composer-advanced-group .model-trigger {
+  min-height: 38px;
+  height: auto;
+  max-width: 100%;
+  border-radius: 9px;
+}
+
+.input-area.composer > .upload-area .provider-trigger,
+.input-area.composer > .upload-area .model-trigger,
+.input-area.composer > .upload-area .composer-icon-action-btn,
+.input-area.composer > .upload-area .voice-dictation-btn {
+  min-height: 38px;
+  height: 38px;
+}
+
+.input-area.composer > .upload-area .composer-icon-action-btn {
+  width: 38px;
+}
+
+.composer-extra-actions {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.composer-extra-actions > summary {
+  display: inline-flex;
+  min-width: 66px;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.composer-extra-actions > summary::-webkit-details-marker {
+  display: none;
+}
+
+.composer-extra-actions > summary:hover,
+.composer-extra-actions[open] > summary {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--text-primary);
+}
+
+.composer-extra-actions-panel {
+  position: absolute;
+  z-index: 121;
+  right: 0;
+  bottom: calc(100% + 8px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: max-content;
+  max-width: min(260px, calc(100vw - 24px));
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated, var(--bg-secondary));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .2);
+}
+
+.composer-extra-actions-panel .composer-icon-action-btn {
+  width: 38px;
+  height: 38px;
+}
+
+.input-area.composer .composer-actions-row {
+  min-height: 38px;
+  gap: 7px;
+}
+
+.composer-keyboard-hint {
+  margin-right: auto;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.input-area.composer .composer-actions-row .voice-dictation-btn,
+.input-area.composer .composer-actions-row .composer-send-btn,
+.input-area.composer .composer-actions-row .perm-mode-btn {
+  min-height: 38px;
+  height: 38px;
+}
+
+.input-area.composer .composer-send-btn {
+  min-width: 82px;
+  padding: 0 14px;
+  border-radius: 10px;
+}
+
+.input-area.composer .composer-footer {
+  margin-top: 1px;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.feedback-link {
+  color: var(--text-secondary);
+}
+
+.sidebar-chat-label {
+  margin: 5px 0 2px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.sidebar-project-label {
+  letter-spacing: .07em;
+}
+
+.sidebar-footer-icon-btn {
+  min-height: 44px;
+  color: var(--text-secondary);
+}
+
+.sidebar-footer-icon-label {
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+@container composer-toolbar (max-width: 720px) {
+  .composer-advanced-panel {
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .composer-keyboard-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .header-actions-row-quick,
+  .header-actions-row-columns {
+    justify-content: flex-start;
+  }
+
+  .header-cluster-label {
+    display: none;
+  }
+
+  .header-actions-row-label {
+    display: none;
+  }
+
+  .messages:has(> .welcome) {
+    padding: 8px 12px 16px;
+  }
+
+  .messages > .welcome {
+    padding: 12px 8px 18px;
+  }
+
+  .starter-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .input-area.composer {
+    padding-inline: 12px;
+  }
+
+}
+
+@media (max-width: 520px) {
+  .starter-cards-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .starter-card {
+    min-height: 92px;
+  }
+
+  .composer-send-label {
+    display: none;
+  }
+
+  .input-area.composer .composer-send-btn {
+    min-width: 40px;
+    width: 40px;
+    padding: 0;
+  }
+
+  .composer-advanced-details > summary {
+    gap: 5px;
+    padding-inline: 8px;
+  }
+
+  .composer-extra-actions > summary {
+    min-width: 38px;
+    width: 38px;
+    padding: 0;
+  }
+
+  .composer-extra-actions > summary > span {
+    display: none;
+  }
+}
+
+@media (max-height: 760px) and (min-width: 769px) {
+  .messages > .welcome {
+    padding-block: 8px 14px;
+  }
+
+  .welcome-title > svg {
+    width: 34px;
+    height: 34px;
+  }
+
+  .welcome .hero-buttons {
+    margin-block: 6px 8px;
+  }
+
+  .welcome .tool-badges {
+    margin-bottom: 8px;
+  }
+
+  .starter-card {
+    min-height: 92px;
+    padding-block: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-advanced-details > summary,
+  .composer-advanced-details > summary::after,
+  .starter-card,
+  .chat-header-actions .icon-btn {
+    transition: none;
+  }
+}
+
+/* Keep the 44px target floor after the desktop composer sizing rules above. */
+[data-density="touch"] .chat-header-actions .header-cluster > .icon-btn,
+[data-density="touch"] .chat-header-actions .header-actions-toggle {
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  flex-basis: 44px;
+}
+
+[data-density="touch"] .input-area.composer > .upload-area .provider-trigger,
+[data-density="touch"] .input-area.composer > .upload-area .model-trigger,
+[data-density="touch"] .input-area.composer > .upload-area .composer-icon-action-btn,
+[data-density="touch"] .input-area.composer > .upload-area .voice-dictation-btn,
+[data-density="touch"] .input-area.composer .composer-actions-row .voice-dictation-btn,
+[data-density="touch"] .input-area.composer .composer-actions-row .composer-send-btn,
+[data-density="touch"] .input-area.composer .composer-actions-row .perm-mode-btn,
+[data-density="touch"] .composer-advanced-details > summary,
+[data-density="touch"] .composer-extra-actions > summary {
+  min-height: 44px;
+  height: 44px;
+}
+
+[data-density="touch"] .input-area.composer > .upload-area .composer-icon-action-btn,
+[data-density="touch"] .composer-extra-actions-panel .composer-icon-action-btn {
+  width: 44px;
+  min-width: 44px;
 }

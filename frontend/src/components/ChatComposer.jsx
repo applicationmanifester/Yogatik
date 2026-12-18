@@ -25,13 +25,8 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import {
-  generateImageApi,
-  generateVideoApi,
-  getGenerationStatus,
-  fetchGenerationOutput,
-} from '../api';
-import { Image, Video, RefreshCw, X, Play } from 'lucide-react';
+import { generateImageApi, getGenerationStatus, fetchGenerationOutput } from '../api';
+import { Image, RefreshCw, X, Play } from 'lucide-react';
 
 export default function ChatComposer({
   value = '',
@@ -53,9 +48,8 @@ export default function ChatComposer({
 
   // ── Generation panel state ──
   const [showGenPanel, setShowGenPanel] = useState(false);
-  const [genType, setGenType] = useState('image');
   const [genPrompt, setGenPrompt] = useState('');
-  const [genModel, setGenModel] = useState(genType === 'image' ? 'sd15' : 'svd_xt');
+  const [genModel, setGenModel] = useState('sd15');
   const [genLoading, setGenLoading] = useState(false);
   const [genJobId, setGenJobId] = useState(null);
   const [genResult, setGenResult] = useState(null);
@@ -122,45 +116,27 @@ export default function ChatComposer({
     setGenStatusText('');
 
     try {
-      if (genType === 'image') {
-        const resp = await generateImageApi({
-          prompt: genPrompt,
-          model: genModel,
-          width: 512,
-          height: 512,
-          steps: 20,
-        });
-        if (resp.jobId) {
-          setGenJobId(resp.jobId);
-          setGenStatusText('Generation started — downloading model if needed, this may take a while…');
-          pollGenerationStatus(resp.jobId);
-        } else {
-          setGenStatusText('Unexpected response from server');
-          setGenLoading(false);
-        }
+      const resp = await generateImageApi({
+        prompt: genPrompt,
+        model: genModel,
+        width: 512,
+        height: 512,
+        steps: 20,
+      });
+      if (resp.jobId) {
+        setGenJobId(resp.jobId);
+        setGenStatusText('Generation started — downloading model if needed, this may take a while…');
+        pollGenerationStatus(resp.jobId);
       } else {
-        const resp = await generateVideoApi({
-          prompt: genPrompt,
-          model: genModel,
-          frames: 25,
-          fps: 8,
-          steps: 25,
-        });
-        if (resp.jobId) {
-          setGenJobId(resp.jobId);
-          setGenStatusText('Video generation started — this may take several minutes…');
-          pollGenerationStatus(resp.jobId);
-        } else {
-          setGenStatusText('Unexpected response from server');
-          setGenLoading(false);
-        }
+        setGenStatusText('Unexpected response from server');
+        setGenLoading(false);
       }
     } catch (err) {
       console.error('Generation error:', err);
       setGenStatusText(`Error: ${err.message}`);
       setGenLoading(false);
     }
-  }, [genPrompt, genType, genModel]);
+  }, [genPrompt, genModel]);
 
   const pollGenerationStatus = useCallback(async (jobId) => {
     let attempts = 0;
@@ -183,9 +159,7 @@ export default function ChatComposer({
               onSend(
                 genPrompt,
                 [],
-                genType === 'image'
-                  ? { generatedImage: mediaUrl, generationPrompt: genPrompt, generationModel: genModel, nsfwContentDetected: result.nsfw_content_detected }
-                  : { generatedVideo: mediaUrl, generationPrompt: genPrompt, generationModel: genModel, nsfwContentDetected: result.nsfw_content_detected }
+                { generatedImage: mediaUrl, generationPrompt: genPrompt, generationModel: genModel, nsfwContentDetected: result.nsfw_content_detected }
               );
             }
           }
@@ -365,7 +339,7 @@ export default function ChatComposer({
             </button>
           )}
 
-          {/* Generate image/video button */}
+          {/* Generate image button */}
           <button
             type="button"
             disabled={disabled}
@@ -377,7 +351,7 @@ export default function ChatComposer({
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               fontSize: 16, color: disabled ? '#9ca3af' : '#374151',
             }}
-            title={showGenPanel ? 'Close generation panel' : 'Generate image or video'}
+            title={showGenPanel ? 'Close generation panel' : 'Generate image'}
           >
             {showGenPanel ? <X size={16} /> : <Image size={16} />}
           </button>
@@ -406,7 +380,7 @@ export default function ChatComposer({
         display: 'flex', flexDirection: 'column', gap: 10,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontWeight: 600, fontSize: 13 }}>{genType === 'image' ? '🎨 Generate Image' : '🎬 Generate Video'}</span>
+          <span style={{ fontWeight: 600, fontSize: 13 }}>🎨 Generate Image</span>
           <button
             type="button"
             onClick={closeGenPanel}
@@ -416,42 +390,12 @@ export default function ChatComposer({
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <label style={{ fontSize: 12, color: '#6b7280' }}>Type:</label>
-          <button
-            type="button"
-            onClick={() => setGenType('image')}
-            style={{
-              flex: 1, padding: '6px 10px', borderRadius: 6,
-              border: `1px solid ${genType === 'image' ? '#2563eb' : '#d1d5db'}`,
-              background: genType === 'image' ? '#eff6ff' : '#f9fafb',
-              color: genType === 'image' ? '#2563eb' : '#374151',
-              cursor: 'pointer', fontSize: 13,
-            }}
-          >
-            <Image size={14} /> Image
-          </button>
-          <button
-            type="button"
-            onClick={() => setGenType('video')}
-            style={{
-              flex: 1, padding: '6px 10px', borderRadius: 6,
-              border: `1px solid ${genType === 'video' ? '#2563eb' : '#d1d5db'}`,
-              background: genType === 'video' ? '#eff6ff' : '#f9fafb',
-              color: genType === 'video' ? '#2563eb' : '#374151',
-              cursor: 'pointer', fontSize: 13,
-            }}
-          >
-            <Video size={14} /> Video
-          </button>
-        </div>
-
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <label style={{ fontSize: 12, color: '#6b7280' }}>Prompt</label>
           <textarea
             value={genPrompt}
             onChange={(e) => setGenPrompt(e.target.value)}
-            placeholder={`Describe the ${genType} you want to generate…`}
+            placeholder='Describe the image you want to generate…'
             rows={2}
             disabled={genLoading}
             style={{
@@ -473,9 +417,7 @@ export default function ChatComposer({
               background: '#fff', fontSize: 13, flex: 1,
             }}
           >
-            {genType === 'image'
-              ? ['sd15'].map(m => <option key={m} value={m}>{m.toUpperCase()}</option>)
-              : ['svd_xt'].map(m => <option key={m} value={m}>{m.toUpperCase()}</option>)}
+            <option value='sd15'>SD15</option>
           </select>
         </div>
 

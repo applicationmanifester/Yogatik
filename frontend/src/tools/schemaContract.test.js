@@ -82,6 +82,17 @@ describe('tool prioritization and schema availability', () => {
     expect(kept).toContain('web_search')
     expect(kept).toContain('deep_research')
   })
+
+  it('keeps local_runtime_setup and video_render for video and Wan 2.2 model queries', () => {
+    for (const msg of [
+      'can you render an animation video with Wan 2.2?',
+      'which local diffusion models are available?',
+    ]) {
+      const kept = namesOf(prioritizeToolSchemas(schemas(), msg, { limit: 20 }))
+      expect(kept, `missing local_runtime_setup for ${JSON.stringify(msg)}`).toContain('local_runtime_setup')
+      expect(kept, `missing video_render for ${JSON.stringify(msg)}`).toContain('video_render')
+    }
+  })
 })
 
 describe('missing-argument behaviour', () => {

@@ -89,9 +89,11 @@ describe('CORS proxy worker hardening', () => {
     expect(isHostAllowed('api.openai.com')).toBe(true)
     expect(isHostAllowed('evil.example')).toBe(false)
     expect(canReceiveCredentials('api.openai.com')).toBe(true)
-    // api.github.com proxies file reads but must never receive the user's key.
+    // api.github.com and api.duckduckgo.com proxy public reads but must never receive keys.
     expect(isHostAllowed('api.github.com')).toBe(true)
     expect(canReceiveCredentials('api.github.com')).toBe(false)
+    expect(isHostAllowed('api.duckduckgo.com')).toBe(true)
+    expect(canReceiveCredentials('api.duckduckgo.com')).toBe(false)
 
     const seen = {}
     const origFetch = globalThis.fetch

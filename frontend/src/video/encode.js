@@ -129,12 +129,10 @@ export function isStaticContent(scene) {
   const staticTypes = ['title', 'outro', 'text', 'quote', 'metric', 'bars', 'steps']
   if (!staticTypes.includes(scene?.type)) return false
   if (scene?.reveal === 'typewriter' || scene?.reveal === 'word-flight') return false
-  if (scene?.shot_effect && ['spotlight-sweep', 'card-stack', 'flying-words', 'exploded-view'].includes(scene.shot_effect)) return false
+  if (scene?.shot_effect && ['spotlight-sweep', 'card-stack', 'flying-words'].includes(scene.shot_effect)) return false
   if (scene?.motion && scene.motion !== 'none') return false
-  if (scene?.particles) return false
   if (scene?.shake) return false
   if (scene?._motionFrame) return false
-  if (scene?.actors?.some(a => a.keyframes?.length || a.physics || a.orbit || a.bob || a.spin || a.pulse || a.trail || a.lipsync)) return false
   return true
 }
 

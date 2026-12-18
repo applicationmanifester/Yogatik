@@ -7,9 +7,10 @@ import {
 import {
   STUDIO_MODELS, STUDIO_CATEGORIES, getStudioModel, toPlatformPayload,
   getStoredStudioApiKey, saveStoredStudioApiKey, getStoredStudioRuns,
-  saveStoredStudioRun, deleteStoredStudioRun, toggleFavoriteStudioRun
+  saveStoredStudioRun, deleteStoredStudioRun, toggleFavoriteStudioRun,
+  getStoredStudioJobs, deleteStoredStudioJob
 } from '../mediaStudioCatalog'
-import { runFalQueue, toFalImageInput, extractFalMediaUrl } from '../tools/falQueue'
+import { runFalQueue, resumeFalQueue, toFalImageInput, extractFalMediaUrl } from '../tools/falQueue'
 
 export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandalone = false }) {
   const [category, setCategory] = useState('all')
@@ -29,13 +30,14 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
   const generationControllerRef = useRef(null)
 
   // API Key modal
-  const [apiKey, setApiKey] = useState(getStoredStudioApiKey)
+  const [apiKey, setApiKey] = useState('')
   const [showKeyModal, setShowKeyModal] = useState(false)
-  const [tempApiKey, setTempApiKey] = useState(apiKey)
+  const [tempApiKey, setTempApiKey] = useState('')
   const [keySavedToast, setKeySavedToast] = useState(false)
 
   // Gallery
   const [runs, setRuns] = useState(getStoredStudioRuns)
+  const [pendingJobs, setPendingJobs] = useState(getStoredStudioJobs)
   const [galleryFilter, setGalleryFilter] = useState('all') // 'all' | 'video' | 'image' | 'favorites'
   const [activeViewerRun, setActiveViewerRun] = useState(null)
   const [mediaError, setMediaError] = useState(false)
@@ -47,10 +49,14 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
   }, [activeViewerRun])
 
   useEffect(() => {
-    if (!isOpen) generationControllerRef.current?.abort()
-  }, [isOpen])
-
-  useEffect(() => () => generationControllerRef.current?.abort(), [])
+    let active = true
+    getStoredStudioApiKey().then(key => {
+      if (!active) return
+      setApiKey(key)
+      setTempApiKey(key)
+    }).catch(() => {})
+    return () => { active = false }
+  }, [])
 
   // Sync settings when model changes
   useEffect(() => {
@@ -124,6 +130,13 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
         payload: payload.body,
         apiKey: apiKey.trim(),
         signal: controller.signal,
+        jobMetadata: {
+          source: 'Creative Media Studio',
+          kind: selectedModel.kind,
+          modelId: selectedModel.id,
+          modelName: selectedModel.name,
+          prompt: cleanPrompt.slice(0, 500),
+        },
         onProgress: ({ progress, message }) => {
           setGeneratingProgress(progress)
           setGeneratingStage(`${message} ${progress}%`)
@@ -152,16 +165,130 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
 
       const updatedRuns = saveStoredStudioRun(newRun)
       setRuns(updatedRuns)
+      setPendingJobs(getStoredStudioJobs())
       setIsGenerating(false)
       setGeneratingProgress(0)
       setGeneratingStage('')
     } catch (err) {
+      setPendingJobs(getStoredStudioJobs())
       setIsGenerating(false)
       setGeneratingProgress(0)
       setGeneratingStage('')
       if (err?.name !== 'AbortError') setGenerationError(err?.message || 'Generation failed.')
     }
     if (generationControllerRef.current === controller) generationControllerRef.current = null
+  }
+
+  const resumePendingJob = async (job) => {
+    if (!job || isGenerating) return
+    let connectedKey = apiKey
+    try { if (!connectedKey) connectedKey = await getStoredStudioApiKey() } catch { /* handled as an unconfigured key below */ }
+    if (!connectedKey || !connectedKey.includes(':')) {
+      setGenerationError('Connect a valid Fal API key before resuming this job.')
+      setShowKeyModal(true)
+      return
+    }
+    setGenerationError('')
+    setIsGenerating(true)
+    setGeneratingProgress(10)
+    setGeneratingStage('Reconnecting to Fal…')
+    const controller = new AbortController()
+    generationControllerRef.current = controller
+    try {
+      const result = await resumeFalQueue({
+        job,
+        apiKey: connectedKey.trim(),
+        signal: controller.signal,
+        onProgress: ({ progress, message }) => {
+          setGeneratingProgress(progress)
+          setGeneratingStage(`${message} ${progress}%`)
+        },
+      })
+      const metadata = job.metadata || {}
+      const kind = metadata.kind === 'image' ? 'image' : 'video'
+      const fallbackModelId = kind === 'image' ? 'flux-1.1-pro' : 'kling-3-pro'
+      const model = getStudioModel(metadata.modelId || fallbackModelId)
+      const mediaUrl = extractFalMediaUrl(result, kind)
+      if (!mediaUrl) throw new Error('Fal completed the recovered job without returning media.')
+      let recoveredMediaId = null
+      let attachedToAnimationShot = false
+      try {
+        const response = await fetch(mediaUrl)
+        if (response.ok) {
+          const blob = await response.blob()
+          const { saveMedia } = await import('../db')
+          recoveredMediaId = await saveMedia({
+            blob,
+            mime: blob.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg'),
+            filename: `${String(metadata.shotTitle || metadata.modelName || 'recovered-media').replace(/[^\w-]+/g, '_')}.${kind === 'video' ? 'mp4' : 'jpg'}`,
+            meta: { retained: true, kind: 'fal-recovered-output', projectId: metadata.projectId || '', shotId: metadata.shotId || '', queueJobId: job.id },
+          })
+          if (metadata.source === 'Animation Studio' && metadata.projectId && metadata.shotId && kind === 'video') {
+            try {
+              const { loadAnimationProject, saveAnimationProject } = await import('../animation-studio/projectStorage')
+              const project = await loadAnimationProject(metadata.projectId)
+              const shot = project?.story?.shots?.find(item => item.id === metadata.shotId)
+              if (project && shot) {
+                const take = {
+                  id: crypto.randomUUID(),
+                  mediaId: recoveredMediaId,
+                  createdAt: Date.now(),
+                  provider: 'fal',
+                  model: metadata.modelId || model.id,
+                  durationSeconds: Number(metadata.durationSeconds || result.duration || result.duration_sec) || 0,
+                  prompt: String(metadata.prompt || '').slice(0, 500),
+                  warning: 'Recovered from a saved Fal queue job.',
+                }
+                const shortClipNeedsLoop = take.durationSeconds > 0 && take.durationSeconds < Number(shot.duration || 0)
+                const nextProject = {
+                  ...project,
+                  assets: [{ id: crypto.randomUUID(), kind: 'video', name: `${shot.title || 'Shot'} · Recovered take`, mediaId: recoveredMediaId, provider: 'fal', model: take.model, source: 'recovered', createdAt: Date.now() }, ...(project.assets || [])],
+                  story: {
+                    ...project.story,
+                    shots: project.story.shots.map(item => item.id === shot.id
+                      ? { ...item, selectedTakeId: take.id, takes: [...(item.takes || []), take], motionClipLoop: shortClipNeedsLoop || item.motionClipLoop }
+                      : item),
+                  },
+                  updatedAt: Date.now(),
+                }
+                await saveAnimationProject(nextProject)
+                attachedToAnimationShot = true
+              }
+            } catch { /* keep the recovered clip in the media gallery if project linking fails */ }
+          }
+        }
+      } catch { /* the provider URL remains available in the media gallery */ }
+      const recoveredRun = {
+        id: `recovered_${job.id}`,
+        modelId: model.id,
+        modelName: metadata.modelName || model.name,
+        kind,
+        prompt: metadata.prompt || `Recovered ${kind} generation`,
+        settings: {},
+        mediaUrl,
+        url: mediaUrl,
+        mediaId: recoveredMediaId,
+        animationShotRecovered: attachedToAnimationShot,
+        posterUrl: kind === 'video' ? mediaUrl : '',
+        timestamp: Date.now(),
+        favorite: false,
+        recovered: true,
+        isLiveKey: true,
+      }
+      setRuns(saveStoredStudioRun(recoveredRun))
+      setPendingJobs(getStoredStudioJobs())
+      setActiveViewerRun(recoveredRun)
+      setGeneratingProgress(100)
+      setGeneratingStage('Recovered media is ready')
+    } catch (resumeError) {
+      setPendingJobs(getStoredStudioJobs())
+      if (resumeError?.name !== 'AbortError') setGenerationError(resumeError?.message || 'Could not resume the Fal job.')
+    } finally {
+      setIsGenerating(false)
+      setGeneratingProgress(0)
+      setGeneratingStage('')
+      if (generationControllerRef.current === controller) generationControllerRef.current = null
+    }
   }
 
   const handleStartFrame = (event) => {
@@ -184,8 +311,8 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
     reader.readAsDataURL(file)
   }
 
-  const handleSaveKey = () => {
-    saveStoredStudioApiKey(tempApiKey)
+  const handleSaveKey = async () => {
+    await saveStoredStudioApiKey(tempApiKey)
     setApiKey(tempApiKey)
     setShowKeyModal(false)
     setKeySavedToast(true)
@@ -299,7 +426,6 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
                   </div>
                   <ChevronDown size={14} />
                 </button>
-
                 {modelDropdownOpen && (
                   <div className="studio-models-menu">
                     <div className="studio-models-search-bar">
@@ -451,6 +577,11 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
                     </>
                   )}
                 </button>
+                {isGenerating && (
+                  <button type="button" className="small-btn" onClick={() => generationControllerRef.current?.abort()}>
+                    Cancel generation
+                  </button>
+                )}
               </div>
               {generationError && (
                 <div role="alert" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 10, padding: '9px 11px', borderRadius: 8, color: '#fecaca', background: 'rgba(127,29,29,.28)', border: '1px solid rgba(248,113,113,.35)', fontSize: 12 }}>
@@ -460,6 +591,30 @@ export function MediaStudioModal({ isOpen, onClose, onOpenVideoStudio, isStandal
               )}
             </div>
           </div>
+
+          {pendingJobs.length > 0 && (
+            <section className="studio-pending-jobs" aria-label="Recover pending Fal jobs">
+              <div className="studio-pending-jobs__header">
+                <div>
+                  <strong><RefreshCw size={14} /> Pending cloud jobs ({pendingJobs.length})</strong>
+                  <p>Closing the studio leaves Fal processing in the background. If Yogatik stops, reconnect here to check the existing request; resuming does not submit a second generation.</p>
+                </div>
+              </div>
+              {pendingJobs.map(job => (
+                <div className="studio-pending-job" key={job.id}>
+                  <div className="studio-pending-job__details">
+                    <strong>{job.metadata?.modelName || job.endpoint || 'Fal media job'}</strong>
+                    <span>{job.metadata?.source || 'Cloud generation'} · {job.status || 'IN_QUEUE'} · {new Date(job.createdAt).toLocaleString()}</span>
+                    {job.lastError && <small>{job.lastError}</small>}
+                  </div>
+                  <button type="button" className="small-btn" onClick={() => resumePendingJob(job)} disabled={isGenerating}>
+                    {isGenerating ? 'Checking…' : 'Resume'}
+                  </button>
+                  <button type="button" className="small-btn" onClick={() => setPendingJobs(deleteStoredStudioJob(job.id))} disabled={isGenerating} title="Forget the saved recovery link; the cloud job may continue.">Forget</button>
+                </div>
+              ))}
+            </section>
+          )}
 
           {/* Bottom Section: Media Gallery & History */}
           <div className="studio-gallery-section">
