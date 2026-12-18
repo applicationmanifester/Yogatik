@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'events'
 import { createRequire } from 'module'
 
@@ -27,6 +27,9 @@ describe('desktop in-app updater (updater.cjs)', () => {
   let notifications
 
   beforeEach(() => {
+    // GitHub CI runs on Linux, where in-place updates are supported only for
+    // AppImage builds. Simulate that packaged runtime on every platform.
+    vi.stubEnv('APPIMAGE', '/tmp/yogatik.AppImage')
     fakeUpdater = new EventEmitter()
     fakeUpdater.autoDownload = false
     fakeUpdater.autoInstallOnAppQuit = false
@@ -42,6 +45,8 @@ describe('desktop in-app updater (updater.cjs)', () => {
     fakeWin = makeFakeWindow()
     notifications = []
   })
+
+  afterEach(() => vi.unstubAllEnvs())
 
   function buildController(appOverride = fakeApp) {
     return createUpdaterController({
