@@ -39,6 +39,18 @@ afterAll(() => { Module._load = originalLoad })
 const isPosix = process.platform !== 'win32'
 const d = isPosix ? describe : describe.skip
 
+async function waitForHeartbeat(file, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try {
+      const heartbeat = fs.readFileSync(file, 'utf8')
+      if (heartbeat.trim()) return heartbeat
+    } catch { /* the child has not created the file yet */ }
+    await new Promise(resolve => setTimeout(resolve, 25))
+  }
+  throw new Error(`Heartbeat was not written within ${timeoutMs}ms: ${file}`)
+}
+
 d('bgProcesses — proc_stop kills the whole tree, not just the shell', () => {
   let dir
   const started = []
@@ -68,10 +80,8 @@ d('bgProcesses — proc_stop kills the whole tree, not just the shell', () => {
     expect(res.success).toBe(true)
     started.push(res)
 
-    // Let the heartbeat loop actually start writing.
-    await new Promise(r => setTimeout(r, 300))
-    expect(fs.existsSync(hb)).toBe(true)
-    const beforeStop = fs.readFileSync(hb, 'utf8')
+    // Wait for actual content; a fixed delay can still race the child's first write.
+    const beforeStop = await waitForHeartbeat(hb)
 
     const stopRes = bg.stopProcess(res.id)
     expect(stopRes.success).toBe(true)
@@ -91,8 +101,7 @@ d('bgProcesses — proc_stop kills the whole tree, not just the shell', () => {
     expect(res.success).toBe(true)
     started.push(res)
 
-    await new Promise(r => setTimeout(r, 300))
-    const beforeStop = fs.readFileSync(hb, 'utf8')
+    const beforeStop = await waitForHeartbeat(hb)
 
     bg.killAllBgProcesses()
     started.length = 0 // already killed
