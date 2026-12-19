@@ -1507,53 +1507,15 @@
 }
 
 .composer-extra-actions {
-  position: relative;
-  flex: 0 0 auto;
-}
-
-.composer-extra-actions > summary {
   display: inline-flex;
-  min-width: 66px;
-  min-height: 38px;
+  flex: 0 0 auto;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--bg-secondary);
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  list-style: none;
-}
-
-.composer-extra-actions > summary::-webkit-details-marker {
-  display: none;
-}
-
-.composer-extra-actions > summary:hover,
-.composer-extra-actions[open] > summary {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  color: var(--text-primary);
 }
 
 .composer-extra-actions-panel {
-  position: absolute;
-  z-index: 121;
-  right: 0;
-  bottom: calc(100% + 8px);
-  display: flex;
-  flex-wrap: wrap;
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-  min-width: max-content;
-  max-width: min(260px, calc(100vw - 24px));
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-elevated, var(--bg-secondary));
-  box-shadow: 0 12px 32px rgba(0, 0, 0, .2);
 }
 
 .composer-extra-actions-panel .composer-icon-action-btn {
@@ -1701,15 +1663,6 @@
     padding-inline: 8px;
   }
 
-  .composer-extra-actions > summary {
-    min-width: 38px;
-    width: 38px;
-    padding: 0;
-  }
-
-  .composer-extra-actions > summary > span {
-    display: none;
-  }
 }
 
 @media (max-height: 760px) and (min-width: 769px) {
@@ -1761,14 +1714,12 @@
 [data-density="touch"] .input-area.composer .composer-actions-row .voice-dictation-btn,
 [data-density="touch"] .input-area.composer .composer-actions-row .composer-send-btn,
 [data-density="touch"] .input-area.composer .composer-actions-row .perm-mode-btn,
-[data-density="touch"] .composer-advanced-details > summary,
-[data-density="touch"] .composer-extra-actions > summary {
+[data-density="touch"] .composer-advanced-details > summary {
   min-height: 44px;
   height: 44px;
 }
 
-[data-density="touch"] .input-area.composer > .upload-area .composer-icon-action-btn,
-[data-density="touch"] .composer-extra-actions-panel .composer-icon-action-btn {
+[data-density="touch"] .input-area.composer > .upload-area .composer-icon-action-btn {
   width: 44px;
   min-width: 44px;
 }

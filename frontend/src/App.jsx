@@ -6797,7 +6797,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 )}
               </div>
             </div>
-            <div className="header-btn-group header-cluster header-cluster-quiet" role="group" aria-label="Search and appearance">
+            <div className="header-btn-group header-cluster header-cluster-quiet" role="group" aria-label="Utilities and activity">
               <span className="header-cluster-label">Utilities</span>
               <button className="icon-btn" onClick={() => setShowPalette(true)} title="Universal Search & Commands (Ctrl+K)" aria-label="Universal Search"><Search size={17} /></button>
               {/* Must not be `onClick={handleExport}`: React would pass the click
@@ -6805,6 +6805,15 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               <button className="icon-btn" onClick={() => handleExport('md')} title="Export chat as Markdown (Ctrl+K for HTML / PDF)" aria-label="Export chat"><Download size={17} /></button>
               <button className="icon-btn" onClick={handleToggleTheme} aria-label="Toggle theme" title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}>
                 {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+              </button>
+              <button
+                className={`icon-btn${showActivity ? ' active' : ''}`}
+                onClick={() => setShowActivity(v => !v)}
+                title="Thinking & actions — what the model is reasoning and running"
+                aria-label="Toggle thinking and actions panel"
+                aria-pressed={showActivity}
+              >
+                <Activity size={17} />
               </button>
             </div>
             <button
@@ -6846,15 +6855,6 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 <PanelLeft size={17} />
               </button>
             )}
-            <button
-              className={`icon-btn${showActivity ? ' active' : ''}`}
-              onClick={() => setShowActivity(v => !v)}
-              title="Thinking & actions — what the model is reasoning and running"
-              aria-label="Toggle thinking and actions panel"
-              aria-pressed={showActivity}
-            >
-              <Activity size={17} />
-            </button>
             {isDesktop() && (
               <div ref={rootsWrapRef} className="desktop-folder-indicator" style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, marginRight: 8, color: 'var(--text-secondary)' }}>
                 <button
@@ -7681,11 +7681,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 <input type="file" hidden accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.tsv,.txt,.md,.json,.xml,.yaml,.yml,.toml,.ini,.env,.sql,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.h,.cs,.go,.rs,.php,.rb,.sh,.html,.css,*/*" onChange={handleUpload} />
               </label>
               {(features.compare || features.live || (!isStreamingHere && conv?.messages?.some(m => m.role === 'assistant'))) && (
-                <details className="composer-extra-actions">
-                  <summary title="Open optional chat actions" aria-label="More chat actions">
-                    <Plus size={14} aria-hidden="true" />
-                    <span>More</span>
-                  </summary>
+                <div className="composer-extra-actions">
                   <div className="composer-extra-actions-panel" role="group" aria-label="Optional chat actions">
                   {features.compare && (
                     <button
@@ -7745,13 +7741,10 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                     </>
                   )}
                   </div>
-                </details>
+                </div>
               )}
             </div>
             <div className="composer-actions-row" role="toolbar" aria-label="Message actions">
-            <span className="composer-keyboard-hint" id="composer-keyboard-hint">
-              Enter to send <span aria-hidden="true">·</span> Shift+Enter for a new line
-            </span>
             {input.trim().length >= 3 && !isStreamingHere && (
               <button
                 type="button"
