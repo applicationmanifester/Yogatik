@@ -143,6 +143,16 @@ describe('AnimationStudio UI', () => {
     expect(screen.getByText(/Layers \(1\)/i)).toBeDefined()
   })
 
+  it('uses the latest playhead time for frame-step keyboard shortcuts', () => {
+    const { container } = render(<AnimationStudio onClose={() => {}} />)
+
+    for (let frame = 0; frame < 30; frame += 1) {
+      fireEvent.keyDown(window, { key: 'ArrowRight' })
+    }
+
+    expect(container.querySelector('.animation-studio__timecode')?.textContent).toMatch(/0:00\.[7-9]|0:01\.0/)
+  })
+
   it('adds a shot in Story tab and supports close action', () => {
     const onClose = vi.fn()
     render(<AnimationStudio onClose={onClose} />)

@@ -191,7 +191,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
   const [storyReviewers, setStoryReviewers] = useState([])
   const [storyReviewerCandidate, setStoryReviewerCandidate] = useState('')
   const [cloudMotionModel, setCloudMotionModel] = useState('kling-3-pro')
-  const [cloudImageModel, setCloudImageModel] = useState('flux-1.1-pro')
+  const [cloudImageModel] = useState('flux-1.1-pro')
   const [falKeyReady, setFalKeyReady] = useState(false)
   const onlineProviders = useMemo(() => {
     const all = getProviders()
@@ -293,6 +293,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
   const [takePreviews, setTakePreviews] = useState({})
   const takePreviewUrlsRef = useRef(new Set())
   const activeRenderRef = useRef(null)
+  const keyboardActionsRef = useRef(null)
   const [animaticIndex, setAnimaticIndex] = useState(-1)
   const animaticShots = useMemo(
     () => [...project.story.shots].sort((a, b) => Number(a.startTime || 0) - Number(b.startTime || 0)),
@@ -616,45 +617,46 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
 
   useEffect(() => {
     const onKeyDown = (event) => {
+      const actions = keyboardActionsRef.current || {}
       const target = event.target
       const isEditing = target instanceof HTMLElement && !!target.closest('input, textarea, select, [contenteditable="true"]')
-      if (event.key === 'Escape' && !isEditing) { onClose?.(); return }
+      if (event.key === 'Escape' && !isEditing) { actions.onClose?.(); return }
       if (isEditing) return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault()
-        if (event.shiftKey) redoProject()
-        else undoProject()
+        if (event.shiftKey) actions.redoProject?.()
+        else actions.undoProject?.()
         return
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
         event.preventDefault()
-        redoProject()
+        actions.redoProject?.()
         return
       }
       if (event.code === 'Space' && !event.repeat && !(target instanceof HTMLElement && target.closest('button, a'))) {
         event.preventDefault()
-        if (isPlaying) pauseProject()
-        else playProject()
+        if (actions.isPlaying) actions.pauseProject?.()
+        else actions.playProject?.()
       }
       if (!isEditing && event.key === 'ArrowLeft') {
         event.preventDefault()
-        seekProject(Math.max(0, currentTime - 1 / project.fps))
+        actions.seekProject?.(Math.max(0, actions.currentTime - 1 / (actions.project?.fps || 30)))
       }
       if (!isEditing && event.key === 'ArrowRight') {
         event.preventDefault()
-        seekProject(Math.min(project.duration, currentTime + 1 / project.fps))
+        actions.seekProject?.(Math.min(actions.project?.duration || 0, actions.currentTime + 1 / (actions.project?.fps || 30)))
       }
       if (!isEditing && event.key.toLowerCase() === 'f') {
         event.preventDefault()
-        setIsFullscreen(!isFullscreen)
+        actions.setIsFullscreen?.(!actions.isFullscreen)
       }
       if (!isEditing && (event.key === '?' || event.key === 'Slash')) {
         event.preventDefault()
-        setShowShortcuts(!showShortcuts)
+        actions.setShowShortcuts?.(!actions.showShortcuts)
       }
       if (!isEditing && event.key.toLowerCase() === 's' && !(event.ctrlKey || event.metaKey)) {
         event.preventDefault()
-        stopProject()
+        actions.stopProject?.()
       }
       if (!isEditing && event.key.toLowerCase() === 'l') {
         event.preventDefault()
@@ -662,24 +664,24 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
       }
       if (!isEditing && event.key === 'Home') {
         event.preventDefault()
-        seekProject(0)
+        actions.seekProject?.(0)
       }
-      if (!isEditing && event.key.toLowerCase() === 'k' && selectedLayerIds.length > 0) {
+      if (!isEditing && event.key.toLowerCase() === 'k' && actions.selectedLayerIds?.length > 0) {
         event.preventDefault()
-        upsertKeyframeAtTime(selectedLayerIds[0])
+        actions.upsertKeyframeAtTime?.(actions.selectedLayerIds[0])
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd' && selectedLayerIds.length > 0) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd' && actions.selectedLayerIds?.length > 0) {
         event.preventDefault()
-        duplicateLayer(selectedLayerIds[0])
+        actions.duplicateLayer?.(actions.selectedLayerIds[0])
       }
-      if (!isEditing && event.key === 'Delete' && selectedLayerIds.length > 0) {
+      if (!isEditing && event.key === 'Delete' && actions.selectedLayerIds?.length > 0) {
         event.preventDefault()
-        removeLayer(selectedLayerIds[0])
+        actions.removeLayer?.(actions.selectedLayerIds[0])
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose, isPlaying, undoProject, redoProject, pauseProject, playProject])
+  }, [])
 
   const addLayer = useCallback((type = 'shape', options = {}) => {
     const color = LAYER_PALETTE[project.layers.length % LAYER_PALETTE.length]
@@ -1843,7 +1845,10 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
   }
 
   const handleGenerateAnimation = async () => {
+    if (animationBusy || activeRenderRef.current) return
     if (!(await ensureMotionEngineReady())) return
+    const controller = new AbortController()
+    activeRenderRef.current = controller
     setAnimationBusy(true)
     setError('')
     setProductionProgress('Preparing in-app video render…')
@@ -1936,7 +1941,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
           data_url: track.src,
           name: track.name,
           role: ['music', 'dialogue', 'effects', 'ambience'].includes(track.role) ? track.role : 'music',
-          gain: Math.max(0, Math.min(2, Number(track.volume) || 1)),
+          gain: Math.max(0, Math.min(2, Number.isFinite(Number(track.volume)) ? Number(track.volume) : 1)),
           start_seconds: Math.max(0, Number(track.startTime) || 0),
           loop: !!track.loop,
           fade_in: Math.max(0, Math.min(60, Number(track.fadeIn) || 0)),
@@ -1956,6 +1961,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
       if (audioMode === 'music' && audioPrompt.trim()) args.music_prompt = audioPrompt.trim().slice(0, 2000)
       const { videoRenderTool } = await import('../tools/videoRender')
       const result = await videoRenderTool.execute(args, {
+        signal: controller.signal,
         onProgress: message => setProductionProgress(String(message || 'Rendering video…')),
       })
       if (!result?.success) throw new Error(result?.error || 'The selected cloud video model could not complete the animation.')
@@ -1979,8 +1985,13 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
       setProductionProgress(result.long_form ? `Saved ${savedOutputs.length} recoverable video parts to the project.` : 'Video and audio saved to project assets.')
       setProductionNote([...new Set([...(result.warnings || []), result.visual_quality_note].filter(Boolean))].join(' '))
     } catch (e) {
-      setError(e?.message || 'Animation generation failed.')
+      if (controller.signal.aborted || e?.name === 'AbortError' || e?.message === 'Stopped') {
+        setProductionProgress('Video render cancelled.')
+      } else {
+        setError(e?.message || 'Animation generation failed.')
+      }
     } finally {
+      if (activeRenderRef.current === controller) activeRenderRef.current = null
       setAnimationBusy(false)
     }
   }
@@ -2025,6 +2036,13 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
         setIsInspectorOpen(true)
       }
     }
+  }
+
+  keyboardActionsRef.current = {
+    onClose, isPlaying, undoProject, redoProject, pauseProject, playProject,
+    currentTime, project, seekProject, isFullscreen, setIsFullscreen,
+    showShortcuts, setShowShortcuts, stopProject, selectedLayerIds,
+    upsertKeyframeAtTime, duplicateLayer, removeLayer,
   }
 
   return (
@@ -3301,11 +3319,13 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
                   <button
                     type="button"
                     className={`animation-button animation-button--export animation-render-button${animationBusy ? ' animation-button--busy' : ''}`}
-                    onClick={motionProvider === 'fal' && approvedShotsCount > 0 ? (productionBusy ? cancelAnimationRender : renderApprovedShots) : handleGenerateAnimation}
-                    disabled={animationBusy || productionBusy || audioBusy}
+                    onClick={productionBusy || (motionProvider === 'fal' && animationBusy)
+                      ? cancelAnimationRender
+                      : motionProvider === 'fal' && approvedShotsCount > 0 ? renderApprovedShots : handleGenerateAnimation}
+                    disabled={audioBusy || (animationBusy && motionProvider !== 'fal')}
                   >
                     <Sparkles size={14} />
-                    <span>{productionBusy ? 'Rendering approved shots…' : animationBusy ? 'Creating…' : motionProvider === 'fal' ? approvedShotsCount ? `Render approved sequence (${approvedShotsCount})` : 'Generate one-shot preview' : 'Create editable 2D animation'}</span>
+                    <span>{productionBusy ? 'Cancel render' : animationBusy ? motionProvider === 'fal' ? 'Cancel video render' : 'Creating…' : motionProvider === 'fal' ? approvedShotsCount ? `Render approved sequence (${approvedShotsCount})` : 'Generate one-shot preview' : 'Create editable 2D animation'}</span>
                   </button>
                   {animationResult?.video_url && (
                     <div className="animation-production-result">
