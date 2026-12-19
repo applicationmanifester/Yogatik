@@ -28,7 +28,7 @@ import { ToolResultCard, TOOL_ICONS } from './components/ToolResultCard'
 import { ToolCatalog } from './components/ToolCatalog'
 import { LocalDiffusionPanel } from './components/LocalDiffusionPanel'
 import { ContextMeter } from './components/ContextMeter'
-import { isReasoningModelId, normalizeEffortLevel } from './effort'
+import { normalizeEffortLevel } from './effort'
 import { forceSettleAll } from './toolStatus'
 import { announce, announceAssertive } from './components/A11yAnnouncer'
 import { SkipLink } from './a11y/A11yComponents'
@@ -1489,10 +1489,16 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
   }, [])
 
   const setThinkingEffort = useCallback((effort) => {
+    const providerEffort = effort === 'extra_high' ? 'xhigh' : effort
     setThinkingEffortState(effort)
     setPrefsState(p => {
-      const next = { ...p, features: { ...(p.features || {}), thinkingEffort: effort } }
+      const next = {
+        ...p,
+        reasoning_effort: providerEffort,
+        features: { ...(p.features || {}), thinkingEffort: effort },
+      }
       setPref('features', next.features).catch(() => {})
+      setPref('reasoning_effort', providerEffort).catch(() => {})
       return next
     })
   }, [])
@@ -2614,7 +2620,11 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       setPrefsState(pref)
       // Restore saved permission mode & thinking effort
       if (pref?.features?.permissionMode) setPermissionModeState(pref.features.permissionMode)
-      if (pref?.features?.thinkingEffort) setThinkingEffortState(pref.features.thinkingEffort)
+      const savedFeatureEffort = pref?.features?.thinkingEffort
+      const savedEffort = savedFeatureEffort === 'extra_high'
+        ? 'extra_high'
+        : normalizeEffortLevel(savedFeatureEffort) || normalizeEffortLevel(pref?.reasoning_effort)
+      if (savedEffort) setThinkingEffortState(savedEffort === 'xhigh' ? 'extra_high' : savedEffort)
     }).catch(() => {})
     refreshToolPrefs()
     refreshKeys()
@@ -4050,7 +4060,9 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     const useTemp = targetConv.temperature !== undefined ? targetConv.temperature : chatDefaultsRef.current.temperature
     const useWeb = targetConv.webSearch !== undefined ? targetConv.webSearch : chatDefaultsRef.current.webSearch
     const useTools = targetConv.tools !== undefined ? targetConv.tools : chatDefaultsRef.current.tools
-    const providerOptions = { effort: normalizeEffortLevel(prefs.reasoning_effort) || 'medium' }
+    const providerOptions = {
+      effort: thinkingEffort === 'extra_high' ? 'xhigh' : normalizeEffortLevel(thinkingEffort) || 'medium',
+    }
 
     // Auto-switch to a vision model ONLY if user explicitly enabled it in Settings
     if (!turnLlms.length && isForeground() && (attachedImage || overrideImage) && features.autoVision === true && modelSees === false) {
@@ -7544,11 +7556,15 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                 <Sliders size={14} aria-hidden="true" />
                 <span>More settings</span>
                 <span className="composer-advanced-status">
-                  {docs.length > 0 ? `${docs.length} docs` : selectedLlms.length > 0 ? `${selectedLlms.length} models` : `Depth: ${thinkingEffort === 'medium' ? 'Med' : thinkingEffort.charAt(0).toUpperCase() + thinkingEffort.slice(1)}`}
+                  {docs.length > 0
+                    ? `${docs.length} docs`
+                    : selectedLlms.length > 0
+                      ? `${selectedLlms.length} models`
+                      : `Depth: ${{ low: 'Low', medium: 'Med', high: 'High', extra_high: 'Max' }[thinkingEffort] || 'Med'}`}
                 </span>
               </summary>
               <div className="composer-advanced-panel">
-                <div className="composer-advanced-group">
+                <div className="composer-advanced-group composer-advanced-group--knowledge">
                   <span className="composer-advanced-label">Knowledge</span>
                   <button
                     type="button"
@@ -7562,7 +7578,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                     <FileText size={13} /> {docs.length > 0 ? `${docs.length} documents` : 'Manage documents'}
                   </button>
                 </div>
-                <div className="composer-advanced-group">
+                <div className="composer-advanced-group composer-advanced-group--orchestration">
                   <span className="composer-advanced-label">Orchestration</span>
                   <MultiLlmPicker
                     providerDefs={models}
@@ -7581,7 +7597,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
                     disabled={isStreamingHere}
                   />
                 </div>
-                <div className="composer-advanced-group">
+                <div className="composer-advanced-group composer-advanced-group--depth">
                   <span className="composer-advanced-label">Response depth</span>
                   <ThinkingEffortPicker
                     compact
@@ -7628,32 +7644,6 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
               disabled={!models[conv?.provider || provider]?.available}
               onRefresh={() => refreshProviderCatalog(conv?.provider || provider)}
               onChange={(m) => chooseModel(m, conv?.provider || provider)} />
-
-            {(() => {
-              const effortProvider = conv?.provider || provider
-              const effortModel = (conv?.model !== undefined ? conv.model : model) || models[effortProvider]?.default_model || ''
-              const effortSupported = isReasoningModelId(effortModel)
-              return (
-                <label className="reasoning-effort-picker" title={effortSupported
-                  ? 'Reasoning effort is sent with this reasoning model.'
-                  : 'Choose a reasoning-capable model to adjust its reasoning effort.'}>
-                  <Sliders size={12} aria-hidden="true" />
-                  <span>Depth</span>
-                  <select
-                    aria-label="Reasoning depth"
-                    value={normalizeEffortLevel(prefs.reasoning_effort) || 'medium'}
-                    disabled={!effortSupported || isStreamingHere}
-                    onChange={event => updatePref('reasoning_effort', event.target.value)}
-                  >
-                    <option value="low">Low</option>
-                    <option value="medium">Medium</option>
-                    <option value="high">High</option>
-                    <option value="xhigh">Extra high</option>
-                  </select>
-                  <ChevronDown size={10} className="reasoning-effort-chevron" aria-hidden="true" />
-                </label>
-              )
-            })()}
 
             {/* On-device WebLLM model status and 1-click Load button */}
             {(conv?.provider || provider) === 'local' && (
