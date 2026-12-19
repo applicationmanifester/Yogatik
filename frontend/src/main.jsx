@@ -39,6 +39,7 @@ const PROVIDER_ORIGINS = [
   'https://api.openai.com',
   'https://openrouter.ai',
   'https://integrate.api.nvidia.com',
+  'https://ai.api.nvidia.com',
 ]
 PROVIDER_ORIGINS.forEach(preconnectProvider)
 

@@ -23,6 +23,7 @@ const { session } = require('electron')
 const PROVIDER_PATTERNS = [
   /^https?:\/\/(localhost|127\.0\.0\.1):(11434|1234)\b/,      // Ollama, LM Studio
   /^https:\/\/integrate\.api\.nvidia\.com\//,
+  /^https:\/\/ai\.api\.nvidia\.com\//,
   /^https:\/\/api\.anthropic\.com\//,
   /^https:\/\/api\.groq\.com\//,
   /^https:\/\/openrouter\.ai\//,

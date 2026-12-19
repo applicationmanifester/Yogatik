@@ -1,7 +1,8 @@
 /**
  * Browser-native LLM client — calls Gemini/Groq/OpenRouter/OpenAI directly,
  * proxies non-CORS providers (NVIDIA etc.) through /api/llm-proxy.
- * API key stored in IndexedDB, never sent to any backend.
+ * API keys stay in local storage; providers that block browser CORS receive
+ * requests through the first-party relay, which forwards credentials without persisting them.
  */
 
 import { createReasoningTagger } from './reasoning.js'
@@ -607,6 +608,11 @@ async function smartFetch(url, rawOptions, prov, timeoutMs) {
     }
     throw directErr
   }
+}
+
+/** Reuse the provider transport for non-chat inference endpoints such as NVIDIA video generation. */
+export function fetchProviderRequest(url, options, provider = {}) {
+  return smartFetch(url, options, provider, REQUEST_TIMEOUT)
 }
 
 /**

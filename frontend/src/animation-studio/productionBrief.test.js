@@ -40,4 +40,17 @@ describe('buildProductionRenderArgs video prompts', () => {
     expect(result.scenes[0].visual_prompt).toContain('A girl finds a key.')
     expect(result.scenes[0].visual_prompt).toContain('Camera: Slow push in')
   })
+
+  it('passes the selected NVIDIA video model to the production renderer', () => {
+    const result = buildProductionRenderArgs({
+      id: 'project-1',
+      width: 1280,
+      height: 720,
+      fps: 30,
+      story: { shots: [{ id: 'shot-1', status: 'approved', motionPrompt: 'A train moves through a snowy station.' }] },
+    }, { motionProvider: 'nvidia', nvidiaVideoModel: 'nvidia/cosmos3-nano' })
+
+    expect(result.motion_provider).toBe('nvidia')
+    expect(result.motion_model).toBe('nvidia/cosmos3-nano')
+  })
 })

@@ -6,6 +6,7 @@ const ALLOWED_HOSTS = new Set([
   'generativelanguage.googleapis.com',
   'api.anthropic.com',
   'integrate.api.nvidia.com',
+  'ai.api.nvidia.com',
   'api.search.brave.com',
   'api.crossref.org',
   'export.arxiv.org',
@@ -29,6 +30,7 @@ const CREDENTIAL_ALLOWLIST = new Set([
   'generativelanguage.googleapis.com',
   'api.anthropic.com',
   'integrate.api.nvidia.com',
+  'ai.api.nvidia.com',
   'api.search.brave.com',
   'api.elevenlabs.io',
   'api.kite.trade',
@@ -193,6 +195,7 @@ export default {
     console.log(`[Proxy] origin=${origin} target=${targetUrl.hostname} allowed=${isAllowed}`);
     
     const headers = new Headers(request.headers);
+    headers.delete('x-target-url');
     
     // Strip sensitive headers unless the target is allowed to receive credentials.
     const canReceiveCredentials = CREDENTIAL_ALLOWLIST.has(targetUrl.hostname);

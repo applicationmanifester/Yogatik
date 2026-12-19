@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '68.0.0'
+export const APP_VERSION = '69.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 68.0.0 — Cross-Platform Release'
+export const APP_CODENAME = 'Yogatik 69.0.0 — NVIDIA Video & Cross-Platform Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,40 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "69.0.0",
+    "title": "Yogatik 69.0.0: NVIDIA Video & Cross-Platform Release",
+    "date": "December 19, 2026",
+    "codename": "NVIDIA Video & Cross-Platform Release",
+    "isLatest": true,
+    "highlights": [
+      ["NVIDIA Cosmos3 Nano video", "Use the shared NVIDIA key for text-to-video or storyboard image-to-video generation in Animation Studio."],
+      ["Separate director and video models", "Choose a shared chat LLM for shot direction and a provider-specific video model for rendered footage."],
+      ["Animation render reliability", "Cancel video renders, step through integer frames, and preserve muted audio settings."],
+      ["Cross-platform version sync", "Align web, desktop, standalone browser, Android, and iOS at 69.0.0."]
+    ],
+    "sections": [
+      {
+        "category": "Animation Studio",
+        "items": [
+          { "title": "NVIDIA Cosmos3 Nano Video", "description": "Generate short text-to-video and storyboard-image-to-video clips using the saved NVIDIA key shared with main chat." },
+          { "title": "Independent Video Provider Selection", "description": "Select the text Director LLM separately from the video generator and its model catalog." },
+          { "title": "Reliable Render Controls", "description": "Cancel cloud renders and use current project state for timeline frame-step shortcuts." }
+        ]
+      },
+      {
+        "category": "Cross-Platform Release",
+        "items": [
+          { "title": "Version Synchronization", "description": "Set web, desktop, standalone browser, Android, and iOS metadata to 69.0.0." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "68.0.0",
     "title": "Yogatik 68.0.0: Cross-Platform Release",
     "date": "December 19, 2026",
     "codename": "Cross-Platform Release",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "Animation Engine Reliability",

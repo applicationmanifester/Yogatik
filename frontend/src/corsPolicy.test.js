@@ -13,6 +13,7 @@ describe('CORS policy classification', () => {
       'https://api.openai.com/v1/chat/completions',
       'https://api.anthropic.com/v1/messages',
       'https://integrate.api.nvidia.com/v1/models',
+      'https://ai.api.nvidia.com/v1/cosmos/nvidia/cosmos3-nano',
       'https://api.groq.com/openai/v1/chat',
       'http://localhost:11434/v1/models',
       'http://127.0.0.1:1234/v1/models',
@@ -89,6 +90,8 @@ describe('CORS proxy worker hardening', () => {
     expect(isHostAllowed('api.openai.com')).toBe(true)
     expect(isHostAllowed('evil.example')).toBe(false)
     expect(canReceiveCredentials('api.openai.com')).toBe(true)
+    expect(isHostAllowed('ai.api.nvidia.com')).toBe(true)
+    expect(canReceiveCredentials('ai.api.nvidia.com')).toBe(true)
     // api.github.com and api.duckduckgo.com proxy public reads but must never receive keys.
     expect(isHostAllowed('api.github.com')).toBe(true)
     expect(canReceiveCredentials('api.github.com')).toBe(false)
@@ -137,6 +140,40 @@ describe('CORS proxy worker hardening', () => {
       const res = await worker.fetch(req, { ALLOWED_ORIGINS: 'https://yogatik.web.app' })
       expect(res.status).toBe(503)
       expect(res.headers.get('x-yogatik-proxy')).toBe('upstream')
+      expect(res.headers.get('access-control-allow-origin')).toBe('https://yogatik.web.app')
+    } finally {
+      globalThis.fetch = origFetch
+    }
+  })
+
+  it('forwards Cosmos video requests and the saved NVIDIA bearer key through the CORS relay', async () => {
+    resetRateLimits()
+    const origFetch = globalThis.fetch
+    const seen = {}
+    globalThis.fetch = async (url, init) => {
+      seen.url = String(url)
+      seen.auth = new Headers(init?.headers).get('authorization')
+      seen.targetHeader = new Headers(init?.headers).get('x-target-url')
+      seen.body = init?.body
+      return new Response('{"b64_video":"dmlkZW8="}', { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    try {
+      const req = new Request('https://proxy.test/', {
+        method: 'POST',
+        headers: {
+          origin: 'https://yogatik.web.app',
+          authorization: 'Bearer nvapi-user-key',
+          'content-type': 'application/json',
+          'x-target-url': 'https://ai.api.nvidia.com/v1/cosmos/nvidia/cosmos3-nano',
+        },
+        body: JSON.stringify({ model_mode: 'text2video', prompt: 'A paper kite floats above a field.' }),
+      })
+      const res = await worker.fetch(req, { ALLOWED_ORIGINS: 'https://yogatik.web.app' })
+      expect(res.status).toBe(200)
+      expect(seen.url).toBe('https://ai.api.nvidia.com/v1/cosmos/nvidia/cosmos3-nano')
+      expect(seen.auth).toBe('Bearer nvapi-user-key')
+      expect(seen.targetHeader).toBeNull()
+      expect(seen.body?.size).toBeGreaterThan(0)
       expect(res.headers.get('access-control-allow-origin')).toBe('https://yogatik.web.app')
     } finally {
       globalThis.fetch = origFetch

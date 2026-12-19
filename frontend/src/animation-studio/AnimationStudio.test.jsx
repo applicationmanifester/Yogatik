@@ -91,7 +91,8 @@ describe('AnimationStudio UI', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /Render/i }))
     expect(screen.getByText('Creation engines')).toBeDefined()
-    expect(screen.getByRole('option', { name: /Online LLM · editable 2D animation/i })).toBeDefined()
+    expect(screen.getByRole('option', { name: /Editable 2D animation · text LLM/i })).toBeDefined()
+    expect(screen.getByRole('option', { name: /NVIDIA · Cosmos3 Nano video/i })).toBeDefined()
     expect(screen.getByLabelText('Video director provider')).toBeDefined()
     expect(screen.getByLabelText('Video director model')).toBeDefined()
     expect(screen.getByRole('option', { name: /^NVIDIA$/i })).toBeDefined()
@@ -129,6 +130,25 @@ describe('AnimationStudio UI', () => {
     expect(screen.getByLabelText('Director model').value).toBe('nvidia/custom-chat-model')
   })
 
+  it('loads the NVIDIA video model catalog separately from director LLM models', () => {
+    render(<AnimationStudio
+      onClose={() => {}}
+      initialProvider="nvidia"
+      initialModel="nvidia/custom-chat-model"
+      providerCatalog={{
+        nvidia: { available: true, needs_key: false, default_model: 'nvidia/default', models: ['nvidia/default', 'nvidia/custom-chat-model'] },
+      }}
+    />)
+
+    fireEvent.click(screen.getByRole('tab', { name: /Render/i }))
+    expect(screen.getByLabelText('Video director model').value).toBe('nvidia/custom-chat-model')
+
+    fireEvent.change(screen.getByLabelText('Video generator'), { target: { value: 'nvidia' } })
+    expect(screen.getByLabelText('NVIDIA video model').value).toBe('nvidia/cosmos3-nano')
+    expect(screen.getByRole('option', { name: /Cosmos3 Nano · text\/image to video/i })).toBeDefined()
+    expect(screen.getByLabelText('Video director model').value).toBe('nvidia/custom-chat-model')
+  })
+
   it('adds shape and text layers from stage transport bar and supports undo', () => {
     render(<AnimationStudio onClose={() => {}} />)
 
@@ -146,11 +166,11 @@ describe('AnimationStudio UI', () => {
   it('uses the latest playhead time for frame-step keyboard shortcuts', () => {
     const { container } = render(<AnimationStudio onClose={() => {}} />)
 
-    for (let frame = 0; frame < 30; frame += 1) {
+    for (let frame = 0; frame < 4; frame += 1) {
       fireEvent.keyDown(window, { key: 'ArrowRight' })
     }
 
-    expect(container.querySelector('.animation-studio__timecode')?.textContent).toMatch(/0:00\.[7-9]|0:01\.0/)
+    expect(container.querySelector('.animation-studio__timecode')?.textContent).toContain('0:00.1')
   })
 
   it('adds a shot in Story tab and supports close action', () => {

@@ -3,7 +3,7 @@
  *
  * Composes video files via WebCodecs from generated or supplied motion clips,
  * still-image scenes, slides, and narration. Animation scenes require temporal
- * video; motion_provider=fal explicitly opts into paid Fal video. Encoding can
+ * video; motion_provider=fal or nvidia explicitly opts into cloud video. Encoding can
  * fall back to MediaRecorder (WebM).
  */
 
@@ -156,8 +156,11 @@ function animationVisualQualityNote(scenes) {
     const segments = decodedMotionScenes.flatMap(scene => scene?._motionSegments || [])
     const providers = [...new Set(segments.map(segment => segment.provider).filter(Boolean))]
     const falModels = [...new Set(segments.filter(segment => segment.provider === 'fal').map(segment => segment.model).filter(Boolean))]
-    const backend = providers.includes('fal')
-      ? `Paid Fal cloud video generation${falModels.length ? ` (${falModels.join(', ')})` : ''}`
+    const nvidiaModels = [...new Set(segments.filter(segment => segment.provider === 'nvidia').map(segment => segment.model).filter(Boolean))]
+    const backend = providers.includes('nvidia')
+      ? `NVIDIA Cosmos video generation${nvidiaModels.length ? ` (${nvidiaModels.join(', ')})` : ''}`
+      : providers.includes('fal')
+        ? `Fal cloud video generation${falModels.length ? ` (${falModels.join(', ')})` : ''}`
       : segments.length ? 'supplied temporal video footage' : 'supplied temporal video footage'
     descriptions.push(`${decodedMotionScenes.length} scene${decodedMotionScenes.length === 1 ? '' : 's'} use decoded motion footage from ${backend}`)
   }
@@ -710,7 +713,7 @@ export const videoRenderTool = {
   schema: {
     description:
       'Render an MP4 from generated or supplied video footage, still-image scenes, slides, narration, captions, transitions, and charts. Animation scenes require temporal video footage; the renderer returns an error when footage cannot be generated or decoded. ' +
-      'Animation scenes need supplied footage or an explicitly selected Fal cloud model. Fal generation requires a saved API key and may incur usage charges; it is never selected automatically. Chat models can set the same provider/model fields from the user request. IMPORTANT: When the user asks for a story, cinematic video, people/places/actions, or motion scene, ' +
+      'Animation scenes need supplied footage or an explicitly selected cloud video provider. Fal and NVIDIA video generation are opt-in and use their saved provider keys; the NVIDIA Cosmos3 Nano endpoint must be enabled for the user key. Chat models can set the same provider/model fields from the user request. IMPORTANT: When the user asks for a story, cinematic video, people/places/actions, or motion scene, ' +
       'use scene type "animation" with descriptive motion_prompt/visual_prompt — do NOT just make PPT bullet slides. ' +
       'For cinematic/story videos, every scene should describe visible subjects, an observable action, a specific setting, camera framing, and lighting; put spoken copy in narration/dialogue, not as the only visual content. Use title/text/quote/steps/bars scenes only when the user explicitly requests slides, a lyric/quote montage, or an infographic. For character-led stories, define a compact story bible and recurring cast, then provide scene-by-scene dramatic beats and continuity notes. Give characters dialogue lines with character_id so each character keeps their own on-device voice; narration can accompany dialogue. Use shot-appropriate per-scene transitions. Every animation scene must have a motion_prompt or supplied motion clip. If the selected temporal video provider is unavailable or fails, report the error without substituting stills or Canvas-drawn motion. ' +
       'Rust Blender MCP is a separate desktop connector for editable 3D scenes, Blender-native animation and engine renders. Use it for product turntables, architectural fly-throughs, exploded views, game cinematics, and multi-camera renders; use video_studio_open to open its local video output for editing in Video Studio. This tool composes video footage, still-image scenes, slides, narration, and timelines.',
@@ -762,10 +765,9 @@ export const videoRenderTool = {
             required: ['id'],
           },
         },
-        motion_provider: { type: 'string', enum: ['fal'], description: 'Select Fal cloud generation explicitly for AI-generated motion. Requires a saved Fal API key and may incur usage charges.' },
-        motion_model: { type: 'string', enum: ['kling-3-pro', 'kling-3-std', 'kling-3-standard', 'seedance-2.5', 'wan-2.7'], description: 'Cloud video model for this render. Used only with motion_provider="fal"; supports Kling 3 Pro/Standard, Seedance 2.5, and Wan 2.7. Fal usage may be billed; do not select it unless the user chooses a cloud model.' },
+        motion_provider: { type: 'string', enum: ['fal', 'nvidia'], description: 'Select Fal or NVIDIA explicitly for AI-generated motion. Fal uses its saved key; NVIDIA Cosmos3 Nano uses the NVIDIA key saved for main chat and may require model endpoint access.' },
+        motion_model: { type: 'string', enum: ['kling-3-pro', 'kling-3-std', 'kling-3-standard', 'seedance-2.5', 'wan-2.7', 'nvidia/cosmos3-nano'], description: 'Cloud video model for this render. Fal supports Kling, Seedance, and Wan; NVIDIA supports Cosmos3 Nano text-to-video and image-to-video.' },
         director_mode: { type: 'boolean', description: 'Enable for cinematic animation with music. Plans unspecified camera angles, cuts, warm highlights and cool shadows, high quality 24 fps delivery and a cinematic score. Explicit settings override defaults. Use soundtrack none for silence.' },
-        render_speed_profile: { type: 'string', enum: ['auto', 'quality'], description: 'Quality generates chained cloud clips for each scene. No profile guarantees a hard deadline.' },
         video_motion_mode: { type: 'string', enum: ['full-motion'], description: 'Every animation scene uses temporal video generation.' },
         scenes: {
           type: 'array',
@@ -934,10 +936,9 @@ export const videoRenderTool = {
     const needsGeneratedMotion = (args.scenes || []).some(scene =>
       scene?.type === 'animation' && !scene.motion_clip_url && !scene.motion_clip_media_id && !scene.motion_clip_mediaId && (scene.motion_prompt || scene.visual_prompt || scene.prompt || scene.description)
     )
-    if (needsGeneratedMotion && args.motion_provider !== 'fal') {
-      return { success: false, error: 'Local video model generation has been removed. Choose Fal Cloud explicitly or attach a supplied video clip to each animation scene.' }
+    if (needsGeneratedMotion && !['fal', 'nvidia'].includes(args.motion_provider)) {
+      return { success: false, error: 'Choose Fal Cloud or NVIDIA Cosmos3 Nano explicitly, or attach a supplied video clip to each animation scene.' }
     }
-    const renderSpeedProfile = ['auto', 'quality'].includes(args.render_speed_profile) ? args.render_speed_profile : 'auto'
     args.video_motion_mode = 'full-motion'
     for (const [sceneIndex, scene] of (args.scenes || []).entries()) {
       if (scene?.type === 'animation' && !scene.motion_clip_url && !scene.motion_clip_media_id && !scene.motion_prompt) {
@@ -991,7 +992,7 @@ export const videoRenderTool = {
       return generateNarration().finally(() => { t.narration_ms = Math.round(performance.now() - startedAt) })
     }
 
-    // Generate motion only through the explicitly selected Fal cloud provider.
+    // Generate motion only through an explicitly selected cloud video provider.
     const generatedShots = (args.scenes || []).filter(scene => {
       if (scene?.type !== 'animation' || scene.motion_clip_url || scene.motion_clip_media_id || scene.motion_clip_mediaId) return false
       if (!scene.motion_prompt) {
@@ -1003,27 +1004,44 @@ export const videoRenderTool = {
     let resolvedVideoMotionMode = 'supplied-clips'
     if (generatedShots.length) {
       const motionStartedAt = performance.now()
-      const { getStoredStudioApiKey, getStudioModel } = await import('../mediaStudioCatalog')
-      const requestedModel = args.motion_model === 'kling-3-standard' ? 'kling-3-std' : args.motion_model || 'kling-3-pro'
-      let falModelInfo = getStudioModel(requestedModel)
-      const falApiKey = await getStoredStudioApiKey()
-      if (!['kling-3-pro', 'kling-3-std', 'seedance-2.5', 'wan-2.7'].includes(requestedModel) || falModelInfo?.kind !== 'video') {
-        warnings.push(`Unsupported Fal video model "${args.motion_model}"; using Kling 3 Pro for this render.`)
-        falModelInfo = getStudioModel('kling-3-pro')
-      }
-      if (!falApiKey || !falApiKey.includes(':')) {
-        return { success: false, error: 'Choose Fal Cloud and add a valid Fal API key in Creative Media Studio to generate motion.' }
+      const usesNvidia = args.motion_provider === 'nvidia'
+      let falModelInfo = null
+      let falApiKey = ''
+      let nvidiaApiKey = ''
+      let requestedModel = ''
+      if (usesNvidia) {
+        requestedModel = args.motion_model || 'nvidia/cosmos3-nano'
+        if (requestedModel !== 'nvidia/cosmos3-nano') {
+          return { success: false, error: `Unsupported NVIDIA video model "${requestedModel}". Choose Cosmos3 Nano.` }
+        }
+        const { getSetting } = await import('../db')
+        nvidiaApiKey = await getSetting('apikey_nvidia', '')
+        if (!String(nvidiaApiKey || '').trim()) {
+          return { success: false, error: 'Add an NVIDIA API key in Providers & Keys to use Cosmos3 Nano video generation.' }
+        }
+      } else {
+        const { getStoredStudioApiKey, getStudioModel } = await import('../mediaStudioCatalog')
+        requestedModel = args.motion_model === 'kling-3-standard' ? 'kling-3-std' : args.motion_model || 'kling-3-pro'
+        falModelInfo = getStudioModel(requestedModel)
+        falApiKey = await getStoredStudioApiKey()
+        if (!['kling-3-pro', 'kling-3-std', 'seedance-2.5', 'wan-2.7'].includes(requestedModel) || falModelInfo?.kind !== 'video') {
+          warnings.push(`Unsupported Fal video model "${args.motion_model}"; using Kling 3 Pro for this render.`)
+          falModelInfo = getStudioModel('kling-3-pro')
+        }
+        if (!falApiKey || !falApiKey.includes(':')) {
+          return { success: false, error: 'Choose Fal Cloud and add a valid Fal API key in Creative Media Studio to generate motion.' }
+        }
       }
       const usesKling = ['kling-3-pro', 'kling-3-std'].includes(falModelInfo?.id)
-      const studioMediaGenTool = usesKling ? null : (await import('./mediaStudio')).studioMediaGenTool
+      const studioMediaGenTool = usesNvidia || usesKling ? null : (await import('./mediaStudio')).studioMediaGenTool
       const continuityImages = sharedContinuityImages || new Map()
-      resolvedVideoMotionMode = 'fal-cloud'
+      resolvedVideoMotionMode = usesNvidia ? 'nvidia-cosmos3-nano' : 'fal-cloud'
       if (wantsSpeech) narrationJob = startNarration()
 
       for (const [index, scene] of generatedShots.entries()) {
         if (signal?.aborted) return { success: false, error: 'Stopped' }
         const sceneIndex = (args.scenes || []).indexOf(scene)
-        onProgress?.(`Generating cloud motion ${index + 1} of ${generatedShots.length}`)
+        onProgress?.(`Generating ${usesNvidia ? 'NVIDIA Cosmos3 Nano' : 'cloud'} motion ${index + 1} of ${generatedShots.length}`)
         const matchingCharacters = (args.characters || []).filter(character => (scene.actors || []).some(actor => actor.character_id === character.id))
         const castRefs = matchingCharacters.map(characterDesignPrompt)
         const prompt = [
@@ -1046,11 +1064,11 @@ export const videoRenderTool = {
           || matchingCharacters.find(character => character.reference_image_url)?.reference_image_url
           || null
         const sceneDuration = Math.max(0.5, Number(scene.duration) || 3)
-        const supportedDurations = (falModelInfo?.durations || ['5s'])
+        const supportedDurations = (usesNvidia ? ['5s'] : falModelInfo?.durations || ['5s'])
           .map(value => ({ label: String(value), seconds: Number.parseFloat(value) }))
           .filter(value => Number.isFinite(value.seconds) && value.seconds > 0)
           .sort((a, b) => a.seconds - b.seconds)
-        const maxDuration = Math.max(5, ...supportedDurations.map(value => value.seconds))
+        const maxDuration = usesNvidia ? 5 : Math.max(5, ...supportedDurations.map(value => value.seconds))
         const motionSegments = []
         let coveredSeconds = 0
         let chainedReference = previousReference
@@ -1071,14 +1089,27 @@ export const videoRenderTool = {
             return Math.abs(Math.log(ratioOf(candidate) / frameRatio)) < Math.abs(Math.log(ratioOf(best) / frameRatio)) ? candidate : best
           }, '') || '16:9'
           let composedReference = null
-          let referenceImage = falModelInfo?.supportsStartFrame ? chainedReference : undefined
-          if (!referenceImage && falModelInfo?.supportsStartFrame && matchingCharacters.some(character => character.reference_image_url)) {
+          const supportsStartFrame = usesNvidia || !!falModelInfo?.supportsStartFrame
+          let referenceImage = supportsStartFrame ? chainedReference : undefined
+          if (!referenceImage && supportsStartFrame && matchingCharacters.some(character => character.reference_image_url)) {
             composedReference = await composeCharacterReferences(matchingCharacters)
             referenceImage = composedReference || undefined
           }
           let generated
           try {
-            if (usesKling) {
+            if (usesNvidia) {
+              const { generateNvidiaCosmosVideoClip } = await import('./nvidiaCosmosVideo')
+              generated = await generateNvidiaCosmosVideoClip({
+                apiKey: nvidiaApiKey,
+                prompt,
+                durationSec: clipSeconds,
+                referenceImageUrl: referenceImage,
+                width: args.width,
+                height: args.height,
+                signal,
+                onProgress: message => onProgress?.(message),
+              })
+            } else if (usesKling) {
               const { generateFalVideoClip } = await import('./falVideo')
               generated = await generateFalVideoClip({
                 apiKey: falApiKey,
@@ -1145,18 +1176,18 @@ export const videoRenderTool = {
           }
 
           if (!generated?.success || !generated.video_url) {
-            const message = generated?.error || 'Fal did not return a playable clip.'
+            const message = generated?.error || `${usesNvidia ? 'NVIDIA Cosmos3 Nano' : 'Fal'} did not return a playable clip.`
             return { success: false, error: `Could not generate motion for scene ${sceneIndex + 1}: ${message}` }
           }
-          const actualDuration = Number(generated.duration_sec) || selectedDuration.seconds || clipSeconds
+          const actualDuration = Number(generated.duration_sec) || (usesNvidia ? clipSeconds : selectedDuration.seconds) || clipSeconds
           motionSegments.push({
             video_url: generated.video_url,
             media_id: generated.media_id ? String(generated.media_id) : null,
             fps: Number(generated.fps) || 24,
             duration_sec: Math.min(actualDuration, sceneDuration - coveredSeconds),
             frames: Number(generated.frames) || Math.round(actualDuration * 24),
-            provider: 'fal',
-            model: generated.model || generated.model_family || falModelInfo.id,
+            provider: generated.provider || (usesNvidia ? 'nvidia' : 'fal'),
+            model: generated.model || generated.model_family || (usesNvidia ? requestedModel : falModelInfo.id),
             seed: Number.isFinite(generated.seed) ? generated.seed : null,
           })
           coveredSeconds += Math.max(1 / 24, actualDuration)
@@ -1601,13 +1632,19 @@ export const videoRenderTool = {
         (clips.some(clip => clip?.pcm?.length > 0)
           ? ' Narration includes burnt-in subtitles; scene lengths were stretched to fit each line.'
           : ' No narration was requested or available.') +
-        ` Motion provider: ${args.motion_provider || 'supplied footage'}${args.motion_provider === 'fal' ? ` (${args.motion_model || 'kling-3-pro'})` : ''}; motion mode: ${resolvedVideoMotionMode}.` +
+        ` Motion provider: ${args.motion_provider || 'supplied footage'}${['fal', 'nvidia'].includes(args.motion_provider) ? ` (${args.motion_model || (args.motion_provider === 'nvidia' ? 'nvidia/cosmos3-nano' : 'kling-3-pro')})` : ''}; motion mode: ${resolvedVideoMotionMode}.` +
         (generatedMusic.length ? ' Generated audio is mixed into the soundtrack.' : soundtrack ? ' Procedural music is mixed into the soundtrack.' : ''),
     }
   },
 }
 
 const renderSingleVideo = videoRenderTool.execute.bind(videoRenderTool)
+
+async function releaseTemporaryNvidiaVideoUrls(args) {
+  if (args?.motion_provider !== 'nvidia') return
+  const { releaseNvidiaCosmosVideoUrls } = await import('./nvidiaCosmosVideo')
+  releaseNvidiaCosmosVideoUrls()
+}
 
 /** Render long stories as ordered, independently playable files. */
 videoRenderTool.execute = async (args, { signal, onProgress } = {}) => {
@@ -1626,7 +1663,13 @@ videoRenderTool.execute = async (args, { signal, onProgress } = {}) => {
   const batches = splitLongVideoScenes(scenes, {
     durationOf: scene => estimatedSceneDuration(scene, narrationEnabled),
   })
-  if (batches.length <= 1) return renderSingleVideo(args, { signal, onProgress })
+  if (batches.length <= 1) {
+    try {
+      return await renderSingleVideo(args, { signal, onProgress })
+    } finally {
+      await releaseTemporaryNvidiaVideoUrls(args)
+    }
+  }
 
   const { getRetainedAnimationPart } = await import('../db')
   const fingerprint = await animationFingerprint(args)
@@ -1774,5 +1817,6 @@ videoRenderTool.execute = async (args, { signal, onProgress } = {}) => {
     for (const reference of continuityImages.values()) {
       if (reference?.startsWith('blob:')) URL.revokeObjectURL(reference)
     }
+    await releaseTemporaryNvidiaVideoUrls(args)
   }
 }

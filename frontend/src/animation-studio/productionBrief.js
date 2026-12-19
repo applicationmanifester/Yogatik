@@ -1,5 +1,5 @@
 /** Convert approved Animation Studio shots into Yogatik's production renderer contract. */
-export function buildProductionRenderArgs(project, { motionProvider = '', cloudMotionModel } = {}) {
+export function buildProductionRenderArgs(project, { motionProvider = '', cloudMotionModel, nvidiaVideoModel } = {}) {
   const story = project?.story || {}
   const approved = (story.shots || []).filter(shot => shot.status === 'approved')
   if (!approved.length) throw new Error('Approve at least one shot before rendering the production plan.')
@@ -60,7 +60,9 @@ export function buildProductionRenderArgs(project, { motionProvider = '', cloudM
     characters,
     scenes,
     motion_provider: motionProvider,
-    motion_model: motionProvider === 'fal' ? cloudMotionModel || 'kling-3-pro' : undefined,
+    motion_model: motionProvider === 'fal'
+      ? cloudMotionModel || 'kling-3-pro'
+      : motionProvider === 'nvidia' ? nvidiaVideoModel || 'nvidia/cosmos3-nano' : undefined,
     width: project.width,
     height: project.height,
     fps: project.fps,

@@ -191,8 +191,10 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
   const [storyReviewers, setStoryReviewers] = useState([])
   const [storyReviewerCandidate, setStoryReviewerCandidate] = useState('')
   const [cloudMotionModel, setCloudMotionModel] = useState('kling-3-pro')
+  const [nvidiaVideoModel, setNvidiaVideoModel] = useState('nvidia/cosmos3-nano')
   const [cloudImageModel] = useState('flux-1.1-pro')
   const [falKeyReady, setFalKeyReady] = useState(false)
+  const [nvidiaVideoKeyReady, setNvidiaVideoKeyReady] = useState(false)
   const onlineProviders = useMemo(() => {
     const all = getProviders()
     return Object.entries(all)
@@ -499,8 +501,18 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
       return true
     }
     if (motionProvider !== 'fal') {
-      setError('Choose Online LLM Engine or Fal Cloud as the video provider to generate motion.');
-      return false;
+      if (motionProvider === 'nvidia') {
+        const key = await getSetting('apikey_nvidia', '')
+        const ready = Boolean(String(key || '').trim())
+        setNvidiaVideoKeyReady(ready)
+        if (!ready) {
+          setError('Add an NVIDIA API key in Providers & Keys. Animation Studio shares the same key as main chat.')
+          return false
+        }
+        return true
+      }
+      setError('Choose Editable 2D, Fal Cloud, or NVIDIA Cosmos3 Nano as the generation engine.')
+      return false
     }
     const falKey = await getStoredStudioApiKey()
     const keyReady = Boolean(falKey?.includes(':'))
@@ -524,6 +536,18 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
     }
   }
 
+  const refreshNvidiaVideoKeyStatus = async () => {
+    try {
+      const key = await getSetting('apikey_nvidia', '')
+      const ready = Boolean(String(key || '').trim())
+      setNvidiaVideoKeyReady(ready)
+      showToast(setToasts, ready ? 'success' : 'warning', ready ? 'NVIDIA key connected' : 'NVIDIA key not found', ready ? 'The saved NVIDIA key is shared with main chat.' : 'Add an NVIDIA API key in Providers & Keys, then check again.', 3500)
+    } catch (keyError) {
+      setNvidiaVideoKeyReady(false)
+      setError(keyError?.message || 'Could not check the NVIDIA API key.')
+    }
+  }
+
   useEffect(() => {
     const engine = engineRef.current
     if (!engine) return
@@ -535,6 +559,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
   useEffect(() => {
     let active = true
     getStoredStudioApiKey().then(key => { if (active) setFalKeyReady(Boolean(key?.includes(':'))) }).catch(() => { if (active) setFalKeyReady(false) })
+    getSetting('apikey_nvidia', '').then(key => { if (active) setNvidiaVideoKeyReady(Boolean(String(key || '').trim())) }).catch(() => { if (active) setNvidiaVideoKeyReady(false) })
     return () => { active = false }
   }, [])
 
@@ -638,13 +663,15 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
         if (actions.isPlaying) actions.pauseProject?.()
         else actions.playProject?.()
       }
+      const frameRate = Math.max(1, Number(actions.project?.fps) || 30)
+      const currentFrame = Math.round((Number(actions.currentTime) || 0) * frameRate)
       if (!isEditing && event.key === 'ArrowLeft') {
         event.preventDefault()
-        actions.seekProject?.(Math.max(0, actions.currentTime - 1 / (actions.project?.fps || 30)))
+        actions.seekProject?.(Math.max(0, currentFrame - 1) / frameRate)
       }
       if (!isEditing && event.key === 'ArrowRight') {
         event.preventDefault()
-        actions.seekProject?.(Math.min(actions.project?.duration || 0, actions.currentTime + 1 / (actions.project?.fps || 30)))
+        actions.seekProject?.(Math.min(actions.project?.duration || 0, currentFrame + 1) / frameRate)
       }
       if (!isEditing && event.key.toLowerCase() === 'f') {
         event.preventDefault()
@@ -1343,7 +1370,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
     setShotBusyId(shotId)
     setProductionError('')
     try {
-      const args = buildProductionRenderArgs({ ...project, story: { ...project.story, shots: [shot] } }, { motionProvider, cloudMotionModel })
+      const args = buildProductionRenderArgs({ ...project, story: { ...project.story, shots: [shot] } }, { motionProvider, cloudMotionModel, nvidiaVideoModel })
       if (musicPrompt.trim()) args.music_prompt = musicPrompt.trim().slice(0, 2000)
       const { videoRenderTool } = await import('../tools/videoRender')
       const result = await videoRenderTool.execute(args, { signal: controller.signal, onProgress: message => setProductionProgress(String(message || `Rendering ${shot.title}…`)) })
@@ -1441,7 +1468,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
     setProductionResults([])
     setProductionProgress('Preparing approved shots…')
     try {
-      const args = buildProductionRenderArgs(project, { motionProvider, cloudMotionModel })
+      const args = buildProductionRenderArgs(project, { motionProvider, cloudMotionModel, nvidiaVideoModel })
       if (musicPrompt.trim()) args.music_prompt = musicPrompt.trim().slice(0, 2000)
       const { videoRenderTool } = await import('../tools/videoRender')
       const result = await videoRenderTool.execute(args, { signal: controller.signal, onProgress: message => setProductionProgress(String(message || 'Rendering…')) })
@@ -1456,7 +1483,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
           fallbackUrl: item.video_url,
           name: `${project.name || 'Animation'} · ${result.long_form ? `Part ${index + 1}` : 'Final render'}`,
           provider: motionProvider,
-          model: motionProvider === 'fal' ? cloudMotionModel : resolvedOnlineModel || onlineLlmProvider,
+          model: motionProvider === 'fal' ? cloudMotionModel : motionProvider === 'nvidia' ? nvidiaVideoModel : resolvedOnlineModel || onlineLlmProvider,
           durationSeconds: item.duration_sec || item.duration_seconds,
         })
         if (src) playable.push({ title: asset.name, src, assetId: asset.id, mediaId: asset.mediaId })
@@ -1799,6 +1826,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
   }
 
   const falVideoModels = STUDIO_MODELS.filter(model => model.kind === 'video')
+  const nvidiaVideoModels = [{ id: 'nvidia/cosmos3-nano', name: 'Cosmos3 Nano · text/image to video' }]
 
   const handleGenerateAudio = async () => {
     if (!audioText.trim() && !audioPrompt.trim()) {
@@ -1929,7 +1957,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
 
       const args = {
         motion_provider: motionProvider,
-        motion_model: motionProvider === 'fal' ? cloudMotionModel : undefined,
+        motion_model: motionProvider === 'fal' ? cloudMotionModel : motionProvider === 'nvidia' ? nvidiaVideoModel : undefined,
         width: project.width,
         height: project.height,
         fps: project.fps,
@@ -1973,7 +2001,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
           fallbackUrl: output.video_url || result.video_url,
           name: `${project.name || 'Animation'} · ${result.long_form ? `Part ${index + 1}` : 'Generated animation'}`,
           provider: motionProvider,
-          model: cloudMotionModel,
+          model: motionProvider === 'nvidia' ? nvidiaVideoModel : cloudMotionModel,
           durationSeconds: output.duration_sec || output.duration_seconds,
         })
         savedOutputs.push({ title: saved.asset.name, src: saved.src, assetId: saved.asset.id, mediaId: saved.asset.mediaId })
@@ -2001,6 +2029,15 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
   const falMaxClipSeconds = Math.max(5, ...(selectedFalVideoModel?.durations || []).map(value => Number.parseFloat(value) || 0))
   const selectedClipReuseCount = project.story.shots.filter(shot => shot.status === 'approved' && (shot.motionClipMediaId || (shot.takes || []).some(take => take.id === shot.selectedTakeId && take.mediaId))).length
   const falGenerationDurations = project.story.shots.filter(shot => shot.status === 'approved' && !shot.motionClipMediaId && !(shot.takes || []).some(take => take.id === shot.selectedTakeId && take.mediaId)).map(shot => Math.max(0.5, Number(shot.duration) || 4))
+  const isTemporalVideoProvider = motionProvider === 'fal' || motionProvider === 'nvidia'
+  const nvidiaEstimatedClipCount = motionProvider === 'nvidia'
+    ? falGenerationDurations.length
+      ? falGenerationDurations.reduce((count, seconds) => count + Math.ceil(seconds / 5), 0)
+      : approvedShotsCount ? 0 : Math.ceil(Math.max(0.5, Number(project.duration) || 10) / 5)
+    : 0
+  const nvidiaEstimatedSeconds = motionProvider !== 'nvidia' ? 0 : falGenerationDurations.length
+    ? falGenerationDurations.reduce((sum, seconds) => sum + seconds, 0)
+    : approvedShotsCount ? 0 : Math.max(0.5, Number(project.duration) || 10)
   const estimatedFalClipCount = motionProvider !== 'fal' ? 0 : falGenerationDurations.length
     ? falGenerationDurations.reduce((count, seconds) => count + Math.ceil(seconds / falMaxClipSeconds), 0)
     : approvedShotsCount ? 0 : Math.ceil(Math.max(0.5, Number(project.duration) || 10) / falMaxClipSeconds)
@@ -3218,7 +3255,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
               <div className="animation-inspector__pane">
                 <section className="animation-engine-status" aria-live="polite">
                   <strong><Cpu size={14} /> Creation engines</strong>
-                  <p>Your main chat providers and saved keys are shared with the Director and reviewer LLMs. Text LLMs plan shots or create editable 2D animation; Fal generates video footage from approved shots.</p>
+                  <p>Choose the Director LLM and video generator separately. NVIDIA is available for shot planning and Cosmos3 Nano video generation; Fal provides its own video model catalog.</p>
                 </section>
 
                 <section className="animation-card">
@@ -3232,19 +3269,21 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
                     </div>
                   </div>
                   <label className="animation-field">
-                    <span>Creation engine</span>
-                    <select value={motionProvider} onChange={event => setMotionProvider(event.target.value)} disabled={animationBusy || productionBusy}>
-                      <option value="online-llm">Online LLM · editable 2D animation</option>
+                    <span>Video generator</span>
+                    <select aria-label="Video generator" value={motionProvider} onChange={event => setMotionProvider(event.target.value)} disabled={animationBusy || productionBusy}>
+                      <option value="online-llm">Editable 2D animation · text LLM</option>
                       <option value="fal">Fal Cloud · generative video (paid)</option>
+                      <option value="nvidia">NVIDIA · Cosmos3 Nano video</option>
                     </select>
                     <small>
                       {motionProvider === 'online-llm'
-                        ? 'Uses the same provider and saved API key as main chat. The text LLM directs editable canvas motion; choose Fal below for generated video footage.'
-                        : 'The selected Fal model creates motion footage for each unfilled storyboard shot. Add a Fal key in Creative Media Studio; provider usage is billed.'}
+                        ? 'Uses the selected Director LLM and shared key to create editable canvas motion. Choose a video provider here to generate footage.'
+                        : motionProvider === 'nvidia'
+                          ? 'Generates short text-to-video or storyboard-image-to-video clips with NVIDIA Cosmos3 Nano, using the NVIDIA key shared with main chat.'
+                          : 'Generates motion footage for each unfilled storyboard shot with the selected Fal video model. Add a Fal key in Creative Media Studio; provider usage is billed.'}
                     </small>
                   </label>
-                  {motionProvider === 'online-llm' && (
-                    <>
+                  <>
                       <div className="animation-grid-2 animation-director-model">
                         <label className="animation-field">
                           <span>Video director provider</span>
@@ -3292,9 +3331,8 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
                           >Manage Providers &amp; Keys</button>
                         </div>
                       </div>
-                      <p className="animation-helper-copy">NVIDIA and other text LLMs direct the animation; they do not generate video clips. Fal is the video footage provider. Your provider key is read from the shared main chat settings.</p>
-                    </>
-                  )}
+                      <p className="animation-helper-copy">These provider/model fields select the Director LLM for storyboards and shot prompts. The Video generator and Video model selectors control rendered footage. You can use NVIDIA in both roles.</p>
+                  </>
                   {motionProvider === 'fal' && (
                     <>
                       <p className="animation-engine-credential">
@@ -3302,7 +3340,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
                         <button type="button" className="animation-button animation-button--ghost" onClick={refreshFalKeyStatus}>Check status</button>
                       </p>
                       <label className="animation-field">
-                        <span>Cloud video model</span>
+                        <span>Fal video model</span>
                         <select value={cloudMotionModel} onChange={event => setCloudMotionModel(event.target.value)} disabled={animationBusy || productionBusy}>
                           {falVideoModels.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
                         </select>
@@ -3311,21 +3349,43 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
                       <p className="animation-render-estimate"><strong>Render estimate:</strong> up to {estimatedFalClipCount} generated clip{estimatedFalClipCount === 1 ? '' : 's'} / {estimatedFalSeconds.toFixed(1)}s of model output; {selectedClipReuseCount} approved shot{selectedClipReuseCount === 1 ? '' : 's'} reuse attached footage or a selected take. Fal USD pricing is model-specific and isn’t available from this endpoint, so check the current rate before a large batch.</p>
                     </>
                   )}
+                  {motionProvider === 'nvidia' && (
+                    <>
+                      <p className="animation-engine-credential">
+                        <span className={nvidiaVideoKeyReady ? 'is-ready' : 'is-missing'}>{nvidiaVideoKeyReady ? 'NVIDIA key shared with main chat' : 'NVIDIA key not connected'}</span>
+                        <button type="button" className="animation-button animation-button--ghost" onClick={refreshNvidiaVideoKeyStatus}>Check status</button>
+                      </p>
+                      <label className="animation-field">
+                        <span>NVIDIA video model</span>
+                        <select value={nvidiaVideoModel} onChange={event => setNvidiaVideoModel(event.target.value)} disabled={animationBusy || productionBusy}>
+                          {nvidiaVideoModels.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+                        </select>
+                      </label>
+                      <p className="animation-model-capabilities"><strong>Cosmos3 Nano</strong> · text-to-video and storyboard/character start-frame video generation. The current renderer generates clips up to 5 seconds and chains them to cover longer shots. NVIDIA must enable the Cosmos3 Nano endpoint for your saved key.</p>
+                      <p className="animation-render-estimate"><strong>Render estimate:</strong> up to {nvidiaEstimatedClipCount} NVIDIA-generated clip{nvidiaEstimatedClipCount === 1 ? '' : 's'} / {nvidiaEstimatedSeconds.toFixed(1)}s; {selectedClipReuseCount} approved shot{selectedClipReuseCount === 1 ? '' : 's'} reuse attached footage or a selected take.</p>
+                      <div className="animation-engine-provider-tools__actions">
+                        <button type="button" className="animation-button animation-button--ghost" onClick={() => onManageProviders
+                          ? onManageProviders()
+                          : showToast(setToasts, 'info', 'Manage shared providers', 'Open Providers & Keys in the main Yogatik window. Animation Studio uses the saved NVIDIA key from main chat.')}
+                        >Manage Providers &amp; Keys</button>
+                      </div>
+                    </>
+                  )}
                   <p className="animation-helper-copy">
-                    {motionProvider === 'fal'
+                    {isTemporalVideoProvider
                       ? `Renders ${approvedShotsCount ? `${approvedShotsCount} approved storyboard shots` : 'one preview from your brief'} at ${project.width}×${project.height} and ${project.fps} fps.`
                       : `Uses the brief for an editable ${project.width}×${project.height} canvas animation at ${project.fps} fps.`}
                   </p>
                   <button
                     type="button"
                     className={`animation-button animation-button--export animation-render-button${animationBusy ? ' animation-button--busy' : ''}`}
-                    onClick={productionBusy || (motionProvider === 'fal' && animationBusy)
+                    onClick={productionBusy || (isTemporalVideoProvider && animationBusy)
                       ? cancelAnimationRender
-                      : motionProvider === 'fal' && approvedShotsCount > 0 ? renderApprovedShots : handleGenerateAnimation}
-                    disabled={audioBusy || (animationBusy && motionProvider !== 'fal')}
+                      : isTemporalVideoProvider && approvedShotsCount > 0 ? renderApprovedShots : handleGenerateAnimation}
+                    disabled={audioBusy || (animationBusy && !isTemporalVideoProvider)}
                   >
                     <Sparkles size={14} />
-                    <span>{productionBusy ? 'Cancel render' : animationBusy ? motionProvider === 'fal' ? 'Cancel video render' : 'Creating…' : motionProvider === 'fal' ? approvedShotsCount ? `Render approved sequence (${approvedShotsCount})` : 'Generate one-shot preview' : 'Create editable 2D animation'}</span>
+                    <span>{productionBusy ? 'Cancel render' : animationBusy ? isTemporalVideoProvider ? 'Cancel video render' : 'Creating…' : isTemporalVideoProvider ? approvedShotsCount ? `Render approved sequence (${approvedShotsCount})` : 'Generate one-shot preview' : 'Create editable 2D animation'}</span>
                   </button>
                   {animationResult?.video_url && (
                     <div className="animation-production-result">

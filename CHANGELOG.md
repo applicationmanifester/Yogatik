@@ -1,3 +1,11 @@
+## [69.0.0] — December 19, 2026: NVIDIA Video & Cross-Platform Release
+
+- Add NVIDIA Cosmos3 Nano text-to-video and storyboard-image-to-video rendering in Animation Studio using the NVIDIA key shared with main chat.
+- Separate Director LLM selection from provider-specific video generator and video model selection.
+- Improve Animation Studio render cancellation, frame-step accuracy, and muted audio handling.
+- Align web, desktop, standalone browser, Android, and iOS app metadata to `69.0.0`.
+- Build and publish the web app and desktop, browser, and mobile installers from the `v69.0.0` release.
+
 ## [68.0.0] — December 19, 2026: Cross-Platform Release
 
 - Fix Animation Engine transforms, opacity, physics stepping, collision handling, and WebM export.
