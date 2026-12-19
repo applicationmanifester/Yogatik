@@ -51,7 +51,7 @@ import {
 } from './AnimationEngine'
 import { buildProductionRenderArgs } from './productionBrief'
 import { generateAnimationFromLLM } from './LLMAnimator'
-import { generateStoryboardFromLLM } from './storyDirector'
+import { generateStoryboardFromLLM, STORY_REVIEW_ROLES } from './storyDirector'
 import { getProviders } from '../llm'
 import { listAnimationProjects, listAnimationProjectVersions, loadAnimationProject, loadAnimationProjectVersion, loadLastAnimationProject, saveAnimationProject, saveAnimationProjectVersion } from './projectStorage'
 import { STUDIO_MODELS, getStoredStudioApiKey } from '../mediaStudioCatalog'
@@ -183,6 +183,8 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
   const [motionProvider, setMotionProvider] = useState('online-llm')
   const [onlineLlmProvider, setOnlineLlmProvider] = useState('nvidia')
   const [onlineLlmModel, setOnlineLlmModel] = useState('')
+  const [storyReviewers, setStoryReviewers] = useState([])
+  const [storyReviewerCandidate, setStoryReviewerCandidate] = useState('')
   const [cloudMotionModel, setCloudMotionModel] = useState('kling-3-pro')
   const [cloudImageModel, setCloudImageModel] = useState('flux-1.1-pro')
   const [falKeyReady, setFalKeyReady] = useState(false)
@@ -197,6 +199,23 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
         defaultModel: prov.default || prov.preferred?.[0] || prov.models?.[0] || '',
       }))
   }, [])
+  const storyReviewerOptions = useMemo(() => onlineProviders.flatMap(provider =>
+    provider.models.map(model => ({ provider: provider.id, providerName: provider.name, model, value: JSON.stringify([provider.id, model]) }))
+  ), [onlineProviders])
+  const addStoryReviewer = () => {
+    if (!storyReviewerCandidate || storyReviewers.length >= 3) return
+    let candidate
+    try { candidate = JSON.parse(storyReviewerCandidate) } catch { return }
+    const [reviewProvider, reviewModel] = candidate
+    if (!reviewProvider || !reviewModel || storyReviewers.some(item => item.provider === reviewProvider && item.model === reviewModel)) return
+    setStoryReviewers(current => [...current, {
+      id: `${reviewProvider}:${reviewModel}:${Date.now()}`,
+      provider: reviewProvider,
+      model: reviewModel,
+      role: STORY_REVIEW_ROLES[current.length % STORY_REVIEW_ROLES.length].id,
+    }])
+    setStoryReviewerCandidate('')
+  }
   const [dialogueAudioBusy, setDialogueAudioBusy] = useState('')
   const [animationBusy, setAnimationBusy] = useState(false)
   const [animationResult, setAnimationResult] = useState(null)
@@ -814,11 +833,13 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
       const generated = await generateStoryboardFromLLM({
         provider: onlineLlmProvider,
         model: onlineLlmModel,
+        reviewers: storyReviewers,
         prompt: project.story.logline,
         styleGuide: project.story.styleGuide,
         duration: project.duration,
         aspectRatio: project.width === project.height ? '1:1' : project.width > project.height ? '16:9' : '9:16',
         existingCharacters: project.story.characters,
+        videoTarget: selectedFalVideoModel,
         onProgress: setProductionProgress,
       })
       const currentCharacters = (project.story.characters || []).map(character => ({ ...character }))
@@ -861,8 +882,13 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
       }))
       setInspectorTab('story')
       setWorkflowStep('storyboard')
-      showToast(setToasts, 'success', 'Storyboard created', `${newShots.length} editable shots added · ${generated.provider}`, 4000)
-      setProductionProgress('Storyboard added. Review the draft shots, then approve the ones you want to render.')
+      const teamSummary = generated.reviewersUsed ? ` · ${generated.reviewersUsed} creative review${generated.reviewersUsed === 1 ? '' : 's'}` : ''
+      showToast(setToasts, 'success', 'Storyboard created', `${newShots.length} editable shots added · ${generated.provider}${teamSummary}`, 4000)
+      setProductionProgress(generated.reviewersUsed
+        ? `Storyboard reviewed by ${generated.reviewersUsed} specialist LLM${generated.reviewersUsed === 1 ? '' : 's'}. Review the draft shots, then approve the ones you want to render.`
+        : 'Storyboard added. Review the draft shots, then approve the ones you want to render.')
+      if (generated.synthesisWarning) showToast(setToasts, 'info', 'Review notes kept separate', generated.synthesisWarning, 6000)
+      else if (generated.reviewersFailed) showToast(setToasts, 'info', 'Some creative reviews were unavailable', `${generated.reviewersFailed} reviewer${generated.reviewersFailed === 1 ? '' : 's'} could not respond. The completed reviews were included.`, 6000)
     } catch (storyError) {
       setError(storyError?.message || 'Could not generate a storyboard.')
       setProductionProgress('')
@@ -881,6 +907,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
       startTime: currentTime,
       camera: '',
       action: '',
+      motionPrompt: '',
       referenceImage: '',
     }
     setProject(previous => ({
@@ -2307,7 +2334,26 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
                 <section className="animation-card" id="animation-story-brief">
                   <div className="animation-card__head">
                     <span className="animation-card__title">Story Brief</span>
-                    <span className="animation-stage-badge">{onlineProviders.find(provider => provider.id === onlineLlmProvider)?.name || onlineLlmProvider}</span>
+                    <span className="animation-stage-badge">Director · {onlineProviders.find(provider => provider.id === onlineLlmProvider)?.name || onlineLlmProvider}</span>
+                  </div>
+                  <div className="animation-grid-2 animation-director-model">
+                    <label className="animation-field">
+                      <span>Story director provider</span>
+                      <select
+                        value={onlineLlmProvider}
+                        onChange={event => { setOnlineLlmProvider(event.target.value); setOnlineLlmModel('') }}
+                        disabled={storyboardBusy || animationBusy || productionBusy}
+                      >
+                        {onlineProviders.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+                      </select>
+                    </label>
+                    <label className="animation-field">
+                      <span>Director model</span>
+                      <select value={onlineLlmModel} onChange={event => setOnlineLlmModel(event.target.value)} disabled={storyboardBusy || animationBusy || productionBusy}>
+                        <option value="">Provider default ({onlineProviders.find(provider => provider.id === onlineLlmProvider)?.defaultModel || 'auto'})</option>
+                        {(onlineProviders.find(provider => provider.id === onlineLlmProvider)?.models || []).map(model => <option key={model} value={model}>{model}</option>)}
+                      </select>
+                    </label>
                   </div>
                   <label className="animation-field">
                     <span>Logline</span>
@@ -2317,11 +2363,48 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
                     <span>Visual direction</span>
                     <textarea value={project.story.styleGuide} onChange={event => updateStory('styleGuide', event.target.value)} placeholder="Palette, lighting, materials, camera language…" maxLength={4000} rows={2} />
                   </label>
+                  <div className="animation-llm-team" aria-label="Creative LLM review team">
+                    <div className="animation-llm-team__head">
+                      <div>
+                        <strong><Users size={13} /> Creative LLM team</strong>
+                        <small>Specialist reviews run in parallel. Each adds a provider call; the Director makes one consolidation call.</small>
+                      </div>
+                      <span className="animation-stage-badge">{storyReviewers.length}/3 reviewers</span>
+                    </div>
+                    <div className="animation-llm-team__add">
+                      <select aria-label="Choose a reviewer model" value={storyReviewerCandidate} onChange={event => setStoryReviewerCandidate(event.target.value)} disabled={storyboardBusy || storyReviewers.length >= 3}>
+                        <option value="">Choose a model to add…</option>
+                        {storyReviewerOptions.map(option => <option key={option.value} value={option.value}>{option.providerName} · {option.model}</option>)}
+                      </select>
+                      <button type="button" className="animation-button animation-button--ghost" onClick={addStoryReviewer} disabled={storyboardBusy || !storyReviewerCandidate || storyReviewers.length >= 3}>Add reviewer</button>
+                    </div>
+                    {storyReviewers.length > 0 && (
+                      <div className="animation-llm-team__list">
+                        {storyReviewers.map((reviewer, index) => (
+                          <div className="animation-llm-team__reviewer" key={reviewer.id}>
+                            <span title={`${reviewer.provider} · ${reviewer.model}`}>{onlineProviders.find(provider => provider.id === reviewer.provider)?.name || reviewer.provider} · {reviewer.model}</span>
+                            <select aria-label={`Reviewer ${index + 1} role`} value={reviewer.role} onChange={event => setStoryReviewers(current => current.map(item => item.id === reviewer.id ? { ...item, role: event.target.value } : item))} disabled={storyboardBusy}>
+                              {STORY_REVIEW_ROLES.map(role => <option key={role.id} value={role.id}>{role.label}</option>)}
+                            </select>
+                            <button type="button" className="animation-shot__remove" aria-label={`Remove reviewer ${index + 1}`} onClick={() => setStoryReviewers(current => current.filter(item => item.id !== reviewer.id))} disabled={storyboardBusy}>Remove</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="animation-video-target">
+                    <div>
+                      <strong><Film size={13} /> Video generation target</strong>
+                      <span>{selectedFalVideoModel ? `${selectedFalVideoModel.name} · ${selectedFalVideoModel.provider} via Fal` : 'Choose a video model'}</span>
+                    </div>
+                    <button type="button" className="animation-button animation-button--ghost" onClick={() => { setMotionProvider('fal'); setInspectorTab('render') }}>Configure</button>
+                    <small>The director writes each shot for this target. Approved shots become generated footage in Render.</small>
+                  </div>
                   <div className="animation-story-actions">
                     <button type="button" className="animation-button animation-button--primary-tonal" onClick={handleGenerateStoryboard} disabled={storyboardBusy || !project.story.logline.trim()}>
-                      <Sparkles size={14} /><span>{storyboardBusy ? 'Writing storyboard…' : 'Generate shot plan'}</span>
+                      <Sparkles size={14} /><span>{storyboardBusy ? 'Coordinating LLM team…' : storyReviewers.length ? 'Generate coordinated shot plan' : 'Generate shot plan'}</span>
                     </button>
-                    <small>Creates editable draft shots and recurring characters using the selected online LLM. No video is generated until you render.</small>
+                    <small>Creates editable shots, character locks, continuity notes, and per-shot video prompts. Optional reviewers check story, continuity, and cinematography before the Director finalizes the plan.</small>
                   </div>
                 </section>
 
@@ -2408,6 +2491,11 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
                           </button>
                         </div>
                         <textarea aria-label={`Shot ${index + 1} description`} value={shot.description || ''} onChange={event => updateShot(shot.id, 'description', event.target.value)} placeholder="Beat, performance, and continuity notes" rows={2} />
+                        <label className="animation-field">
+                          <span>Video generation prompt</span>
+                          <textarea aria-label={`Shot ${index + 1} video generation prompt`} value={shot.motionPrompt || ''} onChange={event => updateShot(shot.id, 'motionPrompt', event.target.value)} placeholder="Subject, continuous action, composition, lighting, camera move, and visual style" rows={3} />
+                          <small>Sent to the selected video model when this shot is rendered. Edit it before approving for precise control.</small>
+                        </label>
                         <label className="animation-field">
                           <span>Storyboard reference image URL</span>
                           <input type="url" value={(shot.referenceImage || '').startsWith('data:') ? '' : shot.referenceImage || ''} onChange={event => updateShot(shot.id, 'referenceImage', event.target.value)} placeholder="Optional HTTPS image URL" />
@@ -3029,7 +3117,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
               <div className="animation-inspector__pane">
                 <section className="animation-engine-status" aria-live="polite">
                   <strong><Cpu size={14} /> Creation engines</strong>
-                  <p>Online LLMs direct editable 2D canvas animation. Fal generates video footage. Local video model generation has been removed.</p>
+                  <p>The Director and optional reviewer LLMs plan shots. Fal’s video models generate footage from each approved shot; the selected text LLM can also create editable 2D canvas animation.</p>
                 </section>
 
                 <section className="animation-card">
@@ -3050,42 +3138,10 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
                     </select>
                     <small>
                       {motionProvider === 'online-llm'
-                        ? 'The LLM creates an editable scene on the canvas timeline, then Yogatik encodes the MP4. This is motion graphics, not generated video footage.'
+                        ? 'The Director LLM selected in Story Brief creates editable canvas motion, then Yogatik encodes the MP4. Switch to Fal to generate video footage.'
                         : 'The selected Fal model creates motion footage for each unfilled storyboard shot. Add a Fal key in Creative Media Studio; provider usage is billed.'}
                     </small>
                   </label>
-                  {motionProvider === 'online-llm' && (
-                    <>
-                      <label className="animation-field">
-                        <span>Online LLM provider</span>
-                        <select
-                          value={onlineLlmProvider}
-                          onChange={event => {
-                            setOnlineLlmProvider(event.target.value)
-                            setOnlineLlmModel('')
-                          }}
-                          disabled={animationBusy || productionBusy}
-                        >
-                          {onlineProviders.map(prov => (
-                            <option key={prov.id} value={prov.id}>{prov.name}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="animation-field">
-                        <span>Online LLM model (optional)</span>
-                        <select
-                          value={onlineLlmModel}
-                          onChange={event => setOnlineLlmModel(event.target.value)}
-                          disabled={animationBusy || productionBusy}
-                        >
-                          <option value="">Provider default ({onlineProviders.find(p => p.id === onlineLlmProvider)?.defaultModel || 'auto'})</option>
-                          {(onlineProviders.find(p => p.id === onlineLlmProvider)?.models || []).map(m => (
-                            <option key={m} value={m}>{m}</option>
-                          ))}
-                        </select>
-                      </label>
-                    </>
-                  )}
                   {motionProvider === 'fal' && (
                     <>
                       <p className="animation-engine-credential">

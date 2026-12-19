@@ -1000,7 +1000,7 @@
   margin-right: 0 !important;
 }
 
-@container chatheader (max-width: 680px) {
+@container chatheader (max-width: 860px) {
   .chat-header {
     padding: 8px 12px;
     flex-wrap: wrap;
@@ -1169,17 +1169,20 @@
 .header-actions-row-quick,
 .header-actions-row-columns {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
   gap: 3px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .header-actions-row .header-btn-group.header-cluster {
   display: flex;
   min-width: 0;
-  flex: 0 0 auto;
-  flex-wrap: nowrap;
+  max-width: 100%;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
   gap: 2px;
@@ -1241,6 +1244,7 @@
 }
 
 .header-actions-row-columns {
+  flex-wrap: wrap;
   padding-top: 3px;
   border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
 }

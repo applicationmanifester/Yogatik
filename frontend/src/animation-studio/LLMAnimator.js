@@ -653,8 +653,8 @@ export async function generateAnimationFromLLM(prompt, options = {}) {
 
   let apiKey = explicitApiKey;
   if (!apiKey && !prov.noKey) {
-    const { getApiKey } = await import('../db.js');
-    apiKey = await getApiKey(provider);
+    const { getSetting } = await import('../db.js');
+    apiKey = await getSetting(`apikey_${provider}`, '');
   }
   if (!apiKey && !prov.noKey) {
     throw new Error(`${prov.name || provider} API key is missing. Add your API key in Settings → Providers.`);

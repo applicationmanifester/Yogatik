@@ -26,8 +26,10 @@ export function buildProductionRenderArgs(project, { motionProvider = '', cloudM
       const duration = Math.max(0.5, Math.min(30, Number(shot.duration) || 4))
       productionStarts.set(shot.id, sceneStart)
       productionCursor += duration
-      const direction = [shot.description, shot.action && `Action: ${shot.action}`, shot.camera && `Camera: ${shot.camera}`]
-        .filter(Boolean).map(value => String(value).trim().replace(/[.\s]+$/, '')).filter(Boolean).join('. ')
+      const direction = shot.motionPrompt
+        ? String(shot.motionPrompt).trim()
+        : [shot.description, shot.action && `Action: ${shot.action}`, shot.camera && `Camera: ${shot.camera}`]
+          .filter(Boolean).map(value => String(value).trim().replace(/[.\s]+$/, '')).filter(Boolean).join('. ')
       if (!direction.trim()) throw new Error(`${shot.title || `Shot ${index + 1}`} needs a story/action or camera description before rendering.`)
       return {
         type: 'animation',

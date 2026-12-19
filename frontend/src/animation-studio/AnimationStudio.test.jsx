@@ -84,12 +84,15 @@ describe('AnimationStudio UI', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Render/i }))
     expect(screen.getByText('Creation engines')).toBeDefined()
     expect(screen.getByRole('option', { name: /Online LLM · editable 2D animation/i })).toBeDefined()
-    expect(screen.getByRole('option', { name: /^NVIDIA$/i })).toBeDefined()
-    expect(screen.queryByRole('option', { name: /Ollama|On-device/i })).toBeNull()
+    expect(screen.queryByLabelText('Online LLM provider')).toBeNull()
+    expect(screen.queryByRole('option', { name: /^NVIDIA$/i })).toBeNull()
     expect(screen.getByRole('button', { name: /Create editable 2D animation/i })).toBeDefined()
 
     fireEvent.click(screen.getByRole('tab', { name: /Story/i }))
     expect(screen.getByText('Story Brief')).toBeDefined()
+    expect(screen.getByLabelText('Story director provider')).toBeDefined()
+    expect(screen.getByLabelText('Director model')).toBeDefined()
+    expect(screen.getByLabelText('Creative LLM review team')).toBeDefined()
   })
 
   it('adds shape and text layers from stage transport bar and supports undo', () => {
