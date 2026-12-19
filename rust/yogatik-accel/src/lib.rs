@@ -43,7 +43,11 @@ pub fn classify_query(text: &str, has_visual: bool) -> &'static str {
     if lower.contains("video") || lower.contains("render") || lower.contains("animate") {
         return "video";
     }
-    if lower.contains("audio") || lower.contains("sound") || lower.contains("voice") {
+    if lower.contains("audio")
+        || lower.contains("sound")
+        || lower.contains("voice")
+        || lower.contains("music")
+    {
         return "audio";
     }
     if lower.contains("image") || lower.contains("photo") || lower.contains("picture") {
