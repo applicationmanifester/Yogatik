@@ -595,7 +595,7 @@
         'linux-dl': ['Yogatik.AppImage', 'Yogatik.deb'],
       };
 
-      function formatBuildTime(iso) {
+      function formatReleaseTime(iso) {
         if (!iso) return '';
         var d = new Date(iso);
         if (isNaN(d)) return '';
@@ -625,8 +625,8 @@
         if (meta && primary.tag_name) {
           var bits = ['Version <b>' + primary.tag_name + '</b>'];
           if (primary.published_at) {
-            var builtAt = formatBuildTime(primary.published_at);
-            if (builtAt) bits.push('<span class="dot"></span>Built ' + builtAt);
+            var releasedAt = formatReleaseTime(primary.published_at);
+            if (releasedAt) bits.push('<span class="dot"></span>Released ' + releasedAt);
           }
           var exe = (primary.assets || []).filter(function (as) { return /\.exe$/.test(as.name); })[0];
           if (exe && exe.size) {
@@ -668,8 +668,8 @@
             el.removeAttribute('aria-disabled');
             if (el.getAttribute('data-label')) el.textContent = el.getAttribute('data-label');
 
-            var buildBadge = '<div style="margin-top:6px;font-size:11.5px;opacity:0.85;">Build <b>' + matchedRel.tag_name + '</b>' +
-              (matchedRel.published_at ? ' · ' + formatBuildTime(matchedRel.published_at) : '') + '</div>';
+            var releaseBadge = '<div style="margin-top:6px;font-size:11.5px;opacity:0.85;">Release <b>' + matchedRel.tag_name + '</b>' +
+              (matchedRel.published_at ? ' · ' + formatReleaseTime(matchedRel.published_at) : '') + '</div>';
 
             if (note) {
               if (id === 'linux-dl') {
@@ -677,11 +677,11 @@
                   var label = as.name === 'Yogatik.AppImage' ? 'AppImage download' : 'Debian / Ubuntu .deb';
                   var url = 'https://github.com/' + repo + '/releases/download/' + encodeURIComponent(matchedRel.tag_name) + '/' + encodeURIComponent(as.name);
                   return '<a href="' + url + '" style="color:inherit">' + label + '</a>';
-                }).join(' · ') + buildBadge;
+                }).join(' · ') + releaseBadge;
               } else {
                 var baseNote = (id === 'mac-dl' && el.getAttribute('data-note')) ? el.getAttribute('data-note') : note.getAttribute('data-base-note') || note.innerHTML;
                 if (!note.getAttribute('data-base-note')) note.setAttribute('data-base-note', baseNote);
-                note.innerHTML = baseNote + buildBadge;
+                note.innerHTML = baseNote + releaseBadge;
               }
             }
             return;
