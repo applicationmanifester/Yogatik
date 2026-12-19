@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn test_dhash() {
-        let data: Vec<u8> = (0..72).map(|i| (i * 7) % 256).collect();
+        let data: Vec<u8> = (0..72).map(|i| ((i * 7) % 256) as u8).collect();
         let hash = compute_dhash(&data);
         assert_ne!(hash, 0);
     }
