@@ -359,6 +359,38 @@ body[data-theme="contrast"] .animation-studio {
 .animation-engine-credential .is-ready { color: var(--as-success); }
 .animation-engine-credential .is-missing { color: var(--as-warning); }
 
+.animation-engine-provider-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 2px 0 4px;
+  color: var(--as-muted);
+  font-size: 11px;
+}
+
+.animation-engine-provider-tools .is-ready { color: var(--as-success); }
+.animation-engine-provider-tools .is-missing { color: var(--as-warning); }
+
+.animation-engine-provider-tools__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+@media (max-width: 600px) {
+  .animation-engine-provider-tools {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .animation-engine-provider-tools__actions {
+    justify-content: flex-start;
+  }
+}
+
 /* ── BUTTONS ───────────────────────────────────────────────────────────── */
 
 .animation-button {

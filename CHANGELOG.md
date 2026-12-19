@@ -1,7 +1,10 @@
-## [69.0.0] — December 19, 2026: Cross-Platform Release
+## [68.0.0] — December 19, 2026: Cross-Platform Release
 
-- Synchronize web, desktop, standalone browser, Android, and iOS app versions at `69.0.0`.
-- Build and publish the web app and desktop, browser, and mobile installers from the `v69.0.0` release.
+- Fix Animation Engine transforms, opacity, physics stepping, collision handling, and WebM export.
+- Share the main chat provider/model selection and saved-key status with Animation Studio; route approved shots through the video renderer.
+- Compact the chat header controls and keep newer GitHub releases from overriding the configured platforms version selector.
+- Set web, desktop, standalone browser, Android, and iOS app metadata to `68.0.0`.
+- Build and publish the web app and desktop, browser, and mobile installers from the `v68.0.0` release.
 
 ## [67.1.0] — December 19, 2026: Animation Studio Reliability
 

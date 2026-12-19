@@ -6570,7 +6570,7 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       )}
 
       <main id="main-chat" tabIndex={-1} className={`chat-area safe-top safe-bottom ${showActivity || showWorkspace || browserPanel ? 'has-side-panel' : 'no-side-panel'}`}>
-        <header className="chat-header">
+        <header className={`chat-header${headerActionsCollapsed ? ' has-collapsed-actions' : ''}`}>
           {/* Keep the title and sidebar toggle visible while the title and
               responsive action grid wrap within the available header width. */}
           <div className="chat-header-title">
@@ -8982,6 +8982,10 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
         <AnimationStudioModal
           isOpen={showAnimationStudio}
           onClose={() => setShowAnimationStudio(false)}
+          initialProvider={provider}
+          initialModel={model}
+          providerCatalog={models}
+          onManageProviders={() => { setShowAnimationStudio(false); navigateDashboard('providers') }}
           onOpenVideoStudio={(url, filePath, videoName) => { setShowAnimationStudio(false); handleOpenVideoStudio(url, filePath, videoName) }}
         />
       )}
@@ -9129,6 +9133,10 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
           <AnimationStudioModal
             isOpen={showAnimationStudio}
             onClose={() => setShowAnimationStudio(false)}
+            initialProvider={provider}
+            initialModel={model}
+            providerCatalog={models}
+            onManageProviders={() => { setShowAnimationStudio(false); navigateDashboard('providers') }}
             onOpenVideoStudio={(url, filePath, videoName) => { setShowAnimationStudio(false); handleOpenVideoStudio(url, filePath, videoName) }}
           />
         </React.Suspense>

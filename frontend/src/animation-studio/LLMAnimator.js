@@ -158,7 +158,7 @@ function buildPhysicsBodies(spec, { width = 1280, height = 720 } = {}) {
         type: 'rect',
         restitution: 0.5,
         friction: 0.5,
-        static: true,
+        isStatic: true,
         color: '#94a3b8',
         name: 'Floor',
       })
@@ -176,7 +176,7 @@ function buildPhysicsBodies(spec, { width = 1280, height = 720 } = {}) {
         height,
         type: 'rect',
         restitution: 0.6,
-        static: true,
+        isStatic: true,
         color: '#64748b',
         name: 'Left Wall',
       })
@@ -190,7 +190,7 @@ function buildPhysicsBodies(spec, { width = 1280, height = 720 } = {}) {
         height,
         type: 'rect',
         restitution: 0.6,
-        static: true,
+        isStatic: true,
         color: '#64748b',
         name: 'Right Wall',
       })
@@ -204,7 +204,7 @@ function buildPhysicsBodies(spec, { width = 1280, height = 720 } = {}) {
         height: 40,
         type: 'rect',
         restitution: 0.6,
-        static: true,
+        isStatic: true,
         color: '#64748b',
         name: 'Top Wall',
       })
@@ -219,7 +219,7 @@ function buildPhysicsBodies(spec, { width = 1280, height = 720 } = {}) {
           height: 40,
           type: 'rect',
           restitution: 0.6,
-          static: true,
+          isStatic: true,
           color: '#64748b',
           name: 'Bottom Wall',
         })

@@ -18,6 +18,14 @@ vi.mock('../localDiffusion', () => ({
   startLocalDiffusion: vi.fn().mockResolvedValue({ ok: true }),
 }))
 
+vi.mock('../api', () => ({
+  getActiveModel: vi.fn().mockResolvedValue(''),
+  getActiveProvider: vi.fn().mockResolvedValue('nvidia'),
+  getModels: vi.fn().mockResolvedValue({
+    nvidia: { available: true, needs_key: false, default_model: 'nvidia/default', models: ['nvidia/default'] },
+  }),
+}))
+
 describe('AnimationStudio UI', () => {
   beforeEach(() => {
     cleanup()
@@ -84,8 +92,9 @@ describe('AnimationStudio UI', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Render/i }))
     expect(screen.getByText('Creation engines')).toBeDefined()
     expect(screen.getByRole('option', { name: /Online LLM · editable 2D animation/i })).toBeDefined()
-    expect(screen.queryByLabelText('Online LLM provider')).toBeNull()
-    expect(screen.queryByRole('option', { name: /^NVIDIA$/i })).toBeNull()
+    expect(screen.getByLabelText('Video director provider')).toBeDefined()
+    expect(screen.getByLabelText('Video director model')).toBeDefined()
+    expect(screen.getByRole('option', { name: /^NVIDIA$/i })).toBeDefined()
     expect(screen.getByRole('button', { name: /Create editable 2D animation/i })).toBeDefined()
 
     fireEvent.click(screen.getByRole('tab', { name: /Story/i }))
@@ -93,6 +102,31 @@ describe('AnimationStudio UI', () => {
     expect(screen.getByLabelText('Story director provider')).toBeDefined()
     expect(screen.getByLabelText('Director model')).toBeDefined()
     expect(screen.getByLabelText('Creative LLM review team')).toBeDefined()
+  })
+
+  it('shares the main chat provider/model selection with Render and links to Providers & Keys', () => {
+    const onManageProviders = vi.fn()
+    render(<AnimationStudio
+      onClose={() => {}}
+      initialProvider="nvidia"
+      initialModel="nvidia/custom-chat-model"
+      providerCatalog={{
+        nvidia: { available: true, needs_key: false, default_model: 'nvidia/default', models: ['nvidia/default', 'nvidia/custom-chat-model'] },
+      }}
+      onManageProviders={onManageProviders}
+    />)
+
+    fireEvent.click(screen.getByRole('tab', { name: /Render/i }))
+    expect(screen.getByLabelText('Video director provider').value).toBe('nvidia')
+    expect(screen.getByLabelText('Video director model').value).toBe('nvidia/custom-chat-model')
+    expect(screen.getByText('Saved key shared with main chat')).toBeDefined()
+
+    fireEvent.click(screen.getByRole('button', { name: /Manage Providers & Keys/i }))
+    expect(onManageProviders).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('tab', { name: /Story/i }))
+    expect(screen.getByLabelText('Story director provider').value).toBe('nvidia')
+    expect(screen.getByLabelText('Director model').value).toBe('nvidia/custom-chat-model')
   })
 
   it('adds shape and text layers from stage transport bar and supports undo', () => {

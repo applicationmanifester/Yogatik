@@ -49,6 +49,8 @@ import {
   serializeProject,
   deserializeProject,
 } from './AnimationEngine'
+import { getActiveModel, getActiveProvider, getModels as getProviderCatalog } from '../api'
+import { getSetting } from '../db'
 import { buildProductionRenderArgs } from './productionBrief'
 import { generateAnimationFromLLM } from './LLMAnimator'
 import { generateStoryboardFromLLM, STORY_REVIEW_ROLES } from './storyDirector'
@@ -134,7 +136,7 @@ function Toast({ toast, onDismiss }) {
   )
 }
 
-export default function AnimationStudio({ onClose, onExportComplete, onOpenVideoStudio }) {
+export default function AnimationStudio({ onClose, onExportComplete, onOpenVideoStudio, onManageProviders, initialProvider = '', initialModel = '', providerCatalog = null }) {
   const [initialProject] = useState(() => makeStarterProject())
   const [project, setProject] = useState(initialProject)
   const [, setHistoryRevision] = useState(0)
@@ -181,8 +183,11 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
   const [audioBusy, setAudioBusy] = useState(false)
   const [audioResult, setAudioResult] = useState(null)
   const [motionProvider, setMotionProvider] = useState('online-llm')
-  const [onlineLlmProvider, setOnlineLlmProvider] = useState('nvidia')
-  const [onlineLlmModel, setOnlineLlmModel] = useState('')
+  const [onlineProviderCatalog, setOnlineProviderCatalog] = useState(providerCatalog || {})
+  const [onlineLlmProvider, setOnlineLlmProvider] = useState(initialProvider || 'nvidia')
+  const [onlineLlmModel, setOnlineLlmModel] = useState(initialModel || '')
+  const [providerSelectionReady, setProviderSelectionReady] = useState(Boolean(initialProvider))
+  const [providerCatalogBusy, setProviderCatalogBusy] = useState(false)
   const [storyReviewers, setStoryReviewers] = useState([])
   const [storyReviewerCandidate, setStoryReviewerCandidate] = useState('')
   const [cloudMotionModel, setCloudMotionModel] = useState('kling-3-pro')
@@ -195,10 +200,75 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
       .map(([id, prov]) => ({
         id,
         name: prov.name || id,
-        models: [...new Set([...(prov.preferred || []), ...(prov.models || []), prov.default].filter(Boolean))],
-        defaultModel: prov.default || prov.preferred?.[0] || prov.models?.[0] || '',
+        models: [...new Set([...(onlineProviderCatalog[id]?.models || []), ...(prov.preferred || []), ...(prov.models || []), prov.default, onlineProviderCatalog[id]?.default_model].filter(Boolean))],
+        defaultModel: onlineProviderCatalog[id]?.default_model || prov.default || prov.preferred?.find(model => (onlineProviderCatalog[id]?.models || []).includes(model)) || prov.preferred?.[0] || prov.models?.[0] || onlineProviderCatalog[id]?.models?.[0] || '',
+        available: onlineProviderCatalog[id]?.available ?? Boolean(prov.noKey),
+        needsKey: onlineProviderCatalog[id]?.needs_key ?? !prov.noKey,
+        noKey: Boolean(prov.noKey),
       }))
-  }, [])
+  }, [onlineProviderCatalog])
+  const selectedOnlineProvider = onlineProviders.find(provider => provider.id === onlineLlmProvider)
+  const resolvedOnlineModel = onlineLlmModel.trim() || selectedOnlineProvider?.defaultModel || ''
+
+  const refreshProviderCatalog = useCallback(async () => {
+    setProviderCatalogBusy(true)
+    try {
+      const catalog = await getProviderCatalog()
+      setOnlineProviderCatalog(catalog || {})
+      return catalog || {}
+    } catch {
+      return onlineProviderCatalog
+    } finally {
+      setProviderCatalogBusy(false)
+    }
+  }, [onlineProviderCatalog])
+
+  useEffect(() => {
+    let active = true
+    if (providerCatalog !== null) {
+      setOnlineProviderCatalog(providerCatalog || {})
+      setProviderCatalogBusy(false)
+      return () => { active = false }
+    }
+    setProviderCatalogBusy(true)
+    getProviderCatalog().then(catalog => {
+      if (active) setOnlineProviderCatalog(catalog || {})
+    }).catch(() => {}).finally(() => {
+      if (active) setProviderCatalogBusy(false)
+    })
+    return () => { active = false }
+  }, [providerCatalog])
+
+  useEffect(() => {
+    if (initialProvider) {
+      setOnlineLlmProvider(initialProvider)
+      setOnlineLlmModel(initialModel || '')
+      setProviderSelectionReady(true)
+      return
+    }
+    let active = true
+    getActiveProvider().then(async (storedProvider) => {
+      if (!active) return
+      const storedModel = storedProvider ? await getActiveModel(storedProvider) : ''
+      if (!active) return
+      const config = getProviders()[storedProvider]
+      if (storedProvider && config && !config.isLocal && !config.isOllama) {
+        setOnlineLlmProvider(storedProvider)
+        setOnlineLlmModel(storedModel || '')
+      }
+      setProviderSelectionReady(true)
+    }).catch(() => { if (active) setProviderSelectionReady(true) })
+    return () => { active = false }
+  }, [initialProvider, initialModel])
+
+  useEffect(() => {
+    if (!providerSelectionReady || onlineProviders.some(provider => provider.id === onlineLlmProvider)) return
+    const fallback = onlineProviders.find(provider => provider.id === 'nvidia') || onlineProviders[0]
+    if (fallback) {
+      setOnlineLlmProvider(fallback.id)
+      setOnlineLlmModel(fallback.defaultModel || '')
+    }
+  }, [onlineProviders, onlineLlmProvider, providerSelectionReady])
   const storyReviewerOptions = useMemo(() => onlineProviders.flatMap(provider =>
     provider.models.map(model => ({ provider: provider.id, providerName: provider.name, model, value: JSON.stringify([provider.id, model]) }))
   ), [onlineProviders])
@@ -413,6 +483,18 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
         setError('Choose an online LLM provider (such as NVIDIA, Gemini, or OpenAI) to generate animation.')
         return false
       }
+      const providerConfig = getProviders()[onlineLlmProvider]
+      if (!providerConfig) {
+        setError('This provider is no longer available. Refresh Providers & Keys and choose another provider.')
+        return false
+      }
+      if (!providerConfig.noKey) {
+        const key = await getSetting(`apikey_${onlineLlmProvider}`, '')
+        if (!key) {
+          setError(`${providerConfig.name || onlineLlmProvider} has no saved API key. Open Providers & Keys to connect it.`)
+          return false
+        }
+      }
       return true
     }
     if (motionProvider !== 'fal') {
@@ -446,7 +528,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
     if (!engine) return
     engine.project = project
     engine.setPhysics(project)
-    engine.renderFrame(engine.currentTime)
+    engine.seek(engine.currentTime)
   }, [project])
 
   useEffect(() => {
@@ -832,7 +914,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
     try {
       const generated = await generateStoryboardFromLLM({
         provider: onlineLlmProvider,
-        model: onlineLlmModel,
+        model: resolvedOnlineModel,
         reviewers: storyReviewers,
         prompt: project.story.logline,
         styleGuide: project.story.styleGuide,
@@ -1372,7 +1454,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
           fallbackUrl: item.video_url,
           name: `${project.name || 'Animation'} · ${result.long_form ? `Part ${index + 1}` : 'Final render'}`,
           provider: motionProvider,
-          model: motionProvider === 'fal' ? cloudMotionModel : onlineLlmModel || onlineLlmProvider,
+          model: motionProvider === 'fal' ? cloudMotionModel : resolvedOnlineModel || onlineLlmProvider,
           durationSeconds: item.duration_sec || item.duration_seconds,
         })
         if (src) playable.push({ title: asset.name, src, assetId: asset.id, mediaId: asset.mediaId })
@@ -1771,7 +1853,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
       if (motionProvider === 'online-llm') {
         const llmRes = await generateAnimationFromLLM(prompt, {
           provider: onlineLlmProvider,
-          model: onlineLlmModel.trim(),
+          model: resolvedOnlineModel,
           width: project.width,
           height: project.height,
           duration: project.duration,
@@ -2342,15 +2424,16 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
                       <select
                         value={onlineLlmProvider}
                         onChange={event => { setOnlineLlmProvider(event.target.value); setOnlineLlmModel('') }}
-                        disabled={storyboardBusy || animationBusy || productionBusy}
+                        disabled={!providerSelectionReady || storyboardBusy || animationBusy || productionBusy}
                       >
                         {onlineProviders.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
                       </select>
                     </label>
                     <label className="animation-field">
                       <span>Director model</span>
-                      <select value={onlineLlmModel} onChange={event => setOnlineLlmModel(event.target.value)} disabled={storyboardBusy || animationBusy || productionBusy}>
+                      <select value={onlineLlmModel} onChange={event => setOnlineLlmModel(event.target.value)} disabled={!providerSelectionReady || storyboardBusy || animationBusy || productionBusy}>
                         <option value="">Provider default ({onlineProviders.find(provider => provider.id === onlineLlmProvider)?.defaultModel || 'auto'})</option>
+                        {resolvedOnlineModel && !onlineProviders.find(provider => provider.id === onlineLlmProvider)?.models.includes(resolvedOnlineModel) && <option value={resolvedOnlineModel}>{resolvedOnlineModel} · current chat model</option>}
                         {(onlineProviders.find(provider => provider.id === onlineLlmProvider)?.models || []).map(model => <option key={model} value={model}>{model}</option>)}
                       </select>
                     </label>
@@ -3117,7 +3200,7 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
               <div className="animation-inspector__pane">
                 <section className="animation-engine-status" aria-live="polite">
                   <strong><Cpu size={14} /> Creation engines</strong>
-                  <p>The Director and optional reviewer LLMs plan shots. Fal’s video models generate footage from each approved shot; the selected text LLM can also create editable 2D canvas animation.</p>
+                  <p>Your main chat providers and saved keys are shared with the Director and reviewer LLMs. Text LLMs plan shots or create editable 2D animation; Fal generates video footage from approved shots.</p>
                 </section>
 
                 <section className="animation-card">
@@ -3138,10 +3221,62 @@ export default function AnimationStudio({ onClose, onExportComplete, onOpenVideo
                     </select>
                     <small>
                       {motionProvider === 'online-llm'
-                        ? 'The Director LLM selected in Story Brief creates editable canvas motion, then Yogatik encodes the MP4. Switch to Fal to generate video footage.'
+                        ? 'Uses the same provider and saved API key as main chat. The text LLM directs editable canvas motion; choose Fal below for generated video footage.'
                         : 'The selected Fal model creates motion footage for each unfilled storyboard shot. Add a Fal key in Creative Media Studio; provider usage is billed.'}
                     </small>
                   </label>
+                  {motionProvider === 'online-llm' && (
+                    <>
+                      <div className="animation-grid-2 animation-director-model">
+                        <label className="animation-field">
+                          <span>Video director provider</span>
+                          <select
+                            aria-label="Video director provider"
+                            value={onlineLlmProvider}
+                            onChange={event => { setOnlineLlmProvider(event.target.value); setOnlineLlmModel('') }}
+                            disabled={!providerSelectionReady || storyboardBusy || animationBusy || productionBusy}
+                          >
+                            {onlineProviders.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+                          </select>
+                        </label>
+                        <label className="animation-field">
+                          <span>Video director model</span>
+                          <select
+                            aria-label="Video director model"
+                            value={onlineLlmModel}
+                            onChange={event => setOnlineLlmModel(event.target.value)}
+                            disabled={!providerSelectionReady || storyboardBusy || animationBusy || productionBusy || !selectedOnlineProvider}
+                          >
+                            <option value="">Provider default ({selectedOnlineProvider?.defaultModel || 'auto'})</option>
+                            {resolvedOnlineModel && !selectedOnlineProvider?.models.includes(resolvedOnlineModel) && <option value={resolvedOnlineModel}>{resolvedOnlineModel} · current chat model</option>}
+                            {(selectedOnlineProvider?.models || []).map(model => <option key={model} value={model}>{model}</option>)}
+                          </select>
+                        </label>
+                      </div>
+                      <div className="animation-engine-provider-tools">
+                        <span className={selectedOnlineProvider?.available ? 'is-ready' : 'is-missing'} role="status" aria-live="polite">
+                          {selectedOnlineProvider?.noKey
+                            ? 'No API key required'
+                            : onlineProviderCatalog[onlineLlmProvider]
+                              ? selectedOnlineProvider?.available ? 'Saved key shared with main chat' : 'No saved key for this provider'
+                              : providerCatalogBusy ? 'Checking saved key…' : 'Provider status not loaded'}
+                        </span>
+                        <div className="animation-engine-provider-tools__actions">
+                          <button type="button" className="animation-button animation-button--ghost" onClick={refreshProviderCatalog} disabled={providerCatalogBusy}>
+                            {providerCatalogBusy ? 'Checking…' : 'Refresh status'}
+                          </button>
+                          <button
+                            type="button"
+                            className="animation-button animation-button--ghost"
+                            onClick={() => onManageProviders
+                              ? onManageProviders()
+                              : showToast(setToasts, 'info', 'Manage shared providers', 'Open Providers & Keys in the main Yogatik window. Saved provider keys are shared with Animation Studio.')}
+                          >Manage Providers &amp; Keys</button>
+                        </div>
+                      </div>
+                      <p className="animation-helper-copy">NVIDIA and other text LLMs direct the animation; they do not generate video clips. Fal is the video footage provider. Your provider key is read from the shared main chat settings.</p>
+                    </>
+                  )}
                   {motionProvider === 'fal' && (
                     <>
                       <p className="animation-engine-credential">

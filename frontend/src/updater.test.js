@@ -40,7 +40,7 @@ describe('desktop in-app updater (updater.cjs)', () => {
 
     fakeApp = {
       isPackaged: true,
-      getVersion: () => '69.0.0',
+      getVersion: () => '68.0.0',
     }
     fakeWin = makeFakeWindow()
     notifications = []
@@ -119,11 +119,11 @@ describe('desktop in-app updater (updater.cjs)', () => {
   it('reports up-to-date when update-not-available fires', async () => {
     const ctrl = buildController()
     await ctrl.checkForUpdates(() => fakeWin, { manual: true })
-    fakeUpdater.emit('update-not-available', { version: '69.0.0' })
+    fakeUpdater.emit('update-not-available', { version: '68.0.0' })
 
     const snap = ctrl.getSnapshot()
     expect(snap.status).toBe('up-to-date')
-    expect(snap.version).toBe('69.0.0')
+    expect(snap.version).toBe('68.0.0')
   })
 
   it('shows friendly error on manual check failure but stays silent on background check', async () => {
@@ -141,7 +141,7 @@ describe('desktop in-app updater (updater.cjs)', () => {
   })
 
   it('reports unavailable in unpackaged dev mode', async () => {
-    const devApp = { isPackaged: false, getVersion: () => '69.0.0' }
+    const devApp = { isPackaged: false, getVersion: () => '68.0.0' }
     const ctrl = buildController(devApp)
     const res = await ctrl.checkForUpdates(() => fakeWin, { manual: true })
     expect(res.ok).toBe(false)

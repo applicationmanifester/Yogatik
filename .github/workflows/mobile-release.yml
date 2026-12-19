@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Optional release tag to publish into, e.g. v69.0.0'
+        description: 'Optional release tag to publish into, e.g. v68.0.0'
         required: false
         default: ''
 
@@ -127,6 +127,7 @@ jobs:
   # ══════════════════════════════════════════════════════════════════════
   build-ios:
     name: Build iOS IPA
+    needs: build-android
     # Xcode targets iOS arm64 from the Intel-hosted macOS runner.
     runs-on: macos-15-intel
     env:

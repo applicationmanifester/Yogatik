@@ -26,25 +26,30 @@ export function createBody({
   restitution = 0.6,
   friction = 0.1,
   isStatic = false,
+  static: staticAlias = false,
   color = '#3b82f6',
   name = 'Body',
 } = {}) {
+  const safeNumber = (value, fallback) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : fallback;
+  };
   return {
     id,
-    x,
-    y,
-    vx,
-    vy,
+    x: safeNumber(x, 0),
+    y: safeNumber(y, 0),
+    vx: safeNumber(vx, 0),
+    vy: safeNumber(vy, 0),
     ax: 0,
     ay: 0,
-    mass,
-    radius,
-    width,
-    height,
+    mass: Math.max(0.001, safeNumber(mass, 1)),
+    radius: Math.max(0, safeNumber(radius, 20)),
+    width: Math.max(0, safeNumber(width, 40)),
+    height: Math.max(0, safeNumber(height, 40)),
     type,
-    restitution,
-    friction,
-    static: !!isStatic,
+    restitution: Math.max(0, Math.min(1, safeNumber(restitution, 0.6))),
+    friction: Math.max(0, Math.min(1, safeNumber(friction, 0.1))),
+    static: Boolean(isStatic || staticAlias),
     color,
     name,
     active: true,
@@ -100,12 +105,15 @@ export class PhysicsEngine {
   }
 
   step(dt) {
-    const subDt = dt / this.subSteps;
-    for (let s = 0; s < this.subSteps; s++) {
+    const elapsed = Number(dt);
+    if (!Number.isFinite(elapsed) || elapsed <= 0) return;
+    const steps = Math.max(1, Math.floor(Number(this.subSteps) || 1));
+    const subDt = elapsed / steps;
+    this.clearCollisionFlags();
+    for (let s = 0; s < steps; s++) {
       this.integrate(subDt);
       this.resolveCollisions();
       this.enforceBounds();
-      this.clearCollisionFlags();
     }
   }
 
@@ -155,11 +163,11 @@ export class PhysicsEngine {
       const dy = b2.y - b1.y;
       const distSq = dx * dx + dy * dy;
       const minDist = b1.radius + b2.radius;
-      if (distSq < minDist * minDist && distSq > 0) {
+      if (distSq < minDist * minDist) {
         const dist = Math.sqrt(distSq);
         collided = true;
-        nx = dx / dist;
-        ny = dy / dist;
+        nx = dist > 0 ? dx / dist : 1;
+        ny = dist > 0 ? dy / dist : 0;
         depth = minDist - dist;
       }
     } else if (b1.type === 'rect' && b2.type === 'rect') {
@@ -167,8 +175,8 @@ export class PhysicsEngine {
       const hh1 = b1.height / 2;
       const hw2 = b2.width / 2;
       const hh2 = b2.height / 2;
-      const dx = (b2.x + hw2) - (b1.x + hw1);
-      const dy = (b2.y + hh2) - (b1.y + hh1);
+      const dx = b2.x - b1.x;
+      const dy = b2.y - b1.y;
       const overlapX = hw1 + hw2 - Math.abs(dx);
       const overlapY = hh1 + hh2 - Math.abs(dy);
       if (overlapX > 0 && overlapY > 0) {
@@ -193,16 +201,25 @@ export class PhysicsEngine {
       const dy = b2.y - b1.y;
       const distSq = dx * dx + dy * dy;
       const minDistSq = (r1 + r2) ** 2;
-      if (distSq < minDistSq && distSq > 0) {
+      if (distSq < minDistSq) {
         const dist = Math.sqrt(distSq);
         collided = true;
-        nx = dx / dist;
-        ny = dy / dist;
+        nx = dist > 0 ? dx / dist : 1;
+        ny = dist > 0 ? dy / dist : 0;
         depth = r1 + r2 - dist;
       }
     }
 
     if (!collided) return;
+
+    // Retain contacts for the full physics tick so the renderer can show an
+    // impact flash. Avoid repeated notifications from each internal substep.
+    const isNewContact = !b1.collidingWith.includes(b2.id) && !b2.collidingWith.includes(b1.id);
+    if (!b1.static && !b1.collidingWith.includes(b2.id)) b1.collidingWith.push(b2.id);
+    if (!b2.static && !b2.collidingWith.includes(b1.id)) b2.collidingWith.push(b1.id);
+    if (isNewContact && typeof this.onCollision === 'function') {
+      this.onCollision(b1, b2, { x: nx, y: ny }, depth);
+    }
 
     // Positional correction (de-penetration)
     const invM1 = b1.static ? 0 : 1 / b1.mass;
@@ -243,38 +260,21 @@ export class PhysicsEngine {
       b2.vy += jy * invM2;
     }
 
-    // Friction (tangential impulse)
+    // Friction (tangential impulse), clamped by the normal impulse.
     const tx = -ny;
     const ty = nx;
     const velAlongTangent = rvx * tx + rvy * ty;
     let jtTangent = -velAlongTangent / totalInvMass;
     const mu = Math.sqrt(b1.friction * b2.friction);
-    if (Math.abs(jtTangent) < j * mu) {
-      if (!b1.static) {
-        b1.vx += jtTangent * tx * invM1;
-        b1.vy += jtTangent * ty * invM1;
-      }
-      if (!b2.static) {
-        b2.vx -= jtTangent * tx * invM2;
-        b2.vy -= jtTangent * ty * invM2;
-      }
-    } else {
-      if (!b1.static) {
-        b1.vx += jtTangent * tx * mu * invM1;
-        b1.vy += jtTangent * ty * mu * invM1;
-      }
-      if (!b2.static) {
-        b2.vx -= jtTangent * tx * mu * invM2;
-        b2.vy -= jtTangent * ty * mu * invM2;
-      }
+    const maxFrictionImpulse = Math.max(0, j * mu);
+    jtTangent = Math.max(-maxFrictionImpulse, Math.min(maxFrictionImpulse, jtTangent));
+    if (!b1.static) {
+      b1.vx += jtTangent * tx * invM1;
+      b1.vy += jtTangent * ty * invM1;
     }
-
-    // Track collision contacts
-    if (!b1.static) b1.collidingWith.push(b2.id);
-    if (!b2.static) b2.collidingWith.push(b1.id);
-
-    if (typeof this.onCollision === 'function') {
-      this.onCollision(b1, b2, { x: nx, y: ny }, depth);
+    if (!b2.static) {
+      b2.vx -= jtTangent * tx * invM2;
+      b2.vy -= jtTangent * ty * invM2;
     }
   }
 

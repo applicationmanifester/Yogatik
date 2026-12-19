@@ -605,6 +605,16 @@
         });
       }
 
+      function compareVersions(left, right) {
+        var a = String(left || '').replace(/^v/, '').split('.');
+        var b = String(right || '').replace(/^v/, '').split('.');
+        for (var i = 0; i < Math.max(a.length, b.length); i++) {
+          var difference = (parseInt(a[i], 10) || 0) - (parseInt(b[i], 10) || 0);
+          if (difference) return difference;
+        }
+        return 0;
+      }
+
       function applyReleases(rel, allReleases) {
         var releases = Array.isArray(allReleases) && allReleases.length ? allReleases : (rel ? [rel] : []);
         var primary = rel || releases[0];
@@ -700,7 +710,16 @@
             .then(function (gr) { return gr.ok ? gr.json() : null; })
             .then(function (list) {
               if (Array.isArray(list) && list.length) {
-                applyReleases(list[0], list);
+                var currentVersion = String(rel.tag_name || '').replace(/^v/, '');
+                var currentRelease = list.find(function (candidate) {
+                  return String(candidate.tag_name || '').replace(/^v/, '') === currentVersion;
+                });
+                if (currentRelease) {
+                  var eligibleReleases = list.filter(function (candidate) {
+                    return compareVersions(candidate.tag_name, currentVersion) <= 0;
+                  });
+                  applyReleases(currentRelease, eligibleReleases);
+                }
               }
             })
             .catch(function () {});
@@ -715,28 +734,45 @@
     (function () {
       var RELEASES = [
   {
-    "version": "69.0.0",
-    "title": "Yogatik 69.0.0: Cross-Platform Release",
+    "version": "68.0.0",
+    "title": "Yogatik 68.0.0: Cross-Platform Release",
     "date": "December 19, 2026",
     "codename": "Cross-Platform Release",
     "isLatest": true,
     "highlights": [
       [
-        "Unified Release Version",
-        "Synchronize the web, desktop, standalone browser, Android, and iOS app versions at 69.0.0."
+        "Animation Engine Reliability",
+        "Preserve zero-valued transforms and opacity, isolate physics state, resolve collisions consistently, and export moving physics frames."
       ],
       [
-        "Desktop and Mobile Builds",
-        "Publish the Windows, macOS, Linux, Android, and iOS builds from the v69.0.0 release."
+        "Shared Provider Setup",
+        "Use the main chat provider and model in Animation Studio, show shared key availability, and send approved shots through the video renderer."
+      ],
+      [
+        "Compact Chat and Platforms UI",
+        "Reduce collapsed header space and prevent newer GitHub releases from replacing the configured platforms version."
       ]
     ],
     "sections": [
       {
-        "category": "Platform Release",
+        "category": "Animation Studio",
+        "items": [
+          {
+            "title": "Reliable Playback and Export",
+            "description": "Keep project physics isolated from saved state and render deterministic moving frames into video exports."
+          },
+          {
+            "title": "Use Shared LLM Providers",
+            "description": "Reuse the configured main chat provider/model and saved API key for story direction and video rendering."
+          }
+        ]
+      },
+      {
+        "category": "Cross-Platform Release",
         "items": [
           {
             "title": "Version Synchronization",
-            "description": "Build and publish the web app, desktop, standalone browser, Android, and iOS packages from the v69.0.0 release."
+            "description": "Set web, desktop, standalone browser, Android, and iOS metadata to 68.0.0."
           }
         ]
       }
@@ -4347,6 +4383,23 @@
     ]
   }
 ];
+
+      // Keep the selector aligned with this checked-in platform release. GitHub
+      // can continue to expose a newer release while a deliberate downgrade is
+      // being prepared; it must not become the page's current version.
+      var CURRENT_RELEASE_VERSION = '68.0.0';
+      function compareReleaseVersions(left, right) {
+        var a = String(left || '').replace(/^v/, '').split('.');
+        var b = String(right || '').replace(/^v/, '').split('.');
+        for (var i = 0; i < Math.max(a.length, b.length); i++) {
+          var difference = (parseInt(a[i], 10) || 0) - (parseInt(b[i], 10) || 0);
+          if (difference) return difference;
+        }
+        return 0;
+      }
+      RELEASES = RELEASES.filter(function (release) {
+        return compareReleaseVersions(release.version, CURRENT_RELEASE_VERSION) <= 0;
+      });
 
       function renderRelease(idx) {
         var r = RELEASES[idx] || RELEASES[0];

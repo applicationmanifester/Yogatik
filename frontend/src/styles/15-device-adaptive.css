@@ -892,6 +892,35 @@
   line-height: 1.2;
 }
 
+/* A collapsed tools tray is a single compact header control. Keep it beside
+   the title instead of letting narrow-pane rules strand it on a second row. */
+.chat-header.has-collapsed-actions {
+  flex-wrap: nowrap;
+  align-items: center;
+  row-gap: 0;
+  min-height: 48px;
+  padding-block: 6px;
+}
+
+.chat-header.has-collapsed-actions .chat-header-title {
+  width: auto;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+}
+
+.chat-header.has-collapsed-actions .chat-header-title .chat-title-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-header.has-collapsed-actions .chat-header-actions {
+  width: auto;
+  max-width: none;
+  flex: 0 0 auto;
+}
+
 .chat-header-actions {
   display: flex;
   flex: 0 1 560px;
@@ -1247,6 +1276,28 @@
   flex-wrap: wrap;
   padding-top: 3px;
   border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+/* Header icons fill their grid cell in the quick row. The panels row is a
+   flex toolbar, so reset that width here to keep its controls on one line. */
+.chat-header-actions .header-actions-row-columns > .icon-btn {
+  width: 32px;
+  min-width: 32px;
+  flex: 0 0 32px;
+}
+
+.chat-header-actions .header-actions-row-columns > .desktop-folder-indicator {
+  width: auto;
+  flex: 0 1 auto;
+}
+
+@media (max-width: 768px) {
+  .chat-header-actions .header-actions-row-columns > .icon-btn {
+    width: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    flex-basis: 40px;
+  }
 }
 
 .chat-header-actions .icon-btn:focus-visible,
@@ -1704,6 +1755,7 @@
 
 /* Keep the 44px target floor after the desktop composer sizing rules above. */
 [data-density="touch"] .chat-header-actions .header-cluster > .icon-btn,
+[data-density="touch"] .chat-header-actions .header-actions-row-columns > .icon-btn,
 [data-density="touch"] .chat-header-actions .header-actions-toggle {
   width: 44px;
   min-width: 44px;

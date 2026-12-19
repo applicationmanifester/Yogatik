@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '69.0.0'
+export const APP_VERSION = '68.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 69.0.0 — Cross-Platform Release'
+export const APP_CODENAME = 'Yogatik 68.0.0 — Cross-Platform Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,28 +23,45 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
-    "version": "69.0.0",
-    "title": "Yogatik 69.0.0: Cross-Platform Release",
+    "version": "68.0.0",
+    "title": "Yogatik 68.0.0: Cross-Platform Release",
     "date": "December 19, 2026",
     "codename": "Cross-Platform Release",
     "isLatest": true,
     "highlights": [
       [
-        "Unified Release Version",
-        "Synchronize the web, desktop, standalone browser, Android, and iOS app versions at 69.0.0."
+        "Animation Engine Reliability",
+        "Preserve zero-valued transforms and opacity, isolate physics state, resolve collisions consistently, and export moving physics frames."
       ],
       [
-        "Desktop and Mobile Builds",
-        "Publish the Windows, macOS, Linux, Android, and iOS builds from the v69.0.0 release."
+        "Shared Provider Setup",
+        "Use the main chat provider and model in Animation Studio, show shared key availability, and send approved shots through the video renderer."
+      ],
+      [
+        "Compact Chat and Platforms UI",
+        "Reduce collapsed header space and prevent newer GitHub releases from replacing the configured platforms version."
       ]
     ],
     "sections": [
       {
-        "category": "Platform Release",
+        "category": "Animation Studio",
+        "items": [
+          {
+            "title": "Reliable Playback and Export",
+            "description": "Keep project physics isolated from saved state and render deterministic moving frames into video exports."
+          },
+          {
+            "title": "Use Shared LLM Providers",
+            "description": "Reuse the configured main chat provider/model and saved API key for story direction and video rendering."
+          }
+        ]
+      },
+      {
+        "category": "Cross-Platform Release",
         "items": [
           {
             "title": "Version Synchronization",
-            "description": "Build and publish the web app, desktop, standalone browser, Android, and iOS packages from the v69.0.0 release."
+            "description": "Set web, desktop, standalone browser, Android, and iOS metadata to 68.0.0."
           }
         ]
       }

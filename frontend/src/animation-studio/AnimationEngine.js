@@ -3,7 +3,13 @@
 // Canvas-based keyframe animation with audio sync and MP4 export
 // ============================================================================
 
-import { PhysicsEngine } from './PhysicsEngine.js';
+import { createBody, PhysicsEngine } from './PhysicsEngine.js';
+
+const finiteOr = (value, fallback) => {
+  if (value === null || value === undefined || value === '') return fallback;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+};
 
 const EASING = {
   linear: (t) => t,
@@ -75,12 +81,20 @@ export function sampleKeyframes(keyframes, time, defaultValue, easing = 'linear'
 }
 
 export function createProject({ width = 1280, height = 720, fps = 30, duration = 10 } = {}) {
+  const safeDimension = (value, fallback) => {
+    if (value === null || value === undefined || value === '') return fallback;
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(16, Math.min(8192, Math.round(number))) : fallback;
+  };
   const safeDuration = Math.max(1, Math.min(10_800, Number(duration) || 10));
   const safeFps = Math.max(1, Math.min(120, Number(fps) || 30));
   return {
     id: crypto.randomUUID(),
     name: 'Untitled Animation',
-    width, height, fps: safeFps, duration: safeDuration,
+    width: safeDimension(width, 1280),
+    height: safeDimension(height, 720),
+    fps: safeFps,
+    duration: safeDuration,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     layers: [],
@@ -119,13 +133,38 @@ export function deserializeProject(input) {
     ids.add(layer.id);
     if (!Array.isArray(layer.keyframes)) throw new Error(`Layer "${layer.name || layer.id}" has invalid keyframes.`);
   }
+  const layers = project.layers.map((layer, index) => {
+    const startTime = Math.max(0, Math.min(duration, finiteOr(layer.startTime, 0)));
+    const endTime = Math.max(startTime, Math.min(duration, finiteOr(layer.endTime, duration)));
+    const keyframes = layer.keyframes.map((frame, frameIndex) => {
+      if (!frame || typeof frame !== 'object' || !Number.isFinite(Number(frame.time)) || !frame.value || typeof frame.value !== 'object' || Array.isArray(frame.value)) {
+        throw new Error(`Layer "${layer.name || layer.id}" has an invalid keyframe at position ${frameIndex + 1}.`);
+      }
+      if (Object.values(frame.value).some(value => typeof value === 'number' && !Number.isFinite(value))) {
+        throw new Error(`Layer "${layer.name || layer.id}" has a non-finite keyframe value.`);
+      }
+      return { ...frame, time: Math.max(0, Math.min(duration, Number(frame.time))) };
+    }).sort((a, b) => a.time - b.time);
+    return {
+      ...layer,
+      name: typeof layer.name === 'string' ? layer.name.slice(0, 120) : `Layer ${index + 1}`,
+      type: ['shape', 'text', 'image'].includes(layer.type) ? layer.type : 'shape',
+      visible: layer.visible !== false,
+      locked: Boolean(layer.locked),
+      opacity: Math.max(0, Math.min(1, finiteOr(layer.opacity, 1))),
+      startTime,
+      endTime,
+      zIndex: finiteOr(layer.zIndex, index),
+      keyframes,
+    };
+  });
   return {
     ...project,
     width, height, fps, duration,
     id: typeof project.id === 'string' ? project.id : crypto.randomUUID(),
     name: typeof project.name === 'string' && project.name.trim() ? project.name.trim().slice(0, 120) : 'Imported Animation',
-    layers: project.layers.map((layer, index) => ({ ...layer, zIndex: Number.isFinite(Number(layer.zIndex)) ? Number(layer.zIndex) : index })),
-    audioTracks: project.audioTracks.map(track => ({ ...track, volume: Number.isFinite(Number(track.volume)) ? Math.max(0, Math.min(2, Number(track.volume))) : 1, startTime: Math.max(0, Number(track.startTime) || 0), role: ['music', 'dialogue', 'effects', 'ambience'].includes(track.role) ? track.role : 'music' })),
+    layers,
+    audioTracks: project.audioTracks.filter(track => track && typeof track === 'object').map(track => ({ ...track, volume: Number.isFinite(Number(track.volume)) ? Math.max(0, Math.min(2, Number(track.volume))) : 1, startTime: Math.max(0, Number(track.startTime) || 0), role: ['music', 'dialogue', 'effects', 'ambience'].includes(track.role) ? track.role : 'music' })),
     story: project.story && typeof project.story === 'object' ? {
       logline: String(project.story.logline || '').slice(0, 2000),
       styleGuide: String(project.story.styleGuide || '').slice(0, 4000),
@@ -237,37 +276,59 @@ export class AnimationEngine {
    * Creates a PhysicsEngine and spawns bodies (floor, walls, moving objects).
    */
   setPhysics(project) {
-    if (!project || !project.physicsBodies) {
-      this.physicsEngine = null;
-      this.physicsBodies = [];
-      return;
+    this.physicsEngine = this.createPhysicsEngine(project);
+    this.physicsBodies = this.physicsEngine?.getRenderables() || [];
+  }
+
+  createPhysicsEngine(project, { notifyCollisions = true } = {}) {
+    if (!project || !Array.isArray(project.physicsBodies) || project.physicsBodies.length === 0) {
+      return null;
     }
     const engine = new PhysicsEngine({
-      gravity: project.physicsGravity ?? 0.5,
-      wind: project.physicsWind ?? 0,
+      gravity: finiteOr(project.physicsGravity, 0.5),
+      wind: finiteOr(project.physicsWind, 0),
       floorY: project.height - 80,
       width: project.width,
       height: project.height,
     });
 
-    // Collision callback: emit sparks when bodies hit
-    engine.onCollision = (b1, b2, normal, depth) => {
-      if (this.onPhysicsCollision) {
-        this.onPhysicsCollision(b1, b2, normal, depth);
-      }
-    };
-
-    for (const bodySpec of project.physicsBodies) {
-      engine.addBody(bodySpec);
+    // Collision callback: emit sparks when bodies hit during preview playback.
+    if (notifyCollisions) {
+      engine.onCollision = (b1, b2, normal, depth) => {
+        if (this.onPhysicsCollision) this.onPhysicsCollision(b1, b2, normal, depth);
+      };
     }
 
+    // Physics mutates bodies each step; clone them so preview/export cannot
+    // silently change the saved project or its undo history.
+    for (const bodySpec of project.physicsBodies) {
+      if (!bodySpec || typeof bodySpec !== 'object') continue;
+      engine.addBody(createBody({
+        ...bodySpec,
+        isStatic: bodySpec.isStatic ?? bodySpec.static,
+      }));
+    }
+    return engine;
+  }
+
+  simulatePhysicsTo(time) {
+    if (!this.project?.physicsBodies?.length || !this.physicsEngine) return;
+    const engine = this.createPhysicsEngine(this.project, { notifyCollisions: false });
+    const frameStep = 1 / Math.max(1, finiteOr(this.project.fps, 30));
+    let remaining = Math.max(0, finiteOr(time, 0));
+    while (remaining > 0) {
+      const step = Math.min(frameStep, remaining);
+      engine.step(step);
+      remaining -= step;
+    }
+    engine.onCollision = this.physicsEngine.onCollision;
     this.physicsEngine = engine;
     this.physicsBodies = engine.getRenderables();
   }
 
   renderFrame(time, options = {}) {
     if (!this.ctx) return;
-    const { showPlayhead = true } = options;
+    const { showPlayhead = true, physicsEngine = this.physicsEngine } = options;
     const { ctx, project } = this;
     ctx.clearRect(0, 0, project.width, project.height);
     if (Array.isArray(project.backgroundGradient) && project.backgroundGradient.length >= 2) {
@@ -283,23 +344,27 @@ export class AnimationEngine {
     const sortedLayers = [...project.layers].sort((a, b) => a.zIndex - b.zIndex);
     for (const layer of sortedLayers) {
       // Locked layers remain visible; lock only restricts editor mutations.
-      if (!layer.visible) continue;
-      const layerStart = layer.startTime || 0;
-      const layerEnd = layer.endTime || project.duration;
+      if (layer.visible === false) continue;
+      const layerStart = finiteOr(layer.startTime, 0);
+      const layerEnd = finiteOr(layer.endTime, project.duration);
       if (time < layerStart || time > layerEnd) continue;
       const layerT = time - layerStart;
       ctx.save();
-      ctx.globalAlpha *= layer.opacity;
+      const layerOpacity = Math.max(0, Math.min(1, finiteOr(layer.opacity, 1)));
 
       const state = sampleKeyframes(
         layer.keyframes, layerT,
         { x: project.width / 2, y: project.height / 2, scale: 1, rotation: 0, opacity: 1 },
         'easeInOut'
       );
+      const stateOpacity = Math.max(0, Math.min(1, finiteOr(state.opacity, 1)));
+      ctx.globalAlpha *= layerOpacity * stateOpacity;
 
-      ctx.translate(state.x || project.width / 2, state.y || project.height / 2);
-      if (state.rotation) ctx.rotate(((state.rotation || 0) * Math.PI) / 180);
-      if (state.scale) ctx.scale(state.scale, state.scale);
+      ctx.translate(finiteOr(state.x, project.width / 2), finiteOr(state.y, project.height / 2));
+      const rotation = finiteOr(state.rotation, 0);
+      if (rotation !== 0) ctx.rotate((rotation * Math.PI) / 180);
+      const scale = finiteOr(state.scale, 1);
+      if (scale !== 1) ctx.scale(scale, scale);
 
       if (layer.type === 'shape') this.drawShape(ctx, layer, state);
       else if (layer.type === 'text') this.drawText(ctx, layer, state);
@@ -308,9 +373,10 @@ export class AnimationEngine {
       ctx.restore();
     }
 
-    // --- Draw rigid-body physics bodies (real-world interactions) ---
-    if (this.physicsEngine && this.physicsEngine.bodies.length) {
-      this.drawPhysicsBodies(ctx);
+    // Render the requested simulation state. MP4 export passes a separate,
+    // time-stepped physics engine so it doesn't disturb preview playback.
+    if (physicsEngine && physicsEngine.bodies.length) {
+      this.drawPhysicsBodies(ctx, physicsEngine.getRenderables());
     }
 
     if (showPlayhead) this.drawPlayhead(time);
@@ -318,7 +384,7 @@ export class AnimationEngine {
   }
 
   drawShape(ctx, layer, state) {
-    const size = state.size || 100;
+    const size = Math.max(0, finiteOr(state.size, 100));
     ctx.fillStyle = state.color || layer.color || '#ff6b35';
     if (layer.shadowBlur) {
       ctx.shadowColor = state.color || layer.color || '#ff6b35';
@@ -342,11 +408,12 @@ export class AnimationEngine {
       ctx.closePath();
     } else ctx.rect(-half, -half, size, size);
     ctx.fill();
-    if (state.strokeColor) { ctx.strokeStyle = state.strokeColor; ctx.lineWidth = state.strokeWidth || 4; ctx.stroke(); }
+    const strokeWidth = Math.max(0, finiteOr(state.strokeWidth, 4));
+    if (state.strokeColor && strokeWidth > 0) { ctx.strokeStyle = state.strokeColor; ctx.lineWidth = strokeWidth; ctx.stroke(); }
   }
 
   drawText(ctx, layer, state) {
-    ctx.font = `${state.fontSize || 48}px ${state.fontFamily || 'Inter'}`;
+    ctx.font = `${Math.max(0, finiteOr(state.fontSize, 48))}px ${state.fontFamily || 'Inter'}`;
     ctx.fillStyle = state.color || layer.color || '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -357,7 +424,7 @@ export class AnimationEngine {
     if (!layer.imageSrc) return;
     const img = this.getImage(layer.imageSrc);
     if (!img.complete || !img.naturalWidth) return;
-    const size = state.size || Math.min(img.naturalWidth, img.naturalHeight);
+    const size = Math.max(0, finiteOr(state.size, Math.min(img.naturalWidth, img.naturalHeight)));
     const fit = size / Math.max(img.naturalWidth, img.naturalHeight);
     const width = img.naturalWidth * fit;
     const height = img.naturalHeight * fit;
@@ -411,8 +478,7 @@ export class AnimationEngine {
    * Render all rigid-body physics bodies as canvas shapes.
    * Colliding bodies flash briefly so impacts are visible.
    */
-  drawPhysicsBodies(ctx) {
-    const bodies = this.physicsEngine.getRenderables();
+  drawPhysicsBodies(ctx, bodies = this.physicsEngine?.getRenderables() || []) {
     const now = Date.now();
     for (const body of bodies) {
       ctx.save();
@@ -427,11 +493,11 @@ export class AnimationEngine {
       ctx.beginPath();
 
       if (body.type === 'circle') {
-        ctx.arc(0, 0, body.radius || 20, 0, Math.PI * 2);
+        ctx.arc(0, 0, Math.max(0, finiteOr(body.radius, 20)), 0, Math.PI * 2);
       } else {
-        const hw = (body.width || 40) / 2;
-        const hh = (body.height || 40) / 2;
-        ctx.rect(-hw, -hh, body.width || 40, body.height || 40);
+        const width = Math.max(0, finiteOr(body.width, 40));
+        const height = Math.max(0, finiteOr(body.height, 40));
+        ctx.rect(-width / 2, -height / 2, width, height);
       }
 
       ctx.fill();
@@ -446,15 +512,18 @@ export class AnimationEngine {
     this.lastTimestamp = performance.now();
     const loop = (timestamp) => {
       if (!this.isPlaying) return;
-      const dt = (timestamp - this.lastTimestamp) / 1000;
+      const dt = Math.min(0.1, Math.max(0, (timestamp - this.lastTimestamp) / 1000));
       this.lastTimestamp = timestamp;
       this.currentTime += dt * this.speed;
       if (this.physicsEngine) {
-        this.physicsEngine.step(dt);
+        this.physicsEngine.step(dt * this.speed);
         this.physicsBodies = this.physicsEngine.getRenderables();
       }
       if (this.currentTime >= this.project.duration) {
-        if (this.loop) this.currentTime = 0;
+        if (this.loop) {
+          this.currentTime = 0;
+          this.setPhysics(this.project);
+        }
         else { this.currentTime = this.project.duration; this.isPlaying = false; }
       }
       this.renderFrame(this.currentTime);
@@ -469,13 +538,16 @@ export class AnimationEngine {
   }
 
   seek(time) {
-    this.currentTime = Math.max(0, Math.min(time, this.project.duration));
+    const requestedTime = finiteOr(time, this.currentTime);
+    this.currentTime = Math.max(0, Math.min(requestedTime, this.project.duration));
+    this.simulatePhysicsTo(this.currentTime);
     this.renderFrame(this.currentTime);
   }
 
   stop() {
     this.pause();
     this.currentTime = 0;
+    this.setPhysics(this.project);
     this.renderFrame(0);
   }
 
@@ -492,6 +564,9 @@ export class AnimationEngine {
      } = options;
      if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
        throw new Error('This app runtime does not provide offline video encoding. Use the latest Yogatik desktop app or Chromium-based browser.');
+     }
+     if (![fps, width, height, duration].every(Number.isFinite) || fps < 1 || fps > 120 || width < 16 || height < 16 || width > 8192 || height > 8192 || duration <= 0 || duration > 10_800) {
+       throw new Error('Export dimensions, frame rate, or duration are outside supported limits.');
      }
      if (!fileHandle && duration > 60) {
        throw new Error('Long exports need direct-to-disk saving. Use a Chromium desktop runtime, where Yogatik can stream the MP4 to a file instead of consuming system memory.');
@@ -561,6 +636,8 @@ export class AnimationEngine {
        const keyFrameInterval = Math.max(1, Math.round(fps * 2));
        const audioTotalSamples = audioStems.length ? Math.ceil(duration * audioSampleRate) : 0;
        let frameIndex = 0;
+       let physicsTime = 0;
+       const exportPhysicsEngine = this.createPhysicsEngine(this.project, { notifyCollisions: false });
        let dialogueEnvelope = 0;
        const samplesPerBlock = audioSampleRate; // interleave tracks in bounded one-second windows
        for (let sampleStart = 0; sampleStart < Math.max(totalFrames ? duration : 0, audioStems.length ? duration : 0) * audioSampleRate; sampleStart += samplesPerBlock) {
@@ -568,7 +645,12 @@ export class AnimationEngine {
          if (encodeError || audioEncodeError) throw encodeError || audioEncodeError;
          const timeEnd = (sampleStart + samplesPerBlock) / audioSampleRate;
          while (frameIndex < totalFrames && frameIndex / fps < timeEnd) {
-           this.renderFrame(frameIndex / fps, { showPlayhead: false });
+           const frameTime = frameIndex / fps;
+           if (exportPhysicsEngine && frameTime > physicsTime) {
+             exportPhysicsEngine.step(frameTime - physicsTime);
+             physicsTime = frameTime;
+           }
+           this.renderFrame(frameTime, { showPlayhead: false, physicsEngine: exportPhysicsEngine });
            const frame = new VideoFrame(canvas, { timestamp: Math.round(frameIndex * frameDurationUs), duration: Math.round(frameDurationUs) });
            try { encoder.encode(frame, { keyFrame: frameIndex % keyFrameInterval === 0 }); } finally { frame.close(); }
            frameIndex++;
@@ -664,11 +746,22 @@ export class AnimationEngine {
    * Used when mp4-muxer is not installed.
    */
   async exportToWebM(width, height, duration, fps, audioBuffer = null) {
+    if (typeof MediaRecorder === 'undefined') throw new Error('This browser does not support WebM recording.');
+    if (![fps, width, height, duration].every(Number.isFinite) || fps < 1 || fps > 120 || width < 16 || height < 16 || width > 8192 || height > 8192 || duration <= 0 || duration > 10_800) {
+      throw new Error('Export dimensions, frame rate, or duration are outside supported limits.');
+    }
+    if (duration > 60) {
+      throw new Error('WebM fallback exports are limited to 60 seconds because they must remain in memory. Use MP4 export with direct-to-disk saving for longer videos.');
+    }
+    const previewCanvas = this.canvasRef.current;
+    if (!previewCanvas) throw new Error('The animation preview canvas is unavailable.');
+    const previousTime = this.currentTime;
     // Create an offscreen canvas and capture its stream
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
+    if (!ctx || typeof canvas.captureStream !== 'function') throw new Error('This browser cannot capture a canvas for WebM export.');
 
     const stream = canvas.captureStream(fps);
     let audioContext = null;
@@ -687,8 +780,16 @@ export class AnimationEngine {
         for (const track of destination.stream.getAudioTracks()) stream.addTrack(track);
       }
     }
-    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm; codecs=vp9' });
+    const mimeType = ['video/webm; codecs=vp9', 'video/webm; codecs=vp8', 'video/webm']
+      .find(type => !MediaRecorder.isTypeSupported || MediaRecorder.isTypeSupported(type));
+    if (!mimeType) {
+      for (const track of stream.getTracks()) track.stop();
+      throw new Error('This browser cannot record a supported WebM video format.');
+    }
+    const recorder = new MediaRecorder(stream, { mimeType });
     const chunks = [];
+    const exportPhysicsEngine = this.createPhysicsEngine(this.project, { notifyCollisions: false });
+    let physicsTime = 0;
 
     recorder.ondataavailable = (e) => {
       if (e.data.size > 0) chunks.push(e.data);
@@ -699,8 +800,12 @@ export class AnimationEngine {
         for (const track of stream.getTracks()) track.stop();
         if (audioContext && audioContext.state !== 'closed') await audioContext.close().catch(() => {});
       };
-      recorder.onstop = async () => { await cleanup(); resolve(new Blob(chunks, { type: 'video/webm' })); };
-      recorder.onerror = async (e) => { await cleanup(); reject(e.error); };
+      const restorePreview = () => {
+        this.currentTime = previousTime;
+        this.renderFrame(previousTime);
+      };
+      recorder.onstop = async () => { await cleanup(); restorePreview(); resolve(new Blob(chunks, { type: 'video/webm' })); };
+      recorder.onerror = async (e) => { await cleanup(); restorePreview(); reject(e.error || new Error('WebM export failed.')); };
 
       recorder.start();
       if (audioSource) {
@@ -717,8 +822,12 @@ export class AnimationEngine {
           return;
         }
         const time = frame / fps;
-        this.renderFrame(time, { showPlayhead: false });
-        ctx.drawImage(this.canvas, 0, 0, width, height);
+        if (exportPhysicsEngine && time > physicsTime) {
+          exportPhysicsEngine.step(time - physicsTime);
+          physicsTime = time;
+        }
+        this.renderFrame(time, { showPlayhead: false, physicsEngine: exportPhysicsEngine });
+        ctx.drawImage(previewCanvas, 0, 0, width, height);
         frame++;
         setTimeout(nextFrame, frameDuration);
       };
