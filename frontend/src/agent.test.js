@@ -1068,6 +1068,50 @@ describe('repeated tool calls', () => {
     expect(callsTo('video_render')).toHaveLength(1)
   })
 
+  it('does not switch video providers after the selected provider fails', async () => {
+    executeTool.mockResolvedValueOnce({
+      success: false,
+      error: 'NVIDIA Cosmos3 Nano returned HTTP 404. Endpoint access is not enabled for this key.',
+      provider_failure: true,
+      failed_provider: 'nvidia',
+      failed_model: 'nvidia/cosmos3-nano',
+      retryable: false,
+    })
+    scriptRounds([
+      { toolCalls: [{ id: 'nvidia', name: 'video_render', parsedArgs: { motion_provider: 'nvidia', motion_model: 'nvidia/cosmos3-nano', scenes: [] } }] },
+      { toolCalls: [{ id: 'fal', name: 'video_render', parsedArgs: { motion_provider: 'fal', motion_model: 'wan-2.7', scenes: [] } }] },
+      { tokens: ['NVIDIA access is unavailable. Choose another provider in a new request.'] },
+    ])
+
+    await runAgent({ ...base, onDone: vi.fn() })
+
+    expect(callsTo('video_render')).toHaveLength(1)
+    expect(JSON.stringify(streamChat.mock.calls.at(-1)[0].messages)).toMatch(/VIDEO PROVIDER FAILURE.*NVIDIA.*HTTP 404/s)
+  })
+
+  it('serializes same-round video calls so a fallback waits for the first result', async () => {
+    executeTool.mockResolvedValueOnce({
+      success: false,
+      error: 'NVIDIA Cosmos3 Nano returned HTTP 404.',
+      provider_failure: true,
+      failed_provider: 'nvidia',
+      failed_model: 'nvidia/cosmos3-nano',
+      retryable: false,
+    })
+    scriptRounds([
+      { toolCalls: [
+        { id: 'nvidia', name: 'video_render', parsedArgs: { motion_provider: 'nvidia', motion_model: 'nvidia/cosmos3-nano', scenes: [] } },
+        { id: 'fal', name: 'video_render', parsedArgs: { motion_provider: 'fal', motion_model: 'wan-2.7', scenes: [] } },
+      ] },
+      { tokens: ['The selected NVIDIA endpoint is unavailable.'] },
+    ])
+
+    await runAgent({ ...base, onDone: vi.fn() })
+
+    expect(callsTo('video_render')).toHaveLength(1)
+    expect(JSON.stringify(streamChat.mock.calls.at(-1)[0].messages)).toMatch(/NVIDIA Cosmos3 Nano returned HTTP 404/)
+  })
+
   it('tells the model the repeat was not executed', async () => {
     executeTool.mockResolvedValue({ success: true, data: 1 })
     scriptRounds([

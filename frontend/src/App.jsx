@@ -77,7 +77,7 @@ import { requestPersistence, storageReport } from './storage'
 import { DEFAULT_LOCAL_MODEL, webGpuDetails, loadLocalModel, LOCAL_MODELS, isLocalReady, isLocalModelCached } from './localLLM'
 import { isDirectTimeQuery } from './timeQuery'
 import { isInstalledApp, shareYogatik, nativeShareAvailable } from './share'
-import { groupConversationsByProject } from './convGroups'
+import { conversationPlacementForGroup, groupConversationsByProject } from './convGroups'
 import { shouldNotifyTurn, notificationBody, notificationTitle, cleanReply } from './desktopNotify'
 // ── [proactive-scheduler] ── runtime for user-approved scheduled workflows.
 // Creation is UI-only (ScheduledPanel); this module wires the drain ticker +
@@ -3324,7 +3324,11 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     }
   }, [input, attachedFile, attachedFilePath, attachedImage, contextChips])
 
-  const newChat = useCallback(() => {
+  const newChat = useCallback((placementInput = {}) => {
+    const placement = typeof placementInput === 'string' ? { folder: placementInput } : (placementInput || {})
+    const targetProjectId = Object.prototype.hasOwnProperty.call(placement, 'projectId')
+      ? placement.projectId
+      : (activeProject ?? null)
     chatSwitchRequestRef.current++
     try { trackConversation() } catch {}
 
@@ -3367,7 +3371,8 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
       ...chatDefaultsRef.current,
       clientId: "c_new_" + crypto.randomUUID(),
       id: null,
-      projectId: activeProject ?? null,
+      projectId: targetProjectId,
+      folder: placement.folder || null,
       title: 'New Chat',
       messages: [],
       systemPrompt: '',
@@ -3398,6 +3403,10 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
     if (window.innerWidth <= 768) setSidebarOpen(false)
     setTimeout(() => textareaRef.current?.focus(), 50)
   }, [provider, model, temperature, webSearch, tools, activeTemplate, activeProject, saveComposerDraft, dismissToast])
+
+  const newChatInGroup = useCallback((group) => {
+    newChat(conversationPlacementForGroup(group))
+  }, [newChat])
 
   const newChatRef = useRef(newChat)
   newChatRef.current = newChat  // always current — no useEffect lag
@@ -6309,6 +6318,15 @@ const [showFeatureCenter, setShowFeatureCenter] = useState(false)
             <div className="conv-group-label">
               <Folder size={13} aria-hidden="true" />
               <span>{group.label}</span>
+              <button
+                type="button"
+                className="icon-btn conv-group-new-chat"
+                onClick={() => newChatInGroup(group)}
+                aria-label={`New chat in ${group.label}`}
+                title={`New chat in ${group.label}`}
+              >
+                <Plus size={12} />
+              </button>
             </div>
             {group.items.map(({ c, i }) => (
             <div key={c.id || c.clientId || `conv-${i}`} className={`conversation-item ${i === activeIdx ? 'active' : ''}`}

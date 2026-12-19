@@ -16,6 +16,18 @@ import { normalizeSpec, validateAnimationSceneFields, frameAt, splitLongVideoSce
 import { VOICES, DEFAULT_VOICE } from '../video/speech'
 import { loadImage, decodeAudioBlob, base64AudioBlob, shapeCharacterVoicePcm, VOICE_PROFILES } from '../video/videoAssets'
 
+function videoProviderFailure(provider, model, error) {
+  return {
+    success: false,
+    error: String(error || `${provider} video generation failed.`),
+    provider_failure: true,
+    failed_provider: provider,
+    failed_model: model || '',
+    retryable: false,
+    requires_user_action: true,
+  }
+}
+
 
 
 function resamplePcm(pcm, fromRate, toRate) {
@@ -713,7 +725,7 @@ export const videoRenderTool = {
   schema: {
     description:
       'Render an MP4 from generated or supplied video footage, still-image scenes, slides, narration, captions, transitions, and charts. Animation scenes require temporal video footage; the renderer returns an error when footage cannot be generated or decoded. ' +
-      'Animation scenes need supplied footage or an explicitly selected cloud video provider. Fal and NVIDIA video generation are opt-in and use their saved provider keys; the NVIDIA Cosmos3 Nano endpoint must be enabled for the user key. Chat models can set the same provider/model fields from the user request. IMPORTANT: When the user asks for a story, cinematic video, people/places/actions, or motion scene, ' +
+      'Animation scenes need supplied footage or an explicitly selected cloud video provider. Fal and NVIDIA video generation are opt-in and use their saved provider keys; the NVIDIA Cosmos3 Nano endpoint must be enabled for the user key. Honor the selected provider and model exactly. If generation fails or access is unavailable, report the error and stop: do not retry video_render, switch providers/models, or substitute stills or Canvas animation. Chat models can set the same provider/model fields from the user request. IMPORTANT: When the user asks for a story, cinematic video, people/places/actions, or motion scene, ' +
       'use scene type "animation" with descriptive motion_prompt/visual_prompt — do NOT just make PPT bullet slides. ' +
       'For cinematic/story videos, every scene should describe visible subjects, an observable action, a specific setting, camera framing, and lighting; put spoken copy in narration/dialogue, not as the only visual content. Use title/text/quote/steps/bars scenes only when the user explicitly requests slides, a lyric/quote montage, or an infographic. For character-led stories, define a compact story bible and recurring cast, then provide scene-by-scene dramatic beats and continuity notes. Give characters dialogue lines with character_id so each character keeps their own on-device voice; narration can accompany dialogue. Use shot-appropriate per-scene transitions. Every animation scene must have a motion_prompt or supplied motion clip. If the selected temporal video provider is unavailable or fails, report the error without substituting stills or Canvas-drawn motion. ' +
       'Rust Blender MCP is a separate desktop connector for editable 3D scenes, Blender-native animation and engine renders. Use it for product turntables, architectural fly-throughs, exploded views, game cinematics, and multi-camera renders; use video_studio_open to open its local video output for editing in Video Studio. This tool composes video footage, still-image scenes, slides, narration, and timelines.',
@@ -1012,24 +1024,37 @@ export const videoRenderTool = {
       if (usesNvidia) {
         requestedModel = args.motion_model || 'nvidia/cosmos3-nano'
         if (requestedModel !== 'nvidia/cosmos3-nano') {
-          return { success: false, error: `Unsupported NVIDIA video model "${requestedModel}". Choose Cosmos3 Nano.` }
+          return videoProviderFailure('nvidia', requestedModel, `Unsupported NVIDIA video model "${requestedModel}". Choose Cosmos3 Nano.`)
         }
-        const { getSetting } = await import('../db')
-        nvidiaApiKey = await getSetting('apikey_nvidia', '')
+        try {
+          const { getSetting } = await import('../db')
+          nvidiaApiKey = await getSetting('apikey_nvidia', '')
+        } catch (error) {
+          return videoProviderFailure('nvidia', requestedModel, `Could not read the saved NVIDIA key: ${error?.message || String(error)}`)
+        }
         if (!String(nvidiaApiKey || '').trim()) {
-          return { success: false, error: 'Add an NVIDIA API key in Providers & Keys to use Cosmos3 Nano video generation.' }
+          return videoProviderFailure('nvidia', requestedModel, 'Add an NVIDIA API key in Providers & Keys to use Cosmos3 Nano video generation.')
         }
       } else {
-        const { getStoredStudioApiKey, getStudioModel } = await import('../mediaStudioCatalog')
+        let getStoredStudioApiKey
+        let getStudioModel
+        try {
+          ({ getStoredStudioApiKey, getStudioModel } = await import('../mediaStudioCatalog'))
+        } catch (error) {
+          return videoProviderFailure('fal', args.motion_model || 'kling-3-pro', `Could not load Fal video settings: ${error?.message || String(error)}`)
+        }
         requestedModel = args.motion_model === 'kling-3-standard' ? 'kling-3-std' : args.motion_model || 'kling-3-pro'
-        falModelInfo = getStudioModel(requestedModel)
-        falApiKey = await getStoredStudioApiKey()
+        try {
+          falModelInfo = getStudioModel(requestedModel)
+          falApiKey = await getStoredStudioApiKey()
+        } catch (error) {
+          return videoProviderFailure('fal', requestedModel, `Could not read saved Fal video settings: ${error?.message || String(error)}`)
+        }
         if (!['kling-3-pro', 'kling-3-std', 'seedance-2.5', 'wan-2.7'].includes(requestedModel) || falModelInfo?.kind !== 'video') {
-          warnings.push(`Unsupported Fal video model "${args.motion_model}"; using Kling 3 Pro for this render.`)
-          falModelInfo = getStudioModel('kling-3-pro')
+          return videoProviderFailure('fal', requestedModel, `Unsupported Fal video model "${args.motion_model}". Select a supported video model in Animation Studio.`)
         }
         if (!falApiKey || !falApiKey.includes(':')) {
-          return { success: false, error: 'Choose Fal Cloud and add a valid Fal API key in Creative Media Studio to generate motion.' }
+          return videoProviderFailure('fal', requestedModel, 'Choose Fal Cloud and add a valid Fal API key in Creative Media Studio to generate motion.')
         }
       }
       const usesKling = ['kling-3-pro', 'kling-3-std'].includes(falModelInfo?.id)
@@ -1171,13 +1196,21 @@ export const videoRenderTool = {
                 }
                 : { success: false, error: result?.error || 'Fal did not return a video.' }
             }
+          } catch (error) {
+            if (signal?.aborted || error?.name === 'AbortError') return { success: false, error: 'Stopped' }
+            const providerName = usesNvidia ? 'nvidia' : 'fal'
+            return videoProviderFailure(
+              providerName,
+              requestedModel,
+              `Could not generate motion for scene ${sceneIndex + 1}: ${error?.message || String(error)}`,
+            )
           } finally {
             if (composedReference?.startsWith('blob:')) URL.revokeObjectURL(composedReference)
           }
 
           if (!generated?.success || !generated.video_url) {
             const message = generated?.error || `${usesNvidia ? 'NVIDIA Cosmos3 Nano' : 'Fal'} did not return a playable clip.`
-            return { success: false, error: `Could not generate motion for scene ${sceneIndex + 1}: ${message}` }
+            return videoProviderFailure(usesNvidia ? 'nvidia' : 'fal', requestedModel, `Could not generate motion for scene ${sceneIndex + 1}: ${message}`)
           }
           const actualDuration = Number(generated.duration_sec) || (usesNvidia ? clipSeconds : selectedDuration.seconds) || clipSeconds
           motionSegments.push({
@@ -1680,13 +1713,20 @@ videoRenderTool.execute = async (args, { signal, onProgress } = {}) => {
   const continuityImages = new Map()
   let completedSeconds = 0
   let resumedParts = 0
-  const incompleteResult = (message) => parts.length
+  const incompleteResult = (message, providerFailure = null) => parts.length
     ? {
         success: true,
         tool: 'video_render',
         long_form: true,
         partial: true,
         error: message,
+        ...(providerFailure?.provider_failure ? {
+          provider_failure: true,
+          failed_provider: providerFailure.failed_provider,
+          failed_model: providerFailure.failed_model,
+          retryable: false,
+          requires_user_action: true,
+        } : {}),
         duration_sec: Number(completedSeconds.toFixed(2)),
         part_count: parts.length,
         total_parts: batches.length,
@@ -1695,7 +1735,17 @@ videoRenderTool.execute = async (args, { signal, onProgress } = {}) => {
         warnings: combinedPartWarnings(parts),
         visual_quality_note: combinedPartQualityNote(parts, scenes),
       }
-    : { success: false, error: message }
+    : {
+        success: false,
+        error: message,
+        ...(providerFailure?.provider_failure ? {
+          provider_failure: true,
+          failed_provider: providerFailure.failed_provider,
+          failed_model: providerFailure.failed_model,
+          retryable: false,
+          requires_user_action: true,
+        } : {}),
+      }
 
   try {
   for (const [index, partScenes] of batches.entries()) {
@@ -1759,7 +1809,10 @@ videoRenderTool.execute = async (args, { signal, onProgress } = {}) => {
       })
     }
     if (!result?.success) {
-      return incompleteResult(`Rendering stopped at part ${index + 1} of ${batches.length}. ${result?.error || 'The renderer failed.'}`)
+      return incompleteResult(`Rendering stopped at part ${index + 1} of ${batches.length}. ${result?.error || 'The renderer failed.'}`, result)
+    }
+    if (result?.provider_failure) {
+      return incompleteResult(`Rendering stopped at part ${index + 1} of ${batches.length}. ${result.error || 'The selected video provider failed.'}`, result)
     }
     completedSeconds += result.duration_sec
     // Each part is already persisted in IndexedDB. Release the temporary blob

@@ -406,8 +406,8 @@ Guidelines:
 WHEN TO USE TOOLS:
 - For current information, use the available web tools or the research evidence already provided. Never invent current facts or claim that the user disabled internet access.
 - For YouTube links, use the youtube tool first. If it returns a transcript, summarize that transcript.
-- To MAKE or GENERATE a cinematic VIDEO, call video_render with a scenes array. Set every visual scene to type "animation" and provide a detailed motion_prompt with visible subjects, a specific action, setting, camera, lighting, and continuity; do not represent a story with quote/text slides. Keep narration separate as voice-over. Use text/quote/metric/steps scenes only if the user asks for slides, infographic, or quote montage. video_render requires generated or supplied temporal footage for animation scenes; if generation or decoding fails, report the error and do not substitute still-image camera motion, Canvas-drawn actors, or physics animation. Do not route 2D animation, motion-graphics, or physics-simulation requests to video_render.
-- Local video generation through Wan, AnimateDiff, SVD, LTX, Hunyuan, and other local diffusion models has been removed. For AI-generated motion, use video_render only when the user explicitly selects a supported Fal cloud model; cloud use may be billed. Otherwise compose supplied footage, images, or slides. If an animation scene has no supplied clip and no explicitly selected cloud model, explain the limitation without substituting a still image or Canvas animation.
+- To MAKE or GENERATE a cinematic VIDEO, call video_render with a scenes array. Set every visual scene to type "animation" and provide a detailed motion_prompt with visible subjects, a specific action, setting, camera, lighting, and continuity; do not represent a story with quote/text slides. Keep narration separate as voice-over. Use text/quote/metric/steps scenes only if the user asks for slides, infographic, or quote montage. Animation scenes require generated or supplied temporal footage. Fal cloud video models and NVIDIA Cosmos3 Nano are supported when explicitly selected by the user or in Animation Studio. Honor that provider and model exactly. If a provider fails or lacks a key/endpoint, report the error; do not retry video_render with different arguments, switch providers/models, or substitute still-image camera motion, Canvas-drawn actors, or physics animation. Only try another provider after the user explicitly selects it in a new request. Do not route 2D animation, motion-graphics, or physics-simulation requests to video_render.
+- Local video generation through Wan, AnimateDiff, SVD, LTX, Hunyuan, and other local diffusion models has been removed. Never select paid cloud video automatically. If there is no explicit provider selection, use supplied clips or ask which cloud provider the user wants. If an animation scene has no supplied clip and no selected cloud provider, explain the limitation without substituting a still image or Canvas animation.
 - When the user asks for clean, cinematic, or high-quality video, set render_speed_profile="quality". This requests unique temporal video in every motion scene and must return a clear error rather than substituting stills if generation fails. Match the requested runtime exactly by making scene durations sum to it (including title and outro), then verify duration_sec in the result. Never retry an unchanged payload after a short output; fix the duration plan first.
 - For a Blender-native 3D asset or animation, use the connected Rust Blender MCP tools for geometry, materials, camera/staging, animation, scene inspection, and Blender engine renders. Use cases include product turntables and ads, architectural fly-throughs, exploded product explainers, game assets/cinematics, and multi-camera or render-pass output. Follow the discovered tool schemas; use \`look\` to inspect a preview and \`render\` for the final still or animation. For a product scene, fetch the \`product_render\` prompt with \`mcp_prompt\` when available. The \`video_render\` tool composes video, slide, narration, and timeline output; it does not control Blender. When Blender returns a local video path and the user wants to edit or preview it, open it with \`video_studio_open\` using that exact path.
 - For character-led cinematic video, first search the web for visual references and a concise fact sheet (silhouette, colors, costume, signature features, movement, era/source). Cite/source the references in the scene plan, then keep one consistent visual design and palette across scenes. Use original/drawing-style likenesses by default; do not invent quotes or claim an official design. Do not clone a real person's voice: use an available voice with a broad mood/style description. Ask for the character or franchise only when the request does not identify it. Convert reference facts into cast descriptions, temporal motion prompts, narration, soundtrack, and transition SFX. For original music, set video_render.music_prompt; for a saved audio asset, pass audio_media_id. The render mixes the generated track and narration together.
@@ -1073,6 +1073,17 @@ export async function runAgent({
   // Every distinct tool call made this turn, keyed by name + arguments, so an
   // identical one is answered from here instead of being run again.
   const seenCalls = new Map()
+  let failedVideoProviderFailure = null
+  let videoProviderFailureMessageAdded = false
+  let videoRenderQueue = Promise.resolve()
+  const rememberVideoProviderFailure = (result, args = {}) => {
+    if (!result?.provider_failure || failedVideoProviderFailure) return
+    failedVideoProviderFailure = {
+      provider: result.failed_provider || args.motion_provider || 'selected video provider',
+      model: result.failed_model || args.motion_model || '',
+      error: String(result.error || 'The selected video provider failed.').slice(0, 500),
+    }
+  }
   // FIELD REPORT (2026-09-02): fs_read/fs_search succeeded (visible in the
   // trace, real repo content came back) and the model's FINAL reply still
   // told the user it had no folder access and asked them to grant one or
@@ -1216,7 +1227,7 @@ export async function runAgent({
         ? '\n\nCURRENT TURN — BLENDER 3D VIDEO: The user asked for Blender or native 3D output, and Rust Blender MCP tools are available. Use those tools now to build, animate, inspect, and render the actual 3D scene. Use `video_render` only when the requested result also needs Yogatik narration, titles, music, transitions, or multi-scene composition; do not fabricate a Blender render. If the user asked for Video Studio, open the exact local video path returned by Blender with `video_studio_open`.'
         : requestsNative3DVideo
           ? '\n\nCURRENT TURN — BLENDER 3D VIDEO: The user asked for Blender or native 3D output, but Rust Blender MCP tools are not available in this turn. The video_render tool composes AI motion/image and timeline media, not Blender-native 3D scenes. Do not claim that it produced a Blender-native 3D scene. Explain that Rust Blender MCP must be connected under Settings -> MCP Connectors for the requested workflow; offer a Yogatik AI-generated version only as a clearly labeled alternative.'
-          : '\n\nCURRENT TURN — VIDEO CREATION: The user directly requested a video/animation. The `video_render` tool is available in this turn. Use it to create the requested media now; do not answer with an offer to prepare prompts for another platform or claim rendering tools are unavailable. For cinematic stories, products, locations, or footage, make every scene type "animation" with visible subjects, specific actions, setting, camera, lighting, and continuity; put spoken words in narration/dialogue, not text cards. Use quote/text/steps scenes only for an explicitly requested slideshow or infographic. Honor an explicit per-render provider/model choice from the user or render controls; otherwise use auto motion detection. Choose cinematic for realistic footage and anime only when requested. Never select a paid Fal model unless the user explicitly chooses cloud video. Animation scenes require decoded temporal video footage; on missing or failed generation, report the error without a still-image or Canvas substitute. Do not route 2D animation, motion-graphics, or physics-simulation requests to video_render. Local video model support has been removed; use local_runtime_setup only for local image model inventory.'
+          : '\n\nCURRENT TURN — VIDEO CREATION: The user directly requested a video/animation. The `video_render` tool is available in this turn. Use it to create the requested media now; do not answer with an offer to prepare prompts for another platform or claim rendering tools are unavailable. For cinematic stories, products, locations, or footage, make every scene type "animation" with visible subjects, specific actions, setting, camera, lighting, and continuity; put spoken words in narration/dialogue, not text cards. Use quote/text/steps scenes only for an explicitly requested slideshow or infographic. Honor the provider/model explicitly selected by the user or in Animation Studio and pass it unchanged. Never select a paid cloud provider automatically. If that selected provider fails or lacks access/credentials, report the error and stop: do not call video_render again, change providers/models, or substitute stills. Wait for the user to select another provider in a new request. If no provider is selected, use supplied footage or ask the user to choose. Choose cinematic for realistic footage and anime only when requested. Do not route 2D animation, motion-graphics, or physics-simulation requests to video_render. Local video model support has been removed; use local_runtime_setup only for local image model inventory.'
       : '\n\nCURRENT TURN — VIDEO CREATION: This model call does not include the `video_render` tool. Do not claim that Yogatik as a whole cannot render video and do not pretend a render happened. Tell the user this chat/model call has no render tool enabled, and suggest enabling Tools for this chat or switching to an agent/provider that exposes media tools.'
     : ''
 
@@ -1769,6 +1780,17 @@ function safelyParseToolArgs(raw) {
                   'materially different arguments, or answer with what you have.',
               })
             }
+            if (tc.name === 'video_render' && failedVideoProviderFailure) {
+              const blocked = {
+                success: false,
+                blocked: true,
+                provider_failure_blocked: true,
+                error: `Not run. The ${failedVideoProviderFailure.provider || 'selected video provider'} attempt already failed in this turn: ${failedVideoProviderFailure.error}`,
+                note: 'Do not retry video_render or switch providers/models in this turn. Report the first error and wait for the user to choose a different provider or fix access in a new request.',
+              }
+              seenCalls.set(sig, blocked)
+              return settleOne(i, tc, blocked)
+            }
             const decision = await gateAllows(tc.name, args, executionCtx.initiator || 'person')
             if (!decision.allowed) {
               const blocked = {
@@ -1792,13 +1814,60 @@ function safelyParseToolArgs(raw) {
             const toolContext = tc.name === 'tool_discovery'
               ? { ...executionCtx, availableToolSchemas: rawSchemas || [] }
               : (executionCtx.conversationId || executionCtx.projectId || executionCtx.agentDelegationBudget ? executionCtx : null)
-            const result = isReflexHit
-              ? await reflexCache.get(sig)
-              : await executeTool(tc.name, args, {
-                signal,
-                ...(tc.name === 'video_render' ? { onProgress: (status) => onStatus?.(status) } : {}),
-                ...(toolContext ? { ctx: toolContext } : {})
-              })
+            const executeOrReuse = async () => {
+              if (tc.name === 'video_render' && failedVideoProviderFailure) {
+                return {
+                  success: false,
+                  blocked: true,
+                  provider_failure_blocked: true,
+                  error: `Not run. The ${failedVideoProviderFailure.provider || 'selected video provider'} attempt already failed in this turn: ${failedVideoProviderFailure.error}`,
+                  note: 'Do not retry video_render or switch providers/models in this turn. Report the first error and wait for the user to choose a different provider or fix access in a new request.',
+                }
+              }
+              if (tc.name === 'video_render' && seenCalls.has(sig)) {
+                return {
+                  ...seenCalls.get(sig),
+                  repeated: true,
+                  note: 'This exact video_render call already ran in this turn. Use its result; do not render it again.',
+                }
+              }
+              try {
+                const result = isReflexHit
+                  ? await reflexCache.get(sig)
+                  : await executeTool(tc.name, args, {
+                    signal,
+                    ...(tc.name === 'video_render' ? { onProgress: (status) => onStatus?.(status) } : {}),
+                    ...(toolContext ? { ctx: toolContext } : {})
+                  })
+                if (tc.name === 'video_render') {
+                  seenCalls.set(sig, result)
+                  rememberVideoProviderFailure(result, args)
+                }
+                return result
+              } catch (error) {
+                if (tc.name !== 'video_render') throw error
+                const result = {
+                  success: false,
+                  error: error?.message || String(error),
+                  provider_failure: true,
+                  failed_provider: args.motion_provider || 'selected video provider',
+                  failed_model: args.motion_model || '',
+                  retryable: false,
+                  requires_user_action: true,
+                }
+                seenCalls.set(sig, result)
+                rememberVideoProviderFailure(result, args)
+                return result
+              }
+            }
+            let result
+            if (tc.name === 'video_render') {
+              const queuedRender = videoRenderQueue.then(executeOrReuse, executeOrReuse)
+              videoRenderQueue = queuedRender.then(() => undefined, () => undefined)
+              result = await queuedRender
+            } else {
+              result = await executeOrReuse()
+            }
             seenCalls.set(sig, result)
             return settleOne(i, tc, result)
           } catch (e) {
@@ -1841,6 +1910,15 @@ function safelyParseToolArgs(raw) {
           }
         } else {
           toolFailureCounts.set(tc.name, 0)
+        }
+
+        if (tc.name === 'video_render' && result?.provider_failure && !videoProviderFailureMessageAdded) {
+          rememberVideoProviderFailure(result, tc.parsedArgs)
+          videoProviderFailureMessageAdded = true
+          messages.push({
+            role: 'user',
+            content: `VIDEO PROVIDER FAILURE — ${failedVideoProviderFailure.provider}${failedVideoProviderFailure.model ? ` / ${failedVideoProviderFailure.model}` : ''}: ${failedVideoProviderFailure.error} Do not call video_render again or switch providers/models in this turn. Do not retry or substitute stills. Report this error and explain the required key/endpoint access; wait for the user to select another provider or retry in a new request.`,
+          })
         }
 
         // Real evidence the model already has file/folder/shell access THIS

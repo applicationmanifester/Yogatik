@@ -76,6 +76,16 @@ export function groupConversationsByProject(entries, projects = []) {
   return Array.from(groups.values())
 }
 
+/** Return the chat metadata needed to create a conversation inside a sidebar group. */
+export function conversationPlacementForGroup(group) {
+  if (group?.key?.startsWith('project:')) {
+    const projectId = Number(group.key.slice('project:'.length))
+    return { projectId: Number.isFinite(projectId) ? projectId : null, folder: null }
+  }
+  if (group?.key?.startsWith('folder:')) return { projectId: null, folder: group.label || null }
+  return { projectId: null, folder: null }
+}
+
 /**
  * Keep only the entries belonging to one project (null = no project).
  * Pure companion to db.getConversations(projectId) for already-loaded lists

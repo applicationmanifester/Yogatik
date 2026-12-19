@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupLabel, groupConversations, GROUP_ORDER } from './convGroups'
+import { groupLabel, groupConversations, GROUP_ORDER, conversationPlacementForGroup } from './convGroups'
 
 // A fixed "now" at midday, so a test never straddles a real midnight.
 const NOW = new Date('2026-08-17T12:00:00').getTime()
@@ -59,5 +59,22 @@ describe('groupConversations', () => {
       [at(NOW), at(NOW - DAY), at(NOW - 3 * DAY), at(NOW - 20 * DAY), at(NOW - 200 * DAY)], NOW,
     ).map(g => g.label)
     for (const l of labels) expect(GROUP_ORDER).toContain(l)
+  })
+})
+
+describe('conversationPlacementForGroup', () => {
+  it('places a new chat in the selected project group', () => {
+    expect(conversationPlacementForGroup({ key: 'project:42', label: 'AI ChatBot' }))
+      .toEqual({ projectId: 42, folder: null })
+  })
+
+  it('places a new chat in the selected conversation folder', () => {
+    expect(conversationPlacementForGroup({ key: 'folder:writing', label: 'Writing' }))
+      .toEqual({ projectId: null, folder: 'Writing' })
+  })
+
+  it('keeps new chats unfiled when started from the Unfiled group', () => {
+    expect(conversationPlacementForGroup({ key: 'unfiled', label: 'Unfiled' }))
+      .toEqual({ projectId: null, folder: null })
   })
 })

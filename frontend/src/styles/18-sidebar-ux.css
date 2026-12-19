@@ -72,6 +72,16 @@
   color: var(--text-secondary);
 }
 
+.conv-group-new-chat {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  margin-left: auto;
+  padding: 0;
+  flex: 0 0 auto;
+}
+
 .conversation-item {
   display: flex;
   align-items: center;
