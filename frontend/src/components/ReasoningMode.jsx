@@ -1,19 +1,17 @@
 /**
- * ReasoningMode — o1-style chain-of-thought toggle for complex problems.
- * Displays step-by-step reasoning before the final answer.
+ * ReasoningMode — streamed problem solving with a concise, checkable rationale.
  */
 
 import React, { useState, useCallback } from 'react';
-import { Brain, Activity, CheckCircle2, Code2, Edit, FileText, X } from 'lucide-react';
-
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3001';
+import { Brain, Activity, CheckCircle2, Edit, FileText, X } from 'lucide-react';
+import { streamMessage } from '../api';
 
 export default function ReasoningMode({ onClose, onResult }) {
   const [problem, setProblem] = useState('');
   const [reasoning, setReasoning] = useState([]);
   const [answer, setAnswer] = useState('');
   const [status, setStatus] = useState('idle'); // idle | reasoning | answered | error
-  const [activeStep, setActiveStep] = useState(-1);
+  const [errorMessage, setErrorMessage] = useState('');
 
   const runReasoning = useCallback(async (e) => {
     e.preventDefault();
@@ -21,68 +19,50 @@ export default function ReasoningMode({ onClose, onResult }) {
     setStatus('reasoning');
     setReasoning([]);
     setAnswer('');
-    setActiveStep(-1);
+    setErrorMessage('');
 
     const steps = [
-      { id: 1, title: 'Problem Analysis', icon: FileText, content: `Breaking down the problem: "${problem}"`, status: 'pending' },
-      { id: 2, title: 'Chain-of-Thought', icon: Activity, content: 'Step-by-step logical deduction through intermediate states.', status: 'pending' },
-      { id: 3, title: 'Candidate Solutions', icon: Code2, content: 'Generating and evaluating multiple solution paths.', status: 'pending' },
-      { id: 4, title: 'Final Verification', icon: CheckCircle2, content: 'Cross-checking consistency and edge cases.', status: 'pending' },
+      { id: 1, title: 'Request prepared', icon: FileText, content: 'The problem and constraints are ready to send.', status: 'completed' },
+      { id: 2, title: 'Generating answer', icon: Activity, content: 'Writing an answer with a concise, checkable rationale.', status: 'active' },
+      { id: 3, title: 'Answer ready', icon: CheckCircle2, content: 'The response will appear below when generation finishes.', status: 'pending' },
     ];
     setReasoning(steps);
 
     try {
-      const token = localStorage.getItem('yogatik_token');
-      const res = await fetch(`${API_BASE}/v1/chats/${'reasoning-' + Date.now()}/messages`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          content: `Solve this problem step-by-step using chain-of-thought reasoning:\n\n${problem}\n\nProvide a detailed final answer after your reasoning.`,
-          model: 'o1-preview',
-          systemPrompt: 'You are an expert reasoning assistant. Think step-by-step, show your work, then give a concise final answer.',
-        }),
-      });
-      if (res.ok) {
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n\n');
-          buffer = lines.pop() || '';
-          for (const line of lines) {
-            if (line.startsWith('data:')) {
-              try {
-                const payload = JSON.parse(line.slice(5));
-                if (payload.type === 'content') {
-                  setAnswer((prev) => prev + (payload.delta || ''));
-                }
-              } catch {}
-            }
-          }
-        }
-        setStatus('answered');
-        if (onResult) onResult({ reasoning: steps, answer });
-      } else {
-        throw new Error('Reasoning request failed');
-      }
+      let streamedAnswer = '';
+      let streamError = null;
+      await streamMessage(
+        {
+          message: `Solve this problem. Give the answer with a concise rationale, relevant assumptions, calculations, and checks so the result can be verified. Do not reveal private internal chain-of-thought.\n\n${problem}`,
+          system_prompt: 'You are an expert problem-solving assistant. Provide a correct, concise solution with enough explanation to verify it.',
+          tools: false,
+          use_web_search: false,
+          maxRounds: 1,
+          channel: `reasoning-${Date.now()}`,
+        },
+        token => {
+          streamedAnswer += token;
+          setAnswer(streamedAnswer);
+        },
+        null,
+        content => {
+          const finalAnswer = content || streamedAnswer;
+          setAnswer(finalAnswer);
+          setReasoning(previous => previous.map(step => ({ ...step, status: 'completed' })));
+          setStatus('answered');
+          onResult?.({ reasoning: steps.map(step => ({ ...step, status: 'completed' })), answer: finalAnswer });
+        },
+        err => { streamError = err?.message || String(err); },
+        message => setReasoning(previous => previous.map((step, index) => (
+          index === 1 ? { ...step, content: message || step.content } : step
+        ))),
+      );
+      if (streamError) throw new Error(streamError);
     } catch (err) {
       console.error(err);
       setStatus('error');
-      setAnswer('Reasoning mode requires a backend API key configuration. Showing simulated reasoning instead.');
+      setErrorMessage(err?.message || 'Could not generate a live answer. Check your provider and API key settings.');
     }
-
-    // Animate reasoning steps
-    let i = 0;
-    const timer = setInterval(() => {
-      if (i >= steps.length) { clearInterval(timer); return; }
-      setReasoning((prev) => prev.map((s, idx) => (idx === i ? { ...s, status: 'active' } : s)));
-      setActiveStep(i);
-      i++;
-    }, 900);
-    setTimeout(() => clearInterval(timer), steps.length * 900 + 500);
   }, [problem]);
 
   return (
@@ -110,14 +90,15 @@ export default function ReasoningMode({ onClose, onResult }) {
               />
             </div>
             <button type="submit" disabled={!problem.trim()} className="w-full bg-purple-600 hover:bg-purple-700 disabled:bg-slate-300 text-white font-medium py-3 rounded-lg transition">
-              <Activity className="w-4 h-4 mr-2" /> Start Chain-of-Thought
+              <Activity className="w-4 h-4 mr-2" /> Start Analysis
             </button>
-            <p className="text-xs text-slate-500">Best for math, logic, coding architecture, and multi-step analysis.</p>
+            <p className="text-xs text-slate-500">Get a worked answer with a concise rationale for math, logic, and architecture problems.</p>
           </form>
         )}
 
         {(status === 'reasoning' || status === 'answered') && reasoning.length > 0 && (
           <div className="space-y-3 max-w-xl">
+            <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300">Progress</h3>
             {reasoning.map((step) => (
               <div key={step.id} className={`flex gap-3 p-3 rounded-lg border transition-colors ${
                 step.status === 'completed'
@@ -160,7 +141,8 @@ export default function ReasoningMode({ onClose, onResult }) {
 
         {status === 'error' && (
           <div className="p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg text-sm text-red-800 dark:text-red-400">
-            Reasoning could not connect to a live LLM. Configure API keys in backend/.env for real chain-of-thought.
+            {errorMessage || 'Could not generate an answer. Check your provider and API key settings.'}
+            <button onClick={() => { setStatus('idle'); setErrorMessage(''); }} className="ml-3 underline">Try again</button>
           </div>
         )}
       </div>
@@ -168,7 +150,7 @@ export default function ReasoningMode({ onClose, onResult }) {
       {status === 'answered' && (
         <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex gap-2">
           <button
-            onClick={() => { setStatus('idle'); setReasoning([]); setAnswer(''); setActiveStep(-1); }}
+            onClick={() => { setStatus('idle'); setReasoning([]); setAnswer(''); setErrorMessage(''); }}
             className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2.5 rounded-lg text-sm font-medium"
           >
             New Problem

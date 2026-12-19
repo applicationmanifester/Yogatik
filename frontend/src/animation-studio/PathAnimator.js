@@ -8,20 +8,14 @@
  * P0 = start, P1 = control, P2 = end
  */
 export function quadraticBezier(p0, p1, p2, t) {
-  const cx = 3 * (p1.x - p0.x);
-  const bx = 3 * (p2.x - p1.x) - cx;
-  const ax = p2.x - p0.x - cx - bx;
-
-  const cy = 3 * (p1.y - p0.y);
-  const by = 3 * (p2.y - p1.y) - cy;
-  const ay = p2.y - p0.y - cy - by;
-
+  const mt = 1 - t;
+  const mt2 = mt * mt;
+  const twoMtT = 2 * mt * t;
   const t2 = t * t;
-  const t3 = t2 * t;
 
   return {
-    x: ax * t3 + bx * t2 + cx * t + p0.x,
-    y: ay * t3 + by * t2 + cy * t + p0.y,
+    x: mt2 * p0.x + twoMtT * p1.x + t2 * p2.x,
+    y: mt2 * p0.y + twoMtT * p1.y + t2 * p2.y,
   };
 }
 

@@ -1,12 +1,13 @@
 /**
- * DeepResearch — Multi-step autonomous web research with citations.
- * Uses the /v1/research backend endpoints.
+ * DeepResearch — Run the app's existing browser research agent and retain a
+ * small local history. No separate backend research worker is required.
  */
 
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Search, Bot, FileText, Clock, Link, Copy, CheckCircle2, AlertCircle, RefreshCw, X } from 'lucide-react';
+import { streamMessage } from '../api';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3001';
+const HISTORY_KEY = 'yogatik_research_history';
 
 export default function DeepResearch({ onClose, onResearchComplete }) {
   const [query, setQuery] = useState('');
@@ -14,70 +15,71 @@ export default function DeepResearch({ onClose, onResearchComplete }) {
   const [job, setJob] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [report, setReport] = useState('');
-  const pollRef = useRef(null);
-
   useEffect(() => {
-    loadJobs();
-    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+    try {
+      const stored = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+      setJobs(Array.isArray(stored) ? stored.filter(item => item && item.status !== 'running').slice(0, 20) : []);
+    } catch { setJobs([]); }
   }, []);
 
-  const loadJobs = async () => {
-    try {
-      const token = localStorage.getItem('yogatik_token');
-      const res = await fetch(`${API_BASE}/v1/research`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setJobs(data.researchJobs || []);
-      }
-    } catch (e) { console.error('loadJobs', e); }
+  const persistJobs = (next) => {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(next.slice(0, 20))); } catch {}
   };
 
   const startResearch = async (e) => {
     e.preventDefault();
     if (!query.trim()) return;
     setStatus('running');
+    const id = globalThis.crypto?.randomUUID?.() || `research-${Date.now()}`;
+    const initialJob = { id, query: query.trim(), status: 'running', steps: [], report: '', sources: [], createdAt: Date.now() };
+    setJob(initialJob);
+    setReport('');
+    let streamedText = '';
     try {
-      const token = localStorage.getItem('yogatik_token');
-      const res = await fetch(`${API_BASE}/v1/research`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ query }),
-      });
-      if (!res.ok) throw new Error('Failed to start research');
-      const data = await res.json();
-      setJob({ id: data.jobId, query, status: 'running', steps: [], report: null });
-      pollJob(data.jobId);
+      await streamMessage(
+        {
+          message: `Conduct deep research on this question. Search multiple credible sources, compare evidence, and write a cited report with direct links.\n\nQuestion: ${initialJob.query}`,
+          channel: `deep-research-${id}`,
+          tools: true,
+          use_web_search: true,
+          noFallback: false,
+        },
+        token => { streamedText += token; },
+        sources => { initialJob.sources = Array.isArray(sources) ? sources : []; },
+        (content, metadata = {}) => {
+          const completed = { ...initialJob, status: 'completed', report: content || streamedText, sources: metadata.sources || initialJob.sources, completedAt: Date.now() };
+          setJob(completed);
+          setReport(completed.report);
+          setStatus('completed');
+          setJobs(previous => {
+            const next = [completed, ...previous.filter(item => item.id !== id)].slice(0, 20);
+            persistJobs(next);
+            return next;
+          });
+          onResearchComplete?.(completed);
+        },
+        err => {
+          const failed = { ...initialJob, status: 'failed', report: streamedText, error: err?.message || String(err), completedAt: Date.now() };
+          setJob(failed);
+          setStatus('failed');
+          setJobs(previous => {
+            const next = [failed, ...previous.filter(item => item.id !== id)].slice(0, 20);
+            persistJobs(next);
+            return next;
+          });
+        },
+        message => setJob(current => current?.id === id ? { ...current, progressMessage: message } : current),
+      );
     } catch (err) {
       setStatus('failed');
-      console.error(err);
+      const failed = { ...initialJob, status: 'failed', report: streamedText, error: err?.message || String(err), completedAt: Date.now() };
+      setJob(failed);
+      setJobs(previous => {
+        const next = [failed, ...previous.filter(item => item.id !== id)].slice(0, 20);
+        persistJobs(next);
+        return next;
+      });
     }
-  };
-
-  const pollJob = (jobId) => {
-    pollRef.current = setInterval(async () => {
-      try {
-        const token = localStorage.getItem('yogatik_token');
-        const res = await fetch(`${API_BASE}/v1/research/${jobId}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) return;
-        const j = await res.json();
-        setJob(j);
-        if (j.status === 'completed') {
-          setStatus('completed');
-          setReport(j.report || '');
-          clearInterval(pollRef.current);
-          loadJobs();
-          if (onResearchComplete) onResearchComplete(j);
-        } else if (j.status === 'failed') {
-          setStatus('failed');
-          clearInterval(pollRef.current);
-          loadJobs();
-        }
-      } catch (e) { console.error('pollJob', e); }
-    }, 1500);
   };
 
   const copyReport = () => {
@@ -110,7 +112,7 @@ export default function DeepResearch({ onClose, onResearchComplete }) {
             </div>
             <button
               type="submit"
-              disabled={!query.trim()}
+              disabled={!query.trim() || status === 'running'}
               className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white font-medium py-3 rounded-lg transition"
             >
               <Bot className="w-4 h-4 mr-2" /> Start Deep Research
@@ -127,6 +129,7 @@ export default function DeepResearch({ onClose, onResearchComplete }) {
               <RefreshCw className="w-4 h-4 animate-spin" />
               Research in progress…
             </div>
+            {job.progressMessage && <p className="text-sm text-slate-500">{job.progressMessage}</p>}
             <div className="bg-slate-100 dark:bg-slate-800 rounded-lg p-4 max-h-[400px] overflow-y-auto">
               {(job.steps || []).map((step) => (
                 <div key={step.stepNumber} className="flex gap-3 mb-3 last:mb-0">
@@ -170,7 +173,7 @@ export default function DeepResearch({ onClose, onResearchComplete }) {
         {status === 'failed' && (
           <div className="flex items-center gap-3 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
             <AlertCircle className="w-5 h-5 text-red-600" />
-            <div className="text-sm text-red-800 dark:text-red-400">Research failed. Please try again.</div>
+            <div className="text-sm text-red-800 dark:text-red-400">{job?.error || 'Research failed. Please try again.'}</div>
             <button
               onClick={() => setStatus('idle')}
               className="ml-auto text-xs text-red-600 dark:text-red-400 underline"

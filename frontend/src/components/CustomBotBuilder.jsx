@@ -5,8 +5,9 @@
 
 import React, { useState, useCallback, useEffect } from 'react';
 import { Bot, FileText, Share2, Globe, Trash2, Save, Play, X } from 'lucide-react';
+import { getBackendToken } from '../firebaseAuth';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3001';
+const API_BASE = import.meta.env.VITE_API_BASE || import.meta.env.VITE_YOGATIK_API_URL || 'http://localhost:3001';
 
 export default function CustomBotBuilder({ onClose, onBotCreated }) {
   const [bots, setBots] = useState([]);
@@ -18,8 +19,8 @@ export default function CustomBotBuilder({ onClose, onBotCreated }) {
 
   const loadBots = async () => {
     try {
-      const token = localStorage.getItem('yogatik_token');
-      const res = await fetch(`${API_BASE}/v1/bots`, { headers: { Authorization: `Bearer ${token}` } });
+      const token = await getBackendToken();
+      const res = await fetch(`${API_BASE}/v1/bots`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
       if (res.ok) { const data = await res.json(); setBots(data.bots || []); }
     } catch (e) { console.error(e); }
   };
@@ -31,11 +32,11 @@ export default function CustomBotBuilder({ onClose, onBotCreated }) {
     e.preventDefault();
     setStatus('saving');
     try {
-      const token = localStorage.getItem('yogatik_token');
+      const token = await getBackendToken();
       const isNew = editing === 'new';
       const res = await fetch(`${API_BASE}/v1/bots${isNew ? '' : '/' + editing.id}`, {
         method: isNew ? 'POST' : 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify(form),
       });
       if (!res.ok) throw new Error('Save failed');
@@ -51,8 +52,8 @@ export default function CustomBotBuilder({ onClose, onBotCreated }) {
   const deleteBot = async (id) => {
     if (!window.confirm('Delete this bot?')) return;
     try {
-      const token = localStorage.getItem('yogatik_token');
-      await fetch(`${API_BASE}/v1/bots/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+      const token = await getBackendToken();
+      await fetch(`${API_BASE}/v1/bots/${id}`, { method: 'DELETE', headers: token ? { Authorization: `Bearer ${token}` } : {} });
       loadBots();
     } catch (e) { console.error(e); }
   };
@@ -61,15 +62,14 @@ export default function CustomBotBuilder({ onClose, onBotCreated }) {
     const input = window.prompt(`Enter input for "${bot.name}":`);
     if (!input) return;
     try {
-      const token = localStorage.getItem('yogatik_token');
+      const token = await getBackendToken();
       const res = await fetch(`${API_BASE}/v1/bots/${bot.id}/run`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ content: input }),
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ content: input }),
       });
-      if (!res.ok) throw new Error('Run failed');
-      const reader = res.body.getReader(); const decoder = new TextDecoder(); let out = '';
-      while (true) { const { done, value } = await reader.read(); if (done) break; out += decoder.decode(value, { stream: true }); }
-      window.alert(`Result from ${bot.name}:\n\n${out}`);
-    } catch (e) { console.error(e); window.alert('Failed to run bot'); }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Run failed (${res.status})`);
+      window.alert(`Result from ${bot.name}:\n\n${data.result || ''}`);
+    } catch (e) { console.error(e); window.alert(e.message || 'Failed to run bot'); }
   };
 
   return (

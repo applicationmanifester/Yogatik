@@ -4,11 +4,13 @@
  * Falls back to browser-native api.js when offline or backend unavailable.
  */
 
+import { getBackendToken } from './firebaseAuth';
+
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3001';
 
 async function request(path, opts = {}) {
   const headers = { 'Content-Type': 'application/json', ...opts.headers };
-  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('yogatik_token') : null;
+  const token = await getBackendToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 
   const res = await fetch(`${API_BASE}${path}`, {
@@ -29,7 +31,7 @@ async function request(path, opts = {}) {
 
 async function requestBlob(path) {
   const headers = {}
-  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('yogatik_token') : null
+  const token = await getBackendToken()
   if (token) headers.Authorization = `Bearer ${token}`
   const res = await fetch(`${API_BASE}${path}`, { headers, credentials: 'omit' })
   if (!res.ok) throw new Error((await res.text().catch(() => '')) || `Request failed: ${res.status}`)
@@ -83,9 +85,9 @@ export const automationAPI = {
   listCron: () => request('/v1/automation/cron'),
   createCron: (body) => request('/v1/automation/cron', { method: 'POST', body: JSON.stringify(body) }),
   deleteCron: (id) => request(`/v1/automation/cron/${id}`, { method: 'DELETE' }),
-  createBrowserSession: (body) => request('/v1/automation/browser/session', { method: 'POST', body: JSON.stringify(body) }),
-  getBrowserSession: (id) => request(`/v1/automation/browser/session/${id}`),
-  queueBrowserAction: (id, body) => request(`/v1/automation/browser/session/${id}/actions`, { method: 'POST', body: JSON.stringify(body) }),
+  createBrowserSession: (body) => request('/v1/browser-agent/sessions', { method: 'POST', body: JSON.stringify(body) }),
+  getBrowserSession: (id) => request(`/v1/browser-agent/sessions/${id}`),
+  queueBrowserAction: (id, body) => request(`/v1/browser-agent/sessions/${id}/actions`, { method: 'POST', body: JSON.stringify(body) }),
 };
 
 // ║──── COLLABORATION ROOMS (P3-1)

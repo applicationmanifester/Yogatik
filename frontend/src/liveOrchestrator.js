@@ -14,14 +14,17 @@
  */
 
 import { useLiveSessionStore } from './liveSessionStore'
+import { getBackendToken } from './firebaseAuth'
 
 const WS_BASE = (() => {
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const host = window.location.host
-  return `${proto}//${host}/ws/live`
+  const apiBase = import.meta.env.VITE_API_BASE || import.meta.env.VITE_YOGATIK_API_URL || 'http://localhost:3001'
+  const url = new URL(apiBase, window.location.origin)
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}/ws/live`
+  url.search = ''
+  url.hash = ''
+  return url.toString()
 })()
-
-const REST_BASE = window.location.origin
 
 const PCM_SAMPLE_RATE = 16000
 const PCM_CHANNELS = 1
@@ -129,56 +132,70 @@ let micStream = null
 let sessionId = null
 let sessionStartTime = null
 let pendingAudioChunks = []
+let liveConnectPromise = null
 
 /**
  * Connect to the live WebSocket and return the WebSocket instance.
  * @param {string} userId - optional user identifier
  * @returns {WebSocket}
  */
-export function connectLive(userId = 'anonymous') {
-  return new Promise((resolve, reject) => {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      resolve(ws)
-      return
-    }
+export async function connectLive(_userId = 'anonymous') {
+  if (ws && ws.readyState === WebSocket.OPEN) return ws
+  if (liveConnectPromise) return liveConnectPromise
 
-    const url = `${WS_BASE}?sessionId=${sessionId || 'live_' + Date.now()}&userId=${encodeURIComponent(userId)}`
-    const socket = new WebSocket(url)
+  liveConnectPromise = (async () => {
+    const token = await getBackendToken()
+    if (!token) throw new Error('Sign in before starting a live session.')
 
-    socket.onopen = () => {
-      ws = socket
-      sessionId = url.split('sessionId=')[1].split('&')[0]
-      sessionStartTime = Date.now()
-      const store = useLiveSessionStore.getState()
-      store.setSessionId(sessionId)
-      store.setWsUrl(url)
-      store.setStreaming(true)
-      store.setStatus('streaming')
-      resolve(socket)
-    }
-
-    socket.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data)
-        handleSocketMessage(msg)
-      } catch (err) {
-        console.error('Failed to parse WS message:', err)
+    const requestedSessionId = sessionId || `live_${Date.now()}`
+    const url = new URL(WS_BASE)
+    url.searchParams.set('sessionId', requestedSessionId)
+    const socket = new WebSocket(url.toString(), ['yogatik', `bearer.${token}`])
+    return new Promise((resolve, reject) => {
+      let settled = false
+      socket.onopen = () => {
+        ws = socket
+        sessionId = requestedSessionId
+        sessionStartTime = Date.now()
+        const store = useLiveSessionStore.getState()
+        store.setSessionId(sessionId)
+        store.setWsUrl(url.toString())
+        store.setStreaming(true)
+        store.setStatus('streaming')
+        settled = true
+        resolve(socket)
       }
-    }
 
-    socket.onerror = (err) => {
-      console.error('Live WS error:', err)
-      reject(err)
-    }
+      socket.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data)
+          handleSocketMessage(msg)
+        } catch (err) {
+          console.error('Failed to parse WS message:', err)
+        }
+      }
 
-    socket.onclose = () => {
-      ws = null
-      const store = useLiveSessionStore.getState()
-      store.setStreaming(false)
-      store.setSpeaking(false)
-      store.setCanInterrupt(false)
-    }
-  })
+      socket.onerror = (err) => {
+        console.error('Live WS error:', err)
+        if (!settled) reject(new Error('Could not connect to the live service.'))
+      }
+
+      socket.onclose = () => {
+        ws = null
+        const store = useLiveSessionStore.getState()
+        store.setStreaming(false)
+        store.setSpeaking(false)
+        store.setCanInterrupt(false)
+        if (!settled) reject(new Error('Live service closed the connection before it was ready.'))
+      }
+    })
+  })()
+
+  try {
+    return await liveConnectPromise
+  } finally {
+    liveConnectPromise = null
+  }
 }
 
 /**

@@ -1,0 +1,59 @@
+{
+  "name": "Browser Automation",
+  "description": "Launches a browser, navigates to a page, searches for content, and captures the resulting screen — demonstrating browser control combined with window screening.",
+  "version": "1.0.0",
+  "steps": [
+    {
+      "id": "step-1",
+      "type": "browser_control",
+      "action": "navigate",
+      "url": "https://example.com",
+      "headless": false,
+      "description": "Open browser and navigate to example.com"
+    },
+    {
+      "id": "step-2",
+      "type": "screen_inspect",
+      "includeOcr": true,
+      "description": "Confirm page loaded and visible"
+    },
+    {
+      "id": "step-3",
+      "type": "browser_control",
+      "action": "click",
+      "ref": "search-input-1",
+      "description": "Click the search input field"
+    },
+    {
+      "id": "step-4",
+      "type": "browser_control",
+      "action": "type",
+      "text": "Yogatik desktop automation",
+      "description": "Type search query"
+    },
+    {
+      "id": "step-5",
+      "type": "desktop_action",
+      "action": "hotkey",
+      "keys": "enter",
+      "description": "Submit search"
+    },
+    {
+      "id": "step-6",
+      "type": "screen_inspect",
+      "includeOcr": true,
+      "description": "Capture results page after search"
+    },
+    {
+      "id": "step-7",
+      "type": "terminal_run",
+      "command": "echo \"Browser automation macro completed at $(date)\"",
+      "description": "Log completion timestamp"
+    }
+  ],
+  "safety": {
+    "confirmBeforeExecute": true,
+    "maxRetriesPerStep": 2,
+    "stopOnError": false
+  }
+}

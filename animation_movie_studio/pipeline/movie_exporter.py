@@ -214,7 +214,7 @@ class MovieExporter:
         # ── Primary deliverable ──
         primary_path = out_dir / f"{name}.{cont}"
         spec = {
-            "video_codec": codec_info["video"],
+            "video_codec": preset_cfg.get("video_codec_override", codec_info["video"]),
             "crf": preset_cfg["crf"],
             "preset": preset_cfg["preset"],
             "pix_fmt": codec_info["pix_fmt"],
@@ -251,7 +251,7 @@ class MovieExporter:
                 preset=cin_preset.get("preset", "slow"),
                 pix_fmt=(
                     "yuv422p10le"
-                    if codec_info["video"] == "prores_ks"
+                    if spec["video_codec"] == "prores_ks"
                     else cin_preset.get("pix_fmt", codec_info["pix_fmt"])
                 ),
                 grade=grade,
@@ -260,7 +260,7 @@ class MovieExporter:
                 vignette=vignette,
                 vignette_strength=vignette_strength,
                 letterbox_ratio=letterbox_ratio,
-                codec=codec_info["video"],
+                codec=spec["video_codec"],
             )
             results["cinematic"] = str(cin_path)
             print(f"[Exporter] Cinematic master: {cin_path}")

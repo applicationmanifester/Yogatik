@@ -89,6 +89,53 @@ export async function getIdToken({ forceRefresh = false } = {}) {
   }
 }
 
+const BACKEND_TOKEN_KEY = 'yogatik_token'
+let backendExchangePromise = null
+
+function tokenExpiresAt(token) {
+  try {
+    const payload = String(token || '').split('.')[1]
+    if (!payload || typeof atob !== 'function') return 0
+    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/')
+    const decoded = JSON.parse(atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=')))
+    return Number(decoded.exp || 0) * 1000
+  } catch {
+    return 0
+  }
+}
+
+/** Return a live backend JWT, exchanging the current Firebase ID token as needed. */
+export async function getBackendToken({ forceRefresh = false } = {}) {
+  let cached = null
+  try { cached = localStorage.getItem(BACKEND_TOKEN_KEY) } catch {}
+  if (!forceRefresh && cached && tokenExpiresAt(cached) > Date.now() + 60_000) return cached
+  if (cached) {
+    try { localStorage.removeItem(BACKEND_TOKEN_KEY) } catch {}
+  }
+
+  const firebaseToken = await getIdToken({ forceRefresh })
+  if (!firebaseToken) {
+    try { localStorage.removeItem(BACKEND_TOKEN_KEY) } catch {}
+    return null
+  }
+  if (backendExchangePromise) return backendExchangePromise
+
+  backendExchangePromise = (async () => {
+    const apiBase = import.meta.env.VITE_API_BASE || import.meta.env.VITE_YOGATIK_API_URL || 'http://localhost:3001'
+    const response = await fetch(`${apiBase.replace(/\/+$/, '')}/v1/auth/firebase`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${firebaseToken}` },
+    })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(payload?.error || `Backend sign-in failed (${response.status})`)
+    if (typeof payload?.token !== 'string' || !payload.token) throw new Error('Backend did not return an access token.')
+    try { localStorage.setItem(BACKEND_TOKEN_KEY, payload.token) } catch {}
+    return payload.token
+  })().finally(() => { backendExchangePromise = null })
+
+  return backendExchangePromise
+}
+
 const PENDING = 'yogatik.authRedirect'
 /** A redirect is in flight (survives the round trip to Google and back). */
 export function authRedirectPending() {

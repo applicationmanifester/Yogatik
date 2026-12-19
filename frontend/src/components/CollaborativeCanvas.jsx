@@ -5,8 +5,9 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { FileText, Share2, Users, Save, X, Trash2 } from 'lucide-react';
+import { getBackendToken } from '../firebaseAuth';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3001';
+const API_BASE = import.meta.env.VITE_API_BASE || import.meta.env.VITE_YOGATIK_API_URL || 'http://localhost:3001';
 
 export default function CollaborativeCanvas({ onClose }) {
   const [docs, setDocs] = useState([]);
@@ -23,8 +24,8 @@ export default function CollaborativeCanvas({ onClose }) {
 
   const loadDocs = async () => {
     try {
-      const token = localStorage.getItem('yogatik_token');
-      const res = await fetch(`${API_BASE}/v1/canvas`, { headers: { Authorization: `Bearer ${token}` } });
+      const token = await getBackendToken();
+      const res = await fetch(`${API_BASE}/v1/canvas`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
       if (res.ok) { const data = await res.json(); setDocs(data.canvasDocs || []); }
     } catch (e) { console.error(e); }
   };
@@ -33,9 +34,9 @@ export default function CollaborativeCanvas({ onClose }) {
     const t = window.prompt('Document title:', 'Untitled Canvas');
     if (!t) return;
     try {
-      const token = localStorage.getItem('yogatik_token');
+      const token = await getBackendToken();
       const res = await fetch(`${API_BASE}/v1/canvas/create`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ title: t }),
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ title: t }),
       });
       if (!res.ok) throw new Error('Create failed');
       const data = await res.json();
@@ -62,9 +63,9 @@ export default function CollaborativeCanvas({ onClose }) {
     if (!activeDocId) return;
     setIsSaving(true);
     try {
-      const token = localStorage.getItem('yogatik_token');
+      const token = await getBackendToken();
       await fetch(`${API_BASE}/v1/canvas/${activeDocId}`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ title, content }),
+        method: 'PUT', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ title, content }),
       });
       setIsSaving(false);
       loadDocs();
@@ -74,8 +75,8 @@ export default function CollaborativeCanvas({ onClose }) {
   const deleteDoc = async (id) => {
     if (!window.confirm('Delete this document?')) return;
     try {
-      const token = localStorage.getItem('yogatik_token');
-      await fetch(`${API_BASE}/v1/canvas/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+      const token = await getBackendToken();
+      await fetch(`${API_BASE}/v1/canvas/${id}`, { method: 'DELETE', headers: token ? { Authorization: `Bearer ${token}` } : {} });
       setDocs(docs.filter(d => d.id !== id));
       if (activeDocId === id) { setActiveDocId(null); setContent(''); setTitle(''); }
     } catch (e) { console.error(e); }

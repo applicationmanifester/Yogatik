@@ -19,6 +19,29 @@ const macros = new Map();      // macroId -> macro definition
 const cronJobs = new Map();    // jobId -> { cronPattern, macroId, nextRun, active }
 const browserSessions = new Map(); // sessionId -> browser agent state
 
+const AUTOMATION_STATE_FILE = path.join(AUTOMATION_DIR, 'automation-state.json');
+
+function loadAutomationState() {
+  try {
+    const state = JSON.parse(fs.readFileSync(AUTOMATION_STATE_FILE, 'utf8'));
+    for (const macro of state.macros || []) if (macro?.id && macro?.userId) macros.set(macro.id, macro);
+    for (const job of state.cronJobs || []) if (job?.id && job?.userId && job?.macroId) cronJobs.set(job.id, job);
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.error('[automation] Failed to load saved state:', err.message);
+  }
+}
+
+function persistAutomationState() {
+  const tmpPath = `${AUTOMATION_STATE_FILE}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify({
+    macros: Array.from(macros.values()),
+    cronJobs: Array.from(cronJobs.values()),
+  }, null, 2), { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(tmpPath, AUTOMATION_STATE_FILE);
+}
+
+loadAutomationState();
+
 let cronInterval = null;
 
 function ensureCronScheduler() {
@@ -32,14 +55,17 @@ function ensureCronScheduler() {
     const dow = now.getDay();
 
     for (const [jobId, job] of cronJobs.entries()) {
-      if (!job.active) continue;
-      const [m, h, domP, monP, dowP] = job.cronPattern.split(/\s+/);
+      if (!job.active || typeof job.cronPattern !== 'string') continue;
+      const parts = job.cronPattern.trim().split(/\s+/);
+      if (parts.length < 5) continue;
+      const [m, h, domP, monP, dowP] = parts;
       const matches = (p, v) => p === '*' || p === String(v) || (p.includes(',') && p.split(',').includes(String(v))) || (p.includes('/') && v % parseInt(p.split('/')[1]) === 0);
       if (matches(m, minute) && matches(h, hour) && matches(domP, dom) && matches(monP, month) && matches(dowP, dow)) {
         executeMacro(job.macroId, job.userId).catch(() => {});
       }
     }
   }, 60000);
+  cronInterval.unref?.();
 }
 
 /**
@@ -50,6 +76,11 @@ router.post('/macros', authenticateToken, (req, res) => {
   try {
     const { name, steps = [], description = '' } = req.body;
     if (!name) return res.status(400).json({ error: 'Name is required' });
+    if (!Array.isArray(steps)) return res.status(400).json({ error: 'steps must be an array' });
+    if (steps.length > 200) return res.status(400).json({ error: 'A macro cannot contain more than 200 steps' });
+    if (steps.some(step => !step || typeof step !== 'object' || Array.isArray(step))) {
+      return res.status(400).json({ error: 'Each macro step must be an object' });
+    }
 
     const macro = {
       id: uuidv4(),
@@ -61,6 +92,7 @@ router.post('/macros', authenticateToken, (req, res) => {
       updatedAt: new Date().toISOString(),
     };
     macros.set(macro.id, macro);
+    persistAutomationState();
 
     res.status(201).json(macro);
   } catch (err) {
@@ -75,6 +107,18 @@ router.post('/macros', authenticateToken, (req, res) => {
 router.get('/macros', authenticateToken, (_req, res) => {
   const list = Array.from(macros.values()).filter(m => m.userId === _req.user.userId);
   res.json({ macros: list });
+});
+
+/**
+ * DELETE /v1/automation/macros/:id — Delete a macro
+ */
+router.delete('/macros/:id', authenticateToken, (req, res) => {
+  const macro = macros.get(req.params.id);
+  if (!macro) return res.status(404).json({ error: 'Macro not found' });
+  if (macro.userId !== req.user.userId) return res.status(403).json({ error: 'Access denied' });
+  macros.delete(req.params.id);
+  persistAutomationState();
+  res.json({ message: 'Macro deleted' });
 });
 
 /**
@@ -103,6 +147,9 @@ router.post('/cron', authenticateToken, (req, res) => {
   try {
     const { macroId, cronPattern, active = true } = req.body;
     if (!macroId || !cronPattern) return res.status(400).json({ error: 'macroId and cronPattern are required' });
+    const macro = macros.get(macroId);
+    if (!macro) return res.status(404).json({ error: 'Macro not found' });
+    if (macro.userId !== req.user.userId) return res.status(403).json({ error: 'Access denied' });
 
     const job = {
       id: uuidv4(),
@@ -114,6 +161,7 @@ router.post('/cron', authenticateToken, (req, res) => {
       nextRun: null,
     };
     cronJobs.set(job.id, job);
+    persistAutomationState();
     ensureCronScheduler();
 
     res.status(201).json(job);
@@ -135,8 +183,11 @@ router.get('/cron', authenticateToken, (_req, res) => {
  * DELETE /v1/automation/cron/:id — Cancel a scheduled job
  */
 router.delete('/cron/:id', authenticateToken, (req, res) => {
-  if (!cronJobs.has(req.params.id)) return res.status(404).json({ error: 'Cron job not found' });
+  const job = cronJobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Cron job not found' });
+  if (job.userId !== req.user.userId) return res.status(403).json({ error: 'Access denied' });
   cronJobs.delete(req.params.id);
+  persistAutomationState();
   res.json({ message: 'Cron job cancelled' });
 });
 
@@ -170,18 +221,143 @@ router.post('/browser/session', authenticateToken, async (req, res) => {
 router.get('/browser/session/:id', authenticateToken, (_req, res) => {
   const s = browserSessions.get(_req.params.id);
   if (!s) return res.status(404).json({ error: 'Browser session not found' });
+  if (s.userId !== _req.user.userId) return res.status(403).json({ error: 'Access denied' });
   res.json(s);
 });
+
+/**
+ * Step types supported by the macro executor:
+ *   terminal_run     -> return a shell command as a pending trusted-agent action
+ *   computer_control -> mouse/keyboard action dispatched to Yogatik's computer_control tool
+ *   screen_inspect   -> screenshot + OCR + accessibility-tree capture of the active window
+ *   browser_control  -> drive a real browser session (navigate, click, type, assert, etc.)
+ *   desktop_action   -> OS-level action (launch app, hotkey, clipboard, open URL)
+ *
+ * computer_control / screen_inspect / browser_control / desktop_action steps are returned
+ * as structured pending actions (status: 'requires_agent_execution') so the Yogatik AI agent
+ * can pick them up and execute them through its real desktop-control tools, forming a
+ * Codex-style CUA loop: inspect screen -> decide action -> execute -> inspect again.
+ */
+function dispatchComputerControlStep(step) {
+  const { action, keys, x, y, ref, text, amount } = step.params || step;
+  return {
+    type: 'computer_control',
+    action,
+    ...(keys !== undefined && { keys }),
+    ...(x !== undefined && { x }),
+    ...(y !== undefined && { y }),
+    ...(ref !== undefined && { ref }),
+    ...(text !== undefined && { text }),
+    ...(amount !== undefined && { amount }),
+    status: 'requires_agent_execution',
+    note: 'Execute via Yogatik computer_control tool',
+  };
+}
+
+function dispatchScreenInspectStep(step) {
+  return {
+    type: 'screen_inspect',
+    includeOcr: (step.params || step).includeOcr !== false,
+    status: 'requires_agent_execution',
+    note: 'Execute via Yogatik screen_inspect tool to capture current window state',
+  };
+}
+
+function dispatchBrowserControlStep(step) {
+  const { action, url, ref, text, value, selector, submit, confirmed, keys, type, target, expected, timeout } = step.params || step;
+  return {
+    type: 'browser_control',
+    action,
+    ...(url !== undefined && { url }),
+    ...(ref !== undefined && { ref }),
+    ...(text !== undefined && { text }),
+    ...(value !== undefined && { value }),
+    ...(selector !== undefined && { selector }),
+    ...(submit !== undefined && { submit }),
+    ...(confirmed !== undefined && { confirmed }),
+    ...(keys !== undefined && { keys }),
+    ...(type !== undefined && { type }),
+    ...(target !== undefined && { target }),
+    ...(expected !== undefined && { expected }),
+    ...(timeout !== undefined && { timeout }),
+    status: 'requires_agent_execution',
+    note: 'Execute via Yogatik browser_control tool',
+  };
+}
+
+function dispatchDesktopActionStep(step) {
+  const { action: act, targetApp, targetUrl, keys: hotkeyKeys, text: clipText } = step.params || step;
+  return {
+    type: 'desktop_action',
+    action: act,
+    ...(targetApp !== undefined && { targetApp }),
+    ...(targetUrl !== undefined && { targetUrl }),
+    ...(hotkeyKeys !== undefined && { keys: hotkeyKeys }),
+    ...(clipText !== undefined && { text: clipText }),
+    status: 'requires_agent_execution',
+    note: 'Execute via Yogatik desktop_action tool',
+  };
+}
+
+function dispatchTerminalRunStep(step) {
+  const { command, cwd, timeout = 30000 } = step.params || step;
+  if (typeof command !== 'string' || !command.trim()) {
+    return { type: 'terminal_run', status: 'failed', error: 'terminal_run step missing command', timestamp: new Date().toISOString() };
+  }
+  return {
+    type: 'terminal_run',
+    command,
+    ...(typeof cwd === 'string' && { cwd }),
+    ...(Number.isFinite(Number(timeout)) && { timeout: Math.max(1, Math.min(Number(timeout), 30000)) }),
+    status: 'requires_agent_execution',
+    note: 'Execute through the trusted desktop agent; the remote automation API does not run shell commands.',
+    timestamp: new Date().toISOString(),
+  };
+}
 
 async function executeMacro(macroId, userId) {
   const macro = macros.get(macroId);
   if (!macro) throw new Error('Macro not found');
+  if (macro.userId !== userId) throw new Error('Access denied');
+  if (!Array.isArray(macro.steps)) throw new Error('Macro steps must be an array');
   const logs = [];
   for (const step of macro.steps) {
-    logs.push({ step: step.action || step.type, status: 'executed', timestamp: new Date().toISOString() });
-    // Real implementation would dispatch to computer_control / browser_control / terminal_run via IPC
+    const stepType = step.type || step.action;
+    let result;
+    switch (stepType) {
+      case 'terminal_run':
+        result = dispatchTerminalRunStep(step);
+        break;
+      case 'computer_control':
+        result = dispatchComputerControlStep(step);
+        break;
+      case 'screen_inspect':
+        result = dispatchScreenInspectStep(step);
+        break;
+      case 'browser_control':
+        result = dispatchBrowserControlStep(step);
+        break;
+      case 'desktop_action':
+        result = dispatchDesktopActionStep(step);
+        break;
+      default:
+        result = {
+          type: stepType,
+          status: 'skipped',
+          error: `Unknown step type: ${stepType}`,
+          timestamp: new Date().toISOString(),
+        };
+    }
+    logs.push(result);
   }
-  return { status: 'completed', logs };
+  const overall = logs.some(log => log.status === 'failed')
+    ? 'completed_with_errors'
+    : logs.some(log => log.status === 'requires_agent_execution')
+      ? 'requires_agent_execution'
+      : logs.some(log => log.status === 'skipped')
+        ? 'completed_with_skips'
+        : 'completed';
+  return { status: overall, logs };
 }
 
 export default router;

@@ -38,12 +38,13 @@ export function interpolate(from, to, t, easing = 'linear') {
     return from + (to - from) * et;
   }
   if (Array.isArray(from) && Array.isArray(to) && from.length === to.length) {
-    return from.map((v, i) => interpolate(v, to[i], et, easing));
+    // Pass already-eased `et` with 'linear' so nested values are not double-eased.
+    return from.map((v, i) => interpolate(v, to[i], et, 'linear'));
   }
   if (from && to && typeof from === 'object' && typeof to === 'object') {
     const result = {};
     for (const key of Object.keys(to)) {
-      if (key in from) result[key] = interpolate(from[key], to[key], et, easing);
+      if (key in from) result[key] = interpolate(from[key], to[key], et, 'linear');
       else result[key] = to[key];
     }
     return result;
@@ -264,8 +265,9 @@ export class AnimationEngine {
     this.physicsBodies = engine.getRenderables();
   }
 
-  renderFrame(time) {
+  renderFrame(time, options = {}) {
     if (!this.ctx) return;
+    const { showPlayhead = true } = options;
     const { ctx, project } = this;
     ctx.clearRect(0, 0, project.width, project.height);
     if (Array.isArray(project.backgroundGradient) && project.backgroundGradient.length >= 2) {
@@ -280,7 +282,8 @@ export class AnimationEngine {
 
     const sortedLayers = [...project.layers].sort((a, b) => a.zIndex - b.zIndex);
     for (const layer of sortedLayers) {
-      if (!layer.visible || layer.locked) continue;
+      // Locked layers remain visible; lock only restricts editor mutations.
+      if (!layer.visible) continue;
       const layerStart = layer.startTime || 0;
       const layerEnd = layer.endTime || project.duration;
       if (time < layerStart || time > layerEnd) continue;
@@ -310,7 +313,7 @@ export class AnimationEngine {
       this.drawPhysicsBodies(ctx);
     }
 
-    this.drawPlayhead(time);
+    if (showPlayhead) this.drawPlayhead(time);
     if (this.onFrame) this.onFrame(time, project.duration);
   }
 
@@ -565,7 +568,7 @@ export class AnimationEngine {
          if (encodeError || audioEncodeError) throw encodeError || audioEncodeError;
          const timeEnd = (sampleStart + samplesPerBlock) / audioSampleRate;
          while (frameIndex < totalFrames && frameIndex / fps < timeEnd) {
-           this.renderFrame(frameIndex / fps);
+           this.renderFrame(frameIndex / fps, { showPlayhead: false });
            const frame = new VideoFrame(canvas, { timestamp: Math.round(frameIndex * frameDurationUs), duration: Math.round(frameDurationUs) });
            try { encoder.encode(frame, { keyFrame: frameIndex % keyFrameInterval === 0 }); } finally { frame.close(); }
            frameIndex++;
@@ -714,7 +717,7 @@ export class AnimationEngine {
           return;
         }
         const time = frame / fps;
-        this.renderFrame(time);
+        this.renderFrame(time, { showPlayhead: false });
         ctx.drawImage(this.canvas, 0, 0, width, height);
         frame++;
         setTimeout(nextFrame, frameDuration);

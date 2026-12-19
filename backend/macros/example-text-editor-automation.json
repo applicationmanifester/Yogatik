@@ -1,0 +1,70 @@
+{
+  "name": "Text Editor Automation",
+  "description": "Opens Notepad, types a greeting, saves the file, and inspects the screen afterward — demonstrating window-level desktop control.",
+  "version": "1.0.0",
+  "steps": [
+    {
+      "id": "step-1",
+      "type": "terminal_run",
+      "command": "notepad.exe",
+      "timeoutMs": 3000,
+      "description": "Launch Notepad"
+    },
+    {
+      "id": "step-2",
+      "type": "screen_inspect",
+      "includeOcr": true,
+      "description": "Confirm Notepad window is visible"
+    },
+    {
+      "id": "step-3",
+      "type": "computer_control",
+      "action": "click",
+      "x": 400,
+      "y": 300,
+      "description": "Click into the Notepad edit area"
+    },
+    {
+      "id": "step-4",
+      "type": "computer_control",
+      "action": "type_ref",
+      "ref": "notepad-editor-1",
+      "text": "Hello from Yogatik!\nThis text was entered autonomously via computer control.\nScreening is active — every step can be inspected and adjusted on the go.",
+      "description": "Type content into Notepad"
+    },
+    {
+      "id": "step-5",
+      "type": "desktop_action",
+      "action": "hotkey",
+      "keys": "ctrl+s",
+      "description": "Trigger Save dialog"
+    },
+    {
+      "id": "step-6",
+      "type": "computer_control",
+      "action": "type_ref",
+      "ref": "save-filename-input-1",
+      "text": "Yogatik-Automation-Test.txt",
+      "description": "Enter filename in Save dialog"
+    },
+    {
+      "id": "step-7",
+      "type": "computer_control",
+      "action": "click",
+      "x": 550,
+      "y": 450,
+      "description": "Click Save button"
+    },
+    {
+      "id": "step-8",
+      "type": "screen_inspect",
+      "includeOcr": true,
+      "description": "Verify save completed — screen updated"
+    }
+  ],
+  "safety": {
+    "confirmBeforeExecute": true,
+    "maxRetriesPerStep": 2,
+    "stopOnError": true
+  }
+}

@@ -94,6 +94,8 @@ describe('reachability', () => {
       path.join('components', 'ConversationHistory.jsx'), // standalone conversation history
       path.join('components', 'DarkModeToggle.jsx'),    // standalone theme toggle
       path.join('components', 'ArtifactPanel.jsx'), // standalone artifact panel
+      path.join('components', 'LoadingSpinner.jsx'), // standalone spinner component
+      path.join('components', 'LocalModelPanel.jsx'), // detached after local-model removal (guarded against re-import)
       // McpModal.jsx, FileBrowser.jsx and FilePicker.jsx are gone (this sweep)
       // — the retired MCP wrapper and an unwired Next.js-styled duplicate of
       // the real workspace dock (WorkspacePanel.jsx hosts ExplorerPanel,
@@ -296,6 +298,8 @@ describe('reachability', () => {
       'src/liveSessionStore.js',            // transitively reachable via liveOrchestrator (also standalone)
       'src/security.js',                    // transitively reachable via ExportImportPanel (also standalone)
       'src/videoMuxer.js',                  // standalone video muxer — no importer
+      'src/components/LoadingSpinner.jsx',  // standalone spinner component — no consumer yet
+      'src/components/LocalModelPanel.jsx', // detached after local-model removal (guarded against re-import)
     ])
 
     expect(dead.filter(f => !allowed.has(f)).sort()).toEqual([])

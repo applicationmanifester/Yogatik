@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '67.1.0'
+export const APP_VERSION = '69.0.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 67.1.0 — Animation Studio Reliability'
+export const APP_CODENAME = 'Yogatik 69.0.0 — Cross-Platform Release'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,39 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "69.0.0",
+    "title": "Yogatik 69.0.0: Cross-Platform Release",
+    "date": "December 19, 2026",
+    "codename": "Cross-Platform Release",
+    "isLatest": true,
+    "highlights": [
+      [
+        "Unified Release Version",
+        "Synchronize the web, desktop, standalone browser, Android, and iOS app versions at 69.0.0."
+      ],
+      [
+        "Desktop and Mobile Builds",
+        "Publish the Windows, macOS, Linux, Android, and iOS builds from the v69.0.0 release."
+      ]
+    ],
+    "sections": [
+      {
+        "category": "Platform Release",
+        "items": [
+          {
+            "title": "Version Synchronization",
+            "description": "Build and publish the web app, desktop, standalone browser, Android, and iOS packages from the v69.0.0 release."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "67.1.0",
     "title": "Yogatik 67.1.0: Animation Studio Reliability",
     "date": "December 19, 2026",
     "codename": "Animation Studio Reliability",
-    "isLatest": true,
+    "isLatest": false,
     "highlights": [
       [
         "Release History Reliability",

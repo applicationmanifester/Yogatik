@@ -1,0 +1,38 @@
+{
+  "name": "System Control",
+  "description": "Captures a screen inspection, runs a system directory listing, and triggers a desktop hotkey — demonstrating real-time screening and OS-level access.",
+  "version": "1.0.0",
+  "steps": [
+    {
+      "id": "step-1",
+      "type": "screen_inspect",
+      "includeOcr": true,
+      "description": "Capture current desktop state before changes"
+    },
+    {
+      "id": "step-2",
+      "type": "terminal_run",
+      "command": "dir",
+      "timeoutMs": 5000,
+      "description": "List current directory contents"
+    },
+    {
+      "id": "step-3",
+      "type": "desktop_action",
+      "action": "type",
+      "text": "Yogatik system control macro executed successfully.",
+      "description": "Type a status message"
+    },
+    {
+      "id": "step-4",
+      "type": "screen_inspect",
+      "includeOcr": true,
+      "description": "Capture desktop state after changes for comparison"
+    }
+  ],
+  "safety": {
+    "confirmBeforeExecute": true,
+    "maxRetriesPerStep": 1,
+    "stopOnError": true
+  }
+}

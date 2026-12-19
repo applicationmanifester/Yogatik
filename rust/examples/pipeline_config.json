@@ -1,0 +1,65 @@
+{
+  "id": "yogatik_demo_render",
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "bitrate": 8000000,
+    "hardware_accel": "auto",
+    "preset": "fast",
+    "threads": 8,
+    "gop_size": 60,
+    "crf": 23,
+    "fast_start": true,
+    "output_dir": "./output"
+  },
+  "shots": [
+    {
+      "id": "intro",
+      "duration_ms": 2000,
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "background_color": [10, 15, 30, 255],
+      "ken_burns_enabled": true,
+      "blend_mode": "normal",
+      "transition_in": "fade",
+      "transition_out": "fade",
+      "draw_command_count": 0,
+      "lip_sync_enabled": false,
+      "physics_enabled": false
+    },
+    {
+      "id": "main_content",
+      "duration_ms": 5000,
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "background_color": [20, 25, 40, 255],
+      "ken_burns_enabled": false,
+      "blend_mode": "screen",
+      "transition_in": "crossfade",
+      "transition_out": "slideleft",
+      "draw_command_count": 0,
+      "lip_sync_enabled": true,
+      "physics_enabled": false
+    },
+    {
+      "id": "outro",
+      "duration_ms": 3000,
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "background_color": [5, 8, 15, 255],
+      "ken_burns_enabled": true,
+      "blend_mode": "overlay",
+      "transition_in": "fade",
+      "transition_out": "fade",
+      "draw_command_count": 0,
+      "lip_sync_enabled": false,
+      "physics_enabled": true
+    }
+  ],
+  "audio_path": null,
+  "output_path": "./output/final_render.mp4"
+}

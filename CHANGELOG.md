@@ -1,3 +1,8 @@
+## [69.0.0] — December 19, 2026: Cross-Platform Release
+
+- Synchronize web, desktop, standalone browser, Android, and iOS app versions at `69.0.0`.
+- Build and publish the web app and desktop, browser, and mobile installers from the `v69.0.0` release.
+
 ## [67.1.0] — December 19, 2026: Animation Studio Reliability
 
 - Fix the release history registry so the platforms page version selector has no empty option.

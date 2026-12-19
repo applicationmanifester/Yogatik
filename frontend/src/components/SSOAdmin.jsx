@@ -5,8 +5,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { Shield, Users, BarChart3, Settings, Lock, LogOut, Bot, X } from 'lucide-react';
+import { getBackendToken } from '../firebaseAuth';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3001';
+const API_BASE = import.meta.env.VITE_API_BASE || import.meta.env.VITE_YOGATIK_API_URL || 'http://localhost:3001';
 
 export default function SSOAdmin({ onClose }) {
   const [tab, setTab] = useState('overview');
@@ -20,16 +21,16 @@ export default function SSOAdmin({ onClose }) {
 
   const loadStats = async () => {
     try {
-      const token = localStorage.getItem('yogatik_token');
-      const res = await fetch(`${API_BASE}/v1/admin/stats`, { headers: { Authorization: `Bearer ${token}` } });
+      const token = await getBackendToken();
+      const res = await fetch(`${API_BASE}/v1/admin/stats`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
       if (res.ok) setStats(await res.json());
     } catch (e) { console.error(e); }
   };
 
   const loadUsers = async () => {
     try {
-      const token = localStorage.getItem('yogatik_token');
-      const res = await fetch(`${API_BASE}/v1/admin/users`, { headers: { Authorization: `Bearer ${token}` } });
+      const token = await getBackendToken();
+      const res = await fetch(`${API_BASE}/v1/admin/users`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
       if (res.ok) { const d = await res.json(); setUsers(d.users || []); }
     } catch (e) { console.error(e); }
   };
