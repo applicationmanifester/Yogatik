@@ -10,8 +10,10 @@ describe('App Versioning & Release Updates Registry', () => {
     expect(APP_VERSION).toMatch(/^\d+\.\d+\.\d+$/)
     expect(APP_CODENAME).toBeTruthy()
     expect(APP_RELEASES.length).toBeGreaterThan(0)
+    expect(APP_RELEASES.every(Boolean)).toBe(true)
     expect(APP_RELEASES[0].version).toBe(APP_VERSION)
     expect(APP_RELEASES[0].isLatest).toBe(true)
+    expect(APP_RELEASES.filter(release => release.isLatest)).toHaveLength(1)
   })
 
   it('retrieves release by version string', () => {

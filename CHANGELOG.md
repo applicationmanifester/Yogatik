@@ -1,3 +1,9 @@
+## [67.1.0] — December 19, 2026: Animation Studio Reliability
+
+- Fix the release history registry so the platforms page version selector has no empty option.
+- Align web, desktop, standalone browser, Android, and iOS metadata at 67.1.0.
+- Build desktop, browser, and mobile packages from the v67.1.0 release tag.
+
 ## [67.0.0] — 2026-12-18: Animation Studio
 
 - Add LLM-assisted storyboards and shot planning to the canvas animation editor.

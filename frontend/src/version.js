@@ -3,9 +3,9 @@
  * Tracks current version, build metadata, and itemized release updates/changelog.
  */
 
-export const APP_VERSION = '67.0.0'
+export const APP_VERSION = '67.1.0'
 export const BUILD_DATE = 'December 2026'
-export const APP_CODENAME = 'Yogatik 67.0.0 — Animation Studio'
+export const APP_CODENAME = 'Yogatik 67.1.0 — Animation Studio Reliability'
 
 const SEEN_VERSION_KEY = 'yogatik:seen_version'
 
@@ -23,11 +23,48 @@ export function markCurrentVersionAsSeen() {
 
 export const APP_RELEASES = [
   {
+    "version": "67.1.0",
+    "title": "Yogatik 67.1.0: Animation Studio Reliability",
+    "date": "December 19, 2026",
+    "codename": "Animation Studio Reliability",
+    "isLatest": true,
+    "highlights": [
+      [
+        "Release History Reliability",
+        "Fix the malformed release list entry that could leave an empty version option on the platforms page."
+      ],
+      [
+        "Cross-Platform Release",
+        "Align web, desktop, standalone browser, Android, and iOS metadata at 67.1.0."
+      ]
+    ],
+    "sections": [
+      {
+        "category": "Release Reliability",
+        "items": [
+          {
+            "title": "Version History",
+            "description": "Keep release history entries valid so version selectors render and navigate consistently."
+          }
+        ]
+      },
+      {
+        "category": "Platform Release",
+        "items": [
+          {
+            "title": "Synchronize Version 67.1.0",
+            "description": "Build the web app, desktop, standalone browser, Android, and iOS packages from one release."
+          }
+        ]
+      }
+    ]
+  },
+    {
   "version": "67.0.0",
   "title": "Yogatik 67.0.0: Animation Studio",
   "date": "December 18, 2026",
   "codename": "Animation Studio",
-  "isLatest": true,
+  "isLatest": false,
   "highlights": [
     [
       "LLM-Assisted Animation Studio",
@@ -66,7 +103,7 @@ export const APP_RELEASES = [
       ]
     }
   ]
-},,
+},
   {
     "version": "66.0.0",
     "title": "Yogatik 66.0.0: Adaptive Model Controls",
